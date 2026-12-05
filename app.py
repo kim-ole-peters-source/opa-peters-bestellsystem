@@ -860,6 +860,11 @@ def init_db():
     con.close()
 
 
+    # Bereich fuer Kundenbestellungen vorbereiten. Steht hier, damit jeder
+    # Einstiegspunkt ihn bekommt, auch die Vercel-Variante.
+    kb.init(DB_PATH)
+    kb.init_ansicht(admin_kopf=admin_kopf, admin_meldungen=admin_meldungen)
+
 def seed_demo_products():
     con = db()
     count = con.execute("SELECT COUNT(*) FROM products WHERE deleted_at IS NULL").fetchone()[0]
@@ -12665,8 +12670,6 @@ def erzeuge_kunden_produktionsauftrag(eintrag):
 
 def main():
     init_db()
-    kb.init(DB_PATH)
-    kb.init_ansicht(admin_kopf=admin_kopf, admin_meldungen=admin_meldungen)
     bh.init(DATA_DIR)
     threading_start = __import__('threading').Thread(target=bh.abgleichen, daemon=True).start()  # nach Updates offene Zahlungen neu bewerten
     bh.nachtlauf_starten(taeglich=bh_monatserinnerung)
