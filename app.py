@@ -20,6 +20,7 @@ from email.message import EmailMessage
 from http import cookies
 from urllib.parse import parse_qs, urlparse, quote, quote_plus, urlencode
 import buchhaltung as bh
+import kundenbestellungen as kb
 from difflib import SequenceMatcher
 from email.parser import BytesParser
 from email.policy import default as email_policy
@@ -2790,6 +2791,7 @@ ADMIN_NAV = [
     # (Adresse, Name, Symbol, zugehörige Seiten, nur am PC)
     ("/admin", "Übersicht", "🏠", ["/admin"], False),
     ("/admin/orders", "Bestellungen", "🧾", ["/admin/orders", "/admin/einkauf"], False),
+    ("/admin/kundenbestellungen", "Kundenbestellungen", "🛒", ["/admin/kundenbestellungen", "/admin/kundenbestellung", "/admin/kundenbestellungen/kalender"], False),
     ("/admin/messages", "Nachrichten", "✉️", ["/admin/messages"], False),
     ("/admin/products", "Sortiment", "📦", ["/admin/products", "/admin/edit-product", "/admin/categories", "/admin/import", "/admin/preisliste"], True),
     ("/admin/time", "Team", "👥", ["/admin/time", "/admin/employees", "/admin/aufgaben", "/admin/cockpit-content", "/admin/task-report"], False),
@@ -2807,7 +2809,11 @@ def admin_nav_html():
         open_orders = len([order for order in get_orders() if not order["completed_at"]])
     except Exception:
         unread_messages = open_orders = 0
-    dots = {"/admin/orders": open_orders, "/admin/messages": unread_messages}
+    try:
+        neue_kundenbestellungen = kb.kennzahlen()["neu"]
+    except Exception:
+        neue_kundenbestellungen = 0
+    dots = {"/admin/orders": open_orders, "/admin/messages": unread_messages, "/admin/kundenbestellungen": neue_kundenbestellungen}
     links = []
     for href, label, icon, matches, desktop_only in ADMIN_NAV:
         css = "nav-pc" if desktop_only else ("nav-handy" if desktop_only is None else "")
@@ -4514,6 +4520,12 @@ class App(BaseHTTPRequestHandler):
             return
         if path == "/admin":
             return self.show_admin_overview(query=parse_qs(parsed.query))
+        if path == "/admin/kundenbestellungen":
+            return self.show_kundenbestellungen(query=parse_qs(parsed.query))
+        if path == "/admin/kundenbestellungen/kalender":
+            return self.show_kundenbestellungen_kalender(query=parse_qs(parsed.query))
+        if path == "/admin/kundenbestellung":
+            return self.show_kundenbestellung(query=parse_qs(parsed.query))
         if path == "/admin/mehr":
             return self.show_admin_more(query=parse_qs(parsed.query))
         if path == "/admin/buchhaltung":
@@ -11087,6 +11099,14 @@ class App(BaseHTTPRequestHandler):
                 return self.handle_location_message_send()
             if path == "/api/production-job":
                 return self.handle_api_production_job()
+            if path == "/api/webshop-bestellung":
+                return self.handle_webshop_bestellung()
+            if path == "/admin/kundenbestellung/status":
+                return self.handle_kundenbestellung_status()
+            if path == "/admin/kundenbestellung/notiz":
+                return self.handle_kundenbestellung_notiz()
+            if path == "/admin/kundenbestellung/produktionsauftrag":
+                return self.handle_kundenbestellung_produktionsauftrag()
             if path == "/push/subscribe":
                 return self.handle_push_subscribe()
             if path == "/push/unsubscribe":
@@ -12442,8 +12462,211 @@ class App(BaseHTTPRequestHandler):
         self.send_html(page("Bestellung gesendet", body, buyer_key=buyer_key))
 
 
+    # ------------------------------------------------------------------
+    # Kundenbestellungen aus dem Webshop
+    # ------------------------------------------------------------------
+
+    def show_kundenbestellungen(self, query=None):
+        if not self.is_admin():
+            return self.redirect("/admin/login")
+        query = query or {}
+        body = kb.STIL + kb.seite_liste(lambda name: self.query_text(query, name))
+        return self.admin_seite("Kundenbestellungen", body)
+
+    def show_kundenbestellungen_kalender(self, query=None):
+        if not self.is_admin():
+            return self.redirect("/admin/login")
+        query = query or {}
+        body = kb.STIL + kb.seite_kalender(lambda name: self.query_text(query, name))
+        return self.admin_seite("Abholkalender", body)
+
+    def show_kundenbestellung(self, query=None):
+        if not self.is_admin():
+            return self.redirect("/admin/login")
+        query = query or {}
+        try:
+            bestell_id = int(self.query_text(query, "id") or 0)
+        except ValueError:
+            bestell_id = 0
+        inhalt = kb.seite_detail(bestell_id, lambda name: self.query_text(query, name))
+        if inhalt is None:
+            return self.redirect("/admin/kundenbestellungen?error=" + quote_plus("Diese Bestellung gibt es nicht."))
+        return self.admin_seite("Bestellung", kb.STIL + inhalt)
+
+    def handle_webshop_bestellung(self):
+        """Nimmt eine Bestellung von opapeters.de entgegen."""
+        laenge = int(self.headers.get("Content-Length", 0) or 0)
+        if laenge <= 0 or laenge > 512 * 1024:
+            return self.send_json({"ok": False, "error": "Keine oder zu grosse Daten."}, 400)
+        rohdaten = self.rfile.read(laenge)
+        signatur = self.headers.get("X-OP-Signatur", "")
+        if not kb.signatur_pruefen(rohdaten, signatur):
+            return self.send_json({"ok": False, "error": "Signatur stimmt nicht."}, 401)
+        try:
+            daten = json.loads(rohdaten.decode("utf-8", errors="replace"))
+        except json.JSONDecodeError:
+            return self.send_json({"ok": False, "error": "Daten sind kein gueltiges JSON."}, 400)
+        if not isinstance(daten, dict):
+            return self.send_json({"ok": False, "error": "Daten haben ein unerwartetes Format."}, 400)
+        erfolg, meldung, bestell_id = kb.aufnehmen(daten)
+        if not erfolg:
+            return self.send_json({"ok": False, "error": meldung}, 400)
+
+        # Mitgeschickte Unterlagen, etwa die Bestellbestaetigung, ablegen.
+        unterlagen = daten.get("dokumente")
+        if isinstance(unterlagen, list):
+            for stueck in unterlagen[:5]:
+                if not isinstance(stueck, dict):
+                    continue
+                roh = stueck.get("inhalt_base64") or ""
+                art = str(stueck.get("art") or "sonstiges").strip() or "sonstiges"
+                titel = str(stueck.get("titel") or "Unterlage").strip()
+                if not roh:
+                    continue
+                try:
+                    pdf = base64.b64decode(roh, validate=True)
+                except Exception:
+                    continue
+                if not pdf.startswith(b"%PDF") or len(pdf) > 4 * 1024 * 1024:
+                    continue
+                name = str(stueck.get("dateiname") or f"{art}-{daten.get('bestellnummer')}.pdf")
+                name = os.path.basename(name).replace(" ", "-")
+                if not name.lower().endswith(".pdf"):
+                    name += ".pdf"
+                store_pdf_file(name, pdf)
+                kb.dokument_merken(bestell_id, art, titel, name)
+
+        return self.send_json({"ok": True, "meldung": meldung, "id": bestell_id})
+
+    def handle_kundenbestellung_status(self):
+        if not self.is_admin():
+            return self.redirect("/admin/login")
+        form = self.read_form()
+        bestell_id = self.form_value(form, "id")
+        neuer_status = self.form_value(form, "status")
+        if kb.status_setzen(bestell_id, neuer_status):
+            ziel = f"/admin/kundenbestellung?id={quote_plus(str(bestell_id))}&msg=" + quote_plus("Stand geaendert.")
+        else:
+            ziel = f"/admin/kundenbestellung?id={quote_plus(str(bestell_id))}&error=" + quote_plus("Dieser Stand ist nicht vorgesehen.")
+        return self.redirect(ziel)
+
+    def handle_kundenbestellung_notiz(self):
+        if not self.is_admin():
+            return self.redirect("/admin/login")
+        form = self.read_form()
+        bestell_id = self.form_value(form, "id")
+        kb.notiz_setzen(bestell_id, self.form_value(form, "notiz"))
+        return self.redirect(
+            f"/admin/kundenbestellung?id={quote_plus(str(bestell_id))}&msg=" + quote_plus("Notiz gespeichert.")
+        )
+
+    def handle_kundenbestellung_produktionsauftrag(self):
+        if not self.is_admin():
+            return self.redirect("/admin/login")
+        form = self.read_form()
+        bestell_id = self.form_value(form, "id")
+        eintrag = kb.details(bestell_id)
+        if not eintrag:
+            return self.redirect("/admin/kundenbestellungen?error=" + quote_plus("Diese Bestellung gibt es nicht."))
+        dateiname = erzeuge_kunden_produktionsauftrag(eintrag)
+        kb.dokument_merken(eintrag["id"], "produktionsauftrag", "Produktionsauftrag", dateiname)
+        return self.redirect(
+            f"/admin/kundenbestellung?id={quote_plus(str(bestell_id))}&msg=" + quote_plus("Produktionsauftrag erstellt.")
+        )
+
+
+
+def erzeuge_kunden_produktionsauftrag(eintrag):
+    """Baut den Produktionsauftrag zu einer Kundenbestellung als PDF."""
+    stile = getSampleStyleSheet()
+    normal = ParagraphStyle("kb_normal", parent=stile["Normal"], fontSize=9, leading=12)
+    klein = ParagraphStyle("kb_klein", parent=normal, fontSize=8, textColor=colors.grey)
+    titel = ParagraphStyle("kb_titel", parent=stile["Heading1"], fontSize=18, spaceAfter=2)
+
+    puffer = io.BytesIO()
+    dokument = SimpleDocTemplate(
+        puffer, pagesize=A4,
+        leftMargin=18 * mm, rightMargin=18 * mm, topMargin=16 * mm, bottomMargin=16 * mm,
+        title=f"Produktionsauftrag {eintrag['bestellnummer']}",
+    )
+
+    inhalt = [Paragraph("Produktionsauftrag", titel)]
+    inhalt.append(Paragraph(f"Bestellung {esc(eintrag['bestellnummer'])} · Webshop", klein))
+    inhalt.append(Spacer(1, 8 * mm))
+
+    abholung = eintrag.get("abholdatum") or ""
+    if abholung:
+        try:
+            abholung = date.fromisoformat(abholung).strftime("%d.%m.%Y")
+        except Exception:
+            pass
+    if eintrag.get("abholzeit"):
+        abholung = f"{abholung} {eintrag['abholzeit']}"
+
+    kopfdaten = [
+        ["Abholung", abholung or "ohne Datum"],
+        ["Kundschaft", eintrag.get("kunde_name") or "–"],
+        ["Telefon", eintrag.get("kunde_telefon") or "–"],
+        ["E-Mail", eintrag.get("kunde_email") or "–"],
+    ]
+    kopf_tabelle = Table([pdf_table_row(z, normal) for z in kopfdaten], colWidths=[35 * mm, 135 * mm])
+    kopf_tabelle.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ("LINEBELOW", (0, 0), (-1, -1), 0.4, colors.HexColor("#e5dccd")),
+    ]))
+    inhalt.append(kopf_tabelle)
+    inhalt.append(Spacer(1, 7 * mm))
+
+    zeilen = [["Artikel", "Ausführung", "Menge"]]
+    for posten in eintrag["posten"]:
+        menge = posten["menge"]
+        menge_text = str(int(menge)) if float(menge).is_integer() else str(menge)
+        zeilen.append([posten["produkt"], posten.get("variante") or "–", menge_text])
+
+    posten_tabelle = Table(
+        [pdf_table_row(z, normal) for z in zeilen], colWidths=[85 * mm, 55 * mm, 30 * mm], repeatRows=1
+    )
+    posten_tabelle.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#faf3e9")),
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#e5dccd")),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("ALIGN", (2, 1), (2, -1), "RIGHT"),
+        ("TOPPADDING", (0, 0), (-1, -1), 5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+    ]))
+    inhalt.append(posten_tabelle)
+
+    if eintrag.get("kundennotiz"):
+        inhalt.append(Spacer(1, 6 * mm))
+        inhalt.append(Paragraph("<b>Nachricht der Kundschaft</b>", normal))
+        inhalt.append(Paragraph(esc(eintrag["kundennotiz"]), normal))
+
+    if eintrag.get("interne_notiz"):
+        inhalt.append(Spacer(1, 4 * mm))
+        inhalt.append(Paragraph("<b>Interne Notiz</b>", normal))
+        inhalt.append(Paragraph(esc(eintrag["interne_notiz"]), normal))
+
+    inhalt.append(Spacer(1, 10 * mm))
+    inhalt.append(Paragraph(
+        f"Erstellt am {berlin_now().strftime('%d.%m.%Y um %H:%M')} · OPA PETERS", klein
+    ))
+
+    dokument.build(inhalt)
+    daten = puffer.getvalue()
+    puffer.close()
+
+    dateiname = f"produktionsauftrag-webshop-{eintrag['bestellnummer']}.pdf".replace("/", "-").replace(" ", "-")
+    store_pdf_file(dateiname, daten)
+    return dateiname
+
+
+
 def main():
     init_db()
+    kb.init(DB_PATH)
+    kb.init_ansicht(admin_kopf=admin_kopf, admin_meldungen=admin_meldungen)
     bh.init(DATA_DIR)
     threading_start = __import__('threading').Thread(target=bh.abgleichen, daemon=True).start()  # nach Updates offene Zahlungen neu bewerten
     bh.nachtlauf_starten(taeglich=bh_monatserinnerung)
