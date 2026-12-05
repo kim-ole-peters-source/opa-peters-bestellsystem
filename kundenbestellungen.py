@@ -20,17 +20,23 @@ from datetime import datetime, date, timedelta
 
 DB_PATH = None
 
-# Zustaende einer Kundenbestellung, in der Reihenfolge des Ablaufs.
+# Eine Bestellung ist entweder offen oder erledigt. Mehr braucht es nicht.
 STATUS_FOLGE = [
-    ("neu", "Neu"),
-    ("gesehen", "Gesehen"),
-    ("produktion", "In Produktion"),
-    ("bereit", "Abholbereit"),
-    ("abgeholt", "Abgeholt"),
-    ("storniert", "Storniert"),
+    ("offen", "Offen"),
+    ("erledigt", "Erledigt"),
 ]
 STATUS_NAMEN = dict(STATUS_FOLGE)
-OFFENE_STATUS = ("neu", "gesehen", "produktion", "bereit")
+OFFENE_STATUS = ("offen",)
+
+# Fruehere Zwischenstaende auf die beiden Zustaende abbilden.
+ALTE_STATUS = {
+    "neu": "offen",
+    "gesehen": "offen",
+    "produktion": "offen",
+    "bereit": "offen",
+    "abgeholt": "erledigt",
+    "storniert": "erledigt",
+}
 
 
 def init(db_pfad):
@@ -58,7 +64,7 @@ def init(db_pfad):
             waehrung TEXT NOT NULL DEFAULT 'EUR',
             zahlart TEXT,
             zahlstatus TEXT,
-            status TEXT NOT NULL DEFAULT 'neu',
+            status TEXT NOT NULL DEFAULT 'offen',
             kundennotiz TEXT,
             interne_notiz TEXT,
             rohdaten TEXT,
@@ -97,6 +103,11 @@ def init(db_pfad):
     )
     cur.execute("CREATE INDEX IF NOT EXISTS kb_abholdatum ON kb_bestellungen(abholdatum)")
     cur.execute("CREATE INDEX IF NOT EXISTS kb_status ON kb_bestellungen(status)")
+
+    # Frueher gab es mehr Zwischenstaende. Vorhandene Eintraege nachziehen.
+    for alt, neu in ALTE_STATUS.items():
+        cur.execute("UPDATE kb_bestellungen SET status=? WHERE status=?", (neu, alt))
+
     con.commit()
     con.close()
 
@@ -202,7 +213,8 @@ def aufnehmen(daten):
         meldung = "Bestellung aktualisiert."
     else:
         werte["eingegangen_am"] = jetzt
-        werte["status"] = _text(daten.get("status")) or "neu"
+        roh_status = _text(daten.get("status"))
+        werte["status"] = ALTE_STATUS.get(roh_status, roh_status) if roh_status in ALTE_STATUS or roh_status in STATUS_NAMEN else "offen"
         namen = ", ".join(werte.keys())
         platzhalter = ", ".join("?" for _ in werte)
         cur.execute(
@@ -343,7 +355,7 @@ def kalender(jahr, monat):
         """
         SELECT id, bestellnummer, kunde_name, abholdatum, abholzeit, status, summe
         FROM kb_bestellungen
-        WHERE abholdatum >= ? AND abholdatum <= ? AND status != 'storniert'
+        WHERE abholdatum >= ? AND abholdatum <= ? 
         ORDER BY abholdatum, abholzeit, id
         """,
         (erster.isoformat(), letzter.isoformat()),
@@ -364,7 +376,7 @@ def ohne_termin():
         """
         SELECT id, bestellnummer, kunde_name, status, summe, eingegangen_am
         FROM kb_bestellungen
-        WHERE (abholdatum IS NULL OR abholdatum = '') AND status != 'storniert'
+        WHERE (abholdatum IS NULL OR abholdatum = '') AND status != 'erledigt'
         ORDER BY eingegangen_am DESC
         """
     ).fetchall()
@@ -377,18 +389,18 @@ def kennzahlen():
     con = _db()
     heute = date.today().isoformat()
     werte = {
-        "neu": con.execute("SELECT COUNT(*) FROM kb_bestellungen WHERE status='neu'").fetchone()[0],
+        "offen_gesamt": con.execute("SELECT COUNT(*) FROM kb_bestellungen WHERE status='offen'").fetchone()[0],
         "offen": con.execute(
             "SELECT COUNT(*) FROM kb_bestellungen WHERE status IN (%s)"
             % ", ".join("?" for _ in OFFENE_STATUS),
             OFFENE_STATUS,
         ).fetchone()[0],
         "heute": con.execute(
-            "SELECT COUNT(*) FROM kb_bestellungen WHERE abholdatum=? AND status!='storniert'",
+            "SELECT COUNT(*) FROM kb_bestellungen WHERE abholdatum=? AND status='offen'",
             (heute,),
         ).fetchone()[0],
         "ohne_termin": con.execute(
-            "SELECT COUNT(*) FROM kb_bestellungen WHERE (abholdatum IS NULL OR abholdatum='') AND status!='storniert'"
+            "SELECT COUNT(*) FROM kb_bestellungen WHERE (abholdatum IS NULL OR abholdatum='') AND status='offen'"
         ).fetchone()[0],
     }
     con.close()
@@ -483,9 +495,7 @@ def seite_liste(query_text):
 
     eintraege = liste(status=status, suche=suche)
 
-    filter_knoepfe = [("offen", "Offen"), ("alle", "Alle")] + [
-        (schluessel, name) for schluessel, name in STATUS_FOLGE
-    ]
+    filter_knoepfe = [("offen", "Offen"), ("erledigt", "Erledigt"), ("alle", "Alle")]
     chips = "".join(
         f'<a class="vw-chip" aria-pressed="{"true" if schluessel == status else "false"}" '
         f'href="/admin/kundenbestellungen?status={esc(schluessel)}">{esc(name)}</a>'
@@ -519,7 +529,7 @@ def seite_liste(query_text):
 
     kopf = _kopf(
         "Kundenbestellungen",
-        f'{werte["neu"]} neu · {werte["offen"]} offen · {werte["heute"]} heute abzuholen',
+        f'{werte["offen"]} offen · {werte["heute"]} heute abzuholen',
         "",
         REITER,
         "liste",
@@ -724,12 +734,8 @@ STIL = """
 .kb-suche{display:flex;gap:8px;margin:0 0 18px;flex-wrap:wrap}
 .kb-suche input[type=search]{flex:1 1 240px;padding:9px 12px;border:1px solid #d9cbb8;border-radius:6px}
 .kb-marke{display:inline-block;padding:3px 9px;border-radius:30px;font-size:12px;font-weight:700;white-space:nowrap}
-.kb-marke.kb-neu{background:#58718d;color:#fff}
-.kb-marke.kb-gesehen{background:#edf2f5;color:#58718d}
-.kb-marke.kb-produktion{background:#f4e2c4;color:#6b4a18}
-.kb-marke.kb-bereit{background:#dcecd9;color:#2f5b29}
-.kb-marke.kb-abgeholt{background:#eee;color:#555}
-.kb-marke.kb-storniert{background:#f6dada;color:#8a2b2b}
+.kb-marke.kb-offen{background:#58718d;color:#fff}
+.kb-marke.kb-erledigt{background:#eee;color:#555}
 .kb-spalten{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;margin-bottom:16px}
 .kb-block{background:#faf3e9;border-radius:10px;padding:18px 20px;margin-bottom:16px}
 .kb-block h3{margin:0 0 10px;font-size:16px}
@@ -745,9 +751,7 @@ STIL = """
 .kb-termin{display:block;font-size:11px;line-height:1.3;padding:3px 5px;margin-bottom:3px;border-radius:4px;
   background:#edf2f5;color:#2a1f18;text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .kb-termin:hover{background:#58718d;color:#fff}
-.kb-termin.kb-bereit{background:#dcecd9}
-.kb-termin.kb-produktion{background:#f4e2c4}
-.kb-termin.kb-abgeholt{background:#eee;color:#777}
+.kb-termin.kb-erledigt{background:#eee;color:#777;text-decoration:line-through}
 @media(max-width:700px){
   .kb-kalender td{height:auto;min-height:56px}
   .kb-termin{font-size:10px}

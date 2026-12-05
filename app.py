@@ -2810,7 +2810,7 @@ def admin_nav_html():
     except Exception:
         unread_messages = open_orders = 0
     try:
-        neue_kundenbestellungen = kb.kennzahlen()["neu"]
+        neue_kundenbestellungen = kb.kennzahlen()["offen"]
     except Exception:
         neue_kundenbestellungen = 0
     dots = {"/admin/orders": open_orders, "/admin/messages": unread_messages, "/admin/kundenbestellungen": neue_kundenbestellungen}
