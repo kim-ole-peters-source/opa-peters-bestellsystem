@@ -6188,10 +6188,10 @@ class App(BaseHTTPRequestHandler):
         body = f"""
         {admin_meldungen(self.query_text(query, 'msg'), self.query_text(query, 'error'))}
         {admin_kopf('Übersicht', f'{WOCHENTAGE_KURZ[heute.weekday()]}, {heute.strftime("%d.%m.%Y")} · {len(produkte)} Produkte · {len(get_locations())} Standorte')}
-        <div class="vw-raster-3">{bestell_karte}{nachrichten_karte}{dienst_karte}</div>
+        <div class="vw-raster-3">{kb.karte_uebersicht()}{bestell_karte}{nachrichten_karte}{dienst_karte}</div>
         {hinweis_html}
         """
-        self.admin_seite("Verwaltung", body)
+        self.admin_seite("Verwaltung", kb.STIL + body)
 
     def show_admin_more(self, query=None):
         if not self.is_admin():
@@ -12540,6 +12540,16 @@ class App(BaseHTTPRequestHandler):
                     name += ".pdf"
                 store_pdf_file(name, pdf)
                 kb.dokument_merken(bestell_id, art, titel, name)
+
+        # Nur bei einer wirklich neuen Bestellung aufs Handy melden, nicht bei
+        # jeder Aktualisierung. Der Versand laeuft nebenher, damit die Webseite
+        # nicht auf die Push-Dienste warten muss.
+        if meldung.startswith("Bestellung aufgenommen"):
+            __import__("threading").Thread(
+                target=send_push_notification,
+                args=(kb.push_nachricht(bestell_id),),
+                daemon=True,
+            ).start()
 
         return self.send_json({"ok": True, "meldung": meldung, "id": bestell_id})
 

@@ -385,26 +385,53 @@ def ohne_termin():
 
 
 def kennzahlen():
-    """Zahlen fuer die Uebersicht und den Punkt in der Navigation."""
+    """Zahlen fuer die Uebersicht, die Kacheln und den Punkt in der Navigation."""
     con = _db()
-    heute = date.today().isoformat()
+    heute = date.today()
+    wochenende = (heute + timedelta(days=6)).isoformat()
+    eins = lambda sql, args=(): con.execute(sql, args).fetchone()[0] or 0
     werte = {
-        "offen_gesamt": con.execute("SELECT COUNT(*) FROM kb_bestellungen WHERE status='offen'").fetchone()[0],
-        "offen": con.execute(
-            "SELECT COUNT(*) FROM kb_bestellungen WHERE status IN (%s)"
-            % ", ".join("?" for _ in OFFENE_STATUS),
-            OFFENE_STATUS,
-        ).fetchone()[0],
-        "heute": con.execute(
+        "offen": eins("SELECT COUNT(*) FROM kb_bestellungen WHERE status='offen'"),
+        "heute": eins(
             "SELECT COUNT(*) FROM kb_bestellungen WHERE abholdatum=? AND status='offen'",
-            (heute,),
-        ).fetchone()[0],
-        "ohne_termin": con.execute(
+            (heute.isoformat(),),
+        ),
+        "morgen": eins(
+            "SELECT COUNT(*) FROM kb_bestellungen WHERE abholdatum=? AND status='offen'",
+            ((heute + timedelta(days=1)).isoformat(),),
+        ),
+        "woche": eins(
+            "SELECT COUNT(*) FROM kb_bestellungen WHERE abholdatum >= ? AND abholdatum <= ? AND status='offen'",
+            (heute.isoformat(), wochenende),
+        ),
+        "wert_offen": eins("SELECT SUM(summe) FROM kb_bestellungen WHERE status='offen'"),
+        "ueberfaellig": eins(
+            "SELECT COUNT(*) FROM kb_bestellungen WHERE abholdatum != '' AND abholdatum < ? AND status='offen'",
+            (heute.isoformat(),),
+        ),
+        "ohne_termin": eins(
             "SELECT COUNT(*) FROM kb_bestellungen WHERE (abholdatum IS NULL OR abholdatum='') AND status='offen'"
-        ).fetchone()[0],
+        ),
     }
     con.close()
     return werte
+
+
+def naechste_abholungen(anzahl=6):
+    """Die naechsten offenen Abholungen, fuer die Startseite der Verwaltung."""
+    con = _db()
+    zeilen = con.execute(
+        """
+        SELECT id, bestellnummer, kunde_name, abholdatum, abholzeit, summe
+        FROM kb_bestellungen
+        WHERE status='offen' AND abholdatum != ''
+        ORDER BY abholdatum, abholzeit, id
+        LIMIT ?
+        """,
+        (anzahl,),
+    ).fetchall()
+    con.close()
+    return [dict(z) for z in zeilen]
 
 
 # ---------------------------------------------------------------------------
@@ -449,6 +476,7 @@ MONATSNAMEN = [
     "Juli", "August", "September", "Oktober", "November", "Dezember",
 ]
 WOCHENTAGE = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
+WOCHENTAGE_LANG = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
 
 
 def _geld(wert, waehrung="EUR"):
@@ -465,96 +493,183 @@ def _datum_lesbar(iso):
         return esc(iso)
 
 
+def _wann(iso):
+    """Sagt in Worten, wie nah ein Termin ist."""
+    if not iso:
+        return ("ohne Datum", "kein")
+    try:
+        tag = date.fromisoformat(iso)
+    except Exception:
+        return (esc(iso), "kein")
+    abstand = (tag - date.today()).days
+    if abstand < 0:
+        return (f"vor {abs(abstand)} Tagen", "vorbei")
+    if abstand == 0:
+        return ("heute", "heute")
+    if abstand == 1:
+        return ("morgen", "bald")
+    if abstand <= 6:
+        return (WOCHENTAGE_LANG[tag.weekday()], "bald")
+    return (tag.strftime("%d.%m."), "spaeter")
+
+
 def _status_marke(status):
     name = STATUS_NAMEN.get(status, status or "–")
     return f'<span class="kb-marke kb-{esc(status)}">{esc(name)}</span>'
 
 
-def _posten_kurz(posten):
+def _posten_kurz(posten, grenze=3):
     if not posten:
         return "–"
     teile = []
-    for eintrag in posten[:3]:
+    for eintrag in posten[:grenze]:
         menge = eintrag.get("menge") or 1
         menge_text = f"{int(menge)}×" if float(menge).is_integer() else f"{menge}×"
         bezeichnung = eintrag.get("produkt") or ""
         if eintrag.get("variante"):
             bezeichnung += f" ({eintrag['variante']})"
         teile.append(f"{menge_text} {bezeichnung}")
-    rest = len(posten) - 3
+    rest = len(posten) - grenze
     if rest > 0:
         teile.append(f"und {rest} weitere")
     return esc(" · ".join(teile))
 
 
+def _kachel(zahl, bezeichnung, art="", ziel=""):
+    inhalt = (
+        f'<span class="kb-kachel-zahl">{esc(zahl)}</span>'
+        f'<span class="kb-kachel-text">{esc(bezeichnung)}</span>'
+    )
+    klasse = f"kb-kachel {art}".strip()
+    if ziel:
+        return f'<a class="{klasse}" href="{esc(ziel)}">{inhalt}</a>'
+    return f'<div class="{klasse}">{inhalt}</div>'
+
+
+def _zeitraum(filter_name):
+    """Gibt (von, bis) fuer die Schnellfilter zurueck."""
+    heute = date.today()
+    if filter_name == "heute":
+        return heute.isoformat(), heute.isoformat()
+    if filter_name == "woche":
+        return heute.isoformat(), (heute + timedelta(days=6)).isoformat()
+    return None, None
+
+
 def seite_liste(query_text):
     """Uebersicht aller Kundenbestellungen."""
-    status = query_text("status") or "offen"
+    sicht = query_text("sicht") or "offen"
     suche = query_text("suche")
     werte = kennzahlen()
 
-    eintraege = liste(status=status, suche=suche)
+    von, bis = _zeitraum(sicht)
+    if sicht in ("heute", "woche"):
+        eintraege = liste(status="offen", von=von, bis=bis, suche=suche)
+    elif sicht == "erledigt":
+        eintraege = liste(status="erledigt", suche=suche)
+    elif sicht == "alle":
+        eintraege = liste(status="alle", suche=suche)
+    else:
+        sicht = "offen"
+        eintraege = liste(status="offen", suche=suche)
 
-    filter_knoepfe = [("offen", "Offen"), ("erledigt", "Erledigt"), ("alle", "Alle")]
+    # Offene zuerst nach Abholtermin, damit das Dringendste oben steht.
+    if sicht != "erledigt":
+        eintraege.sort(key=lambda e: (e["abholdatum"] or "9999-99-99", e["abholzeit"] or "", e["id"]))
+
+    kacheln = "".join([
+        _kachel(werte["offen"], "offen", "", "/admin/kundenbestellungen?sicht=offen"),
+        _kachel(werte["heute"], "heute abzuholen", "kb-betont" if werte["heute"] else "",
+                "/admin/kundenbestellungen?sicht=heute"),
+        _kachel(werte["woche"], "nächste 7 Tage", "", "/admin/kundenbestellungen?sicht=woche"),
+        _kachel(_geld(werte["wert_offen"]), "Wert offen", ""),
+    ])
+
+    warnungen = []
+    if werte["ueberfaellig"]:
+        warnungen.append(
+            f'<p class="vw-meldung fehler" role="alert">{werte["ueberfaellig"]} Bestellung(en) '
+            f'mit Abholtermin in der Vergangenheit stehen noch offen.</p>'
+        )
+    if werte["ohne_termin"]:
+        warnungen.append(
+            f'<p class="vw-meldung fehler" role="alert">{werte["ohne_termin"]} Bestellung(en) '
+            f'ohne Abholdatum. Sie erscheinen in keinem Tag im Kalender.</p>'
+        )
+
+    filter_knoepfe = [
+        ("offen", f'Offen ({werte["offen"]})'),
+        ("heute", f'Heute ({werte["heute"]})'),
+        ("woche", "Nächste 7 Tage"),
+        ("erledigt", "Erledigt"),
+        ("alle", "Alle"),
+    ]
     chips = "".join(
-        f'<a class="vw-chip" aria-pressed="{"true" if schluessel == status else "false"}" '
-        f'href="/admin/kundenbestellungen?status={esc(schluessel)}">{esc(name)}</a>'
+        f'<a class="vw-chip" aria-pressed="{"true" if schluessel == sicht else "false"}" '
+        f'href="/admin/kundenbestellungen?sicht={esc(schluessel)}">{esc(name)}</a>'
         for schluessel, name in filter_knoepfe
     )
 
     zeilen = []
     for eintrag in eintraege:
+        wann_text, wann_art = _wann(eintrag["abholdatum"])
+        zeit = f' · {esc(eintrag["abholzeit"])}' if eintrag.get("abholzeit") else ""
         telefon = eintrag.get("kunde_telefon")
         telefon_html = f'<small class="vw-klein-block">{esc(telefon)}</small>' if telefon else ""
-        zeit = eintrag.get("abholzeit")
-        zeit_html = f'<small class="vw-klein-block">{esc(zeit)}</small>' if zeit else ""
+        ziel = f'/admin/kundenbestellung?id={eintrag["id"]}'
         zeilen.append(
-            "<tr>"
-            f'<td><a href="/admin/kundenbestellung?id={eintrag["id"]}"><b>{esc(eintrag["bestellnummer"])}</b></a>'
-            f'<small class="vw-klein-block">{esc(eintrag["eingegangen_am"][:16])}</small></td>'
-            f'<td>{esc(eintrag["kunde_name"]) or "–"}{telefon_html}</td>'
-            f'<td>{_posten_kurz(eintrag["posten"])}</td>'
-            f'<td><b>{_datum_lesbar(eintrag["abholdatum"])}</b>{zeit_html}</td>'
-            f'<td>{_geld(eintrag["summe"], eintrag["waehrung"])}</td>'
-            f'<td>{_status_marke(eintrag["status"])}</td>'
+            f'<tr class="kb-zeile kb-wann-{wann_art}" onclick="location.href=\'{ziel}\'">'
+            f'<td class="kb-spalte-termin"><span class="kb-wann">{esc(wann_text)}</span>'
+            f'<small class="vw-klein-block">{_datum_lesbar(eintrag["abholdatum"])}{zeit}</small></td>'
+            f'<td><a href="{ziel}"><b>{esc(eintrag["kunde_name"]) or eintrag["bestellnummer"]}</b></a>{telefon_html}</td>'
+            f'<td class="kb-spalte-inhalt">{_posten_kurz(eintrag["posten"])}</td>'
+            f'<td class="kb-rechts">{_geld(eintrag["summe"], eintrag["waehrung"])}</td>'
+            f'<td class="kb-rechts">{_status_marke(eintrag["status"])}</td>'
+            f'<td class="kb-pfeil" aria-hidden="true">›</td>'
             "</tr>"
         )
 
+    leer_text = {
+        "heute": "Heute ist nichts abzuholen.",
+        "woche": "In den nächsten sieben Tagen steht nichts an.",
+        "erledigt": "Noch nichts erledigt.",
+    }.get(sicht, "Hier ist noch keine Bestellung eingegangen.")
+
     tabelle = (
-        '<div class="vw-tabelle-wrap"><table class="vw-tabelle">'
-        '<tr><th>Bestellung</th><th>Kundschaft</th><th>Inhalt</th><th>Abholung</th><th>Summe</th><th>Stand</th></tr>'
-        + ("".join(zeilen) or '<tr><td colspan="6">Hier ist noch keine Bestellung eingegangen.</td></tr>')
+        '<div class="vw-tabelle-wrap"><table class="vw-tabelle kb-tabelle">'
+        "<tr><th>Abholung</th><th>Kundschaft</th><th>Inhalt</th>"
+        '<th class="kb-rechts">Summe</th><th class="kb-rechts">Stand</th><th></th></tr>'
+        + ("".join(zeilen) or f'<tr><td colspan="6">{esc(leer_text)}</td></tr>')
         + "</table></div>"
     )
 
     kopf = _kopf(
         "Kundenbestellungen",
-        f'{werte["offen"]} offen · {werte["heute"]} heute abzuholen',
-        "",
+        f'{len(eintraege)} angezeigt',
+        f'<a class="button" href="/admin/kundenbestellungen/kalender">Kalender ansehen</a>',
         REITER,
         "liste",
     )
 
-    hinweis_termin = ""
-    if werte["ohne_termin"]:
-        hinweis_termin = (
-            f'<p class="vw-meldung fehler" role="alert">{werte["ohne_termin"]} Bestellung(en) ohne Abholdatum. '
-            f'Sie erscheinen nicht im Kalender.</p>'
-        )
-
     suchfeld = (
-        '<form method="get" action="/admin/kundenbestellungen" class="kb-suche">'
-        f'<input type="hidden" name="status" value="{esc(status)}">'
+        '<form method="get" action="/admin/kundenbestellungen" class="kb-suche" role="search">'
+        f'<input type="hidden" name="sicht" value="{esc(sicht)}">'
         f'<input type="search" name="suche" placeholder="Name, Bestellnummer oder E-Mail" value="{esc(suche)}">'
-        '<button class="button" type="submit">Suchen</button></form>'
+        '<button class="button" type="submit">Suchen</button>'
+        + (f'<a class="button" href="/admin/kundenbestellungen?sicht={esc(sicht)}">Zurücksetzen</a>' if suche else "")
+        + "</form>"
     )
 
-    return f"{_meldungen(query_text('msg'), query_text('error'))}{kopf}{hinweis_termin}" \
-           f'<div class="kb-filter">{chips}</div>{suchfeld}{tabelle}'
+    return (
+        f'{_meldungen(query_text("msg"), query_text("error"))}{kopf}'
+        f'<div class="kb-kacheln">{kacheln}</div>'
+        f'{"".join(warnungen)}'
+        f'<div class="kb-filter">{chips}</div>{suchfeld}{tabelle}'
+    )
 
 
 def seite_detail(bestell_id, query_text):
-    """Alles zu einer Bestellung, mit Dokumenten und Statuswechsel."""
+    """Alles zu einer Bestellung, mit Unterlagen und Statuswechsel."""
     eintrag = details(bestell_id)
     if not eintrag:
         return None
@@ -566,87 +681,113 @@ def seite_detail(bestell_id, query_text):
         menge = int(p["menge"]) if float(p["menge"]).is_integer() else p["menge"]
         posten_teile.append(
             f'<tr><td><b>{esc(p["produkt"])}</b>{variante_html}</td>'
-            f"<td>{menge}</td>"
-            f'<td>{_geld(p["einzelpreis"], eintrag["waehrung"])}</td>'
-            f'<td>{_geld(p["gesamtpreis"], eintrag["waehrung"])}</td></tr>'
+            f'<td class="kb-rechts">{menge}</td>'
+            f'<td class="kb-rechts">{_geld(p["einzelpreis"], eintrag["waehrung"])}</td>'
+            f'<td class="kb-rechts">{_geld(p["gesamtpreis"], eintrag["waehrung"])}</td></tr>'
         )
-    posten_zeilen = "".join(posten_teile)
 
     dokumente = "".join(
-        f'<li><a href="/orders/{esc(d["dateiname"])}" target="_blank" rel="noopener">{esc(d["titel"])}</a> '
-        f'<small class="vw-klein">erstellt {esc(d["erstellt_am"])}</small></li>'
+        f'<a class="kb-datei" href="/orders/{esc(d["dateiname"])}" target="_blank" rel="noopener">'
+        f'<span class="kb-datei-art">PDF</span>'
+        f'<span><b>{esc(d["titel"])}</b><small class="vw-klein-block">erstellt {esc(d["erstellt_am"])}</small></span></a>'
         for d in eintrag["dokumente"]
     )
     if not dokumente:
-        dokumente = '<li class="vw-klein">Noch keine Unterlagen erzeugt.</li>'
+        dokumente = '<p class="vw-leer">Noch keine Unterlagen erzeugt.</p>'
 
-    status_knoepfe = "".join(
-        f'<button class="button{" primary" if schluessel == eintrag["status"] else ""}" '
-        f'name="status" value="{esc(schluessel)}" type="submit">{esc(name)}</button> '
-        for schluessel, name in STATUS_FOLGE
-    )
+    wann_text, wann_art = _wann(eintrag["abholdatum"])
+    offen = eintrag["status"] == "offen"
+    naechster = "erledigt" if offen else "offen"
+    knopf_text = "Als erledigt abhaken" if offen else "Wieder als offen führen"
 
-    adresse = esc(eintrag["kunde_adresse"]).replace("\n", "<br>") if eintrag.get("kunde_adresse") else "–"
+    adresse = esc(eintrag["kunde_adresse"]).replace("\n", "<br>") if eintrag.get("kunde_adresse") else ""
+    telefon = eintrag.get("kunde_telefon")
+    email = eintrag.get("kunde_email")
+
+    kontakt = []
+    if telefon:
+        kontakt.append(f'<a class="button" href="tel:{esc(telefon)}">Anrufen</a>')
+    if email:
+        kontakt.append(f'<a class="button" href="mailto:{esc(email)}">E-Mail</a>')
 
     kopf = _kopf(
-        f'Bestellung {eintrag["bestellnummer"]}',
-        f'Eingegangen {esc(eintrag["eingegangen_am"][:16])} · {_status_marke(eintrag["status"])}',
+        esc(eintrag["kunde_name"]) or f'Bestellung {eintrag["bestellnummer"]}',
+        f'Bestellung {esc(eintrag["bestellnummer"])} · eingegangen {esc(eintrag["eingegangen_am"][:16])}',
         '<a class="button" href="/admin/kundenbestellungen">Zurück zur Liste</a>',
     )
 
     return f"""{_meldungen(query_text('msg'), query_text('error'))}{kopf}
-    <div class="kb-spalten">
-      <section class="kb-block">
-        <h3>Kundschaft</h3>
-        <p><b>{esc(eintrag["kunde_name"]) or "–"}</b><br>
-        {f'<a href="mailto:{esc(eintrag["kunde_email"])}">{esc(eintrag["kunde_email"])}</a><br>' if eintrag.get("kunde_email") else ""}
-        {f'<a href="tel:{esc(eintrag["kunde_telefon"])}">{esc(eintrag["kunde_telefon"])}</a>' if eintrag.get("kunde_telefon") else ""}</p>
-        <p class="vw-klein">{adresse}</p>
-      </section>
-      <section class="kb-block">
-        <h3>Abholung</h3>
-        <p class="kb-gross">{_datum_lesbar(eintrag["abholdatum"])}</p>
-        {f'<p>{esc(eintrag["abholzeit"])}</p>' if eintrag.get("abholzeit") else ""}
-        <p class="vw-klein">Zahlart: {esc(eintrag["zahlart"]) or "–"}<br>
-        Zahlung: {esc(eintrag["zahlstatus"]) or "–"}</p>
-      </section>
+
+    <div class="kb-leiste kb-wann-{wann_art}">
+      <div class="kb-leiste-haupt">
+        <span class="kb-leiste-klein">Abholung</span>
+        <span class="kb-leiste-gross">{esc(wann_text)}</span>
+        <span class="kb-leiste-klein">{_datum_lesbar(eintrag["abholdatum"])}{' · ' + esc(eintrag["abholzeit"]) if eintrag.get("abholzeit") else ''}</span>
+      </div>
+      <div class="kb-leiste-haupt">
+        <span class="kb-leiste-klein">Summe</span>
+        <span class="kb-leiste-gross">{_geld(eintrag["summe"], eintrag["waehrung"])}</span>
+        <span class="kb-leiste-klein">{esc(eintrag["zahlart"]) or "–"}</span>
+      </div>
+      <div class="kb-leiste-haupt">
+        <span class="kb-leiste-klein">Stand</span>
+        <span class="kb-leiste-gross">{STATUS_NAMEN.get(eintrag["status"], eintrag["status"])}</span>
+        <form method="post" action="/admin/kundenbestellung/status" class="kb-leiste-form">
+          <input type="hidden" name="id" value="{eintrag["id"]}">
+          <input type="hidden" name="status" value="{naechster}">
+          <button class="button{' primary' if offen else ''}" type="submit">{knopf_text}</button>
+        </form>
+      </div>
     </div>
 
-    <section class="kb-block">
-      <h3>Bestellte Artikel</h3>
-      <div class="vw-tabelle-wrap"><table class="vw-tabelle">
-        <tr><th>Artikel</th><th>Menge</th><th>Einzeln</th><th>Gesamt</th></tr>
-        {posten_zeilen or '<tr><td colspan="4">Keine Positionen übermittelt.</td></tr>'}
-        <tr><td colspan="3"><b>Summe</b></td><td><b>{_geld(eintrag["summe"], eintrag["waehrung"])}</b></td></tr>
-      </table></div>
-      {f'<p><b>Nachricht der Kundschaft:</b><br>{esc(eintrag["kundennotiz"])}</p>' if eintrag.get("kundennotiz") else ""}
-    </section>
+    <div class="kb-spalten">
+      <div class="kb-haupt">
+        <section class="kb-block">
+          <h3>Bestellte Artikel</h3>
+          <div class="vw-tabelle-wrap"><table class="vw-tabelle">
+            <tr><th>Artikel</th><th class="kb-rechts">Menge</th><th class="kb-rechts">Einzeln</th><th class="kb-rechts">Gesamt</th></tr>
+            {''.join(posten_teile) or '<tr><td colspan="4">Keine Positionen übermittelt.</td></tr>'}
+            <tr class="kb-summenzeile"><td colspan="3"><b>Summe</b></td><td class="kb-rechts"><b>{_geld(eintrag["summe"], eintrag["waehrung"])}</b></td></tr>
+          </table></div>
+          {f'<div class="kb-kundennotiz"><b>Nachricht der Kundschaft</b><p>{esc(eintrag["kundennotiz"])}</p></div>' if eintrag.get("kundennotiz") else ''}
+        </section>
 
-    <section class="kb-block">
-      <h3>Unterlagen</h3>
-      <ul class="kb-dokumente">{dokumente}</ul>
-      <form method="post" action="/admin/kundenbestellung/produktionsauftrag">
-        <input type="hidden" name="id" value="{eintrag["id"]}">
-        <button class="button" type="submit">Produktionsauftrag erzeugen</button>
-      </form>
-    </section>
+        <section class="kb-block">
+          <h3>Unterlagen</h3>
+          <div class="kb-dateien">{dokumente}</div>
+          <form method="post" action="/admin/kundenbestellung/produktionsauftrag">
+            <input type="hidden" name="id" value="{eintrag["id"]}">
+            <button class="button" type="submit">Produktionsauftrag erzeugen</button>
+          </form>
+        </section>
+      </div>
 
-    <section class="kb-block">
-      <h3>Stand ändern</h3>
-      <form method="post" action="/admin/kundenbestellung/status">
-        <input type="hidden" name="id" value="{eintrag["id"]}">
-        {status_knoepfe}
-      </form>
-    </section>
+      <div class="kb-neben">
+        <section class="kb-block">
+          <h3>Kundschaft</h3>
+          <p class="kb-name">{esc(eintrag["kunde_name"]) or "–"}</p>
+          {f'<p><a href="tel:{esc(telefon)}">{esc(telefon)}</a></p>' if telefon else ''}
+          {f'<p><a href="mailto:{esc(email)}">{esc(email)}</a></p>' if email else ''}
+          {f'<p class="vw-klein">{adresse}</p>' if adresse else ''}
+          <div class="kb-knopfreihe">{''.join(kontakt)}</div>
+        </section>
 
-    <section class="kb-block">
-      <h3>Interne Notiz</h3>
-      <form method="post" action="/admin/kundenbestellung/notiz">
-        <input type="hidden" name="id" value="{eintrag["id"]}">
-        <textarea name="notiz" rows="3" placeholder="Nur intern sichtbar">{esc(eintrag.get("interne_notiz"))}</textarea>
-        <button class="button" type="submit">Notiz speichern</button>
-      </form>
-    </section>
+        <section class="kb-block">
+          <h3>Zahlung</h3>
+          <p>{esc(eintrag["zahlart"]) or "–"}</p>
+          <p class="vw-klein">Stand: {esc(eintrag["zahlstatus"]) or "–"}</p>
+        </section>
+
+        <section class="kb-block">
+          <h3>Interne Notiz</h3>
+          <form method="post" action="/admin/kundenbestellung/notiz">
+            <input type="hidden" name="id" value="{eintrag["id"]}">
+            <textarea name="notiz" rows="4" placeholder="Nur intern sichtbar">{esc(eintrag.get("interne_notiz"))}</textarea>
+            <button class="button" type="submit">Notiz speichern</button>
+          </form>
+        </section>
+      </div>
+    </div>
     """
 
 
@@ -662,15 +803,10 @@ def seite_kalender(query_text):
         jahr, monat = heute.year, heute.month
 
     erster, letzter, nach_tag = kalender(jahr, monat)
+    vor_monat = erster - timedelta(days=1)
+    nach_monat = letzter + timedelta(days=1)
 
-    vor_monat = (erster - timedelta(days=1))
-    nach_monat = (letzter + timedelta(days=1))
-
-    # Montag als Wochenanfang.
-    vorlauf = erster.weekday()
-    zellen = []
-    for _ in range(vorlauf):
-        zellen.append('<td class="kb-leer"></td>')
+    zellen = ['<td class="kb-leer"></td>' for _ in range(erster.weekday())]
 
     tag = erster
     while tag <= letzter:
@@ -686,6 +822,8 @@ def seite_kalender(query_text):
             klassen.append("kb-heute")
         if tag.weekday() >= 5:
             klassen.append("kb-wochenende")
+        if termine:
+            klassen.append("kb-hat-termine")
         zellen.append(
             f'<td class="{" ".join(klassen)}"><span class="kb-tagzahl">{tag.day}</span>{inhalt}</td>'
         )
@@ -694,13 +832,10 @@ def seite_kalender(query_text):
     while len(zellen) % 7:
         zellen.append('<td class="kb-leer"></td>')
 
-    wochen = "".join(
-        "<tr>" + "".join(zellen[i : i + 7]) + "</tr>" for i in range(0, len(zellen), 7)
-    )
-
-    kopfzeile = "".join(f"<th>{tagname}</th>" for tagname in WOCHENTAGE)
-
+    wochen = "".join("<tr>" + "".join(zellen[i:i + 7]) + "</tr>" for i in range(0, len(zellen), 7))
+    kopfzeile = "".join(f"<th>{t}</th>" for t in WOCHENTAGE)
     gesamt = sum(len(t) for t in nach_tag.values())
+
     kopf = _kopf(
         "Abholkalender",
         f"{MONATSNAMEN[monat - 1]} {jahr} · {gesamt} Abholung(en)",
@@ -715,32 +850,114 @@ def seite_kalender(query_text):
     hinweis = ""
     if offene_ohne:
         punkte = "".join(
-            f'<li><a href="/admin/kundenbestellung?id={o["id"]}">{esc(o["bestellnummer"])} · {esc(o["kunde_name"])}</a></li>'
+            f'<a class="vw-zeile" href="/admin/kundenbestellung?id={o["id"]}">'
+            f'<span><b>{esc(o["kunde_name"]) or esc(o["bestellnummer"])}</b>'
+            f'<small>{esc(o["bestellnummer"])} · {_geld(o["summe"])}</small></span>'
+            f'<span class="vw-pfeil" aria-hidden="true">›</span></a>'
             for o in offene_ohne[:10]
         )
         hinweis = (
             '<section class="kb-block"><h3>Ohne Abholdatum</h3>'
             '<p class="vw-klein">Diese Bestellungen haben kein Datum übermittelt bekommen und stehen deshalb in keinem Tag.</p>'
-            f"<ul>{punkte}</ul></section>"
+            f'<div class="vw-liste">{punkte}</div></section>'
         )
 
-    return f'{_meldungen(query_text("msg"), query_text("error"))}{kopf}' \
-           f'<div class="vw-tabelle-wrap"><table class="kb-kalender"><tr>{kopfzeile}</tr>{wochen}</table></div>{hinweis}'
+    return (
+        f'{_meldungen(query_text("msg"), query_text("error"))}{kopf}'
+        f'<div class="vw-tabelle-wrap"><table class="kb-kalender"><tr>{kopfzeile}</tr>{wochen}</table></div>{hinweis}'
+    )
+
+
+def karte_uebersicht():
+    """Karte fuer die Startseite der Verwaltung."""
+    werte = kennzahlen()
+    naechste = naechste_abholungen(5)
+
+    zeilen = []
+    for eintrag in naechste:
+        wann_text, wann_art = _wann(eintrag["abholdatum"])
+        zeit = f' · {esc(eintrag["abholzeit"])}' if eintrag.get("abholzeit") else ""
+        zeilen.append(
+            f'<a class="vw-zeile" href="/admin/kundenbestellung?id={eintrag["id"]}">'
+            f'<span><b>{esc(eintrag["kunde_name"]) or esc(eintrag["bestellnummer"])}</b>'
+            f'<small>{esc(wann_text)} · {_datum_lesbar(eintrag["abholdatum"])}{zeit} · {_geld(eintrag["summe"])}</small></span>'
+            f'<span class="vw-pfeil" aria-hidden="true">›</span></a>'
+        )
+
+    hinweis = ""
+    if werte["ueberfaellig"]:
+        hinweis = f'<p class="vw-klein">{werte["ueberfaellig"]} Termin(e) liegen in der Vergangenheit.</p>'
+    elif werte["ohne_termin"]:
+        hinweis = f'<p class="vw-klein">{werte["ohne_termin"]} Bestellung(en) ohne Abholdatum.</p>'
+
+    return f"""
+    <section class="vw-karte">
+        <div class="vw-karte-kopf"><h3>Kundenbestellungen</h3>
+          <span class="vw-zahl {'rot' if werte['heute'] else ''}">{werte['offen']}</span></div>
+        <p class="vw-klein">{werte['heute']} heute · {werte['woche']} in sieben Tagen · {_geld(werte['wert_offen'])} offen</p>
+        <div class="vw-liste">{''.join(zeilen) if zeilen else '<p class="vw-leer">Keine offenen Abholtermine.</p>'}</div>
+        {hinweis}
+        <div class="vw-karte-fuss">
+            <a class="button primary" href="/admin/kundenbestellungen">Alle Bestellungen</a>
+            <a class="button" href="/admin/kundenbestellungen/kalender">Kalender</a>
+        </div>
+    </section>"""
 
 
 STIL = """
 <style id="kb-stil">
+.kb-kacheln{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin:0 0 18px}
+.kb-kachel{display:flex;flex-direction:column;gap:2px;padding:16px 18px;border-radius:10px;
+  background:#faf3e9;text-decoration:none;color:inherit;border:1px solid transparent;transition:border-color .15s}
+a.kb-kachel:hover{border-color:#58718d}
+.kb-kachel-zahl{font-family:"Barlow Condensed",sans-serif;font-size:30px;font-weight:700;line-height:1.05;color:#2a1f18}
+.kb-kachel-text{font-size:12px;letter-spacing:.4px;color:#6b7377}
+.kb-kachel.kb-betont{background:#58718d}
+.kb-kachel.kb-betont .kb-kachel-zahl,.kb-kachel.kb-betont .kb-kachel-text{color:#fff}
+
 .kb-filter{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
 .kb-suche{display:flex;gap:8px;margin:0 0 18px;flex-wrap:wrap}
 .kb-suche input[type=search]{flex:1 1 240px;padding:9px 12px;border:1px solid #d9cbb8;border-radius:6px}
-.kb-marke{display:inline-block;padding:3px 9px;border-radius:30px;font-size:12px;font-weight:700;white-space:nowrap}
+
+.kb-marke{display:inline-block;padding:3px 10px;border-radius:30px;font-size:12px;font-weight:700;white-space:nowrap}
 .kb-marke.kb-offen{background:#58718d;color:#fff}
 .kb-marke.kb-erledigt{background:#eee;color:#555}
-.kb-spalten{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;margin-bottom:16px}
+
+.kb-tabelle tr.kb-zeile{cursor:pointer}
+.kb-tabelle tr.kb-zeile:hover{background:#faf8f4}
+.kb-rechts{text-align:right}
+.kb-pfeil{color:#b5ada2;width:18px;text-align:right}
+.kb-wann{font-weight:700}
+.kb-zeile.kb-wann-heute .kb-wann{color:#58718d}
+.kb-zeile.kb-wann-vorbei .kb-wann{color:#a8423c}
+.kb-zeile.kb-wann-heute{box-shadow:inset 3px 0 0 #58718d}
+.kb-zeile.kb-wann-vorbei{box-shadow:inset 3px 0 0 #a8423c}
+.kb-summenzeile td{border-top:2px solid #e5dccd}
+
+.kb-leiste{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:1px;
+  background:#e5dccd;border-radius:10px;overflow:hidden;margin:0 0 18px}
+.kb-leiste-haupt{background:#faf3e9;padding:16px 20px;display:flex;flex-direction:column;gap:3px}
+.kb-leiste-klein{font-size:11px;letter-spacing:1.2px;text-transform:uppercase;color:#8a8279}
+.kb-leiste-gross{font-family:"Barlow Condensed",sans-serif;font-size:26px;font-weight:700;line-height:1.1;color:#2a1f18}
+.kb-leiste.kb-wann-heute .kb-leiste-haupt:first-child .kb-leiste-gross{color:#58718d}
+.kb-leiste.kb-wann-vorbei .kb-leiste-haupt:first-child .kb-leiste-gross{color:#a8423c}
+.kb-leiste-form{margin-top:6px}
+
+.kb-spalten{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:16px;align-items:start}
 .kb-block{background:#faf3e9;border-radius:10px;padding:18px 20px;margin-bottom:16px}
-.kb-block h3{margin:0 0 10px;font-size:16px}
-.kb-gross{font-size:24px;font-weight:700;margin:0}
-.kb-dokumente{margin:0;padding-left:18px}
+.kb-block h3{margin:0 0 12px;font-size:15px;letter-spacing:.3px}
+.kb-name{font-size:17px;font-weight:700;margin:0 0 6px}
+.kb-knopfreihe{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.kb-kundennotiz{margin-top:14px;padding:12px 14px;background:#fff;border-radius:8px}
+.kb-kundennotiz p{margin:4px 0 0}
+
+.kb-dateien{display:flex;flex-direction:column;gap:8px;margin-bottom:12px}
+.kb-datei{display:flex;align-items:center;gap:12px;padding:10px 12px;background:#fff;border-radius:8px;
+  text-decoration:none;color:inherit}
+.kb-datei:hover{background:#edf2f5}
+.kb-datei-art{font-size:10px;font-weight:700;letter-spacing:.5px;background:#58718d;color:#fff;
+  padding:4px 7px;border-radius:4px}
+
 .kb-kalender{width:100%;border-collapse:collapse;table-layout:fixed}
 .kb-kalender th{padding:8px 4px;font-size:12px;text-transform:uppercase;letter-spacing:1px;color:#58718d}
 .kb-kalender td{border:1px solid #e5dccd;vertical-align:top;height:96px;padding:4px;width:14.28%}
@@ -752,9 +969,68 @@ STIL = """
   background:#edf2f5;color:#2a1f18;text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .kb-termin:hover{background:#58718d;color:#fff}
 .kb-termin.kb-erledigt{background:#eee;color:#777;text-decoration:line-through}
+
+@media(max-width:900px){
+  .kb-spalten{grid-template-columns:1fr}
+}
 @media(max-width:700px){
+  .kb-kacheln{grid-template-columns:repeat(2,1fr)}
+  .kb-kachel{padding:13px 14px}
+  .kb-kachel-zahl{font-size:24px}
+  .kb-tabelle thead,.kb-tabelle tr:first-child th{display:none}
+  .kb-tabelle,.kb-tabelle tbody,.kb-tabelle tr,.kb-tabelle td{display:block;width:auto}
+  .kb-tabelle tr.kb-zeile{background:#faf3e9;border-radius:10px;padding:12px 14px;margin-bottom:10px;position:relative}
+  .kb-tabelle tr.kb-zeile td{border:0;padding:1px 0}
+  .kb-tabelle td.kb-rechts{text-align:left}
+  .kb-tabelle td.kb-pfeil{display:none}
+  .kb-spalte-inhalt{color:#6b7377;font-size:13px}
   .kb-kalender td{height:auto;min-height:56px}
   .kb-termin{font-size:10px}
 }
 </style>
 """
+
+
+def push_nachricht(bestell_id):
+    """Baut die Meldung fuers Handy. Ein Antippen fuehrt direkt zur Bestellung."""
+    eintrag = details(bestell_id)
+    if not eintrag:
+        return {"title": "Neue Kundenbestellung", "body": "", "url": "/admin/kundenbestellungen"}
+
+    teile = []
+    for posten in eintrag["posten"][:3]:
+        menge = posten.get("menge") or 1
+        vorsatz = f"{int(menge)}× " if float(menge).is_integer() else f"{menge}× "
+        bezeichnung = posten.get("produkt") or ""
+        if posten.get("variante"):
+            bezeichnung += f" ({posten['variante']})"
+        teile.append(vorsatz + bezeichnung)
+    rest = len(eintrag["posten"]) - 3
+    if rest > 0:
+        teile.append(f"und {rest} weitere")
+
+    abholung = _datum_lesbar(eintrag.get("abholdatum"))
+    if eintrag.get("abholzeit"):
+        abholung += " " + eintrag["abholzeit"]
+
+    kopf = eintrag.get("kunde_name") or eintrag["bestellnummer"]
+    rumpf = " · ".join(filter(None, [
+        ", ".join(teile),
+        f"Abholung {abholung}" if eintrag.get("abholdatum") else "ohne Abholdatum",
+        _geld(eintrag["summe"], eintrag["waehrung"]),
+    ]))
+
+    return {
+        "title": f"Neue Bestellung von {kopf}",
+        "body": rumpf[:180],
+        "url": f"/admin/kundenbestellung?id={eintrag['id']}",
+        "tag": f"kundenbestellung-{eintrag['id']}",
+        "icon": "/static/icons/icon-192.png",
+        "badge": "/static/icons/icon-192.png",
+        "details": {
+            "Bestellung": eintrag["bestellnummer"],
+            "Kundschaft": eintrag.get("kunde_name") or "–",
+            "Abholung": abholung or "ohne Datum",
+            "Summe": _geld(eintrag["summe"], eintrag["waehrung"]),
+        },
+    }
