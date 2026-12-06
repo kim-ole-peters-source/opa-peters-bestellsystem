@@ -2796,7 +2796,7 @@ ADMIN_NAV = [
     # (Adresse, Name, Symbol, zugehörige Seiten, nur am PC)
     ("/admin", "Übersicht", "🏠", ["/admin"], False),
     ("/admin/orders", "Bestellungen", "🧾", ["/admin/orders", "/admin/einkauf"], False),
-    ("/admin/kundenbestellungen", "Kundenbestellungen", "🛒", ["/admin/kundenbestellungen", "/admin/kundenbestellung", "/admin/kundenbestellungen/kalender"], False),
+    ("/admin/kundenbestellungen", "Bestellungen und Reservierungen", "🛒", ["/admin/kundenbestellungen", "/admin/kundenbestellung", "/admin/kundenbestellungen/kalender"], False),
     ("/admin/messages", "Nachrichten", "✉️", ["/admin/messages"], False),
     ("/admin/products", "Sortiment", "📦", ["/admin/products", "/admin/edit-product", "/admin/categories", "/admin/import", "/admin/preisliste"], True),
     ("/admin/time", "Team", "👥", ["/admin/time", "/admin/employees", "/admin/aufgaben", "/admin/cockpit-content", "/admin/task-report"], False),
@@ -12476,14 +12476,14 @@ class App(BaseHTTPRequestHandler):
             return self.redirect("/admin/login")
         query = query or {}
         body = kb.STIL + kb.seite_liste(lambda name: self.query_text(query, name))
-        return self.admin_seite("Kundenbestellungen", body)
+        return self.admin_seite("Bestellungen und Reservierungen", body)
 
     def show_kundenbestellungen_kalender(self, query=None):
         if not self.is_admin():
             return self.redirect("/admin/login")
         query = query or {}
         body = kb.STIL + kb.seite_kalender(lambda name: self.query_text(query, name))
-        return self.admin_seite("Abholkalender", body)
+        return self.admin_seite("Terminkalender", body)
 
     def show_kundenbestellung(self, query=None):
         if not self.is_admin():
@@ -12495,8 +12495,9 @@ class App(BaseHTTPRequestHandler):
             bestell_id = 0
         inhalt = kb.seite_detail(bestell_id, lambda name: self.query_text(query, name))
         if inhalt is None:
-            return self.redirect("/admin/kundenbestellungen?error=" + quote_plus("Diese Bestellung gibt es nicht."))
-        return self.admin_seite("Bestellung", kb.STIL + inhalt)
+            return self.redirect("/admin/kundenbestellungen?error=" + quote_plus("Diesen Vorgang gibt es nicht."))
+        eintrag = kb.details(bestell_id)
+        return self.admin_seite(kb.quelle_art(eintrag.get("quelle") if eintrag else None), kb.STIL + inhalt)
 
     def handle_webshop_bestellung(self):
         """Nimmt eine Bestellung von opapeters.de entgegen."""
@@ -12583,10 +12584,11 @@ class App(BaseHTTPRequestHandler):
         eintrag = kb.details(bestell_id)
         if not eintrag:
             return self.redirect("/admin/kundenbestellungen?error=" + quote_plus("Diese Bestellung gibt es nicht."))
+        titel = "Auftragsblatt" if eintrag.get("quelle") in ("reservierung", "eistonne") else "Produktionsauftrag"
         dateiname = erzeuge_kunden_produktionsauftrag(eintrag)
-        kb.dokument_merken(eintrag["id"], "produktionsauftrag", "Produktionsauftrag", dateiname)
+        kb.dokument_merken(eintrag["id"], "produktionsauftrag", titel, dateiname)
         return self.redirect(
-            f"/admin/kundenbestellung?id={quote_plus(str(bestell_id))}&msg=" + quote_plus("Produktionsauftrag erstellt.")
+            f"/admin/kundenbestellung?id={quote_plus(str(bestell_id))}&msg=" + quote_plus(titel + " erstellt.")
         )
 
 
