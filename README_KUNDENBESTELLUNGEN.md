@@ -79,17 +79,42 @@ wiederholen.
 Antworten: `200` mit `{"ok": true, …}`, `400` bei unbrauchbaren Daten,
 `401` wenn die Signatur nicht stimmt.
 
+## Quellen
+
+Jeder Vorgang tragt mit, woher er kommt. Das Feld `quelle` entscheidet uber
+Beschriftung und Farbe:
+
+| `quelle`        | Marke    | Wortwahl      | kommt von                       |
+|-----------------|----------|---------------|---------------------------------|
+| `webshop`       | Shop     | Bestellung    | WooCommerce auf opapeters.de    |
+| `reservierung`  | Vitrine  | Reservierung  | Beitragstyp `opr2_reservation`  |
+| `eistonne`      | Eistonne | Anfrage       | Beitragstyp `opkw_eistonne`     |
+
+Die beiden Beitragstypen werden von dem Snippet *OPA PETERS Uebergabe
+Reservierungen und Eistonnen* uebergeben. Es haengt sich an `save_post` und
+schickt den Vorgang 45 Sekunden spaeter, damit die Zusatzfelder geschrieben
+sind. Stuendlich geht es ausserdem alles durch, was sich in den letzten drei
+Stunden geandert hat. Mit `/?opresalle=1` als Admin lassen sich alle
+vorhandenen Vorgange auf einmal nachtragen.
+
+`fremd_id` ist dort die Beitrags-ID. Nummern: `OPV-xxxxxx` fuer Reservierungen,
+`OPE-xxxxxx` fuer Eistonnen-Anfragen.
+
 ## Bedienung
 
-- **Kundenbestellungen** – alle Bestellungen, filterbar nach Stand, mit Suche
-  nach Name, Bestellnummer oder E-Mail.
-- **Kalender** – Monatsansicht nach Abholdatum. Bestellungen ohne Datum stehen
-  darunter gesondert, damit sie nicht untergehen.
-- **Detailansicht** – Kundschaft, Abholung, Positionen, Summe, Nachricht der
+- **Bestellungen und Reservierungen** – alles zusammen, zuerst nach
+  Dringlichkeit. Filter nach Stand und nach Quelle, Suche nach Name, Nummer
+  oder E-Mail.
+- **Kalender** – Monatsansicht nach Termin, nach Quelle gefarbt. Vorgange ohne
+  Datum stehen darunter gesondert, damit sie nicht untergehen.
+- **Detailansicht** – Kundschaft, Termin, Positionen, Summe, Nachricht der
   Kundschaft, Unterlagen, Stand und eine interne Notiz.
 
-Stände: Neu → Gesehen → In Produktion → Abholbereit → Abgeholt, dazu Storniert.
-Neue Bestellungen setzen einen Punkt an den Menüpunkt.
+Stande: Offen und Erledigt. Offene Vorgange setzen einen Punkt an den
+Menupunkt.
+
+Bei einem neuen Vorgang geht eine Push-Nachricht aufs Handy. Ein Antippen
+fuhrt direkt zu diesem Vorgang.
 
 Der Produktionsauftrag wird auf Knopfdruck erzeugt und liegt danach dauerhaft
 an der Bestellung.
