@@ -119,6 +119,21 @@ def init(db_pfad):
         )
         """
     )
+    # Merkzettel fuer Geloeschtes. Ohne ihn wuerde die Webseite einen
+    # geloeschten Vorgang beim naechsten Nachfassen wieder einliefern.
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS kb_geloescht (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            quelle TEXT NOT NULL,
+            fremd_id TEXT NOT NULL,
+            bestellnummer TEXT,
+            kunde_name TEXT,
+            geloescht_am TEXT NOT NULL,
+            UNIQUE(quelle, fremd_id)
+        )
+        """
+    )
     cur.execute("CREATE INDEX IF NOT EXISTS kb_abholdatum ON kb_bestellungen(abholdatum)")
     cur.execute("CREATE INDEX IF NOT EXISTS kb_status ON kb_bestellungen(status)")
 
@@ -195,6 +210,15 @@ def aufnehmen(daten):
 
     quelle = _text(daten.get("quelle")) or "webshop"
     jetzt = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    # Wurde der Vorgang hier bewusst geloescht, kommt er nicht wieder.
+    con = _db()
+    weg = con.execute(
+        "SELECT geloescht_am FROM kb_geloescht WHERE quelle=? AND fremd_id=?", (quelle, fremd_id)
+    ).fetchone()
+    con.close()
+    if weg:
+        return True, "Vorgang wurde hier geloescht und wird nicht erneut aufgenommen.", None
 
     werte = {
         "quelle": quelle,
@@ -342,6 +366,50 @@ def status_setzen(bestell_id, neuer_status):
     con.commit()
     con.close()
     return True
+
+
+def loeschen(bestell_id):
+    """Entfernt einen Vorgang samt Posten und Unterlagen.
+
+    Die erzeugten PDFs bleiben auf der Platte liegen; nur die Verweise
+    verschwinden. Der Vorgang wird vorgemerkt, damit die Webseite ihn
+    beim naechsten Nachfassen nicht wieder einliefert.
+
+    Rueckgabe: (erfolg, beschreibung)
+    """
+    con = _db()
+    eintrag = con.execute(
+        "SELECT quelle, fremd_id, bestellnummer, kunde_name FROM kb_bestellungen WHERE id=?",
+        (bestell_id,),
+    ).fetchone()
+    if not eintrag:
+        con.close()
+        return False, ""
+
+    beschreibung = eintrag["bestellnummer"] or str(bestell_id)
+    if eintrag["kunde_name"]:
+        beschreibung += " von " + eintrag["kunde_name"]
+
+    con.execute(
+        """
+        INSERT OR REPLACE INTO kb_geloescht
+            (quelle, fremd_id, bestellnummer, kunde_name, geloescht_am)
+        VALUES (?, ?, ?, ?, ?)
+        """,
+        (
+            eintrag["quelle"],
+            eintrag["fremd_id"],
+            eintrag["bestellnummer"],
+            eintrag["kunde_name"],
+            datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        ),
+    )
+    con.execute("DELETE FROM kb_posten WHERE bestellung_id=?", (bestell_id,))
+    con.execute("DELETE FROM kb_dokumente WHERE bestellung_id=?", (bestell_id,))
+    con.execute("DELETE FROM kb_bestellungen WHERE id=?", (bestell_id,))
+    con.commit()
+    con.close()
+    return True, beschreibung
 
 
 def notiz_setzen(bestell_id, notiz):
@@ -840,6 +908,22 @@ def seite_detail(bestell_id, query_text):
             <button class="button" type="submit">Notiz speichern</button>
           </form>
         </section>
+
+        <details class="kb-block kb-loeschen">
+          <summary>Diesen Vorgang löschen</summary>
+          <p class="vw-klein">Entfernt {esc(art)} {esc(eintrag["bestellnummer"])} samt Positionen und
+          Unterlagen aus dem System. Das lässt sich nicht rückgängig machen. Bereits erzeugte
+          PDFs bleiben auf dem Server liegen.</p>
+          <form method="post" action="/admin/kundenbestellung/loeschen"
+                onsubmit="return confirm('{esc(art)} {esc(eintrag["bestellnummer"])} wirklich löschen? Das lässt sich nicht rückgängig machen.');">
+            <input type="hidden" name="id" value="{eintrag["id"]}">
+            <label class="kb-sicher">
+              <input type="checkbox" name="sicher" value="ja" required>
+              Ja, endgültig löschen
+            </label>
+            <button class="button kb-knopf-rot" type="submit">Löschen</button>
+          </form>
+        </details>
       </div>
     </div>
     """
@@ -1019,6 +1103,17 @@ a.kb-kachel:hover{border-color:#58718d}
 .kb-knopfreihe{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .kb-kundennotiz{margin-top:14px;padding:12px 14px;background:#fff;border-radius:8px}
 .kb-kundennotiz p{margin:4px 0 0}
+
+.kb-loeschen{background:#fff;border:1px solid #e5dccd}
+.kb-loeschen summary{cursor:pointer;font-weight:700;font-size:14px;color:#a8423c;list-style:none}
+.kb-loeschen summary::-webkit-details-marker{display:none}
+.kb-loeschen summary::before{content:"▸ ";font-size:12px}
+.kb-loeschen[open] summary::before{content:"▾ "}
+.kb-loeschen p{margin:10px 0}
+.kb-sicher{display:flex;align-items:center;gap:8px;margin-bottom:10px;font-size:14px}
+.kb-sicher input{width:auto;min-height:0}
+.kb-knopf-rot{background:#a8423c !important;border-color:#a8423c !important;color:#fff !important}
+.kb-knopf-rot:hover{background:#8d3531 !important}
 
 .kb-dateien{display:flex;flex-direction:column;gap:8px;margin-bottom:12px}
 .kb-datei{display:flex;align-items:center;gap:12px;padding:10px 12px;background:#fff;border-radius:8px;

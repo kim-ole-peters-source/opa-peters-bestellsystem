@@ -116,6 +116,18 @@ Menupunkt.
 Bei einem neuen Vorgang geht eine Push-Nachricht aufs Handy. Ein Antippen
 fuhrt direkt zu diesem Vorgang.
 
+## Loeschen
+
+In der Detailansicht steht unten "Diesen Vorgang loeschen". Es braucht einen
+Haken und eine Bestaetigung; danach sind Kopf, Positionen und die Verweise auf
+die Unterlagen weg. Die PDFs selbst bleiben im Ordner liegen.
+
+Geloeschtes wird in `kb_geloescht` vermerkt. `aufnehmen()` prueft diesen
+Merkzettel zuerst und antwortet der Webseite mit `ok`, ohne den Vorgang neu
+anzulegen - sonst wuerde ihn das stuendliche Nachfassen wieder einliefern.
+Soll ein geloeschter Vorgang doch zurueck, muss seine Zeile aus `kb_geloescht`
+entfernt werden.
+
 Der Produktionsauftrag wird auf Knopfdruck erzeugt und liegt danach dauerhaft
 an der Bestellung.
 

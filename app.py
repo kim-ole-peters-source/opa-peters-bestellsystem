@@ -11112,6 +11112,8 @@ class App(BaseHTTPRequestHandler):
                 return self.handle_kundenbestellung_notiz()
             if path == "/admin/kundenbestellung/produktionsauftrag":
                 return self.handle_kundenbestellung_produktionsauftrag()
+            if path == "/admin/kundenbestellung/loeschen":
+                return self.handle_kundenbestellung_loeschen()
             if path == "/push/subscribe":
                 return self.handle_push_subscribe()
             if path == "/push/unsubscribe":
@@ -12574,6 +12576,25 @@ class App(BaseHTTPRequestHandler):
         kb.notiz_setzen(bestell_id, self.form_value(form, "notiz"))
         return self.redirect(
             f"/admin/kundenbestellung?id={quote_plus(str(bestell_id))}&msg=" + quote_plus("Notiz gespeichert.")
+        )
+
+    def handle_kundenbestellung_loeschen(self):
+        if not self.is_admin():
+            return self.redirect("/admin/login")
+        form = self.read_form()
+        bestell_id = self.form_value(form, "id")
+        if self.form_value(form, "sicher") != "ja":
+            return self.redirect(
+                f"/admin/kundenbestellung?id={quote_plus(str(bestell_id))}&error="
+                + quote_plus("Zum Loeschen bitte den Haken setzen.")
+            )
+        erfolg, beschreibung = kb.loeschen(bestell_id)
+        if not erfolg:
+            return self.redirect(
+                "/admin/kundenbestellungen?error=" + quote_plus("Diesen Vorgang gibt es nicht.")
+            )
+        return self.redirect(
+            "/admin/kundenbestellungen?msg=" + quote_plus(f"{beschreibung} wurde geloescht.")
         )
 
     def handle_kundenbestellung_produktionsauftrag(self):
