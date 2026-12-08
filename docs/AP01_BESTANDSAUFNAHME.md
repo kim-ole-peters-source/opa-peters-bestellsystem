@@ -395,13 +395,14 @@ nicht reicht. Begründung in `ARCHITEKTUR.md` Abschnitt 16.2.
 
 ### Die noch nicht behobenen Befunde – verbindliche Zuordnung
 
-Nach der Nachbesserung zu AP02 sind von den zwölf Befunden **zehn behoben**.
-Offen sind genau diese zwei, und zwar ausdrücklich zugeordnet:
+Nach der Nachbesserung zu AP02 sind von den zwölf Befunden **elf behoben**
+(S1 bis S8, S10, S11, S12). Offen ist genau einer, dazu ein Punkt, den nur der
+Betreiber auf dem Server prüfen kann. Beide ausdrücklich zugeordnet:
 
 | Nr. | Befund | Warum nicht in AP02 | Verbindlich zuständig | Was dann geschieht |
 |---|---|---|---|---|
 | **S9** | Stundenlöhne liegen im Klartext in `settings.json` und damit in jeder Sicherung | Die Mitarbeiterdaten liegen heute in einer Einstellungsdatei, nicht in der Datenbank. Sie dort zu verschlüsseln wäre Flickwerk und würde die Lohnvorbereitung in AP11 zweimal umbauen | **AP11** (Personal, Zeit, Urlaub, Lohnvorbereitung), Anforderung AP11-3 | Mitarbeiterdaten wandern in die Datenbank, Löhne werden verschlüsselt gespeichert und sind nur mit dem Recht `lohn.sehen` lesbar. Danach gilt S9 als geschlossen |
-| **S4-Rest** | Zwei Befunde waren gleichzeitig Befund und Beobachtung: der **Standard-PIN** (S11) ist mit dieser Nachbesserung entfallen. Was bleibt, ist die Frage, ob auf dem Server noch ein schwaches `ADMIN_PIN` gesetzt **ist** | Ich habe keinen Serverzugang und kann die gesetzten Umgebungsvariablen nicht lesen | **Betreiber**, Blocker B-9, Anleitung `docs/ZUGANGSDATEN.md` Abschnitt 2 | Der Betreiber legt über den Einrichtungsschlüssel ein eigenes Konto an und setzt, falls gewünscht, einen langen Notfallzugang. Danach ist der Punkt geschlossen |
+| **S11-Rest** | Der **Standard-PIN** selbst ist mit dieser Nachbesserung aus dem Code entfallen. Offen bleibt die Frage, ob auf dem Server noch ein schwaches `ADMIN_PIN` gesetzt **ist** – dann wirkt es als Notfallzugang | Ich habe keinen Serverzugang und kann die gesetzten Umgebungsvariablen nicht lesen | **Betreiber**, Blocker B-9, Anleitung `docs/ZUGANGSDATEN.md` Abschnitt 2 | Der Betreiber legt über den Einrichtungsschlüssel ein eigenes Konto an und setzt, falls gewünscht, einen langen Notfallzugang. Danach ist der Punkt geschlossen |
 
 **Keine weiteren Befunde bleiben offen.** Beobachtungen, die kein
 Sicherheitsbefund sind, stehen in `docs/FORTSCHRITT.md` (B1 bis B16).
