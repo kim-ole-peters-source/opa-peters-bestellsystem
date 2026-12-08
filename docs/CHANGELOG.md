@@ -1,0 +1,238 @@
+# Änderungsverzeichnis
+
+**Letzte Aktualisierung:** 8. Dezember 2026
+
+Alle Änderungen am System, neueste zuerst. Ab dem 8. Dezember 2026 wird jede
+Änderung beim Entstehen eingetragen; der Teil davor ist aus dem
+Versionsverlauf des Repositorys zusammengestellt.
+
+**Lesehilfe:** `Neu` = kam hinzu · `Geändert` = funktioniert jetzt anders ·
+`Behoben` = Fehler beseitigt · `Entfernt` = ist weggefallen ·
+`Sicherheit` = betrifft Zugang oder Daten
+
+---
+
+## Unveröffentlicht
+
+### 08.12.2026 – Projektdokumentation
+
+**Neu**
+- `CLAUDE.md` – verbindliche Entwicklungsregeln für jede weitere Entwicklung
+- `docs/PFLICHTENHEFT.md` – sämtliche Anforderungen an die OPA PETERS Zentrale
+- `docs/FAHRPLAN.md` – Gerüst für die 13 aufeinander aufbauenden Arbeitspakete
+- `docs/FORTSCHRITT.md` – aktueller Entwicklungsstand
+- `docs/ARCHITEKTUR.md` – technische Systemarchitektur, aus dem Code erhoben
+- `docs/TESTPROTOKOLL.md` – Testverfahren und durchgeführte Tests
+- `docs/CHANGELOG.md` – diese Datei
+
+**Geändert**
+- Die vier vorhandenen README-Dateien liegen jetzt unter `docs/altbestand/`.
+  Inhaltlich unverändert; ihre fachlichen Festlegungen sind ins Pflichtenheft
+  aufgenommen.
+
+**Kein Eingriff ins Programm.** `app.py`, `buchhaltung.py`,
+`kundenbestellungen.py`, die Dateien unter `static/`, `requirements.txt` und
+`update.sh` sind unverändert. Keine Datenbankänderung, keine Änderung an
+Produktivdaten oder Geschäftsabläufen.
+
+---
+
+## 07.12.2026
+
+**Neu**
+- Vorgänge aus dem Webshop können gelöscht werden; Gelöschtes wird vermerkt und
+  beim automatischen Nachfassen nicht wieder eingeliefert
+
+## 06.12.2026
+
+**Neu**
+- Reservierungen aus der Vitrine und Eistonnen-Anfragen laufen im System ein und
+  sind dort sichtbar
+- Push-Nachrichten aufs Handy bei neuen Vorgängen, Antippen führt direkt hin
+
+**Geändert**
+- Überarbeitete Ansicht der Kundenbestellungen
+- Anleitung um die Beschreibung der Quellen ergänzt
+
+## 05.12.2026
+
+**Neu**
+- Kundenbestellungen aus dem Webshop erscheinen in der Verwaltung
+
+**Geändert**
+- Nur noch zwei Stände je Vorgang: offen und erledigt
+- Tabellen werden bereits beim Programmstart angelegt
+
+## 26.11.2026
+
+**Neu**
+- Kalkulation: Menge aus den Zutaten, Preis je Einheit, Rezeptdatenbank
+- Vorschlagsliste beim Tippen in der Suche
+- Einkaufspreis je Gebinde direkt im Inventurdokument eintragbar
+- Inventuren können gelöscht werden
+
+**Behoben**
+- Suche lieferte Fehltreffer (bei „kirsche" erschien „Dänische", bei „frische"
+  erschien „Flasche")
+- Ausfall der Suche
+- Einheitliches, fehlertolerantes Suchverfahren für alle Listen
+
+## 25.11.2026
+
+**Neu**
+- Inventur: Standorte zählen ihr Sortiment am Handy – sofort gespeichert, freie
+  Artikel möglich, „fertig" melden. Die Verwaltung bekommt daraus ein
+  Inventurdokument je Standort mit Warenwert aus der Kalkulation, Korrektur,
+  Abschließen, Druck/PDF und CSV
+- Kalkulation mit Einkaufspreisen, Rezepten und Warnung bei Unterschreitung der
+  Zielmarge
+- Händler, Hausnummern und Import von Preislisten
+- Vollsortiment je Standort, Einkaufspreise am Produkt, Musterdateien
+- Kalkulation auch am Rechner in der Navigationsleiste
+
+**Geändert**
+- Inventur rechnet mit dem aktuellen Einkaufspreis, solange sie läuft
+- Darstellung auf Handy und PC: Tabellen werden am Handy nicht mehr
+  abgeschnitten, sondern seitlich wischbar; Kästen nicht breiter als der
+  Bildschirm; lange Knöpfe brechen um; Inventur-Symbol im Mitarbeitermenü;
+  Bank-Kärtchen einheitlich
+
+## 23.11.2026
+
+**Entfernt**
+- Tagesabschluss und Kassenabschluss – liefen nicht zuverlässig. Ein Neuaufbau
+  ist gewünscht, aber noch nicht beauftragt (siehe Pflichtenheft F9.1)
+
+## 21.–22.11.2026 – Buchhaltung
+
+**Neu**
+- Neuer Bereich Buchhaltung: Belege sammeln, Kontoauszug abgleichen,
+  Monatsexport
+- Aufbau Übersicht / Bank / Belege / Lieferanten / Export, Einstellungen hinter
+  dem Zahnrad
+- Belege werden aus allen Postfachordnern geholt (ohne Papierkorb, Spam,
+  Entwürfe), auch aus ZIP-Anhängen; Abhol-Protokoll je Mail
+- Warteschlange: mehrere Postfächer nacheinander durchsuchen
+- Rechnungen werden automatisch aus dem Kundenportal Backring Nord geholt
+  (Zugangsdaten verschlüsselt hinterlegt)
+- Sammelbearbeitung: mehrere Zahlungen auf einmal als „kein Beleg nötig" oder
+  „wieder fehlend" setzen; mehrere „Rechnung?"-Fälle auf einmal entscheiden
+- Vorschaubild des Dokuments in jeder Kachel
+- Original-Dokument als Popup bei vorgeschlagenen Belegen
+- Übersichtliche Filter nach Art und Zahlung
+- Monatserinnerung und „Rechnung anfordern"
+- Einmalige Neuprüfung mit verbesserter Erkennung
+
+**Geändert**
+- Bestellungen: statt einer Mail pro Bestellung eine Tageszusammenfassung
+  um 6 Uhr mit den Bestellungen des Vortags
+- Zuordnung verbessert: Rechnungsnummer unabhängig von Leerzeichen, fremde
+  Nummern im gleichen Format schließen aus, Empfänger und IBAN werden gelernt,
+  Betrag aus der Zahlung übernehmbar
+- Nach Zuordnen oder Speichern bleibt man an derselben Stelle, im selben Filter
+  und in derselben Suche
+- Lange Verwendungszwecke sprengen die Tabelle nicht mehr; Handy-Ansicht als
+  Kärtchen
+- Lightspeed-Business-Reports werden als Umsatzbericht erkannt und nicht mehr
+  als Rechnung behandelt
+
+**Behoben**
+- Rechnungserkennung warf echte Rechnungen weg; Sperrwörter gelten jetzt nur
+  als Überschrift, im Zweifel landet der Fall im Stapel „Rechnung?"
+- Zweiter PDF-Leser für schwer lesbare Dateien
+- Belege abholen: kein Zeitfenster-Verlust mehr, Wiederverbindung bei Abbruch,
+  erneuter Versuch bei Fehler-Mails, PDFs ohne Dateiendung werden erkannt,
+  übersprungene Dokumente bleiben und können doch übernommen werden
+- Umlaute in Dateinamen
+- Keine Vorschläge mehr bei völlig anderem Empfänger
+- Anmeldung am Backring-Portal läuft über AJAX; Erfolg wird am Rechnungsarchiv
+  geprüft, Fehlermeldungen des Portals werden angezeigt
+
+**Entfernt**
+- „Einkauf prüfen" vorerst herausgenommen
+
+## 21.11.2026
+
+**Neu**
+- Tagesabschluss aufs Handy: Kassenabschluss für Standorte, Lightspeed-Berichte
+  einlesen, Push am Abend *(am 23.11. wieder entfernt)*
+
+## 20.11.2026
+
+**Neu**
+- Neuer Markenauftritt und neue Bestellseite
+- Verwaltung neu aufgebaut: Übersicht, Einkaufsliste nach Händler, klarere
+  Bereiche
+- Team-Bereich übersichtlicher
+- Update-Skript für den Server (`update.sh`) mit Sicherung und automatischem
+  Zurücksetzen
+- Sicherung: Download der kompletten Daten als ZIP im Adminbereich
+- E-Mail-Versand über Strato (Port 465/SSL) und Einrichtungsprogramm
+  (`mail_einrichten.sh`)
+
+**Geändert**
+- Produkte in feinere Warengruppen umsortiert; Tiefgekühltes nach Warenart statt
+  pauschal unter TK
+- Warengruppe „Milch, Sahne & Eier" umbenannt, leere Altgruppen ausgeblendet
+- Nur noch eine Gruppe „Kaffee & Co"
+- Zwischenspeicher im Handy auf die neue Version gehoben
+
+**Sicherheit**
+- Lücke beim Ausliefern von Dateien geschlossen
+- Einstellungen und Datenbank liegen nicht mehr im Repository
+- Übersetzte Python-Dateien werden nicht mehr mitversioniert
+
+**Behoben**
+- Datenbank wird auch ohne gesetzte Umgebungsvariable gefunden
+
+## Juli bis September 2026 – Entwicklung über ZIP-Dateien
+
+In dieser Zeit wurde das System mit ChatGPT entwickelt und der jeweils neue
+Stand als ZIP-Datei hochgeladen (im Verlauf als „Add files via upload"
+sichtbar). Einzelne Änderungen lassen sich daraus nicht mehr sauber trennen.
+Aus dieser Zeit stammen unter anderem:
+
+- Bestellsystem mit Standorten, Produkten, Kategorien, Warenkorb und Bestell-PDF
+- Zeiterfassung mit Monatsauswertung als Excel-Datei, durchgehend deutsche Zeit
+- Admin-Seite „Aufträge & Aufgaben" mit Tagesaufgaben, Cockpit-Bestellungen,
+  Produktionsaufgaben und Musteraufgaben je Standort
+- Standorte und Mindestbestandsangaben als auf- und zuklappbare Reiter
+- Mehrfachbearbeitung von Produkten
+- Kategorien mit Löschmarkierung statt hartem Löschen
+- Produktsuche mit Kategorieauswahl
+- Umstellung von Vercel-Testbetrieb auf den eigenen Server
+
+Beschreibungen einzelner Runden aus dieser Zeit liegen unter
+`docs/altbestand/`.
+
+---
+
+## Vorlage für neue Einträge
+
+```
+## TT.MM.JJJJ – Kurztitel (APxx)
+
+**Neu**
+- …
+
+**Geändert**
+- …
+
+**Behoben**
+- …
+
+**Entfernt**
+- …
+
+**Sicherheit**
+- …
+
+**Datenbank**
+- welche Tabellen oder Spalten dazugekommen sind
+
+**Test:** T-JJJJ-MM-TT-nn
+```
+
+---
+
+*Wird bei jeder Änderung am Programm nachgeführt.*
