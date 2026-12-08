@@ -1,233 +1,204 @@
-# Technische Systemarchitektur
+# Architektur – Ist und Ziel
 
-**Stand:** 8. Dezember 2026 · erhoben am Commit `e37cbbe` („Vorgaenge loeschen koennen", 7. Dezember 2026)
+**Stand:** 8. Dezember 2026 · erhoben am Commit `e37cbbe` (07.12.2026)
+**Grundlage:** eigene Code- und Datenbankanalyse im Rahmen von AP01
 
-Diese Datei beschreibt das System, **wie es heute tatsächlich ist** – nicht, wie
-es werden soll. Sie wird bei jeder technischen Änderung nachgeführt.
+Diese Datei beschreibt zuerst das System, **wie es heute tatsächlich ist**, dann
+die vorgeschlagene Zielarchitektur, die Migrationsreihenfolge und den
+Sicherungs- und Wiederherstellungsplan.
+
+> **Korrektur gegenüber der ersten Fassung dieser Datei (08.12.2026 vormittags):**
+> Dort stand, alle rund 40 Tabellen lägen in einer Datenbank. Das ist falsch.
+> Es sind **zwei getrennte Datenbankdateien** – siehe Abschnitt 3. Die erste
+> Fassung war aus dem Code gelesen, aber nicht durch einen Programmstart
+> überprüft.
 
 ---
 
+# TEIL 1 – IST-ZUSTAND
+
 ## 1. Überblick in einfachen Worten
 
-Das System ist ein einziges Python-Programm, das selbst einen kleinen Webserver
-mitbringt. Es erzeugt alle Seiten direkt als HTML und speichert alles in einer
-einzelnen Datenbankdatei. Es gibt keinen Baukasten, kein Framework und keinen
-Übersetzungsschritt – die Dateien, die im Repository liegen, sind genau die, die
-auf dem Server laufen.
+Das System ist ein Python-Programm, das seinen Webserver selbst mitbringt. Es
+erzeugt alle Seiten direkt als HTML und speichert alles in zwei
+Datenbankdateien. Es gibt kein Framework und keinen Übersetzungsschritt – die
+Dateien im Repository sind genau die, die auf dem Server laufen.
 
-Das hat einen großen Vorteil: Es ist überschaubar und kaputt geht selten etwas
-an Stellen, die man nicht sieht. Und einen Nachteil: Die Hauptdatei ist sehr
-groß geworden.
+Vorteil: überschaubar, wenig Verstecktes. Nachteil: die Hauptdatei ist sehr
+groß geworden, und der Server arbeitet Anfragen **nacheinander** ab (Abschnitt 9).
 
 ```
-Browser (Handy, iPad, PC)
+Browser (Handy, iPad, Standort-Tablet, PC)
         │  HTTPS
         ▼
-   Webserver des Servers  →  Python-Programm (app.py)
-                                   │
-                  ┌────────────────┼────────────────┐
-                  ▼                ▼                ▼
-          bestellsystem.db   settings.json    Dateien (PDF, Bilder)
-             (SQLite)          (Einstellungen)  /var/lib/opa-peters
+   vorgeschalteter Webserver  →  Python-Programm (app.py, HTTPServer)
+                                        │
+          ┌─────────────────────────────┼──────────────────────────┐
+          ▼                             ▼                          ▼
+   bestellsystem.db            buchhaltung/buchhaltung.db     Dateien
+   21 Tabellen                 19 Tabellen                    PDF, Bilder,
+   Bestellen, Zeit,            Belege, Kontoauszüge,          Exporte,
+   Inventur, Rezepte,          Lieferanten, Regeln            settings.json,
+   Cockpit, Kundenbest.                                       zugang.key
+                                  alles unter /var/lib/opa-peters
 ```
+
+Außerdem angebunden:
+
+- **WordPress auf `opapeters.de`** schickt Bestellungen, Reservierungen und
+  Eistonnen-Anfragen an eine signierte Schnittstelle
+- **STRATO-Mailkonten** für Versand (SMTP) und Belegabholung (IMAP)
+- **Web-Push** auf die Handys
 
 ## 2. Dateien im Repository
 
 | Datei / Ordner | Zeilen | Aufgabe |
 |---|---:|---|
-| `app.py` | ~12.700 | Hauptprogramm: Webserver, alle Seiten, Bestellwesen, Standorte, Zeiterfassung, Inventur, Kalkulation, Rezepte, Cockpit, Einkauf, Preisliste, Mailversand, Push |
-| `buchhaltung.py` | ~2.500 | Buchhaltungsmodul: Kontoauszüge, Belege, Zuordnung, Lieferanten, Export |
-| `kundenbestellungen.py` | ~1.200 | Kundenbestellungen aus dem Webshop, Reservierungen, Eistonnen-Anfragen |
-| `static/style.css` | ~3.400 | Gesamtes Aussehen |
-| `static/app.js` | ~1.200 | Oberfläche Bestellbereich und Admin |
-| `static/verwaltung.js` | ~360 | Verwaltungsbereich |
-| `static/suche.js` | ~300 | Produktsuche |
-| `static/shop.js` | ~130 | Bestellansicht |
-| `static/service-worker.js` | ~80 | Offline-Fähigkeit und Cache-Kennung (App-Verhalten am Handy) |
-| `static/fonts/`, `static/icons/` | – | Schriften (Montserrat, Barlow Condensed) und Logos |
-| `api/index.py` | 15 | Einstiegspunkt für Vercel-Testbetrieb |
-| `update.sh` | – | Einspielen auf den Server, mit Sicherung und automatischem Zurücksetzen |
-| `migrate_warengruppen.py` | – | Einmalige Umstellung der Warengruppen |
-| `mail_einrichten.sh` | – | Hilfe beim Einrichten des Mailversands |
-| `requirements.txt` | – | Zusätzliche Python-Pakete |
-| `vercel.json`, `pyproject.toml` | – | Nur für den Vercel-Testbetrieb |
+| `app.py` | 12.721 | Hauptprogramm: Webserver, alle Seiten, Bestellwesen, Standorte, Zeiterfassung, Inventur, Kalkulation, Rezepte, Cockpit, Einkauf, Preisliste, Mailversand, Push |
+| `buchhaltung.py` | 2.494 | Buchhaltung: Kontoauszüge, Belege, Zuordnung, Lieferanten, Mailabholung, Portalabholung, Export |
+| `kundenbestellungen.py` | 1.211 | Webshop-Vorgänge, Reservierungen, Eistonnen-Anfragen, Abholkalender |
+| `static/style.css` | 3.421 | Gesamtes Aussehen |
+| `static/app.js` | 1.190 | Oberfläche Bestellbereich und Admin |
+| `static/verwaltung.js` | 359 | Verwaltungsbereich |
+| `static/suche.js` | 302 | Produktsuche |
+| `static/shop.js` | 128 | Bestellansicht |
+| `static/service-worker.js` | 82 | App-Verhalten am Handy, Cache-Kennung (aktuell `v83-rezepte`) |
+| `static/fonts/`, `static/icons/` | – | Montserrat, Barlow Condensed, Logos |
+| `api/index.py` | 15 | Einstiegspunkt nur für Vercel-Testbetrieb |
+| `update.sh` | – | Einspielen mit Sicherung, Prüfung und automatischem Zurücksetzen |
+| `migrate_warengruppen.py` | – | einmalige Umstellung der Warengruppen |
+| `mail_einrichten.sh` | – | Einrichtungshilfe für den Mailversand |
+| `requirements.txt` | – | reportlab, openpyxl, pywebpush, pypdf, cryptography, xlrd, pypdfium2 |
+| `vercel.json`, `pyproject.toml` | – | nur Vercel-Testbetrieb |
+
+**Gesamtumfang:** 21.908 Zeilen Programm und Gestaltung, 169 Adressen
+(130 in der Verwaltung, 2 Schnittstellen, 37 übrige), 40 Datenbanktabellen.
+Damit ist die Angabe „etwa 40 Tabellen" aus dem Masterauftrag (AP01-2)
+bestätigt – mit der Ergänzung, dass sie auf zwei Datenbanken verteilt sind.
 
 ## 3. Datenhaltung
 
-### Wo die Daten liegen
-
-Gesteuert über die Umgebungsvariable `DATA_DIR`, auf dem Server
+Alles Veränderliche liegt unter `DATA_DIR`, auf dem Server
 `/var/lib/opa-peters`:
 
 | Pfad | Inhalt |
 |---|---|
-| `bestellsystem.db` | die gesamte Datenbank |
-| `settings.json` | Einstellungen: Standorte, Mailadressen, Mitarbeiter, PIN-Hash |
-| `uploads/` | hochgeladene Dateien |
-| `orders/` | erzeugte Bestell-PDFs |
-| `order_images/` | Bilder zu Bestellungen |
-| `time_exports/` | Monatsauswertungen der Arbeitszeit |
-| `importe/` | Dateien aus Importvorgängen |
-| `sicherungen/` | automatische Sicherungen aus `update.sh` (20 Stände) |
+| `bestellsystem.db` | Hauptdatenbank, 21 Tabellen |
+| `buchhaltung/buchhaltung.db` | Buchhaltungsdatenbank, 19 Tabellen |
+| `buchhaltung/zugang.key` | Schlüssel für die verschlüsselten Portal-Zugangsdaten |
+| `buchhaltung/archiv/`, `buchhaltung/export/`, `buchhaltung/uebersprungen/` | Belege, Monatsexporte, zurückgestellte Dokumente |
+| `settings.json` | Standorte samt Zugangspasswörtern, Mailadressen, Mitarbeiter samt Stundenlohn, Admin-PIN als Hash |
+| `uploads/`, `order_images/`, `orders/` | hochgeladene Dateien, Bestellbilder, Bestell-PDFs |
+| `time_exports/`, `importe/` | Monatsauswertungen, Importvorgänge |
+| `sicherungen/` | automatische Sicherungen aus `update.sh`, 20 Stände |
 
-Weder Datenbank noch `settings.json` liegen im Repository – beide stehen in
-`.gitignore`. Entwicklungsarbeit kann die echten Daten also nicht überschreiben.
+Weder Datenbanken noch `settings.json` liegen im Repository (`.gitignore`).
+**Das schützt sie aber nicht** vor Migrationen, fehlerhaften Schreibvorgängen
+oder `update.sh` – siehe Masterauftrag A2 und Abschnitt 12 unten.
 
-### Tabellen
+### Tabellen in `bestellsystem.db` (21)
 
-**Bestellwesen und Sortiment** (`app.py`)
+**Sortiment und Bestellwesen**
 
 | Tabelle | Inhalt |
 |---|---|
-| `products` | Produkte mit Gebinde, Kategorie, Bezugsquelle, Sichtbarkeit |
-| `categories` | Kategorien, mit Löschmarkierung statt hartem Löschen |
-| `produkt_haendler` | Zuordnung Produkt zu Händler |
+| `products` | Produkte: Name, Gebinde, Kategorie, Bezugsquelle, Sichtbarkeit je Standort; nachgerüstet: Artikelnummer, Einkaufspreis, Inhaltsmenge, Inhaltseinheit, Preisstand |
+| `categories` | Kategorien mit Löschmarkierung statt hartem Löschen |
+| `produkt_haendler` | je Händler Artikelnummer, Einkaufspreis, Gebinde-Inhalt, Preisstand |
 | `orders` | Bestellköpfe: Nummer, Standort, Besteller, Notiz, Status |
 | `order_items` | Bestellpositionen mit Einzelstatus |
 | `cart_drafts` | noch nicht abgeschickte Warenkörbe |
 | `pdf_files` | erzeugte PDF-Dateien |
 
-**Zeiterfassung**
+**Zeiterfassung**: `time_entries`, `time_export_logs`
+**Inventur**: `inventuren`, `inventur_posten`, `inventur_meldungen`
+**Cockpit**: `cockpit_item_states`, `cockpit_messages`, `push_subscriptions`
+**Kalkulation**: `rezepte`, `rezept_zutaten` (mit `product_id` bereits am Artikel verknüpft)
+**Kundenbestellungen**: `kb_bestellungen`, `kb_posten`, `kb_dokumente`, `kb_geloescht`
 
-| Tabelle | Inhalt |
-|---|---|
-| `time_entries` | Arbeitszeiteinträge |
-| `time_export_logs` | Protokoll der Monatsauswertungen |
+### Tabellen in `buchhaltung/buchhaltung.db` (19)
 
-**Inventur**
-
-| Tabelle | Inhalt |
-|---|---|
-| `inventuren` | Inventurvorgänge mit Stichtag und Abschluss |
-| `inventur_posten` | gezählte Mengen je Produkt und Standort |
-| `inventur_meldungen` | freie Meldungen des Teams |
-
-**Cockpit und Aufgaben**
-
-| Tabelle | Inhalt |
-|---|---|
-| `cockpit_item_states` | Stand der Aufgaben und Aufträge |
-| `cockpit_messages` | Nachrichten zwischen Standorten und Zentrale |
-| `push_subscriptions` | angemeldete Geräte für Push-Nachrichten |
-
-**Kalkulation und Rezepte**
-
-| Tabelle | Inhalt |
-|---|---|
-| `rezepte` | Rezepte |
-| `rezept_zutaten` | Zutaten je Rezept mit Mengen |
-
-**Buchhaltung** (`buchhaltung.py`)
-
-| Tabelle | Inhalt |
-|---|---|
-| `buchungen` | Zeilen aus den Kontoauszügen |
-| `belege` | Belege und Rechnungen |
-| `zuordnung` | Verbindung Buchung ↔ Beleg |
-| `positionen`, `positionen_gelesen` | einzelne Rechnungspositionen |
-| `konten` | Bankkonten |
-| `lieferanten` | Lieferanten |
-| `quellen`, `quellen_gesehen`, `quellen_versuche` | Mailkonten und Portale, aus denen Belege geholt werden |
-| `regeln`, `gelernt` | automatische Erkennung, inklusive gelernter Zuordnungen |
-| `importe` | Importvorgänge |
-| `monate` | Monatsabschlüsse |
-| `anforderungen` | angeforderte, fehlende Belege |
-| `uebersprungen` | bewusst übersprungene Vorgänge |
-| `abhol_protokoll`, `protokoll` | Protokolle |
-| `einstellungen` | Einstellungen des Buchhaltungsmoduls |
-
-**Kundenbestellungen** (`kundenbestellungen.py`)
-
-| Tabelle | Inhalt |
-|---|---|
-| `kb_bestellungen` | Vorgänge aus Webshop, Reservierungen, Eistonnen |
-| `kb_posten` | Positionen |
-| `kb_dokumente` | zugehörige PDFs |
-| `kb_geloescht` | Merkzettel gelöschter Vorgänge, damit sie nicht wieder eingeliefert werden |
+`buchungen` (Kontoauszugszeilen), `belege`, `zuordnung`, `positionen`,
+`positionen_gelesen`, `konten`, `lieferanten`, `quellen`, `quellen_gesehen`,
+`quellen_versuche`, `regeln`, `gelernt`, `importe`, `monate`, `anforderungen`,
+`uebersprungen`, `abhol_protokoll`, `protokoll`, `einstellungen`
 
 ## 4. Bereiche und Adressen
 
-### Für Mitarbeiter
+**Für Mitarbeiter:** Anmeldung und Standortauswahl (`/login`, `/choose`),
+Bestellen (`/order`, `/orders/…`, `/cart-draft`), Zeiterfassung (`/time`),
+Inventur (`/inventur…`), Cockpit (`/cockpit…`), Nachrichten (`/messages…`),
+App-Verhalten und Push (`/manifest.json`, `/push/…`)
 
-| Adresse | Bereich |
+**Verwaltung (130 Adressen):** Produkte und Kategorien, Produktimport,
+Preislisten, Bestellungen, Einkaufsliste, Standorte, Mitarbeiter und
+Arbeitszeiten, Inventuren, Kalkulation, Rezepte, Aufgaben und Aufträge,
+Kundenbestellungen, Buchhaltung (über 40 Adressen), Nachrichten, Einstellungen,
+Sicherung
+
+**Schnittstellen:** `POST /api/webshop-bestellung` (HMAC-SHA256 mit
+`WEBSHOP_SECRET`, Kopfzeile `X-OP-Signatur`), `POST /api/production-job`
+(`COCKPIT_API_TOKEN`)
+
+## 5. Zugänge und Rollen heute
+
+Zwei Wege hinein:
+
+1. **Standort-Anmeldung** – je Standort ein Passwort, **im Klartext** in
+   `settings.json`, verglichen mit `==`
+2. **Admin-Anmeldung** – eine einzige PIN für alle, gespeichert als
+   SHA-256-Hash mit festem Zusatz, ohne Salz je Benutzer und ohne
+   Rechenverzögerung
+
+Rollen je Standort: `standard` (Standort), `b2b` (B2B Kunde), `order_only`
+(Nur Bestellungen), `time_only` (Nur Zeiterfassung), `manager`
+(Filialleitung). Dazu Einkaufs-PINs für vier Einkäufergruppen.
+
+Sitzung über ein Cookie, unterschrieben mit `APP_SECRET`. Das Admin-Cookie ist
+ein **fester Wert**: HMAC über das Wort `admin`. Es ändert sich nie, läuft nicht
+ab und lässt sich einzeln nicht widerrufen (nachgewiesen, Prüfung A6 im
+Testprotokoll).
+
+Es gibt **keine** persönlichen Admin-Konten, keine Zwei-Faktor-Anmeldung, keine
+Geräteverwaltung und kein Audit-Protokoll außerhalb der Buchhaltung.
+
+## 6. Mandantenfähigkeit heute
+
+**Nicht vorhanden.** Keine Tabelle führt eine Unternehmenskennung. Standorte
+sind die einzige Trennachse, und sie liegen in `settings.json`, nicht in der
+Datenbank. Für AP02 heißt das: Mandantenfähigkeit wird vollständig neu gebaut,
+und die heutigen Daten müssen nachträglich einem Unternehmen zugeordnet werden.
+
+## 7. Mail, Push und Hintergrundprozesse
+
+**Mail** über SMTP (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`,
+`SMTP_FROM`): Tageszusammenfassung der Bestellungen um 6 Uhr, Monatsauswertung
+der Arbeitszeit, Bestell-PDF, Monatserinnerung der Buchhaltung, Testmail.
+
+**Belegabholung** über IMAP aus den Mailkonten und über HTTP aus
+Händlerportalen; Portal-Zugangsdaten mit Fernet verschlüsselt, Schlüssel in
+`buchhaltung/zugang.key`.
+
+**Push** über Web-Push (`PUSH_VAPID_*`, `PUSH_CONTACT_EMAIL`) bei neuen
+Bestellungen, Zeiteinträgen, Kundenbestellungen und fertig gemeldeten Inventuren.
+
+**Hintergrundprozesse** laufen als Nebenläufe im Programm selbst, nicht als
+eigene Dienste:
+
+| Prozess | Art |
 |---|---|
-| `/`, `/login`, `/choose`, `/logout` | Anmeldung und Auswahl |
-| `/order`, `/orders/…`, `/cart-draft` | Bestellen, Warenkorb, eigene Bestellungen |
-| `/time` | Zeiterfassung |
-| `/inventur`, `/inventur/menge`, `/inventur/frei`, `/inventur/fertig` | Zählen am Handy |
-| `/cockpit`, `/cockpit/task`, `/cockpit/order-state`, `/cockpit/production-job` | Tagesaufgaben und Aufträge |
-| `/messages`, `/messages/send`, `/messages/select` | Nachrichten an die Zentrale |
-| `/manifest.json`, `/push/…` | App-Verhalten am Handy, Push-Nachrichten |
+| Tagesmail-Uhr | Dauerschleife, prüft alle 5 Minuten (`app.py:3193`) |
+| Buchhaltungsabgleich | einmalig beim Programmstart (`app.py:12707`) |
+| Push-Versand | je Ereignis ein kurzer Nebenlauf |
 
-### Verwaltung
+Es gibt **keinen** Cron-Dienst und keine Warteschlange. Wird das Programm neu
+gestartet, beginnt die Tagesmail-Uhr von vorn.
 
-| Adressbereich | Bereich |
-|---|---|
-| `/admin`, `/admin/login`, `/admin/logout`, `/admin/mehr` | Einstieg |
-| `/admin/products`, `/admin/edit-product`, `/admin/bulk-products`, `/admin/visibility` | Produkte, auch Mehrfachbearbeitung |
-| `/admin/categories`, `/admin/add-category`, `/admin/rename-category`, `/admin/delete-category` | Kategorien |
-| `/admin/import…`, `/admin/import-template.csv` | Produktimport |
-| `/admin/preisliste…` | Preislisten der Händler einlesen und übernehmen |
-| `/admin/orders…`, `/admin/order-items…` | Bestellungen, Status, Sammel-PDF |
-| `/admin/einkauf…` | Einkaufsliste nach Händler |
-| `/admin/locations`, `/admin/location…` | Standorte: Zugang, Sortiment, Mindestbestand |
-| `/admin/employees`, `/admin/time…` | Mitarbeiter und Arbeitszeiten, Monatsexport |
-| `/admin/inventur…` | Inventuren anlegen, auswerten, als Dokument und CSV |
-| `/admin/kalkulation…` | Kalkulation, Einkaufspreise, Zielmarge |
-| `/admin/rezepte`, `/admin/rezepte/blatt` | Rezepte und Rezeptblätter |
-| `/admin/aufgaben…`, `/admin/cockpit-content`, `/admin/task-report` | Aufgaben, Aufträge, Auswertung |
-| `/admin/kundenbestellungen…`, `/admin/kundenbestellung…` | Webshop-Vorgänge, Kalender, Produktionsauftrag |
-| `/admin/buchhaltung…` | Buchhaltung (über 40 Adressen, siehe Abschnitt 6) |
-| `/admin/messages…` | Nachrichten beantworten |
-| `/admin/settings…`, `/admin/backup`, `/admin/push/test` | Einstellungen, Sicherung, Push-Test |
+## 8. WordPress-Anbindung
 
-### Schnittstellen
-
-| Adresse | Zweck |
-|---|---|
-| `POST /api/webshop-bestellung` | Übergabe aus WordPress/WooCommerce, signiert mit `WEBSHOP_SECRET` |
-| `POST /api/production-job` | Produktionsauftrag, geschützt mit `COCKPIT_API_TOKEN` |
-
-## 5. Zugänge und Rollen
-
-Zwei getrennte Wege hinein:
-
-1. **Standort-Anmeldung** – je Standort ein Passwort, hinterlegt in `settings.json`
-2. **Admin-Anmeldung** – PIN, gespeichert als Hash (`admin_pin_hash`), Vorgabe über `ADMIN_PIN`
-
-Je Standort wird eine Rolle gesetzt, die bestimmt, was sichtbar ist:
-
-| Rolle | Beschriftung | darf |
-|---|---|---|
-| `standard` | Standort | bestellen, Cockpit, Inventur, Zeiterfassung |
-| `b2b` | B2B Kunde | eingeschränkter Bestellzugang |
-| `order_only` | Nur Bestellungen | nur bestellen |
-| `time_only` | Nur Zeiterfassung | nur Arbeitszeiten |
-| `manager` | Filialleitung | erweiterter Zugang zum Standort |
-
-Zusätzlich gibt es Einkaufs-PINs für verschiedene Einkäufergruppen
-(`BUYER_PIN_BOSS`, `BUYER_PIN_FILIALISTEN_EIS`,
-`BUYER_PIN_FILIALISTEN_FEINE_KOST`, `BUYER_PIN_PRODUZENTEN`).
-
-Sitzungen laufen über ein signiertes Cookie, unterschrieben mit `APP_SECRET`.
-
-## 6. Buchhaltungsmodul
-
-Eigenes Modul, eng angebunden an den Adminbereich. Grober Ablauf:
-
-1. Kontoauszug als CSV einlesen (`/admin/buchhaltung/konto/upload`)
-2. Belege kommen aus Mailkonten und Händlerportalen („Quellen") oder per Upload
-3. Das System schlägt Zuordnungen vor, lernt aus Bestätigungen (`gelernt`, `regeln`)
-4. Offene Fälle: Beleg anfordern, als „kein Beleg" markieren oder überspringen
-5. Monat abschließen, Export als ZIP für die Weitergabe
-
-## 7. Kundenbestellungen aus dem Webshop
-
-Die Webseite `opapeters.de` schickt Vorgänge an `POST /api/webshop-bestellung`.
-Der Rumpf wird mit HMAC-SHA256 und `WEBSHOP_SECRET` unterschrieben
-(Kopfzeile `X-OP-Signatur`); ohne gültige Signatur nimmt das System nichts an.
-
-Drei Quellen werden unterschieden:
+Die Webseite schickt Vorgänge an `POST /api/webshop-bestellung`. Der Rumpf wird
+mit HMAC-SHA256 und `WEBSHOP_SECRET` unterschrieben; ohne gültige Signatur
+nimmt das System nichts an (nachgewiesen, Prüfungen X1 und X2).
 
 | Quelle | Beschriftung | Nummernkreis | kommt von |
 |---|---|---|---|
@@ -235,85 +206,265 @@ Drei Quellen werden unterschieden:
 | `reservierung` | Vitrine / Reservierung | `OPV-xxxxxx` | Beitragstyp `opr2_reservation` |
 | `eistonne` | Eistonne / Anfrage | `OPE-xxxxxx` | Beitragstyp `opkw_eistonne` |
 
-Dieselbe `fremd_id` wird aktualisiert statt doppelt angelegt, die Webseite darf
-also gefahrlos wiederholen. Gelöschte Vorgänge stehen in `kb_geloescht` und
-werden beim stündlichen Nachfassen nicht wieder eingeliefert.
+Dieselbe `fremd_id` aktualisiert den Vorgang statt ihn doppelt anzulegen; die
+Webseite darf gefahrlos wiederholen. Gelöschtes steht in `kb_geloescht` und
+wird beim stündlichen Nachfassen nicht wieder eingeliefert. PDFs bis 4 MB
+werden mitgenommen.
 
-Ausführliche Beschreibung: `docs/altbestand/README_KUNDENBESTELLUNGEN.md`
+Die WordPress-Seite selbst war **nicht prüfbar** – kein Zugang (siehe
+`AP01_BESTANDSAUFNAHME.md`, Z3).
 
-## 8. Mail und Push
+## 9. Mehrbenutzerbetrieb – der wichtigste technische Befund
 
-**Mail** über SMTP (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`,
-`SMTP_FROM`), eingerichtet mit `mail_einrichten.sh`:
+Das Programm startet mit `HTTPServer` (`app.py:12717`), nicht mit
+`ThreadingHTTPServer`. **Anfragen werden nacheinander abgearbeitet.** Solange
+eine Anfrage läuft, warten alle anderen Nutzer.
 
-- Tagesmail: eine Zusammenfassung täglich um 6 Uhr mit den Bestellungen des
-  Vortags – ausdrücklich **nicht** eine Mail pro Bestellung
-- Monatsauswertung der Arbeitszeit an `time_export_email`
-- Bestell-PDF, wenn eingerichtet
-- Testmail im Adminbereich
+Gemessen an der Testinstanz (Testprotokoll T-2026-12-08-04):
 
-**Push-Nachrichten** auf das Handy über Web-Push (`PUSH_VAPID_PUBLIC_KEY`,
-`PUSH_VAPID_PRIVATE_KEY`, `PUSH_CONTACT_EMAIL`) bei neuen Bestellungen, neuen
-Zeiteinträgen und neuen Kundenbestellungen. Ein Antippen führt direkt zum
-Vorgang.
-
-## 9. Umgebungsvariablen
-
-| Variable | Zweck |
+| Lage | Ladezeit einer einfachen Seite |
 |---|---|
-| `DATA_DIR` | Datenverzeichnis, auf dem Server `/var/lib/opa-peters` |
-| `HOST`, `PORT` | Adresse des Dienstes |
-| `ADMIN_PIN` | Vorgabe-PIN für die Verwaltung |
-| `APP_SECRET` | Schlüssel für die Sitzungs-Cookies |
-| `BUYER_PIN_*` | PINs der Einkäufergruppen |
-| `CENTRAL_EMAIL` | Adresse der Zentrale |
-| `PUBLIC_BASE_URL` | öffentliche Adresse, für Links in Mails und Push |
-| `SMTP_*` | Mailversand |
-| `PUSH_VAPID_*`, `PUSH_CONTACT_EMAIL` | Push-Nachrichten |
-| `WEBSHOP_SECRET` | Signatur der Webshop-Schnittstelle |
-| `COCKPIT_API_TOKEN` | Schutz der Produktionsauftrags-Schnittstelle |
-| `VERCEL`, `VERCEL_ENV` | werden von Vercel selbst gesetzt, nur Testbetrieb |
+| ohne Last | 1 ms |
+| unter 40 gleichzeitigen Anfragen | 106 ms im Mittel, bis 1.031 ms |
 
-Alle Werte stehen auf dem Server in der systemd-Unit, nicht im Repository.
+Im Alltag heißt das: Während die Belegabholung aus dem Postfach läuft, ein
+Monatsexport gebaut oder ein großes PDF erzeugt wird, bleibt die Kasse am
+Standort stehen. Für zwei Standorte plus Produktion ist das heute erträglich;
+für mehrere Unternehmen, Standort-Tablets und einen öffentlichen Shop mit
+Terminprüfung ist es das nicht.
 
-## 10. Zusätzliche Pakete
+Dazu passend: Beide Datenbanken laufen im Modus `delete`, nicht `WAL`. In
+diesem Modus sperrt ein Schreibvorgang die ganze Datei; Lesen und Schreiben
+gleichzeitig ist nicht möglich. Es gibt keine `busy_timeout`-Einstellung, nur
+`timeout=15` bzw. `timeout=30` beim Verbindungsaufbau.
 
-`reportlab` (PDF), `openpyxl` (Excel), `pywebpush` (Push), `pypdf` und
-`pypdfium2` (PDF lesen und darstellen), `cryptography` (Signaturen),
-`xlrd` (alte Excel-Dateien).
+## 10. Migrationen heute
 
-## 11. Betrieb und Einspielen
+Vorbildlich gelöst: `add_column_if_missing()` prüft mit `PRAGMA table_info`,
+ob eine Spalte existiert, und ergänzt sie nur dann. Tabellen entstehen mit
+`CREATE TABLE IF NOT EXISTS`. Alles richtet sich beim Programmstart selbst ein,
+mehrfaches Starten schadet nicht.
 
-- Dienst: `opa-peters` (systemd), Code `/opt/opa-peters/app`, Daten `/var/lib/opa-peters`
-- Einspielen: `./update.sh` – legt eine Sicherung an, holt den neuen Stand,
-  installiert Pakete, prüft mit `py_compile`, startet neu und **setzt bei einem
-  Fehler selbst auf den alten Stand zurück**
-- Zurücksetzen von Hand: `./update.sh zurueck`
-- Das Skript bricht ab, wenn auf dem Server ungesicherte Änderungen liegen
+Was fehlt: eine **Versionsnummer** des Datenbankstands. Es ist nicht ablesbar,
+welcher Migrationsschritt schon gelaufen ist, und es gibt keinen Weg zurück.
+Außerdem laufen die Migrationen nicht in einer gemeinsamen Transaktion – bricht
+der Start in der Mitte ab, ist die Hälfte angelegt.
 
-## 12. Vercel
+## 11. Sicherheit – Ist-Stand
 
-Die Dateien `vercel.json`, `pyproject.toml` und `api/index.py` sind nur für
-einen Testbetrieb gedacht. Dort liegen Datenbank und Dateien in `/tmp` und sind
-**nicht dauerhaft**. Der Produktivbetrieb läuft ausschließlich auf dem eigenen
-Server.
+**Gut gelöst**
 
-## 13. Bekannte Schwachstellen
+- Datenbankabfragen fast durchgehend mit Platzhaltern; die wenigen
+  Stellen mit zusammengesetztem SQL setzen nur intern erzeugte Spaltennamen
+  und Platzhalterlisten ein, Werte bleiben gebunden (stichprobenartig geprüft)
+- HTML wird mit `html.escape` ausgegeben
+- Dateiausgabe mit `basename`, `realpath` und `commonpath` – Pfad-Ausbruch
+  abgewehrt (nachgewiesen, Prüfung X4)
+- Größenbegrenzungen für Formulare, Bilder, Importe und Push-Anmeldungen
+- Beide Schnittstellen nach außen sind signiert bzw. mit Token geschützt
+  (nachgewiesen, X1–X3)
+- Verwaltungsseiten sind ohne Anmeldung gesperrt (nachgewiesen, S1–S3)
+- Portal-Zugangsdaten verschlüsselt
 
-Festgehalten, damit sie bei der Weiterentwicklung berücksichtigt werden:
+**Befunde** – ausführlich in `AP01_BESTANDSAUFNAHME.md`, Abschnitt 7:
+Standortpasswörter im Klartext, schwaches PIN-Hashverfahren, festes
+Admin-Cookie ohne Ablauf und Widerruf, fehlendes `Secure`-Kennzeichen, kein
+CSRF-Schutz, keine Begrenzung der Fehlversuche, Verschlüsselungsschlüssel neben
+den verschlüsselten Daten, Gehaltsdaten im Klartext in `settings.json`.
 
-1. **`app.py` ist mit über 12.000 Zeilen zu groß.** Alles in einer Datei:
-   Seitenaufbau, Datenbankzugriff, Mailversand, PDF-Erzeugung.
-2. **HTML steht mitten im Python-Code.** Änderungen am Aussehen bedeuten
-   Änderungen am Programm; es gibt keine getrennten Vorlagen.
-3. **Kein automatischer Test.** Geprüft wird bisher, ob das Programm startet,
-   und von Hand im Browser.
-4. **Die Oberfläche ist unübersichtlich geworden** – Bestellseite,
-   Verwaltungsbereich und Zeiterfassung sind über die Zeit gewachsen.
-5. **Keine durchgehende Protokollierung**, wer was wann geändert hat.
-6. **Entfernte Funktion:** Tagesabschluss und Kassenabschluss wurden im
-   November 2026 entfernt, weil sie nicht zuverlässig liefen. Ein Neuaufbau ist
-   vorgesehen, die Anbindung an das Lightspeed-Kassensystem ist dabei zu klären.
+## 12. Betrieb, Sicherung und Einspielen – Ist-Stand
+
+- Dienst `opa-peters` (systemd), Code `/opt/opa-peters/app`, Daten
+  `/var/lib/opa-peters`
+- `./update.sh` legt eine Sicherung an, bricht bei ungesicherten Änderungen auf
+  dem Server ab, holt den neuen Stand, installiert Pakete, prüft mit
+  `py_compile`, startet neu und **setzt bei einem Fehler selbst zurück**
+- `./update.sh zurueck` nimmt den letzten Schritt zurück
+- Sicherung im Adminbereich: `/admin/backup` lädt die kompletten Daten als ZIP
+
+**Lücken**
+
+1. Die Sicherung wird nur beim Einspielen angelegt – **nicht täglich**. Zwischen
+   zwei Einspielungen können Wochen liegen.
+2. Die Sicherungen liegen auf demselben Server. Bei Serververlust sind Daten
+   und Sicherung gleichzeitig weg.
+3. `cp` auf eine laufende SQLite-Datei kann einen Zwischenstand erwischen.
+   Konsistent wäre `VACUUM INTO` oder die Sicherungs-Schnittstelle von SQLite.
+4. Keine Verschlüsselung der Sicherungen.
+5. Die Wiederherstellung ist nie geprüft worden.
+6. `pyproject.toml` nennt nur zwei der sieben Pakete aus `requirements.txt` –
+   für den Vercel-Testbetrieb unvollständig.
+
+## 13. Vercel
+
+`vercel.json`, `pyproject.toml` und `api/index.py` sind nur für Testbetrieb.
+Dort liegen Datenbank und Dateien in `/tmp` und sind **nicht dauerhaft**. Der
+Produktivbetrieb läuft ausschließlich auf dem eigenen Server.
+
+---
+
+# TEIL 2 – ZIELARCHITEKTUR
+
+## 14. Leitgedanke
+
+**Umbau statt Neubau.** Die Zentrale entsteht aus dem heutigen System, indem
+drei Dinge eingezogen werden, die heute fehlen: eine Mandantenschicht, eine
+echte Rechteprüfung an jeder Abfrage und ein tragfähiger Mehrbenutzerbetrieb.
+Alles andere wächst an den vorhandenen Modulen weiter.
+
+Die Entscheidung über Datenbank und Hosting fällt laut Masterauftrag
+(Abschnitt D) erst nach AP01. Die folgenden Vorschläge sind begründete
+Empfehlungen, keine beschlossenen Festlegungen.
+
+## 15. Vorgeschlagene Zielstruktur
+
+```
+                        ┌──────────────────────────────┐
+   WordPress            │  Zugang und Sitzung          │
+   opapeters.de  ─────► │  persönliche Konten, 2FA,    │
+   (signiert)           │  Rollen, Geräte, Audit       │
+                        └──────────────┬───────────────┘
+                                       │ jede Abfrage
+                        ┌──────────────▼───────────────┐
+   STRATO-Mail  ◄─────► │  Mandantenschicht            │
+   IMAP/SMTP            │  unternehmen_id an ALLEM     │
+                        └──────────────┬───────────────┘
+                                       │
+   ┌────────┬────────┬────────┬────────┼────────┬────────┬────────┐
+   ▼        ▼        ▼        ▼        ▼        ▼        ▼        ▼
+Artikel  Interne  Kunden-  Produk-  Rezeptur Buchhal- Personal  Suche &
+Stamm    Bestell. aufträge tion &   Kalkul.  tung     Zeit      Meldungen
+(AP04)   (AP05)   (AP07)   Kalender (AP09)   (AP10)   (AP11)    (AP12)
+                           (AP08)
+   └────────┴────────┴────────┴────────┬───────┴────────┴────────┘
+                                       ▼
+                  gemeinsame Grundlagen (einmal, nicht dreimal)
+          Dokumentenablage · Mailanbindung · Einheiten · Protokoll
+```
+
+## 16. Empfehlungen im Einzelnen
+
+### 16.1 Mandantenschicht (AP02)
+
+Eine Spalte `unternehmen_id` an jeder Datentabelle, gesetzt an **einer**
+zentralen Stelle beim Datenbankzugriff – nicht in 169 Seitenfunktionen
+einzeln. Jede Abfrage bekommt die Einschränkung automatisch; eine Abfrage ohne
+Mandantenbezug muss ausdrücklich als solche gekennzeichnet werden. Das ist der
+einzige Weg, bei dem ein vergessener Filter auffällt, statt Daten zu zeigen.
+
+Standorte und Mitarbeiter wandern aus `settings.json` in die Datenbank, damit
+sie einem Unternehmen gehören können und nicht mehr als Klartext in einer Datei
+liegen.
+
+### 16.2 Mehrbenutzerbetrieb
+
+Drei Schritte, in dieser Reihenfolge, jeder einzeln messbar:
+
+1. **`ThreadingHTTPServer` statt `HTTPServer`.** Eine Zeile. Ab dann blockiert
+   eine langsame Anfrage die anderen nicht mehr. Voraussetzung: die
+   Datenbankverbindungen müssen pro Anfrage angelegt werden – das ist durch
+   `db()` heute schon der Fall.
+2. **`PRAGMA journal_mode=WAL` und `busy_timeout`** auf beiden Datenbanken.
+   Lesen und Schreiben gleichzeitig wird möglich. WAL ist eine
+   Einstellung der Datei, bleibt gesetzt und ist umkehrbar.
+3. **Lange Arbeiten aus der Anfrage heraus**, in eine Warteschlange mit
+   Fortschrittsanzeige: Belegabholung, Monatsexport, große PDFs. Der Nutzer
+   bekommt sofort eine Antwort.
+
+Erst wenn das nicht reicht, ist ein Wechsel der Datenbank das Thema. Für die zu
+erwartende Last – zwei bis drei Unternehmen, eine Handvoll Standorte,
+Standort-Tablets, ein öffentlicher Shop – ist SQLite mit WAL nach heutiger
+Einschätzung ausreichend und spart Betrieb, Kosten und Umbau. Diese Einschätzung
+ist zu überprüfen, sobald die Last unter AP13 gemessen wird.
+
+### 16.3 Die große Datei entflechten
+
+`app.py` mit 12.721 Zeilen wird **nicht** in einem Zug zerlegt. Stattdessen
+wächst bei jedem Paket das Neue von Anfang an in eigenen Dateien, und nur die
+Teile, die das Paket ohnehin anfasst, ziehen mit um. Nach AP02 bis AP12 bleibt
+von `app.py` die Verteilung der Adressen und der Rest, den niemand angefasst
+hat. Reihenfolge und Umfang stehen in jedem Paket, nicht hier.
+
+### 16.4 Gemeinsame Grundlagen
+
+Vier Dinge werden einmal gebaut und von mehreren Paketen genutzt – sonst
+entsteht genau die Doppelpflege, die G3 verbietet:
+
+| Grundlage | gebaut in | genutzt von |
+|---|---|---|
+| Dokumentenablage (Original unverändert, Zuordnungshistorie, Deduplizierung) | AP07 | AP09, AP10 |
+| Mailanbindung IMAP/SMTP je Mandant | AP07 | AP09, AP10, AP12 |
+| Einheiten und Umrechnung, inklusive Dichte | AP04 | AP05, AP09 |
+| Protokoll „wer, was, wann, vorher/nachher" | AP02 | AP07, AP09, AP11 |
+
+### 16.5 Terminschnittstelle für AP06
+
+Wie im Fahrplan beschrieben: eine Funktion „welche Abholtermine sind möglich?",
+in AP06 mit den festen Standardwerten, in AP08 durch die konfigurierbare Logik
+ersetzt. Der Shop bleibt unberührt.
+
+## 17. Migrationsreihenfolge
+
+Jeder Schritt ist für sich einsetzbar, rückrollbar und hinterlässt ein
+lauffähiges System.
+
+| Schritt | Inhalt | Art | Rückweg |
+|---|---|---|---|
+| M0 | Datenbank-Versionsnummer einführen (`PRAGMA user_version`), Migrationen in Transaktionen, Protokoll welcher Schritt lief | additiv | Spalte bleibt, schadet nicht |
+| M1 | WAL und `busy_timeout` setzen | Einstellung | auf `delete` zurückstellen |
+| M2 | Tabellen für Unternehmen, Benutzer, Rollen, Geräte, Sitzungen, Audit anlegen – zunächst **leer und ungenutzt** | additiv | Tabellen bleiben leer |
+| M3 | `unternehmen_id` an allen Datentabellen ergänzen, Vorgabewert = Unternehmen 1 | additiv | Spalte ignorieren |
+| M4 | Standorte und Mitarbeiter aus `settings.json` in die Datenbank übernehmen, `settings.json` bleibt zunächst als Kopie liegen | additiv | `settings.json` weiter nutzen |
+| M5 | Mandantenprüfung aktivieren | Programm | abschalten |
+| M6 | Zuordnung der Bestandsdaten zu den richtigen Unternehmen – **nur nach Bestätigung**, mit Stichproben und Zählvergleich | Daten | aus Sicherung, Stand M5 |
+| M7 | Artikelstamm, Lieferanten und Preishistorie zusammenführen (AP04) | additiv, alte Spalten bleiben | alte Spalten weiterlesen |
+| M8 | Die beiden Datenbanken zusammenführen oder dauerhaft getrennt lassen – Entscheidung erst in AP10, mit Begründung | zu entscheiden | – |
+
+M6 ist der einzige Schritt, der Daten verändert statt ergänzt. Er bekommt eine
+eigene Freigabe, eine eigene Sicherung und einen eigenen Zählvergleich vorher
+und nachher.
+
+## 18. Sicherungs- und Wiederherstellungsplan
+
+**Was gesichert werden muss**
+
+| Was | Wo | Besonderheit |
+|---|---|---|
+| `bestellsystem.db` | `/var/lib/opa-peters` | konsistent kopieren, nicht mit `cp` |
+| `buchhaltung/buchhaltung.db` | ebenda | ebenso |
+| `settings.json` | ebenda | enthält Klartextpasswörter und Löhne |
+| `buchhaltung/zugang.key` | ebenda | **getrennt** aufbewahren, nicht im gleichen Paket |
+| `uploads/`, `orders/`, `order_images/`, `buchhaltung/archiv/` | ebenda | Belege unterliegen gesetzlichen Aufbewahrungsfristen |
+| Umgebungsvariablen des Dienstes | systemd-Unit | enthalten alle Geheimnisse |
+
+**Vorgeschlagenes Verfahren (AP02)**
+
+1. Täglich automatisch, nachts: beide Datenbanken mit `VACUUM INTO` konsistent
+   herausschreiben, Dateien dazupacken, verschlüsseltes Paket erzeugen
+2. Aufbewahrung 30 tägliche und 12 monatliche Stände, konfigurierbar. Diese
+   Fristen ersetzen **keine** gesetzlichen Belegaufbewahrungsfristen.
+3. Zusätzlich an einen zweiten Ort außerhalb des Servers. Anbieter und Kosten
+   erst nach Freigabe.
+4. Der Schlüssel des Sicherungspakets liegt nicht beim Paket, sondern beim
+   Betreiber
+5. Manuelles Vollbackup per Knopfdruck, verschlüsselter Download
+6. Sicherungshistorie mit Warnung, wenn eine Sicherung fehlschlägt
+
+**Wiederherstellung**
+
+1. Nur in eine geschützte Umgebung, nie direkt über den Produktivstand
+2. Nach dem Einlesen Zählvergleich: Bestellungen, Bestellpositionen,
+   Arbeitszeiten, Inventurposten, Rezepte, Belege, Buchungen, Kundenbestellungen
+3. Stichproben in jedem Bereich
+4. Erst dann Übernahme, mit erneuter Sicherheitsbestätigung
+5. **Nie** eine alte Sicherung blind über neuere Daten spielen. Was seit der
+   Sicherung entstanden ist, wird getrennt gesichert und nachgetragen
+   (AP13-8).
+6. Vierteljährlicher Probedurchlauf, Ergebnis ins Testprotokoll
+
+**Heute gilt:** Es gibt noch keine getestete Wiederherstellung. Solange das so
+ist, ist jede produktive Änderung mit erhöhtem Risiko verbunden – das ist der
+erste Punkt, den AP02 beseitigt.
 
 ---
 

@@ -14,7 +14,59 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
-### 08.12.2026 – Projektdokumentation
+### 08.12.2026 – AP01: Masterauftrag übernommen und Bestandsaufnahme
+
+**Neu**
+- `docs/MASTERAUFTRAG.md` – der verbindliche Auftrag im Wortlaut, Version 1.0.
+  Byteweise identisch mit der übergebenen Vorlage, 13 Arbeitspakete vollständig
+- `docs/AP01_BESTANDSAUFNAHME.md` – Ist/Soll-Matrix über alle Anforderungen,
+  doppelte Stammdaten, Bewertung von Datenbank und Serverarchitektur,
+  12 Sicherheitsbefunde, 10 fehlende Zugänge, 8 markierte Widersprüche,
+  Abhängigkeitsplan, 8 Risiken
+
+**Geändert**
+- `CLAUDE.md` auf den Masterauftrag umgestellt und verlinkt. Zurückgenommen:
+  die Festlegung „SQLite bleibt, kein Framework-Wechsel" – der Masterauftrag
+  entscheidet die Zielarchitektur erst nach AP01. Ergänzt: Entwicklungsbranches,
+  Freigabepflichten, Berichtspflicht
+- `docs/PFLICHTENHEFT.md` vollständig ausgearbeitet: G1–G7, E1–E12, B1–B4,
+  AP01-1 bis AP13-11, N1–N14, A1–A14
+- `docs/FAHRPLAN.md`: alle 13 Pakete mit Ziel, Umfang, Abhängigkeiten,
+  Datenbankfolgen, Abnahmekriterien und Risiken; Lösung für die vorgezogene
+  Abhängigkeit AP06 ↔ AP08
+- `docs/ARCHITEKTUR.md`: Ist-Zustand aus dem Code und aus einem Programmstart
+  erhoben, dazu Zielarchitektur, Migrationsreihenfolge M0–M8 und
+  Sicherungs-/Wiederherstellungsplan
+- `docs/TESTPROTOKOLL.md`: 5 Testläufe mit 46 Einzelprüfungen, dazu 11
+  ausdrücklich nicht ausgeführte Tests
+- `docs/FORTSCHRITT.md`: Status aller 13 Pakete, 4 Blocker, 10 Beobachtungen
+
+**Berichtigt**
+- Die erste Fassung von `docs/ARCHITEKTUR.md` behauptete, alle rund 40 Tabellen
+  lägen in einer Datenbank. Tatsächlich sind es **zwei** Datenbankdateien:
+  `bestellsystem.db` mit 21 und `buchhaltung/buchhaltung.db` mit 19 Tabellen.
+  Die erste Fassung war aus dem Code gelesen, aber nicht durch einen
+  Programmstart überprüft
+- Der Neuaufbau von Tagesabschluss und Kassenabschluss war im Pflichtenheft als
+  „gewünscht" geführt. Er kommt in keinem Arbeitspaket vor und ist damit nicht
+  beauftragt – jetzt als N14 in der Liste der Nicht-Anforderungen
+
+**Datenbank**
+- keine Änderung
+
+**Programm**
+- keine Änderung. `app.py`, `buchhaltung.py`, `kundenbestellungen.py`,
+  `static/*`, `requirements.txt`, `update.sh`, `vercel.json`, `pyproject.toml`
+  und `.gitignore` sind unverändert
+
+**Rückrollhinweis**
+- Reine Dokumentationsänderung. Ein Zurücknehmen ist ohne Auswirkung auf den
+  Betrieb möglich: `git revert <Commit>`. Auf dem Server ist nichts
+  einzuspielen
+
+**Test:** T-2026-12-08-01 bis T-2026-12-08-05
+
+### 08.12.2026 – Projektdokumentation angelegt
 
 **Neu**
 - `CLAUDE.md` – verbindliche Entwicklungsregeln für jede weitere Entwicklung

@@ -1,139 +1,119 @@
 # CLAUDE.md – Verbindliche Entwicklungsregeln
 
-Diese Datei gilt für jede weitere Entwicklung an diesem Projekt – in jedem neuen
-Chat, mit jedem Werkzeug und von jeder Person. Sie hat Vorrang vor einzelnen
-Zurufen im Gespräch. Wer hier etwas ändern will, ändert es zuerst in dieser
-Datei und arbeitet dann danach.
+**Maßgeblich ist `docs/MASTERAUFTRAG.md`** (Version 1.0 vom 08.12.2026). Diese
+Datei fasst die Regeln kurz zusammen. Bei Abweichungen gilt immer der
+Masterauftrag im Wortlaut.
 
 **Zuerst lesen, bevor irgendetwas geändert wird:**
 
-1. `CLAUDE.md` (diese Datei) – die Regeln
-2. `docs/PFLICHTENHEFT.md` – was gebaut werden soll
-3. `docs/FAHRPLAN.md` – in welcher Reihenfolge
-4. `docs/FORTSCHRITT.md` – wo wir gerade stehen
-5. `docs/ARCHITEKTUR.md` – wie das System aufgebaut ist
+1. `CLAUDE.md` (diese Datei) – die Regeln in Kurzform
+2. `docs/MASTERAUFTRAG.md` – **der verbindliche Auftrag im Wortlaut**
+3. `docs/PFLICHTENHEFT.md` – alle Anforderungen mit Nummern
+4. `docs/FAHRPLAN.md` – die 13 Arbeitspakete, Reihenfolge und Abnahme
+5. `docs/FORTSCHRITT.md` – wo wir stehen, Blocker, nächster Schritt
+6. `docs/ARCHITEKTUR.md` – Ist- und Zielarchitektur
+7. `docs/AP01_BESTANDSAUFNAHME.md` – Ist/Soll-Matrix, Befunde, fehlende Zugänge
+
+Für einen neuen Chat liegt der passende Einstiegstext im Masterauftrag unter
+Abschnitt C3.
 
 ---
 
 ## 1. Worum es geht
 
-**OPA PETERS Zentrale** ist die Weiterentwicklung des bestehenden internen
-Bestellsystems „OP Bestellung" zu einer zentralen Betriebssoftware für
-Opa Peters (Standorte Schwarzenbek, Büchen und Produktion).
+**OPA PETERS Zentrale** – Weiterentwicklung des bestehenden Bestellsystems
+„OP Bestellung" zu einer zentralen Unternehmenssoftware.
 
 - Repository: `kim-ole-peters-source/opa-peters-bestellsystem`
 - Produktivbetrieb: `https://bestellung.opapeters.de`
-- Server: eigener Server, Code unter `/opt/opa-peters/app`, Daten unter `/var/lib/opa-peters`
+- Öffentliche Website: `https://www.opapeters.de` (WordPress)
+- Hosting und E-Mail: STRATO
+- Server: Code `/opt/opa-peters/app`, Daten `/var/lib/opa-peters`
 
-Das System ist **im täglichen Einsatz**. Mitarbeiter an zwei Standorten und in
-der Produktion arbeiten damit. Jeder Fehler kostet echte Arbeitszeit.
+Das System ist **im täglichen Einsatz**. Jeder Fehler kostet echte Arbeitszeit.
 
----
+## 2. Nichts geht verloren
 
-## 2. Die oberste Regel: nichts geht verloren
+- Sämtliche vorhandenen Daten, Funktionen und Geschäftsprozesse bleiben
+  erhalten, soweit Änderungen nicht ausdrücklich beauftragt sind.
+- Kein zweites produktives System, keine parallele Software, kein Neubau ohne
+  ausdrückliche Entscheidung.
+- Vorhandene Module werden vor Änderungen analysiert, dann erweitert und
+  vereinheitlicht. Keine doppelten Funktionen, keine parallele Datenpflege.
+- Keine unbestellten Zusatzfunktionen.
 
-Alle bisherigen Funktionen und alle bisherigen Daten müssen erhalten bleiben.
-Daraus folgt:
+## 3. Freigaben
 
-- **Entwickelt wird additiv.** Neues kommt hinzu, Bestehendes wird umgebaut –
-  aber nicht ersatzlos entfernt.
-- **Kein Neubau auf der grünen Wiese.** Es wird im bestehenden Repository und im
-  bestehenden Code weitergearbeitet, nicht parallel etwas Neues gebaut.
-- **Funktionen werden nur entfernt, wenn es ausdrücklich im Pflichtenheft
-  steht** oder der Betreiber es im Gespräch ausdrücklich verlangt. Dann wird die
-  Entfernung in `docs/CHANGELOG.md` festgehalten.
-- Wenn eine Änderung eine bestehende Funktion gefährden könnte, wird vorher
-  gefragt – nicht hinterher erklärt.
+Ohne ausdrückliche Freigabe des Betreibers nicht:
 
-## 3. Datenbank: nur additive Änderungen
+- produktiv veröffentlichen
+- Daten oder Funktionen löschen
+- nicht-additive Datenbankmigrationen ausführen
+- kostenpflichtige Dienste oder zusätzliche laufende Kosten einführen
+- ein weiteres Arbeitspaket beginnen
 
-Die Datenbank (`bestellsystem.db`) enthält echte Betriebsdaten: Bestellungen,
-Arbeitszeiten, Inventuren, Buchhaltung, Kundenbestellungen. Sie ist das
-Wertvollste am ganzen System.
+Die Freigabe eines Arbeitspakets ist **keine** Freigabe zur Veröffentlichung.
 
-**Erlaubt:**
+## 4. Datenbank
 
-- `CREATE TABLE IF NOT EXISTS …` für neue Tabellen
-- `ALTER TABLE … ADD COLUMN …` für neue Spalten, immer mit vorheriger Prüfung,
-  ob die Spalte schon existiert (`PRAGMA table_info`)
-- Neue Indizes
-- Daten ergänzen oder nachtragen
+- Additive, versionierte Migrationen mit Integritätsprüfung. Nicht-additive
+  Migrationen nur nach Begründung, Test, Sicherung und Freigabe.
+- Doppelt ausführbar (idempotent), in Transaktionen, rückrollbar.
+- Strukturänderungen richten sich beim Programmstart selbst ein.
+- Keine stillen Datenverluste.
+- Betriebliche Kalendertage in `Europe/Berlin`, inklusive Sommer-/Winterzeit.
 
-**Verboten ohne ausdrückliche Freigabe:**
+## 5. Arbeitsweise
 
-- `DROP TABLE`, `DROP COLUMN`, `DELETE FROM` über ganze Tabellen
-- Spalten oder Tabellen umbenennen
-- Datentypen bestehender Spalten ändern
-- Migrationen, die bei einem Fehler auf halbem Weg stehen bleiben
+- Kleine, nachvollziehbare Änderungen in **Entwicklungsbranches**.
+- Tests in einer geschützten Umgebung derselben Anwendung, mit synthetischen
+  oder anonymisierten Daten – das ist keine zweite produktive Anwendung.
+- Keine ungeprüften Änderungen auf dem Live-Server.
+- Ein Arbeitspaket zur Zeit, in der Reihenfolge des Fahrplans.
+- Beobachtungen außerhalb des Pakets nach `docs/FORTSCHRITT.md`, nicht
+  nebenbei mitändern.
 
-**Jede Strukturänderung muss sich selbst anlegen.** Beim Start richtet das
-Programm fehlende Tabellen und Spalten selbst ein. Es darf keinen
-Handarbeitsschritt auf dem Server geben, den der Betreiber vergessen kann.
+**Ausnahme Dokumentation:** Reine Dokumentationsänderungen gehen direkt auf
+`main`, damit ein neuer Chat sie findet (Masterauftrag C3). Programmänderungen
+gehen immer über einen Entwicklungsbranch.
 
-**Jede Migration muss doppelt ausführbar sein.** Zweimal gestartet darf sie
-nichts kaputt machen und nichts doppelt anlegen.
+## 6. Prüfung bei jedem Paket
 
-## 4. Produktivdaten und Geschäftsabläufe
+Auswirkungen prüfen auf: Bestand, Datenbank, Schnittstellen, Sicherheit,
+Datenschutz, Berechtigungen, Performance, mobile Bedienung, Kosten und
+Rückrollfähigkeit.
 
-- Es wird **nie** direkt auf der Produktivdatenbank entwickelt oder getestet.
-  Tests laufen auf einer Kopie oder einer leeren Testdatenbank.
-- Laufende Geschäftsabläufe (Bestellversand, Tagesmail, Zeiterfassung,
-  Webshop-Schnittstelle, Push-Nachrichten) werden nicht verändert, solange das
-  nicht ausdrücklich Teil des aktuellen Arbeitspakets ist.
-- Automatische Versandfunktionen werden in der Entwicklung nicht ausgelöst.
-  Es gibt dafür Testfunktionen im Adminbereich.
-- Keine Testbestellungen, Testzeiten oder Testbelege in den Produktivdaten.
+Alle neuen Module setzen Mandanten- und Standortberechtigungen **serverseitig**
+durch. Keine vertraulichen Daten in Browserantworten, Protokollen,
+Benachrichtigungen oder Exporten für unberechtigte Nutzer.
 
-## 5. Ein Arbeitspaket zur Zeit
+## 7. Geheimnisse und Datensicherheit
 
-- Es wird genau das Arbeitspaket bearbeitet, das gerade freigegeben ist –
-  nicht das nächste „schon mal mit".
-- Die Reihenfolge aus `docs/FAHRPLAN.md` wird eingehalten. Die Pakete bauen
-  aufeinander auf.
-- Ein Paket gilt als fertig, wenn: Code geändert, geprüft, getestet,
-  `docs/FORTSCHRITT.md`, `docs/TESTPROTOKOLL.md` und `docs/CHANGELOG.md`
-  nachgeführt und der Betreiber es abgenommen hat.
-- Fällt bei der Arbeit etwas auf, das nicht zum Paket gehört, wird es in
-  `docs/FORTSCHRITT.md` unter „Offene Beobachtungen" notiert – nicht nebenbei
-  mitgeändert.
+- Zugangsdaten, PINs, Schlüssel ausschließlich in Umgebungsvariablen oder
+  geschützten Dateien auf dem Server. Niemals im Repository.
+- Keine produktiven Datenbanken, Einstellungen mit Geheimnissen, Personal- oder
+  Kundendaten in Git.
+- Geheimnisse nicht in Berichten ausgeben.
+- Dass eine Datei nicht in Git liegt, schützt sie **nicht** vor Migrationen,
+  fehlerhaften Schreibvorgängen oder Deployment-Skripten.
+- Vor produktiven Änderungen: konsistente Sicherung, gesicherte Schlüssel,
+  dokumentierter Wiederherstellungsplan, überprüfte Wiederherstellung, Freigabe.
 
-## 6. Technische Leitlinien
+## 8. Technik
 
-Das System ist absichtlich einfach gebaut. Diese Einfachheit wird beibehalten.
+Bevorzugt werden geeignete vorhandene Technologien. Neue Abhängigkeiten und
+Architekturänderungen werden begründet und freigegeben. Zusätzliche laufende
+Kosten und kostenpflichtige KI-Dienste nur nach Freigabe.
 
-- **Python 3 mit der Standardbibliothek**, Webserver über `http.server`.
-  Kein Wechsel auf Django, Flask, FastAPI oder ein JavaScript-Framework.
-- **SQLite** als Datenbank. Kein Wechsel auf PostgreSQL oder MySQL.
-- **Kein Build-Schritt.** Die Oberfläche ist HTML, das direkt in Python erzeugt
-  wird, dazu `static/*.css` und `static/*.js` ohne Compiler.
-- **Neue Pakete nur nach Rückfrage.** Jede zusätzliche Zeile in
-  `requirements.txt` muss begründet sein; je weniger, desto besser.
-- Bestehende Namens- und Schreibweisen im Code werden übernommen, auch wenn man
-  es heute anders machen würde. Einheitlichkeit ist wichtiger als Schönheit.
-- Deutschsprachige Oberfläche, deutsche Begriffe, auch im Code dort, wo das
-  bisher so ist.
+Heute: Python 3 mit Standardbibliothek, Webserver `http.server`, SQLite, keine
+Build-Schritte. Die endgültige Zielarchitektur und mögliche Hosting-Änderungen
+werden nach AP01 entschieden (Masterauftrag Abschnitt D) – diese Datei legt
+also **keinen** dauerhaften Technologie-Stack fest.
 
-### Große Dateien
+Einheitliches OPA PETERS Firmendesign, optimiert für Computer, MacBook, iPhone,
+iPad und Standort-Tablets.
 
-`app.py` ist über 12.000 Zeilen lang. Das ist bekannt und darf im Rahmen des
-Fahrplans entflochten werden – aber nur dort, wo ein Arbeitspaket das vorsieht,
-und nur so, dass jeder Zwischenstand lauffähig bleibt. Keine spontanen
-Umbauten „beim Vorbeigehen".
-
-## 7. Sicherheit
-
-- Zugangsdaten, PINs, Schlüssel und Passwörter stehen **ausschließlich** in
-  Umgebungsvariablen auf dem Server. Niemals im Code, niemals in einem Commit,
-  niemals in der Dokumentation.
-- `settings.json` und `bestellsystem.db` gehören nicht ins Repository. Sie
-  stehen in `.gitignore` und bleiben dort.
-- Neue Schnittstellen nach außen werden signiert oder mit Token geschützt,
-  so wie die bestehende Webshop-Schnittstelle.
-- Dateiuploads werden in Typ und Größe begrenzt.
-
-## 8. Prüfen vor dem Abgeben
-
-Vor jedem Commit:
+## 9. Prüfen vor dem Abgeben
 
 ```bash
 python -m py_compile app.py buchhaltung.py kundenbestellungen.py
@@ -144,63 +124,67 @@ node --check static/suche.js
 node --check static/service-worker.js
 ```
 
-Dazu ein Funktionstest gegen eine Testdatenbank: die geänderten Seiten
-aufrufen, einmal speichern, Ergebnis prüfen. Das Ergebnis wird in
-`docs/TESTPROTOKOLL.md` eingetragen.
+Dazu Funktionstests gegen eine Testdatenbank. Syntaxprüfungen sind **kein**
+Beleg für funktionierende Geschäftsprozesse. Ergebnisse nach
+`docs/TESTPROTOKOLL.md`, nicht ausgeführte Tests ausdrücklich nennen.
 
-Wird an der Oberfläche etwas geändert, muss die Cache-Kennung in
-`static/service-worker.js` hochgezählt werden – sonst sehen Handy und iPad
-weiter die alte Version.
+Bei Oberflächenänderungen die Cache-Kennung in `static/service-worker.js`
+hochzählen, sonst sehen Handy und iPad den alten Stand.
 
-## 9. Einspielen auf den Server
+## 10. Einspielen
 
-Das macht der Betreiber selbst, und immer über das vorhandene Skript:
+Macht der Betreiber selbst:
 
 ```bash
-ssh root@<server>
 cd /opt/opa-peters/app
-./update.sh
+./update.sh          # Sicherung, neuer Stand, Prüfung, Neustart
+./update.sh zurueck  # letzten Schritt zurücknehmen
 ```
 
-Das Skript legt vorher eine Sicherung an, prüft nach dem Einspielen, ob das
-Programm startet, und setzt bei einem Fehler selbst zurück. Zurücksetzen von
-Hand:
+Nie Dateien von Hand auf den Server kopieren, nie die Datenbank auf dem Server
+direkt bearbeiten.
 
-```bash
-./update.sh zurueck
-```
+## 11. Commits
 
-**Nie** Dateien von Hand auf den Server kopieren und **nie** die Datenbank auf
-dem Server direkt bearbeiten.
+- Eine Änderung, ein Commit, Betreff auf Deutsch.
+- Arbeitspakete im Betreff mit `AP01:` bis `AP13:` kennzeichnen.
+- Kein Commit, der das Programm nicht startfähig hinterlässt.
 
-## 10. Commits
-
-- Eine Änderung, ein Commit. Keine Sammelcommits über mehrere Arbeitspakete.
-- Betreff auf Deutsch, in einem Satz, was sich fachlich ändert.
-  Beispiel: `AP01: Projektdokumentation angelegt`
-- Arbeitspakete werden im Betreff mit `AP01:` bis `AP13:` gekennzeichnet.
-- Kein Commit, der das Programm in einem nicht startfähigen Zustand hinterlässt.
-
-## 11. Dokumentationspflicht
-
-Jede Entwicklungsrunde führt diese Dateien nach:
+## 12. Dokumentationspflicht
 
 | Datei | wird nachgeführt |
 |---|---|
-| `docs/PFLICHTENHEFT.md` | wenn sich eine Anforderung ändert oder dazukommt |
-| `docs/FAHRPLAN.md` | wenn sich Umfang oder Reihenfolge der Pakete ändert |
+| `docs/MASTERAUFTRAG.md` | nur bei einer neuen Version des Auftrags |
+| `docs/PFLICHTENHEFT.md` | wenn eine Anforderung sich ändert oder dazukommt |
+| `docs/FAHRPLAN.md` | bei Änderung von Umfang, Reihenfolge, Abhängigkeiten |
 | `docs/FORTSCHRITT.md` | bei jedem Arbeitsschritt |
-| `docs/ARCHITEKTUR.md` | bei jeder technischen Änderung am Aufbau |
-| `docs/TESTPROTOKOLL.md` | bei jedem Test |
-| `docs/CHANGELOG.md` | bei jeder Änderung am Programm |
+| `docs/ARCHITEKTUR.md` | bei jeder technischen Änderung |
+| `docs/TESTPROTOKOLL.md` | bei jedem Test, auch bei nicht ausgeführten |
+| `docs/CHANGELOG.md` | bei jeder Änderung, mit Migrations- und Rückrollhinweis |
 
 Eine Änderung ohne nachgeführte Dokumentation gilt als nicht fertig.
 
-## 12. Verständlich bleiben
+## 13. Berichten
 
-Der Betreiber ist kein Entwickler. Erklärungen – im Gespräch und in der
-Dokumentation – kommen ohne Fachbegriffe aus. Wo ein technischer Begriff
-unvermeidlich ist, steht in einem Halbsatz dabei, was er bedeutet.
+Nach jedem Paket auf Deutsch berichten: Umsetzung und offene Punkte, Änderungen
+an Bestandsfunktionen und Dateien, Datenbankmigrationen, **tatsächlich
+ausgeführte** Tests und Ergebnisse, Risiken, Voraussetzungen und Kosten,
+Schritte für den eigenen Funktionstest des Betreibers, Rückrollmöglichkeit,
+Commit und Branch. Ungetestete Funktionen ausdrücklich kennzeichnen.
 
-Bei Unklarheit wird gefragt, statt geraten. Eine Rückfrage kostet Minuten, eine
-falsche Annahme kostet einen Arbeitstag.
+## 14. Verständlich bleiben
+
+Der Betreiber ist kein Entwickler. Erklärungen kommen ohne Fachbegriffe aus. Wo
+ein technischer Begriff unvermeidlich ist, steht in einem Halbsatz dabei, was
+er bedeutet. Bei Unklarheit wird gefragt, statt geraten.
+
+## 15. Widersprüche
+
+Widersprüche zwischen Masterauftrag, bestehender Dokumentation und tatsächlichem
+Code werden **markiert, nicht stillschweigend überschrieben**. Sie stehen in
+`docs/AP01_BESTANDSAUFNAHME.md`, Abschnitt 9.
+
+---
+
+*Stand: 08.12.2026 · Aktuelle Freigabe laut Masterauftrag: nur
+Dokumentationsübernahme und AP01.*
