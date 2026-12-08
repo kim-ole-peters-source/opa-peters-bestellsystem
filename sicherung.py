@@ -89,17 +89,25 @@ NIE_MITSICHERN = {os.path.join("buchhaltung", "zugang.key")}
 
 _lauf_lock = threading.Lock()
 _historie_lock = threading.Lock()
+# Sperre der Anwendung für Schreibvorgänge. Wird beim Einrichten übergeben und
+# während des Kopierens der Dateien gehalten, damit niemand mitten im Kopieren
+# die Einstellungen ändert.
+SCHREIB_SPERRE = None
 
 
-def init(daten_dir, datenbanken):
+def init(daten_dir, datenbanken, schreib_sperre=None):
     """Richtet die Sicherungsordner ein.
 
     ``datenbanken`` ist eine Zuordnung Name -> Pfad, zum Beispiel
     ``{"bestellsystem": "/var/lib/opa-peters/bestellsystem.db", ...}``.
+    ``schreib_sperre`` ist die Sperre der Anwendung für Schreibvorgänge; sie
+    wird während des Kopierens gehalten, damit die Dateien zueinander passen.
     """
     global BASIS, PAKETE, PRUEFSTAND, HISTORIE_PFAD, DATEN_DIR, DATENBANKEN
+    global SCHREIB_SPERRE
     DATEN_DIR = daten_dir
     DATENBANKEN = dict(datenbanken)
+    SCHREIB_SPERRE = schreib_sperre
     BASIS = os.path.join(daten_dir, "sicherungen")
     PAKETE = os.path.join(BASIS, "pakete")
     PRUEFSTAND = os.path.join(BASIS, "pruefstand")
@@ -257,8 +265,17 @@ def erzeugen(art="manuell", durch=""):
         }
         try:
             os.makedirs(arbeits_ordner, exist_ok=True)
-            zaehlstand = _datenbanken_sichern(arbeits_ordner)
-            _dateien_sichern(arbeits_ordner)
+            # Datenbanken und Dateien werden unter der Schreibsperre der
+            # Anwendung erfasst. Sonst könnte eine Bestellung mitten im
+            # Kopieren hereinkommen: die Datenbank hätte sie, die
+            # Einstellungen oder die PDF-Datei nicht.
+            if SCHREIB_SPERRE is not None:
+                with SCHREIB_SPERRE:
+                    zaehlstand = _datenbanken_sichern(arbeits_ordner)
+                    _dateien_sichern(arbeits_ordner)
+            else:
+                zaehlstand = _datenbanken_sichern(arbeits_ordner)
+                _dateien_sichern(arbeits_ordner)
             _umgebung_sichern(arbeits_ordner, zaehlstand)
             _packen(arbeits_ordner, paket_pfad)
             if KENNWORT_AUF_PLATTE:
@@ -266,6 +283,7 @@ def erzeugen(art="manuell", durch=""):
             eintrag_neu["datei"] = os.path.basename(paket_pfad)
             eintrag_neu["bytes"] = os.path.getsize(paket_pfad)
             eintrag_neu["zaehlstand"] = zaehlstand
+            eintrag_neu["inhalt"] = _inhalt_aus_json(paket_pfad)
             eintrag_neu["erfolg"] = True
             if EXTERN:
                 eintrag_neu["extern"] = _extern_ablegen(paket_pfad)
@@ -278,6 +296,21 @@ def erzeugen(art="manuell", durch=""):
         if eintrag_neu["erfolg"]:
             aufraeumen()
         return eintrag_neu
+
+
+def _inhalt_aus_json(paket_pfad):
+    """Liest die Inhaltsangaben aus dem gerade erzeugten Paket zurück."""
+    try:
+        oeffnen = paket_pfad
+        if paket_pfad.endswith(".verschluesselt"):
+            return {}
+        with tarfile.open(oeffnen, "r:gz") as paket:
+            datei = paket.extractfile("inhalt.json")
+            if not datei:
+                return {}
+            return json.loads(datei.read().decode("utf-8")).get("inhalt", {})
+    except Exception:
+        return {}
 
 
 def _datenbanken_sichern(ziel_ordner):
@@ -324,12 +357,33 @@ def _dateien_sichern(ziel_ordner):
             os.remove(versehen)
 
 
+def _inhalt_zaehlen(ziel_ordner):
+    """Zählt, was im Paket liegt – Grundlage für die Prüfung beim Zurückspielen."""
+    daten = os.path.join(ziel_ordner, "daten")
+    zahl = {"dateien_gesamt": 0, "je_ordner": {}}
+    for rel in DATEN_ORDNER:
+        pfad = os.path.join(daten, rel)
+        anzahl = 0
+        if os.path.isdir(pfad):
+            anzahl = sum(len(d) for _, _, d in os.walk(pfad))
+        zahl["je_ordner"][rel] = anzahl
+        zahl["dateien_gesamt"] += anzahl
+    for name in EINSTELLUNGS_DATEIEN:
+        if os.path.exists(os.path.join(daten, name)):
+            zahl["dateien_gesamt"] += 1
+            zahl["je_ordner"][name] = 1
+        else:
+            zahl["je_ordner"][name] = 0
+    return zahl
+
+
 def _umgebung_sichern(ziel_ordner, zaehlstand):
     """Nur die Namen der gesetzten Umgebungsvariablen, nie die Werte."""
     gesetzt = sorted(n for n in ERWARTETE_VARIABLEN if os.environ.get(n))
     fehlend = sorted(n for n in ERWARTETE_VARIABLEN if not os.environ.get(n))
     inhalt = {
         "erzeugt": datetime.now().isoformat(timespec="seconds"),
+        "inhalt": _inhalt_zaehlen(ziel_ordner),
         "hinweis": (
             "Diese Datei enthält KEINE Geheimnisse, nur die Namen der "
             "Umgebungsvariablen. Nach einer Wiederherstellung müssen die "
@@ -484,7 +538,13 @@ def pruefwiederherstellung(kennung, kennwort=""):
         "abweichungen": [],
         "erfolg": True,
         "meldungen": [],
+        "pruefungen": [],   # (Was, Ergebnis, Bemerkung)
     }
+
+    def pruefung(was, in_ordnung, bemerkung=""):
+        bericht["pruefungen"].append((was, bool(in_ordnung), bemerkung))
+        if not in_ordnung:
+            bericht["erfolg"] = False
 
     erwartet = e.get("zaehlstand") or {}
     for name in sorted(DATENBANKEN):
@@ -509,21 +569,125 @@ def pruefwiederherstellung(kennung, kennwort=""):
             bericht["erfolg"] = False
             bericht["abweichungen"].extend((name,) + a for a in abweichungen)
 
+    for name in sorted(DATENBANKEN):
+        pruefung(
+            f"Datenbank {name} lesbar und Zeilenzahlen gleich",
+            name in bericht["datenbanken"]
+            and not [a for a in bericht["abweichungen"] if a[0] == name],
+        )
+
     daten_ordner = os.path.join(ziel, "daten")
     if os.path.isdir(daten_ordner):
         bericht["dateien"] = sum(len(dateien) for _, _, dateien in os.walk(daten_ordner))
 
-    for rel in NIE_MITSICHERN:
-        if os.path.exists(os.path.join(daten_ordner, rel)):
-            bericht["erfolg"] = False
-            bericht["meldungen"].append(
-                f"{rel} liegt im Paket – der Schlüssel gehört getrennt aufbewahrt"
-            )
+    # ---- Einstellungen ----
+    einstellungen_pfad = os.path.join(daten_ordner, "settings.json")
+    einstellungen = None
+    if os.path.exists(einstellungen_pfad):
+        try:
+            with open(einstellungen_pfad, encoding="utf-8") as f:
+                einstellungen = json.load(f)
+            pruefung("Einstellungen vorhanden und lesbar", True,
+                     f"{len(einstellungen)} Einträge")
+        except (OSError, ValueError) as fehler:
+            pruefung("Einstellungen vorhanden und lesbar", False, str(fehler))
+    else:
+        pruefung("Einstellungen vorhanden und lesbar", False, "settings.json fehlt")
 
-    if bericht["erfolg"]:
+    if isinstance(einstellungen, dict):
+        standorte = [s for s in einstellungen.get("locations") or []
+                     if isinstance(s, dict)]
+        mit_passwort = [s for s in standorte if s.get("password")]
+        pruefung("Standorte in den Einstellungen", bool(standorte),
+                 f"{len(standorte)} Standorte, {len(mit_passwort)} mit Passwort")
+        klartext = [s.get("id") for s in mit_passwort
+                    if not str(s.get("password", "")).startswith(("pbkdf2$", "sha256:"))]
+        pruefung("Keine Klartextpasswörter in der Sicherung", not klartext,
+                 ("betroffen: " + ", ".join(map(str, klartext))) if klartext else "")
+
+    # ---- Dokumente und Bilder ----
+    erwartet_inhalt = (e.get("inhalt") or {}).get("je_ordner") or {}
+    if erwartet_inhalt:
+        fehlend = []
+        for rel, anzahl in sorted(erwartet_inhalt.items()):
+            if rel in EINSTELLUNGS_DATEIEN:
+                continue
+            pfad = os.path.join(daten_ordner, rel)
+            jetzt = sum(len(d) for _, _, d in os.walk(pfad)) if os.path.isdir(pfad) else 0
+            if jetzt != anzahl:
+                fehlend.append(f"{rel}: {anzahl} erwartet, {jetzt} gefunden")
+        pruefung("Dokumente, Bilder und Belegarchiv vollständig", not fehlend,
+                 "; ".join(fehlend) if fehlend else
+                 f"{bericht['dateien']} Dateien, Ordner stimmen")
+    else:
+        pruefung("Dokumente, Bilder und Belegarchiv vollständig", True,
+                 f"{bericht['dateien']} Dateien (keine Vergleichszahlen im Paket)")
+
+    # ---- Konten, Rechte, Standortzuordnungen ----
+    haupt = os.path.join(ziel, "datenbanken", "bestellsystem.db")
+    if os.path.exists(haupt):
+        con = dbk.verbinden(haupt)
+        try:
+            def zahl(abfrage):
+                try:
+                    return int(con.execute(abfrage).fetchone()[0])
+                except Exception:
+                    return -1
+            konten = zahl("SELECT COUNT(*) FROM sich_benutzer")
+            rollen = zahl("SELECT COUNT(*) FROM sich_benutzer_rollen")
+            unternehmen = zahl("SELECT COUNT(*) FROM unternehmen")
+            zuordnungen = zahl("SELECT COUNT(*) FROM unternehmen_standorte")
+            codes = zahl("SELECT COUNT(*) FROM sich_codes")
+            pruefung("Benutzerkonten in der Sicherung", konten >= 0,
+                     f"{konten} Konten")
+            pruefung("Berechtigungen (Rollen) in der Sicherung", rollen >= 0,
+                     f"{rollen} Rollenzuordnungen")
+            pruefung("Unternehmen in der Sicherung", unternehmen >= 1,
+                     f"{unternehmen} Unternehmen")
+            pruefung("Standortzuordnungen in der Sicherung", zuordnungen >= 0,
+                     f"{zuordnungen} Zuordnungen")
+            pruefung("Wiederherstellungscodes in der Sicherung", codes >= 0,
+                     f"{codes} Codes")
+            if konten > 0:
+                offen = zahl("SELECT COUNT(*) FROM sich_benutzer WHERE passwort=''")
+                pruefung("Alle Konten haben ein gespeichertes Passwort", offen == 0,
+                         f"{offen} ohne Passwort" if offen else "")
+        finally:
+            con.close()
+
+    # ---- Schlüssel: absichtlich nicht im Paket ----
+    schluessel_drin = [rel for rel in NIE_MITSICHERN
+                       if os.path.exists(os.path.join(daten_ordner, rel))]
+    pruefung("Schlüssel liegt NICHT im Paket (gehört getrennt aufbewahrt)",
+             not schluessel_drin,
+             ", ".join(schluessel_drin) if schluessel_drin else
+             "getrennte Schlüsselsicherung nötig – siehe Wiederherstellungsplan")
+
+    # ---- Zugangskonfiguration ----
+    inhalt_pfad = os.path.join(ziel, "inhalt.json")
+    if os.path.exists(inhalt_pfad):
+        try:
+            with open(inhalt_pfad, encoding="utf-8") as f:
+                angaben = json.load(f)
+            gesetzt = angaben.get("umgebungsvariablen_gesetzt") or []
+            fehlt = angaben.get("umgebungsvariablen_nicht_gesetzt") or []
+            pruefung("Liste der nötigen Zugangskonfiguration vorhanden", True,
+                     f"{len(gesetzt)} gesetzt, {len(fehlt)} nicht gesetzt – "
+                     "nur die Namen, keine Werte")
+        except (OSError, ValueError):
+            pruefung("Liste der nötigen Zugangskonfiguration vorhanden", False)
+    else:
+        pruefung("Liste der nötigen Zugangskonfiguration vorhanden", False,
+                 "inhalt.json fehlt")
+
+    bestanden = sum(1 for _, ok, _ in bericht["pruefungen"] if ok)
+    bericht["meldungen"].append(
+        f"{bestanden} von {len(bericht['pruefungen'])} Prüfungen bestanden."
+    )
+    if not bericht["erfolg"]:
         bericht["meldungen"].append(
-            "Beide Datenbanken sind lesbar und die Zählstände stimmen mit der "
-            "Sicherung überein."
+            "Mindestens eine Prüfung ist nicht bestanden – die Sicherung ist "
+            "so nicht brauchbar."
         )
     return bericht
 

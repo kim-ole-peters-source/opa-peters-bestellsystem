@@ -61,6 +61,13 @@ MANDANTEN_TABELLEN_BUCHHALTUNG = [
 
 # Unternehmen 1 ist gesetzt: alle Bestandsdaten gehören dorthin (FB1).
 STAMM_UNTERNEHMEN = 1
+
+# Ein zweites Unternehmen wird **nicht** allein deshalb freigeschaltet, weil
+# der Zähler der offenen Abfragen auf null steht. Es braucht zusätzlich eine
+# ausdrückliche Freigabe des Betreibers, gesetzt als Umgebungsvariable auf dem
+# Server. Über das Netz ist sie nicht erreichbar – kein Formular und kein
+# direkter Aufruf kann sie setzen.
+FREIGABE_VARIABLE = "ZWEITES_UNTERNEHMEN_FREIGEGEBEN"
 STAMM_NAME = "OPA PETERS Eis"
 STAMM_STANDORTE = ["Schwarzenbek", "Büchen"]
 
@@ -176,13 +183,22 @@ def anlegen(name, kurz="", design=None):
     name = str(name or "").strip()
     if not name:
         raise ValueError("Bitte einen Namen für das Unternehmen angeben.")
-    bereit, offen = bereit_fuer_zweites()
+    bereit, offen, freigabe = bereit_fuer_zweites()
     if not bereit and len(liste(nur_aktive=False)) >= 1:
+        gruende = []
+        if offen:
+            gruende.append(
+                f"{offen} Abfragen in den Altmodulen filtern noch nicht nach "
+                "Unternehmen (Arbeit läuft in AP03 bis AP11)"
+            )
+        if not freigabe:
+            gruende.append(
+                "die ausdrückliche Freigabe des Betreibers fehlt "
+                f"(Umgebungsvariable {FREIGABE_VARIABLE} auf dem Server)"
+            )
         raise ValueError(
-            "Ein zweites Unternehmen ist noch nicht freigeschaltet: "
-            f"{offen} Abfragen in den Altmodulen filtern noch nicht nach "
-            "Unternehmen. Diese Arbeit läuft in den Arbeitspaketen AP03 bis "
-            "AP11. Vorher könnten Daten zwischen Unternehmen sichtbar werden."
+            "Ein zweites Unternehmen ist nicht freigeschaltet: "
+            + " und ".join(gruende) + "."
         )
     con = db()
     try:
@@ -366,11 +382,31 @@ def offene_abfragen(dateien=None):
     return gesamt, je_datei
 
 
+def freigabe_erteilt():
+    """Hat der Betreiber die Freischaltung ausdrücklich erteilt?
+
+    Nur über die Umgebungsvariable auf dem Server. Absichtlich nicht über die
+    Oberfläche: eine Einstellung, die sich anklicken lässt, lässt sich auch
+    versehentlich oder über einen manipulierten Aufruf setzen.
+    """
+    wert = os.environ.get(FREIGABE_VARIABLE, "").strip().lower()
+    return wert in ("1", "ja", "yes", "true", "freigegeben")
+
+
 def bereit_fuer_zweites():
     """Darf ein zweites Unternehmen angelegt werden?
 
-    Erst wenn keine Abfrage mehr ohne Unternehmensfilter auf einer
-    Mandantentabelle steht. Gibt (bereit, offene_anzahl) zurück.
+    Zwei Bedingungen, beide nötig:
+
+    1. Keine Abfrage filtert mehr ohne Unternehmensbezug (Zähler auf null).
+    2. Der Betreiber hat ausdrücklich freigegeben.
+
+    Der Zähler allein genügt nicht: er ist eine Hilfszahl aus einer
+    Textsuche im Programm, kein Sicherheitsnachweis. Vor der Freigabe müssen
+    unternehmensübergreifende Zugriffstests bestanden sein.
+
+    Gibt (bereit, offene_anzahl, freigabe) zurück.
     """
     offen, _ = offene_abfragen()
-    return offen == 0, offen
+    freigabe = freigabe_erteilt()
+    return (offen == 0 and freigabe), offen, freigabe

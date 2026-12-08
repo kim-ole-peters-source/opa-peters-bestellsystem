@@ -393,6 +393,20 @@ nicht reicht. Begründung in `ARCHITEKTUR.md` Abschnitt 16.2.
 
 ---
 
+### Die noch nicht behobenen Befunde – verbindliche Zuordnung
+
+Nach der Nachbesserung zu AP02 sind von den zwölf Befunden **zehn behoben**.
+Offen sind genau diese zwei, und zwar ausdrücklich zugeordnet:
+
+| Nr. | Befund | Warum nicht in AP02 | Verbindlich zuständig | Was dann geschieht |
+|---|---|---|---|---|
+| **S9** | Stundenlöhne liegen im Klartext in `settings.json` und damit in jeder Sicherung | Die Mitarbeiterdaten liegen heute in einer Einstellungsdatei, nicht in der Datenbank. Sie dort zu verschlüsseln wäre Flickwerk und würde die Lohnvorbereitung in AP11 zweimal umbauen | **AP11** (Personal, Zeit, Urlaub, Lohnvorbereitung), Anforderung AP11-3 | Mitarbeiterdaten wandern in die Datenbank, Löhne werden verschlüsselt gespeichert und sind nur mit dem Recht `lohn.sehen` lesbar. Danach gilt S9 als geschlossen |
+| **S4-Rest** | Zwei Befunde waren gleichzeitig Befund und Beobachtung: der **Standard-PIN** (S11) ist mit dieser Nachbesserung entfallen. Was bleibt, ist die Frage, ob auf dem Server noch ein schwaches `ADMIN_PIN` gesetzt **ist** | Ich habe keinen Serverzugang und kann die gesetzten Umgebungsvariablen nicht lesen | **Betreiber**, Blocker B-9, Anleitung `docs/ZUGANGSDATEN.md` Abschnitt 2 | Der Betreiber legt über den Einrichtungsschlüssel ein eigenes Konto an und setzt, falls gewünscht, einen langen Notfallzugang. Danach ist der Punkt geschlossen |
+
+**Keine weiteren Befunde bleiben offen.** Beobachtungen, die kein
+Sicherheitsbefund sind, stehen in `docs/FORTSCHRITT.md` (B1 bis B16).
+
+
 ## 7. Sicherheitsbefunde (AP01-9)
 
 Bewertung: **hoch** = sollte vor der Veröffentlichung weiterer Funktionen
@@ -415,7 +429,7 @@ beobachten.
 | **S8** | **Verschlüsselungsschlüssel neben den verschlüsselten Daten**: `buchhaltung/zugang.key` liegt im selben Ordner wie die Portal-Zugangsdaten. Eine Sicherung des Datenverzeichnisses enthält beides – die Verschlüsselung schützt dann nicht mehr | hoch | Code gelesen, Datei in der Testinstanz vorhanden | **behoben** (AP02) – nie im Paket, getrennte Schlüsselsicherung |
 | **S9** | **Gehaltsdaten im Klartext** in `settings.json` (Stundenlohn je Mitarbeiter). Die Datei liegt unverschlüsselt im Datenverzeichnis und in jeder Sicherung | hoch | Code gelesen | **offen** – kommt mit AP11, wenn die Mitarbeiterdaten in die Datenbank wandern |
 | **S10** | **`Access-Control-Allow-Origin: *`** auf allen JSON-Antworten. Ohne `Allow-Credentials` kann eine fremde Seite damit keine angemeldeten Daten lesen; die Freigabe ist aber weiter als nötig | niedrig | Code gelesen | **behoben** (AP02) |
-| **S11** | **Vorgabe-PIN `1234`** im Code, falls `ADMIN_PIN` auf dem Server nicht gesetzt ist. Ob sie dort gesetzt ist, war nicht prüfbar | mittel | Code gelesen | **offen** – auf dem Server zu prüfen (Z1) |
+| **S11** | **Vorgabe-PIN `1234`** im Code, falls `ADMIN_PIN` auf dem Server nicht gesetzt ist. Ob sie dort gesetzt ist, war nicht prüfbar | mittel | Code gelesen | **behoben** (AP02 Nachbesserung) – die eingebaute Vorgabe ist entfernt. Ohne gesetzte Variable ist der Notfallzugang gesperrt, nicht offen. Siehe unten |
 | **S12** | **Kein Audit-Protokoll** außerhalb der Buchhaltung. Wer eine Arbeitszeit geändert oder eine Bestellung gelöscht hat, ist nicht nachvollziehbar | mittel | Code gelesen | **behoben** (AP02) – Tabelle `sich_protokoll` und eigene Seite |
 
 **Gut gelöst** und ausdrücklich erwähnt, damit es beim Umbau nicht verloren

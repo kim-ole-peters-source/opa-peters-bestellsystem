@@ -219,3 +219,36 @@ automatisches Verfahren gibt (Risiko R1).
 ---
 
 *Wird bei jedem Arbeitsschritt nachgeführt.*
+
+---
+
+## Nachbesserung AP02 – Stand 08.12.2026
+
+| Punkt des Betreibers | Stand |
+|---|---|
+| 1 Liste der nicht mandantengeprüften Abfragen | erledigt – `docs/MANDANTEN_ABFRAGEN.md`, 213 Abfragen mit Datei, Funktion, Abfrage, Arbeitspaket und Bearbeitungsstand |
+| 2 Sperre für ein zweites Unternehmen | erledigt – serverseitig, nur über eine Umgebungsvariable auf dem Server freischaltbar; Zähler **und** Freigabe müssen stimmen |
+| 3 Standard-PIN, Notfallzugang, Ersteinrichtung | erledigt – keine eingebaute PIN mehr, Ersteinrichtung über Einmalschlüssel, Notfallzugang auf drei Rechte begrenzt und protokolliert |
+| 4 Sicherungsprüfung und Wiederherstellungsplan | erledigt – 14 Kontrollen, `docs/WIEDERHERSTELLUNG.md` |
+| 5 Testumgebung | erledigt im Zweig; die Einrichtung auf dem Server steht noch aus (nur der Betreiber kann sie ausführen) |
+| 6 Mehrbenutzertests | erledigt – `werkzeuge/lasttest.py`, 10 Proben, Protokoll T-11 |
+| 7 Rückrollen abgesichert | erledigt – T-13 |
+| 8 Anleitung Zugangsdaten | erledigt – `docs/ZUGANGSDATEN.md` |
+
+### Was nur der Betreiber tun kann
+
+| Nr | Was | Warum ich es nicht kann |
+|---|---|---|
+| B-6 | Testumgebung auf dem STRATO-Server einrichten | kein Serverzugang |
+| B-7 | Schlüsselpaket herunterladen und außerhalb des Servers ablegen | kein Zugang zur laufenden Verwaltung |
+| B-8 | Externe Datensicherung einrichten | kein Serverzugang, keine Entscheidung über den Ablageort |
+| B-9 | Zugangsdaten austauschen nach `docs/ZUGANGSDATEN.md` | die Geheimnisse liegen beim Betreiber, und das ist richtig so |
+| B-10 | Wiederherstellung einmal praktisch durchspielen | kein Serverzugang |
+
+### Beobachtungen für später
+
+| Nr | Beobachtung | Zuständig |
+|---|---|---|
+| B14 | Doppelte Bestellung aus zwei gleichzeitigen Absenden wird nicht verhindert (T-11, L7) | AP05 |
+| B15 | Löhne stehen weiterhin im Klartext in `settings.json` (Befund S9) | AP11 |
+| B16 | 213 Abfragen ohne Mandantenbezug, verteilt auf AP03 bis AP12; davon 122 in der Buchhaltung | je Arbeitspaket |

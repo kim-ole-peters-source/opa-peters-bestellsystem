@@ -23,11 +23,18 @@ cd "$APP" || { rot "Ordner $APP nicht gefunden."; exit 1; }
 sichern() {
   mkdir -p "$SICHER"
   local stempel; stempel="$(date +%Y-%m-%d_%H-%M-%S)"
-  cp "$DATEN/bestellsystem.db" "$SICHER/bestellsystem_$stempel.db" 2>/dev/null
-  cp "$DATEN/settings.json"    "$SICHER/settings_$stempel.json"    2>/dev/null
-  gruen "Sicherung angelegt: $SICHER/bestellsystem_$stempel.db"
-  ls -1t "$SICHER"/bestellsystem_*.db 2>/dev/null | tail -n +$((BEHALTEN+1)) | xargs -r rm -f
-  ls -1t "$SICHER"/settings_*.json    2>/dev/null | tail -n +$((BEHALTEN+1)) | xargs -r rm -f
+  # Konsistente Kopien statt cp: eine laufende Datenbank darf nicht
+  # mittendrin kopiert werden.
+  local py=".venv/bin/python"
+  [ -x "$py" ] || py="python3"
+  "$py" werkzeuge/schnellsicherung.py "$DATEN" "$SICHER" "$stempel" \
+    || rot "Sicherung der Datenbanken unvollständig."
+  cp "$DATEN/settings.json" "$SICHER/settings_$stempel.json" 2>/dev/null
+  gruen "Sicherung angelegt in $SICHER (Stempel $stempel)"
+  for muster in bestellsystem buchhaltung; do
+    ls -1t "$SICHER"/${muster}_*.db 2>/dev/null | tail -n +$((BEHALTEN+1)) | xargs -r rm -f
+  done
+  ls -1t "$SICHER"/settings_*.json 2>/dev/null | tail -n +$((BEHALTEN+1)) | xargs -r rm -f
 }
 
 starten() {
@@ -48,10 +55,25 @@ if [ "${1:-}" = "zurueck" ]; then
   ALT="$(cat "$MERKER")"
   info "Setze zurück auf $ALT"
   sichern
+  # Die Anmeldedaten VOR dem Umschalten zurückholen: danach läuft wieder der
+  # alte Programmstand, der mit den verschlüsselten Passwörtern des neuen
+  # Stands nichts anfangen könnte. Geschäftsdaten werden dabei nicht berührt.
+  info "Anmeldedaten für den alten Stand zurückholen"
+  PY=".venv/bin/python"; [ -x "$PY" ] || PY="python3"
+  "$PY" werkzeuge/zugaenge_zurueck.py "$DATEN" "$SICHER" || \
+    rot "Die Anmeldedaten konnten nicht automatisch zurückgeholt werden – bitte die Hinweise oben lesen."
   git reset --hard "$ALT" || { rot "Zurücksetzen fehlgeschlagen."; exit 1; }
   source .venv/bin/activate && pip install -q -r requirements.txt
-  starten && gruen "Zurückgesetzt. Alles wieder wie vorher." || exit 1
-  exit 0
+  if starten; then
+    gruen "Zurückgesetzt. Alles wieder wie vorher."
+    echo
+    echo "Wichtig: Bestellungen und Arbeitszeiten, die seit der Aktualisierung"
+    echo "entstanden sind, bleiben erhalten – die Datenbank wurde nicht ersetzt."
+    echo "Nur wenn Sie zusätzlich eine alte Datenbank einspielen, gehen diese"
+    echo "Daten verloren. Dazu vorher docs/WIEDERHERSTELLUNG.md lesen."
+    exit 0
+  fi
+  exit 1
 fi
 
 # ---------- aktualisieren ----------

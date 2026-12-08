@@ -1,0 +1,246 @@
+# Wiederherstellung – was tun, wenn Daten weg sind
+
+**Für den Betreiber. Keine Fachkenntnisse nötig.**
+Stand: 08.12.2026 · gehört zu AP02
+
+Diese Anleitung beschreibt vier Fälle. Suchen Sie den, der auf Ihre Lage
+passt, und arbeiten Sie nur diesen Abschnitt ab.
+
+| Was ist passiert? | Abschnitt |
+|---|---|
+| Nach einer Aktualisierung geht etwas nicht mehr | 1 |
+| Einzelne Daten sind versehentlich gelöscht worden | 2 |
+| Die Datenbank ist beschädigt, das Programm startet nicht | 3 |
+| Der Server ist komplett weg | 4 |
+
+> **Die eine Regel, die immer gilt:** Bevor Sie etwas einspielen, legen Sie
+> eine Sicherung des **heutigen** Stands an. Sonst ist der heutige Stand nach
+> dem Einspielen unwiederbringlich weg. In der Verwaltung:
+> *Sicherheit → Datensicherung → Sicherung jetzt anlegen*.
+
+---
+
+## 1. Nach einer Aktualisierung geht etwas nicht mehr
+
+Das ist der harmloseste Fall. Die Daten sind unberührt, nur das Programm ist
+neu. Sie machen nur das Programm wieder alt:
+
+```bash
+cd /opt/opa-peters/app
+sudo ./update.sh zurueck
+```
+
+Das Skript tut drei Dinge:
+
+1. legt vorher eine Sicherung an,
+2. holt die Anmeldedaten in das alte Format zurück – ohne diesen Schritt
+   käme nach dem Zurückrollen niemand mehr herein, weil der alte
+   Programmstand die neu verschlüsselten Passwörter nicht lesen kann,
+3. setzt das Programm auf den vorherigen Stand und startet es.
+
+**Was bleibt:** alle Bestellungen und Arbeitszeiten, die seit der
+Aktualisierung entstanden sind. Die Datenbank wird nicht angefasst.
+
+**Worauf Sie achten müssen:** Am Ende kommt eine Meldung, welche
+Standort-Passwörter zurückgeholt wurden. Standorte, die Sie **nach** der
+Aktualisierung neu angelegt haben, stehen nicht in der alten Sicherung – für
+die müssen Sie das Passwort im alten Stand einmal neu setzen. Das Skript sagt
+Ihnen genau, welche das sind. Und: war vorher die alte Verwaltungs-PIN in
+Kraft, gilt die danach wieder. Ändern Sie sie bald.
+
+---
+
+## 2. Einzelne Daten sind versehentlich gelöscht worden
+
+Spielen Sie **nicht** die ganze Sicherung ein – damit würden Sie alles
+Neuere mitlöschen. Gehen Sie stattdessen so vor:
+
+1. Verwaltung → *Sicherheit → Datensicherung*.
+2. Bei der passenden Sicherung auf **Prüfen** klicken. Das packt die Sicherung
+   in einen Prüfordner aus, ohne den Betrieb anzufassen, und zeigt eine
+   Tabelle mit 14 Kontrollen.
+3. Melden Sie sich bei mir (Ihrem Entwickler) mit dem Datum der Sicherung und
+   der Angabe, welche Daten fehlen. Einzelne Datensätze holt man gezielt
+   zurück, nicht mit der Schaufel.
+
+Wenn es pressiert und Sie selbst ran wollen: Abschnitt 3 beschreibt das
+vollständige Einspielen – aber lesen Sie vorher den Kasten zur Verlustvorschau.
+
+---
+
+## 3. Die Datenbank ist beschädigt oder das Programm startet nicht
+
+### 3.1 Erst nachsehen, was los ist
+
+```bash
+sudo systemctl status opa-peters
+sudo journalctl -u opa-peters -n 50 --no-pager
+```
+
+Die letzten Zeilen sagen meist, woran es liegt. Notieren Sie sie – auch wenn
+Sie sie nicht verstehen; für mich sind sie der entscheidende Hinweis.
+
+### 3.2 Sicherung des heutigen Stands
+
+Auch von einer beschädigten Datenbank. Lieber eine kaputte Kopie zu viel als
+eine fehlende.
+
+```bash
+sudo cp -a /var/lib/opa-peters /var/lib/opa-peters.kaputt_$(date +%F)
+```
+
+### 3.3 Verlustvorschau: was kostet das Einspielen?
+
+> **Dieser Schritt ist der wichtigste der ganzen Anleitung.**
+> Eine alte Sicherung einzuspielen heißt: der heutige Datenbestand wird
+> ersetzt. Alles, was seit dem Zeitpunkt der Sicherung entstanden ist, ist
+> danach weg – lautlos, ohne Rückfrage. Rechnen Sie es vorher aus:
+
+```bash
+cd /opt/opa-peters/app
+sudo .venv/bin/python werkzeuge/verlustvorschau.py \
+  /var/lib/opa-peters \
+  /var/lib/opa-peters/sicherungen/pakete/<dateiname der sicherung>
+```
+
+Sie bekommen eine Tabelle: wie viele Bestellungen, Arbeitszeiten und Buchungen
+heute da sind, wie viele in der Sicherung, und wie viele verloren gehen. Dazu
+das Datum des jeweils letzten Eintrags. Ist das Paket verschlüsselt, hängen Sie
+das Kennwort als weiteres Wort an.
+
+Entscheiden Sie erst danach.
+
+### 3.4 Einspielen
+
+```bash
+sudo systemctl stop opa-peters
+cd /opt/opa-peters/app
+sudo .venv/bin/python - <<'ENDE'
+import sicherung as sic, tarfile, shutil, os
+# Pfad der Sicherung hier eintragen:
+paket = "/var/lib/opa-peters/sicherungen/pakete/DATEINAME"
+ziel = "/tmp/einspielen"
+shutil.rmtree(ziel, ignore_errors=True)
+os.makedirs(ziel)
+with tarfile.open(paket, "r:gz") as a:
+    sic._sicher_auspacken(a, ziel)
+print("Ausgepackt nach", ziel, "- Inhalt:", os.listdir(ziel))
+ENDE
+```
+
+Danach die Dateien aus `/tmp/einspielen` nach `/var/lib/opa-peters`
+zurückkopieren und starten:
+
+```bash
+sudo rsync -a /tmp/einspielen/daten/ /var/lib/opa-peters/
+sudo chown -R opa-peters:opa-peters /var/lib/opa-peters
+sudo systemctl start opa-peters
+sudo systemctl status opa-peters
+```
+
+Dann in der Verwaltung nachsehen: sind die letzten Bestellungen da, stimmen
+die Arbeitszeiten, geht die Buchhaltung auf?
+
+---
+
+## 4. Der Server ist komplett weg
+
+Das ist der Fall, für den die Sicherungen eigentlich da sind. Er hat eine
+Reihenfolge, und die ist wichtig.
+
+### 4.1 Was Sie dafür brauchen
+
+| Was | Wo es liegt | Ohne das … |
+|---|---|---|
+| Ein Sicherungspaket | Ihr Rechner oder externer Speicher, **nicht** der Server | … gibt es keine Daten |
+| Das Kennwort des Pakets | Ihr Passwortspeicher | … lässt sich das Paket nicht öffnen |
+| Das Schlüsselpaket | separat abgelegt, siehe 4.2 | … bleibt die Buchhaltung verschlüsselt |
+| Zugang zum STRATO-Server | Ihre STRATO-Zugangsdaten | … gibt es keinen neuen Server |
+| Die Zugangsdaten der Dienste | Ihr Passwortspeicher, siehe `docs/ZUGANGSDATEN.md` | … laufen Mail, Push und Webshop nicht |
+
+**Ein Sicherungspaket allein genügt nicht.** Es enthält absichtlich **keine**
+Schlüssel – sonst wäre jede heruntergeladene Sicherung ein Generalschlüssel.
+Die Prüfung der Sicherung weist das ausdrücklich nach ("Schlüssel NICHT im
+Paket").
+
+### 4.2 Wie Sie an die Schlüssel kommen
+
+Die Schlüssel liegen in einem **eigenen, eigens verschlüsselten Paket**, das
+Sie in der Verwaltung unter *Sicherheit → Datensicherung → Schlüssel sichern*
+mit einem eigenen Kennwort herunterladen. Darin:
+
+* `buchhaltung/zugang.key` – ohne diese Datei bleiben die abgeholten Belege
+  und Mailzugänge der Buchhaltung unlesbar,
+* `app_secret` – ohne diese Datei werden alle Anmeldungen und Formulare
+  ungültig; alle müssen sich neu anmelden. Das ist unschön, aber kein
+  Datenverlust.
+
+**Das müssen Sie heute erledigen, nicht im Notfall:**
+
+1. Schlüsselpaket herunterladen, Kennwort frei wählen.
+2. Paket an **zwei** Orten ablegen, die nicht der Server sind: zum Beispiel
+   Ihr Rechner und ein USB-Stick im Betrieb, oder Ihr Passwortspeicher.
+3. Das Kennwort **nicht** daneben, sondern in den Passwortspeicher.
+4. Einmal im Quartal nachsehen, ob Sie das Paket noch öffnen können.
+
+Solange das nicht erledigt ist, bleibt dieser Punkt in
+`docs/FORTSCHRITT.md` als offen geführt. Niemand außer Ihnen kann ihn
+abschließen – ich habe keinen Serverzugang.
+
+### 4.3 Reihenfolge der Wiederherstellung
+
+1. **Neuen Server bei STRATO aufsetzen.** Debian/Ubuntu, Python 3 vorhanden.
+2. **Programm holen:** `git clone <Repository-Adresse> /opt/opa-peters/app`
+3. **Umgebung herstellen:**
+   ```bash
+   cd /opt/opa-peters/app
+   python3 -m venv .venv
+   .venv/bin/pip install -r requirements.txt
+   ```
+4. **Datenordner anlegen:** `sudo mkdir -p /var/lib/opa-peters`
+5. **Sicherungspaket einspielen** – wie in 3.4, nur dass der Ordner leer ist
+   und es nichts zu verlieren gibt. Die Verlustvorschau können Sie hier
+   überspringen.
+6. **Schlüsselpaket einspielen:** die beiden Dateien aus 4.2 an ihren Platz
+   legen (`/var/lib/opa-peters/buchhaltung/zugang.key` und
+   `/var/lib/opa-peters/app_secret`), Rechte setzen:
+   ```bash
+   sudo chmod 600 /var/lib/opa-peters/app_secret
+   sudo chmod 600 /var/lib/opa-peters/buchhaltung/zugang.key
+   sudo chown -R opa-peters:opa-peters /var/lib/opa-peters
+   ```
+7. **Zugangsdaten der Dienste eintragen:** siehe `docs/ZUGANGSDATEN.md`.
+   Mail, Push und Webshop-Schnittstelle brauchen ihre Geheimnisse als
+   Umgebungsvariablen – die stehen bewusst nirgends im Programm.
+8. **Dienst einrichten und starten** (die Datei `opa-peters.service` liegt im
+   Repository), dann:
+   ```bash
+   sudo systemctl enable --now opa-peters
+   sudo systemctl status opa-peters
+   ```
+9. **Nachsehen:** Anmeldung an beiden Standorten, letzte Bestellungen da,
+   Arbeitszeiten da, Buchhaltung öffnet Belege, Tagesmail kommt an.
+
+### 4.4 Wenn Sie den Schlüssel nicht mehr haben
+
+Dann ist Folgendes verloren: die verschlüsselt gespeicherten Mailzugänge der
+Buchhaltung und die damit abgeholten Belegdaten. **Nicht** verloren:
+Bestellungen, Arbeitszeiten, Artikel, Rezepte, Inventuren, Kundenbestellungen
+und Buchungen – die liegen unverschlüsselt in der Datenbank.
+
+Die Mailzugänge tragen Sie dann einmal neu ein. Unangenehm, aber kein
+Betriebsstillstand. Genau deshalb steht 4.2 oben in dieser Anleitung.
+
+---
+
+## 5. Was wann automatisch passiert
+
+| Wann | Was |
+|---|---|
+| jede Nacht | Sicherungspaket mit beiden Datenbanken, Einstellungen, Dokumenten, Bildern und Belegarchiv |
+| bei jedem `./update.sh` | Kopie beider Datenbanken und der Einstellungen nach `/var/lib/opa-peters/sicherungen` |
+| laufend | 30 Tagessicherungen und 12 Monatssicherungen werden behalten, der Rest wird aufgeräumt |
+| nie automatisch | Ablage **außerhalb** des Servers. Das müssen Sie einrichten – ein Server, der abbrennt, nimmt seine eigenen Sicherungen mit. |
+
+Die Aufbewahrung ist mit 402 künstlichen Paketen durchgespielt: 40 blieben
+übrig, 12 Monate waren abgedeckt.

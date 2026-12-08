@@ -75,8 +75,62 @@ for _name in ["bestellsystem.db", "settings.json"]:
             shutil.copy2(_src, _dst)
         except Exception:
             pass
-ADMIN_PIN = os.environ.get("ADMIN_PIN", "1234")  # Bitte vor Onlinebetrieb ändern!
-APP_SECRET = os.environ.get("APP_SECRET", ADMIN_PIN + "-lokal-test")
+# AP02 Nachbesserung: es gibt KEINEN Standard-PIN mehr. Ohne ausdrücklich
+# eingerichteten Zugang ist die Verwaltung gesperrt, und es gibt nur noch die
+# geführte Ersteinrichtung.
+#
+#   NOTZUGANG_PIN   ausdrücklich eingerichteter Notfallzugang. Stark
+#                   eingeschränkte Rechte, jede Nutzung wird protokolliert.
+#   ADMIN_PIN       der alte Name, wird weiter anerkannt und wie NOTZUGANG_PIN
+#                   behandelt, damit niemand nach dem Einspielen draußen steht.
+NOTZUGANG_PIN = (os.environ.get("NOTZUGANG_PIN") or os.environ.get("ADMIN_PIN") or "").strip()
+NOTZUGANG_MINDESTLAENGE = 8
+ADMIN_PIN = NOTZUGANG_PIN  # alter Name, für den vorhandenen Code
+
+# Welche Rechte der Notfallzugang bekommt: nur das, was zum Aufräumen nötig
+# ist. Kein Zugriff auf Geschäftsdaten, keine Umgehung der Rollen.
+NOTZUGANG_RECHTE = {
+    "benutzer.verwalten",    # Konten wieder in Ordnung bringen
+    "sicherung.verwalten",   # an die Datensicherung kommen
+    "geraete.verwalten",     # ein abhandengekommenes Tablet sperren
+}
+
+
+def _app_secret_lesen():
+    """Der Schlüssel für Cookies und Merkmale.
+
+    Vorher war der Vorgabewert aus der Admin-PIN abgeleitet – damit war er
+    erratbar. Jetzt: entweder aus der Umgebung, oder einmalig zufällig erzeugt
+    und in einer Datei neben den Daten abgelegt, die nur der Dienst lesen darf.
+    """
+    aus_umgebung = (os.environ.get("APP_SECRET") or "").strip()
+    if aus_umgebung:
+        return aus_umgebung
+    pfad = os.path.join(DATA_DIR, "app_secret")
+    try:
+        if os.path.exists(pfad):
+            with open(pfad, "r", encoding="utf-8") as f:
+                vorhanden = f.read().strip()
+            if vorhanden:
+                return vorhanden
+        import secrets as _secrets
+        neu = _secrets.token_urlsafe(48)
+        alte_maske = os.umask(0o077)
+        try:
+            os.makedirs(DATA_DIR, exist_ok=True)
+            with open(pfad, "w", encoding="utf-8") as f:
+                f.write(neu)
+        finally:
+            os.umask(alte_maske)
+        return neu
+    except OSError:
+        # Letzter Ausweg: ein Wert nur für diesen Lauf. Sitzungen gelten dann
+        # nach einem Neustart nicht mehr – unschön, aber sicher.
+        import secrets as _secrets
+        return _secrets.token_urlsafe(48)
+
+
+APP_SECRET = _app_secret_lesen()
 HOST = os.environ.get("HOST", "127.0.0.1")
 PORT = int(os.environ.get("PORT", "8000"))
 
@@ -185,6 +239,79 @@ def berlin_now():
     return datetime.now(BERLIN_TZ) if BERLIN_TZ else datetime.now()
 
 
+EINRICHTUNG_PFAD = os.path.join(DATA_DIR, "ersteinrichtung.txt")
+
+
+def einrichtungsschluessel_erzeugen():
+    """Einmaliger Schlüssel für die Ersteinrichtung.
+
+    Steht im Serverprotokoll und in einer Datei, die nur der Dienstbenutzer
+    lesen darf. So kann niemand aus dem Netz das erste Konto anlegen.
+    Gibt den Schlüssel zurück, oder "" wenn keiner gebraucht wird.
+    """
+    if sich.benutzer_anzahl() > 0:
+        try:
+            if os.path.exists(EINRICHTUNG_PFAD):
+                os.remove(EINRICHTUNG_PFAD)
+        except OSError:
+            pass
+        return ""
+    import secrets as _secrets
+    if os.path.exists(EINRICHTUNG_PFAD):
+        try:
+            with open(EINRICHTUNG_PFAD, "r", encoding="utf-8") as f:
+                vorhanden = f.read().strip()
+            if vorhanden:
+                return vorhanden
+        except OSError:
+            pass
+    schluessel = "-".join(_secrets.token_hex(3) for _ in range(4))
+    alte_maske = os.umask(0o077)
+    try:
+        os.makedirs(DATA_DIR, exist_ok=True)
+        with open(EINRICHTUNG_PFAD, "w", encoding="utf-8") as f:
+            f.write(schluessel + "\n")
+    except OSError:
+        pass
+    finally:
+        os.umask(alte_maske)
+    return schluessel
+
+
+def einrichtungsschluessel_stimmt(eingabe):
+    eingabe = str(eingabe or "").strip().lower()
+    if not eingabe or sich.benutzer_anzahl() > 0:
+        return False
+    try:
+        with open(EINRICHTUNG_PFAD, "r", encoding="utf-8") as f:
+            erwartet = f.read().strip().lower()
+    except OSError:
+        return False
+    return bool(erwartet) and hmac.compare_digest(eingabe, erwartet)
+
+
+def einrichtungsschluessel_verbrauchen():
+    try:
+        os.remove(EINRICHTUNG_PFAD)
+    except OSError:
+        pass
+
+
+def notzugang_eingerichtet():
+    """Ist ein Notfallzugang ausdrücklich und ausreichend lang eingerichtet?"""
+    return len(NOTZUGANG_PIN) >= NOTZUGANG_MINDESTLAENGE
+
+
+def notzugang_hinweis():
+    """Warum der Notfallzugang gerade nicht gilt – für die Anmeldeseite."""
+    if not NOTZUGANG_PIN:
+        return ""
+    if len(NOTZUGANG_PIN) < NOTZUGANG_MINDESTLAENGE:
+        return (f"Der Notfallzugang ist abgeschaltet: die eingerichtete PIN hat "
+                f"weniger als {NOTZUGANG_MINDESTLAENGE} Zeichen.")
+    return ""
+
+
 def hash_pin(pin):
     """Speichert eine PIN mit PBKDF2 (AP02, Befund S4).
 
@@ -202,8 +329,12 @@ def verify_pin(pin, stored_hash):
     """
     stored_hash = stored_hash or ""
     if not stored_hash:
-        # Noch nichts hinterlegt: der Startwert aus der Umgebung gilt.
-        stored_hash = sich.hashen(ADMIN_PIN)
+        # Nichts hinterlegt: nur der ausdrücklich eingerichtete Notfallzugang
+        # gilt. Ohne ihn ist der PIN-Weg geschlossen.
+        if not notzugang_eingerichtet():
+            verify_pin.veraltet = False
+            return False
+        stored_hash = sich.hashen(NOTZUGANG_PIN)
     richtig, veraltet = sich.pruefen(str(pin or ""), stored_hash)
     verify_pin.veraltet = veraltet
     return richtig
@@ -261,8 +392,10 @@ def load_settings():
         if key not in data:
             data[key] = value
             changed = True
-    if not data.get("admin_pin_hash"):
-        data["admin_pin_hash"] = hash_pin(ADMIN_PIN)
+    # AP02 Nachbesserung: kein automatisch gesetzter PIN-Hash mehr. Ohne
+    # eingerichteten Notfallzugang bleibt das Feld leer und der PIN-Weg zu.
+    if data.get("admin_pin_hash") and not sich.ist_gehasht(data["admin_pin_hash"]):
+        data["admin_pin_hash"] = sich.hashen(data["admin_pin_hash"])
         changed = True
     if str(data.get("time_export_email") or "").strip().lower() == "info@opapeters":
         # alter Standardwert ohne Endung – konnte nie zugestellt werden
@@ -4440,6 +4573,15 @@ AP02_SEITEN = {
 AP02_VORSILBEN = ("/admin/sicherung/", "/admin/benutzer/", "/admin/zwei-faktor/",
                   "/admin/geraete/", "/admin/sitzungen/", "/admin/unternehmen/")
 
+# AP02 Nachbesserung: was der Notfallzugang sehen darf. Alles andere ist für
+# ihn gesperrt, damit er die Rollen und die Zwei-Faktor-Anmeldung nicht
+# umgehen kann.
+NOTZUGANG_ERLAUBT = (
+    "/admin/benutzer", "/admin/sicherung", "/admin/sitzungen",
+    "/admin/geraete", "/admin/protokoll", "/admin/logout",
+    "/static/", "/manifest.json",
+)
+
 
 class App(BaseHTTPRequestHandler):
     # ---------------- Sitzungen (AP02) ----------------
@@ -4493,19 +4635,66 @@ class App(BaseHTTPRequestHandler):
             return None
         return sich.benutzer(eintrag["benutzer_id"])
 
+    def ist_notzugang(self):
+        """Angemeldet über den Notfallzugang, nicht über ein Konto."""
+        eintrag = self.sitzung(art="admin")
+        return bool(eintrag) and not eintrag.get("benutzer_id")
+
     def aktuelle_rechte(self):
         """Die Rechte der angemeldeten Person im geltenden Unternehmen.
 
-        Der Notzugang über die Admin-PIN hat alle Rechte, solange es noch
-        kein persönliches Konto gibt. Sobald eines existiert, wird die PIN
-        nur noch als Notzugang geführt.
+        AP02 Nachbesserung: der Notfallzugang bekommt **nicht** alle Rechte.
+        Er darf nur, was zum Aufräumen nötig ist – Konten verwalten und
+        Datensicherung. Sonst ließe sich über ihn die Zwei-Faktor-Anmeldung
+        und das Rollensystem umgehen.
         """
         person = self.angemeldeter_benutzer()
         if person:
             return sich.rechte_von(person, self.aktuelles_unternehmen())
         if self.is_admin():
-            return set(sich.RECHTE_SCHLUESSEL)
+            return set(NOTZUGANG_RECHTE)
         return set()
+
+    def notzugang_gesperrt(self, path):
+        """Darf der Notfallzugang diese Adresse sehen?
+
+        Eine zentrale Stelle für alle Adressen – sonst müssten 169 Seiten
+        einzeln geprüft werden und eine vergessene wäre ein offenes Tor.
+        """
+        if not self.ist_notzugang():
+            return False
+        return not path.startswith(NOTZUGANG_ERLAUBT)
+
+    def notzugang_abweisen(self):
+        return self.send_html(page(
+            "Notfallzugang",
+            "<div class='error box narrow'>"
+            "<h2>Dieser Bereich ist über den Notfallzugang gesperrt</h2>"
+            "<p>Der Notfallzugang ist nur dafür da, Konten wieder in Ordnung "
+            "zu bringen und an die Datensicherung zu kommen. Geschäftsdaten "
+            "sind darüber nicht erreichbar.</p>"
+            "<p>Bitte mit dem persönlichen Konto anmelden.</p>"
+            "<p><a class=\"button\" href=\"/admin/benutzer\">Konten verwalten</a> "
+            "<a class=\"button\" href=\"/admin/logout\">Abmelden</a></p></div>",
+            admin=True), 403)
+
+    def erneut_bestaetigt(self, form):
+        """Erneute Eingabe des eigenen Passworts bei sensiblen Vorgängen.
+
+        Verlangt für: Passwörter setzen, Konten abschalten, Geräte entfernen,
+        Unternehmen anlegen, Sicherungen herunterladen.
+        """
+        eingabe = self.form_value(form, "bestaetigung")
+        if not eingabe:
+            return False, "Bitte zur Bestätigung das eigene Passwort eingeben."
+        person = self.angemeldeter_benutzer()
+        if person:
+            richtig, _ = sich.pruefen(eingabe, person["passwort"])
+            return (True, "") if richtig else (False, "Das Passwort stimmt nicht.")
+        # Notfallzugang: die eingerichtete PIN gilt als Bestätigung
+        if verify_pin(eingabe, load_settings().get("admin_pin_hash")):
+            return True, ""
+        return False, "Die PIN stimmt nicht."
 
     def darf(self, recht):
         return recht in self.aktuelle_rechte()
@@ -4724,6 +4913,8 @@ class App(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path
         maybe_run_auto_time_export()
+        if path.startswith("/admin") and self.notzugang_gesperrt(path):
+            return self.notzugang_abweisen()
         if path == "/manifest.json":
             return self.serve_manifest()
         if path == "/service-worker.js":
@@ -4809,7 +5000,14 @@ class App(BaseHTTPRequestHandler):
             self.end_headers()
             return
         if path == "/admin/login":
-            return self.show_admin_login()
+            query = parse_qs(parsed.query)
+            return self.show_admin_login(
+                error=self.query_text(query, "error"), msg=self.query_text(query, "msg")
+            )
+        if path == "/admin/ersteinrichtung":
+            if sich.benutzer_anzahl() > 0 or notzugang_eingerichtet():
+                return self.redirect("/admin/login")
+            return self.zeige_ersteinrichtung()
         # ---- AP02: Unternehmen, Benutzer, Geräte, Sitzungen, Sicherung ----
         if path in AP02_SEITEN:
             return self.zeige_ap02_seite(path, parse_qs(parsed.query))
@@ -5850,9 +6048,13 @@ class App(BaseHTTPRequestHandler):
                 sich.protokollieren(wer, "sicherung", kennung, "Wiederherstellung geprüft",
                                     nachher="bestanden" if bericht["erfolg"] else "nicht bestanden",
                                     unternehmen_id=unternehmen)
-                kurz = {k: bericht[k] for k in ("erfolg", "dateien", "meldungen", "datenbanken")}
+                kurz = {k: bericht[k] for k in
+                        ("erfolg", "dateien", "meldungen", "datenbanken", "pruefungen")}
                 return self.redirect("/admin/sicherung?bericht=" + quote_plus(json.dumps(kurz, ensure_ascii=False)))
             if path == "/admin/sicherung/download":
+                in_ordnung, grund = self.erneut_bestaetigt(form)
+                if not in_ordnung:
+                    return self.ap02_zurueck("/admin/sicherung", fehler=grund)
                 try:
                     daten, dateiname = sic.download_bytes(
                         self.form_value(form, "id"), self.form_value(form, "kennwort")
@@ -5863,6 +6065,9 @@ class App(BaseHTTPRequestHandler):
                                     "Sicherung heruntergeladen", unternehmen_id=unternehmen)
                 return self.send_bytes(daten, "application/octet-stream", dateiname, inline=False)
             if path == "/admin/sicherung/schluessel":
+                in_ordnung, grund = self.erneut_bestaetigt(form)
+                if not in_ordnung:
+                    return self.ap02_zurueck("/admin/sicherung", fehler=grund)
                 try:
                     daten, dateiname, gefunden = sic.schluessel_sicherung(
                         self.form_value(form, "kennwort"),
@@ -5906,6 +6111,9 @@ class App(BaseHTTPRequestHandler):
                                     unternehmen_id=unternehmen)
                 return self.ap02_zurueck("/admin/benutzer", msg="Rolle gesetzt.")
             if path == "/admin/benutzer/passwort":
+                in_ordnung, grund = self.erneut_bestaetigt(form)
+                if not in_ordnung:
+                    return self.ap02_zurueck("/admin/benutzer", fehler=grund)
                 passwort = self.form_value(form, "passwort")
                 if len(passwort) < 10:
                     return self.ap02_zurueck("/admin/benutzer", fehler="Das Passwort braucht mindestens 10 Zeichen.")
@@ -5917,6 +6125,9 @@ class App(BaseHTTPRequestHandler):
                                     unternehmen_id=unternehmen)
                 return self.ap02_zurueck("/admin/benutzer", msg="Passwort gesetzt. Offene Sitzungen wurden beendet.")
             if path == "/admin/benutzer/status":
+                in_ordnung, grund = self.erneut_bestaetigt(form)
+                if not in_ordnung:
+                    return self.ap02_zurueck("/admin/benutzer", fehler=grund)
                 benutzer_id = int(self.form_value(form, "benutzer_id"))
                 aktiv = self.form_value(form, "aktiv") == "1"
                 sich.benutzer_abschalten(benutzer_id, aktiv)
@@ -5984,6 +6195,9 @@ class App(BaseHTTPRequestHandler):
                                     unternehmen_id=unternehmen)
                 return self.ap02_zurueck("/admin/geraete", msg="Gespeichert.")
             if path == "/admin/geraete/loeschen":
+                in_ordnung, grund = self.erneut_bestaetigt(form)
+                if not in_ordnung:
+                    return self.ap02_zurueck("/admin/geraete", fehler=grund)
                 sich.geraet_loeschen(kennung)
                 sich.protokollieren(wer, "geraete", kennung, "Gerät entfernt",
                                     unternehmen_id=unternehmen)
@@ -6009,6 +6223,9 @@ class App(BaseHTTPRequestHandler):
         if path == "/admin/unternehmen/neu":
             if not pruefe("unternehmen.verwalten"):
                 return self.ap02_zurueck("/admin/unternehmen", fehler="Dafür fehlt die Berechtigung.")
+            in_ordnung, grund = self.erneut_bestaetigt(form)
+            if not in_ordnung:
+                return self.ap02_zurueck("/admin/unternehmen", fehler=grund)
             try:
                 neue_id = mand.anlegen(self.form_value(form, "name"), self.form_value(form, "kurz"))
             except Exception as fehler:
@@ -6020,13 +6237,15 @@ class App(BaseHTTPRequestHandler):
         return self.send_html(page("Unbekannt", "<div class='error box narrow'>Diese Aktion gibt es nicht.</div>",
                                    admin=True), 404)
 
-    def show_admin_login(self, error="", email="", zweiter_faktor=False):
+    def show_admin_login(self, error="", email="", zweiter_faktor=False, msg=""):
         """Anmeldung in der Verwaltung.
 
         Gibt es schon persönliche Konten, steht das Konto oben und die PIN
         darunter als Notzugang. Gibt es noch keines, bleibt nur die PIN.
         """
         hat_konten = sich.benutzer_anzahl() > 0
+        if not hat_konten and not notzugang_eingerichtet():
+            return self.zeige_ersteinrichtung(error=error, msg=msg)
         if zweiter_faktor:
             body = f"""
         {f'<div class="error">{esc(error)}</div>' if error else ''}
@@ -6053,24 +6272,103 @@ class App(BaseHTTPRequestHandler):
             <button class="primary" type="submit">Einloggen</button>
         </form>""" if hat_konten else ""
 
-        pin_titel = "Notzugang mit der Admin-PIN" if hat_konten else "Admin-PIN"
-        pin_hinweis = (
-            '<p class="muted vw-klein">Nur wenn die Anmeldung mit dem Konto nicht geht. Jede Nutzung wird protokolliert.</p>'
-            if hat_konten else
-            '<p class="muted vw-klein">Persönliche Konten lassen sich in der Verwaltung unter Benutzer anlegen.</p>'
-        )
+        pin_teil = ""
+        if notzugang_eingerichtet():
+            pin_teil = f"""
+        <form class="box narrow" method="post" action="/admin/login">
+            <h2>Notfallzugang</h2>
+            <p class="muted vw-klein">Nur falls die Anmeldung mit dem Konto nicht
+               geht. Darüber sind <b>nur</b> Konten und Datensicherung erreichbar,
+               keine Geschäftsdaten. Jede Nutzung wird protokolliert.</p>
+            <label>Notfall-PIN
+                <span class="password-wrap"><input class="password-field" type="password" name="pin" required><button type="button" class="password-toggle" aria-label="Passwort anzeigen">Anzeigen</button></span>
+            </label>
+            <button type="submit">Notfallzugang</button>
+        </form>"""
+        warnung = notzugang_hinweis()
         body = f"""
         {f'<div class="error">{esc(error)}</div>' if error else ''}
+        {f'<div class="success box narrow">{esc(msg)}</div>' if msg else ''}
+        {f'<div class="box narrow muted vw-klein">{esc(warnung)}</div>' if warnung else ''}
         {konto_teil}
-        <form class="box narrow" method="post" action="/admin/login">
-            <h2>{pin_titel}</h2>
-            {pin_hinweis}
-            <label>Admin-PIN
-                <span class="password-wrap"><input class="numeric-pin password-field" type="password" name="pin" inputmode="numeric" required><button type="button" class="password-toggle" aria-label="Passwort anzeigen">Anzeigen</button></span>
+        {pin_teil}"""
+        self.send_html(page("Anmelden", body, buyer_key=self.current_buyer_key()))
+
+    def zeige_ersteinrichtung(self, error="", msg=""):
+        """Geführte Ersteinrichtung, wenn es noch keinen Zugang gibt.
+
+        Erscheint nur, solange **kein** Konto und **kein** Notfallzugang
+        eingerichtet ist. Damit nicht ein Fremder aus dem Netz das erste
+        Konto anlegt, braucht es den Einrichtungsschlüssel, der beim
+        Programmstart im Serverprotokoll steht und zusätzlich in der Datei
+        `ersteinrichtung.txt` neben den Daten liegt.
+        """
+        body = f"""
+        {f'<div class="error box narrow">{esc(error)}</div>' if error else ''}
+        {f'<div class="success box narrow">{esc(msg)}</div>' if msg else ''}
+        <section class="box narrow">
+          <h2>Ersteinrichtung</h2>
+          <p>Für diese Verwaltung ist noch kein Zugang eingerichtet. Es gibt
+             <b>kein</b> Standard-Passwort – das erste Konto wird hier angelegt.</p>
+          <p class="vw-klein">Der Einrichtungsschlüssel steht im Serverprotokoll
+             und in der Datei <code>ersteinrichtung.txt</code> im Datenverzeichnis.
+             Auf dem Server lesen mit:<br>
+             <code>sudo cat /var/lib/opa-peters/ersteinrichtung.txt</code></p>
+          <form method="post" action="/admin/ersteinrichtung">
+            <label>Einrichtungsschlüssel<input name="schluessel" required autocomplete="off"></label>
+            <label>Ihr Name<input name="name" required></label>
+            <label>Ihre E-Mail<input type="email" name="email" required autocomplete="username"></label>
+            <label>Passwort (mindestens 12 Zeichen)
+              <span class="password-wrap"><input class="password-field" type="password" name="passwort" minlength="12" required autocomplete="new-password"><button type="button" class="password-toggle">Anzeigen</button></span>
             </label>
-            <button class="{'' if hat_konten else 'primary'}" type="submit">Einloggen</button>
-        </form>"""
-        self.send_html(page("Admin Login", body, buyer_key=self.current_buyer_key()))
+            <label>Passwort wiederholen
+              <span class="password-wrap"><input class="password-field" type="password" name="passwort2" minlength="12" required autocomplete="new-password"><button type="button" class="password-toggle">Anzeigen</button></span>
+            </label>
+            <button class="primary" type="submit">Erstes Konto anlegen</button>
+          </form>
+          <p class="vw-klein">Das Konto bekommt die Rolle Geschäftsführung.
+             Danach bitte gleich den zweiten Schritt mit der Authenticator-App
+             einrichten.</p>
+        </section>"""
+        self.send_html(page("Ersteinrichtung", body), 200)
+
+    def handle_ersteinrichtung(self):
+        """Legt das erste Konto an – einmalig und nur mit dem Schlüssel."""
+        form = self.read_form()
+        if sich.benutzer_anzahl() > 0:
+            return self.redirect("/admin/login")
+        warten = sich.gebremst("ersteinrichtung")
+        if warten:
+            return self.zeige_ersteinrichtung(
+                error=f"Zu viele Fehlversuche. Bitte {warten} Sekunden warten."
+            )
+        schluessel = self.form_value(form, "schluessel").strip()
+        if not einrichtungsschluessel_stimmt(schluessel):
+            sich.versuch_merken("ersteinrichtung", "ersteinrichtung", False)
+            sich.protokollieren("unbekannt", "sicherheit", "ersteinrichtung",
+                                "Falscher Einrichtungsschlüssel", quelle="ersteinrichtung")
+            return self.zeige_ersteinrichtung(error="Der Einrichtungsschlüssel stimmt nicht.")
+        passwort = self.form_value(form, "passwort")
+        if passwort != self.form_value(form, "passwort2"):
+            return self.zeige_ersteinrichtung(error="Die beiden Passwörter sind nicht gleich.")
+        if len(passwort) < 12:
+            return self.zeige_ersteinrichtung(error="Das Passwort braucht mindestens 12 Zeichen.")
+        try:
+            sich.benutzer_anlegen(
+                self.form_value(form, "email"), self.form_value(form, "name"),
+                passwort, "geschaeftsfuehrung", mand.STAMM_UNTERNEHMEN,
+            )
+        except Exception as fehler:
+            return self.zeige_ersteinrichtung(error=f"Konto nicht angelegt: {fehler}")
+        sich.versuch_merken("ersteinrichtung", "ersteinrichtung", True)
+        einrichtungsschluessel_verbrauchen()
+        sich.protokollieren(self.form_value(form, "email"), "sicherheit",
+                            self.form_value(form, "email"),
+                            "Erstes Konto über die Ersteinrichtung angelegt",
+                            quelle="ersteinrichtung", unternehmen_id=mand.STAMM_UNTERNEHMEN)
+        return self.redirect("/admin/login?msg=" + quote_plus(
+            "Konto angelegt. Bitte jetzt anmelden und den zweiten Schritt einrichten."
+        ))
 
     def show_admin(self, query=None):
         if not self.is_admin():
@@ -11667,6 +11965,8 @@ class App(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path
         maybe_run_auto_time_export()
+        if path.startswith("/admin") and self.notzugang_gesperrt(path):
+            return self.notzugang_abweisen()
         if path not in self.CSRF_AUSNAHMEN:
             # AP02 (Befund S6): eine ändernde Anfrage muss nachweisen, dass
             # sie von unserer eigenen Seite kommt.
@@ -11708,6 +12008,8 @@ class App(BaseHTTPRequestHandler):
         try:
             if path == "/login":
                 return self.handle_buyer_login()
+            if path == "/admin/ersteinrichtung":
+                return self.handle_ersteinrichtung()
             if path.startswith(AP02_VORSILBEN):
                 return self.ap02_aktion(path)
             if path == "/cart-draft":
@@ -12173,6 +12475,10 @@ class App(BaseHTTPRequestHandler):
             self.end_headers()
             return
 
+        if not notzugang_eingerichtet():
+            return self.show_admin_login(notzugang_hinweis() or (
+                "Es ist kein Notfallzugang eingerichtet. Bitte mit dem "
+                "persönlichen Konto anmelden."))
         warten = sich.gebremst("admin-pin")
         if warten:
             return self.show_admin_login(
@@ -12189,8 +12495,10 @@ class App(BaseHTTPRequestHandler):
         sitzungs_id = sich.sitzung_anlegen(
             "admin", unternehmen_id=mand.STAMM_UNTERNEHMEN, browser=browser,
         )
-        sich.protokollieren("Notzugang PIN", "anmeldung", "admin-pin",
-                            "Verwaltung über die PIN angemeldet", quelle="pin",
+        sich.protokollieren("Notfallzugang", "sicherheit", "notzugang",
+                            "Notfallzugang benutzt",
+                            nachher="Rechte: " + ", ".join(sorted(NOTZUGANG_RECHTE)),
+                            quelle="notzugang-pin",
                             unternehmen_id=mand.STAMM_UNTERNEHMEN)
         self.send_response(303)
         self.setze_sitzungs_cookie("admin", sitzungs_id)
@@ -13458,8 +13766,20 @@ def main():
     if umgestellt:
         print(f"{umgestellt} Standort-Passwort/-Passwörter auf gehashte Speicherung umgestellt.")
     sich.sitzungen_aufraeumen()
-    sic.init(DATA_DIR, {"bestellsystem": DB_PATH, "buchhaltung": BH_DB_PATH})
+    sic.init(DATA_DIR, {"bestellsystem": DB_PATH, "buchhaltung": BH_DB_PATH},
+             schreib_sperre=SCHREIB_SPERRE)
     sic.nachtlauf_starten()
+
+    schluessel = einrichtungsschluessel_erzeugen()
+    if schluessel:
+        print("")
+        print("  Es ist noch kein Zugang eingerichtet.")
+        print(f"  Einrichtungsschlüssel: {schluessel}")
+        print(f"  (steht auch in {EINRICHTUNG_PFAD})")
+        print("  Damit unter /admin/ersteinrichtung das erste Konto anlegen.")
+        print("")
+    if not notzugang_eingerichtet() and NOTZUGANG_PIN:
+        print(f"ACHTUNG: {notzugang_hinweis()}")
 
     zustand = sic.status()
     if zustand["warnung"]:
@@ -13470,10 +13790,12 @@ def main():
 
     print(f"Internes Bestellsystem läuft auf http://localhost:{PORT}")
     if sich.benutzer_anzahl():
-        print(f"Anmeldung mit persönlichem Konto. Notzugang über die Admin-PIN bleibt möglich.")
-    else:
-        print(f"Admin-PIN: {ADMIN_PIN} (vor Onlinebetrieb ändern)")
-        print("Persönliche Konten anlegen unter Verwaltung -> Benutzer.")
+        print("Anmeldung mit persönlichem Konto."
+              + (" Notfallzugang ist eingerichtet." if notzugang_eingerichtet()
+                 else " Kein Notfallzugang eingerichtet."))
+    elif notzugang_eingerichtet():
+        print("Noch kein persönliches Konto. Anmeldung über den Notfallzugang,"
+              " dort nur Konten und Datensicherung.")
     print("Standort-Zugänge werden im Adminbereich unter Standorte gepflegt.")
     # Parallele Anfragen: eine langsame Abfrage hält die anderen Nutzer nicht
     # mehr auf. Jede Anfrage bekommt ihre eigene Datenbankverbindung.

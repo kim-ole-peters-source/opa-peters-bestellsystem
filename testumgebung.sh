@@ -30,13 +30,24 @@ info() { printf "\033[1m%s\033[0m\n" "$*"; }
 if [ "$(id -u)" != "0" ]; then rot "Bitte als root ausführen."; exit 1; fi
 
 einrichten() {
-  info "1/5  Zweiten Stand des Repositorys anlegen"
+  info "1/5  Eigene Arbeitskopie anlegen"
+  # Geklont wird aus dem GitHub-Repository, NICHT aus dem Produktivordner.
+  # Damit muss am laufenden Stand nichts geholt, umgeschaltet oder sonst
+  # verändert werden. Die Adresse wird aus der vorhandenen Einstellung nur
+  # gelesen.
+  HERKUNFT="$(git -C "$PROD_APP" remote get-url origin 2>/dev/null)"
+  if [ -z "$HERKUNFT" ]; then
+    rot "Konnte die Repository-Adresse nicht lesen. Bitte von Hand klonen:"
+    rot "  git clone <adresse> $TEST_APP"
+    exit 1
+  fi
   if [ -d "$TEST_APP/.git" ]; then
     gruen "$TEST_APP ist schon da."
   else
-    git clone "$PROD_APP" "$TEST_APP" || { rot "Klonen fehlgeschlagen."; exit 1; }
-    gruen "Angelegt: $TEST_APP"
+    git clone "$HERKUNFT" "$TEST_APP" || { rot "Klonen fehlgeschlagen."; exit 1; }
+    gruen "Angelegt: $TEST_APP (aus $HERKUNFT)"
   fi
+  gruen "Am Produktivordner $PROD_APP wurde nichts geändert."
 
   info "2/5  Datenverzeichnis"
   mkdir -p "$TEST_DATEN"
@@ -67,7 +78,11 @@ Environment=DATA_DIR=$TEST_DATEN
 Environment=HOST=127.0.0.1
 Environment=PORT=$PORT
 
-# Testbetrieb: kein Mailversand, kein Push, Hinweisband in der Oberfläche
+# Testbetrieb: kein Mailversand, kein Push, Hinweisband in der Oberfläche.
+# Die Hintergrundprozesse (Tagesmail-Uhr, Buchhaltungsabgleich, nächtliche
+# Sicherung) laufen auch hier – aber ausschließlich auf den Testdaten in
+# DATA_DIR, und ohne Mailzugang und ohne Schnittstellen-Geheimnisse können sie
+# nichts nach außen auslösen.
 Environment=TEST_MODUS=1
 
 # Eigene Geheimnisse. NICHT die produktiven übernehmen.
@@ -111,6 +126,9 @@ daten() {
   systemctl stop "$DIENST" 2>/dev/null
   mkdir -p "$TEST_DATEN/buchhaltung"
 
+  # settings.json mitnehmen – das Werkzeug räumt sie gleich danach auf
+  cp "$PROD_DATEN/settings.json" "$TEST_DATEN/settings.json" 2>/dev/null
+
   # Konsistente Kopien, kein einfaches cp auf laufende Datenbanken
   "$PROD_APP/.venv/bin/python" - <<PY
 import sqlite3, os
@@ -128,63 +146,32 @@ for quelle, ziel in (
     print("kopiert:", ziel)
 PY
 
-  # Personenbezogenes unkenntlich machen
-  "$TEST_APP/.venv/bin/python" - <<PY
-import sqlite3, os
-pfad = "$TEST_DATEN/bestellsystem.db"
-if os.path.exists(pfad):
-    con = sqlite3.connect(pfad)
-    spalten = {
-        "kb_bestellungen": ["kunde_name", "kunde_email", "kunde_telefon",
-                            "kunde_adresse", "kundennotiz"],
-        "orders": ["ordered_by"],
-        "time_entries": ["employee_name"],
-        "cockpit_messages": ["text"],
-    }
-    vorhanden = {r[0] for r in con.execute(
-        "SELECT name FROM sqlite_master WHERE type='table'")}
-    for tabelle, felder in spalten.items():
-        if tabelle not in vorhanden:
-            continue
-        da = {r[1] for r in con.execute(f"PRAGMA table_info({tabelle})")}
-        for feld in felder:
-            if feld in da:
-                con.execute(
-                    f"UPDATE {tabelle} SET {feld} = 'Test ' || id "
-                    f"WHERE {feld} IS NOT NULL AND {feld} <> ''")
-                print("unkenntlich gemacht:", tabelle, feld)
-    # Zugangsdaten der Testinstanz zurücksetzen
-    for tabelle in ("sich_benutzer", "sich_sitzungen", "sich_geraete", "sich_codes"):
-        if tabelle in vorhanden:
-            con.execute(f"DELETE FROM {tabelle}")
-    con.commit()
-    con.close()
-PY
+  # Personenbezogenes unkenntlich machen – über das eigene Werkzeug, damit es
+  # prüfbar und wiederholbar ist. Es arbeitet nur auf der Kopie.
+  info "Anonymisieren"
+  if ! "$TEST_APP/.venv/bin/python" "$TEST_APP/werkzeuge/anonymisieren.py" "$TEST_DATEN"; then
+    rot "Die Anonymisierung ist nicht sauber durchgelaufen."
+    rot "Die Testumgebung bleibt gestoppt, damit keine echten Daten sichtbar werden."
+    exit 1
+  fi
 
-  # Einstellungen ohne Passwörter und ohne Löhne
-  "$TEST_APP/.venv/bin/python" - <<PY
-import json, os
-quelle, ziel = "$PROD_DATEN/settings.json", "$TEST_DATEN/settings.json"
-if os.path.exists(quelle):
-    daten = json.load(open(quelle, encoding="utf-8"))
-    for standort in daten.get("locations", []):
-        if isinstance(standort, dict):
-            standort["password"] = ""
-    for person in daten.get("time_employees", []):
-        if isinstance(person, dict):
-            person["hourly_wage"] = 0
-    daten["admin_pin_hash"] = ""
-    daten["order_email_to"] = ""
-    daten["time_export_email"] = ""
-    json.dump(daten, open(ziel, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
-    print("Einstellungen ohne Passwörter und Löhne übernommen")
-PY
+  # Dokumente, Belege und Bilder werden vom Werkzeug gar nicht übernommen:
+  # sie enthalten echte Kunden- und Lieferantendaten.
 
-  # Dokumente und Bilder bleiben draußen: sie enthalten echte Kundendaten
   chmod -R 700 "$TEST_DATEN"
   systemctl start "$DIENST"
-  gruen "Fertig. Standort-Passwörter und Löhne sind in der Testinstanz leer."
-  echo "Hinweis: Dokumente und Belege wurden absichtlich nicht übernommen."
+  gruen "Fertig und geprüft: keine personenbezogenen Reste gefunden."
+  echo
+  echo "In der Testinstanz sind jetzt:"
+  echo "  * Standort-Passwörter leer  -> in der Testverwaltung neu setzen"
+  echo "  * Löhne auf 0"
+  echo "  * Namen, Adressen, Notizen und Mailinhalte ersetzt"
+  echo "  * Benutzerkonten, Sitzungen und Geräte geleert"
+  echo "  * Dokumente, Belege und Bilder gar nicht übernommen"
+  echo "  * Schlüssel und App-Geheimnis entfernt"
+  echo
+  echo "Beim ersten Aufruf fragt die Testinstanz nach dem Einrichtungsschlüssel."
+  echo "Den zeigt:  sudo journalctl -u '"$DIENST"' -n 40 | grep -i einrichtung"
 }
 
 stand() {
@@ -192,7 +179,8 @@ stand() {
   [ -n "$zweig" ] || { rot "Bitte einen Zweig angeben, z. B. ap02-fundament"; exit 1; }
   info "Testinstanz auf den Zweig $zweig setzen"
   cd "$TEST_APP" || exit 1
-  git fetch origin "$zweig" || git fetch "$PROD_APP" "$zweig" || { rot "Zweig nicht gefunden."; exit 1; }
+  # Nur aus dem GitHub-Repository. Der Produktivordner wird nicht angefasst.
+  git fetch origin "$zweig" || { rot "Zweig nicht gefunden."; exit 1; }
   git checkout -q FETCH_HEAD || { rot "Umschalten fehlgeschlagen."; exit 1; }
   "$TEST_APP/.venv/bin/pip" install -q -r requirements.txt
   if ! "$TEST_APP/.venv/bin/python" -m py_compile app.py; then

@@ -446,3 +446,151 @@ Ausdrücklich benannt, wie der Masterauftrag es verlangt (B3):
 ---
 
 *Wird bei jedem Test nachgeführt.*
+
+---
+
+## T-2026-12-08-11 – Mehrbenutzerbetrieb mit realistischen Datenmengen
+
+**Art:** automatisiert · **Werkzeug:** `werkzeuge/lasttest.py` · **Stand:** `ap02-fundament`
+**Ausgeführt:** ja, am 08.12.2026 · **Wiederholbar:** ja, `python3 werkzeuge/lasttest.py`
+
+**Datenbestand:** 300 Artikel, 2.000 Bestellungen, 6.000 Bestellpositionen,
+5.000 Arbeitszeiten, 40 MB Belege – zusammen 41,6 MB. Alles künstlich
+erzeugt, keine Produktivdaten.
+
+| Nr | Lage | Ergebnis |
+|---|---|---|
+| L1 | 24 gleichzeitige Bestellungen beider Standorte | **bestanden** – 24 von 24 angenommen in 1,8 s, keine Fehler |
+| L2 | 40 gleichzeitige Zeiterfassungen | **bestanden** – alle angenommen |
+| L3 | 30 gleichzeitige Statusänderungen an 6 Bestellungen | **bestanden** – keine verlorene Änderung, kein Fehler |
+| L4a | Langer Vorgang braucht messbar Zeit | **bestanden** – Sicherungsdownload 1,8 s, 40,0 MB |
+| L4b | Standort arbeitet während des langen Vorgangs weiter | **bestanden** – Bestellseite ohne Last 20 ms, während des Vorgangs 23 ms, langsamste Antwort 26 ms |
+| L5a | Sicherung während laufender Schreibvorgänge | **bestanden** – Paket erzeugt, 11 Schreibvorgänge parallel, 0 Fehler |
+| L5b | Diese Sicherung ist in sich stimmig | **bestanden** – alle 14 Prüfungen der Wiederherstellung bestanden |
+| L5c | Keine Schreibfehler während der Sicherung | **bestanden** – 0 Fehler |
+| L6 | 400 Schreibvorgänge aus 10 Fäden auf derselben Datenbank | **bestanden** – 400 geschrieben in 0,2 s, kein Sperrfehler |
+| L7 | Doppelte Bestellung aus zwei gleichzeitigen Absenden | **Verhalten festgehalten** – es entstehen **zwei** Bestellungen. Ein Schutz dagegen ist nicht gebaut und gehört nach AP05-5. Kein Datenverlust, aber eine Doppelbestellung muss heute von Hand erkannt werden. |
+
+**Bewertung von L4b:** Das ist der von Ihnen geforderte Nachweis. Während ein
+Vorgang 1,8 Sekunden lang 40 MB zusammenpackt, antwortet die Bestellseite
+weiter in 23 Millisekunden statt 20. Vor der Umstellung auf parallele
+Bearbeitung hätte der Standort 1,8 Sekunden lang gewartet.
+
+**Offen geblieben:** L7 ist keine bestandene Prüfung, sondern eine
+Feststellung. Die Doppelbestellung bleibt bis AP05 möglich.
+
+---
+
+## T-2026-12-08-12 – Anonymisierung der Testdaten
+
+**Art:** automatisiert und praktisch · **Werkzeug:** `werkzeuge/anonymisieren.py`
+**Ausgeführt:** ja, gegen eine Kopie des echten Produktivdatenbestands
+
+| Prüfung | Ergebnis |
+|---|---|
+| Alle Textspalten mit Personenbezug in beiden Datenbanken ersetzt | **bestanden** |
+| Konten, Sitzungen, Geräte, Protokolle, Fehlversuche geleert | **bestanden** – 7 Tabellen |
+| Mailzugänge, Belege, Belegzuordnungen, Kundendokumente geleert | **bestanden** – 13 Tabellen |
+| Gespeicherte Geheimnisse (`einstellungen.wert`) geleert | **bestanden** – 7 Zeilen |
+| Standort-Passwörter, PIN-Hash, Mailadressen in den Einstellungen geleert | **bestanden** |
+| Löhne und Stundenziele auf 0 | **bestanden** |
+| Dokumente, Belegarchiv, Bilder, Exporte, Schlüssel nicht übernommen | **bestanden** |
+| Selbstprüfung findet keine Reste | **bestanden** – „keine personenbezogenen Reste gefunden" |
+| System bleibt bedienbar | **bestanden** – 15 Artikel mit Namen und Einheit erhalten, Unternehmen erhalten |
+
+**Wichtig:** Findet die Selbstprüfung Reste, bricht die Einrichtung ab und
+lässt die Testfassung gestoppt. Lieber keine Testumgebung als eine mit echten
+Kundendaten.
+
+**Nicht geprüft:** der Ablauf auf dem echten STRATO-Server. Dafür fehlt mir
+der Serverzugang. Geprüft ist das Werkzeug gegen eine echte Datenkopie.
+
+---
+
+## T-2026-12-08-13 – Rückrollen ohne Aussperren und ohne Datenverlust
+
+**Art:** automatisiert · **Werkzeuge:** `werkzeuge/zugaenge_zurueck.py`, `werkzeuge/verlustvorschau.py`
+**Ausgeführt:** ja
+
+| Prüfung | Ergebnis |
+|---|---|
+| Standort mit Klartext-Passwort vor der Umstellung | **zurückgeholt** – alter Stand kommt wieder herein |
+| Standort mit `sha256:`-Passwort vor der Umstellung | **zurückgeholt** |
+| Standort, der schon vorher existierte | **zurückgeholt** |
+| Standort, der erst **nach** der Umstellung angelegt wurde | **ausdrücklich gemeldet** – „Für diese Standorte war in der Sicherung kein Passwort", mit Namen; muss von Hand neu gesetzt werden |
+| Zugang zur Verwaltung | **zurückgeholt**, mit Warnung, dass damit die alte PIN wieder gilt |
+| 17 Bestellungen, die nach der Umstellung entstanden sind | **alle 17 erhalten** – die Datenbank wird beim Rückrollen nicht angefasst |
+| Sicherheitskopie der aktuellen Einstellungen angelegt | **ja** – `settings.json.vor_zugaengen_zurueck` |
+| Verlustvorschau vor dem Einspielen einer alten Sicherung | **bestanden** – meldete 13.825 Einträge Verlust (2.049 Bestellungen, 6.076 Positionen, 5.400 Arbeitszeiten, 300 Artikel) samt Datum des letzten Eintrags und verweigerte nicht, sondern warnte deutlich |
+
+**Was damit widerlegt ist:** die Sorge, ein Rückrollen könnte alle
+Standortmitarbeiter aussperren, und die Sorge, ein Einspielen könnte
+unbemerkt neue Geschäftsdaten löschen. Unbemerkt geht es nicht mehr.
+
+**Nicht geprüft:** `./update.sh zurueck` auf dem echten Server. Geprüft sind
+die beiden Werkzeuge, die es aufruft.
+
+---
+
+## T-2026-12-08-14 – Sicherheitszusagen aus AP02
+
+**Art:** automatisiert · **Werkzeug:** `werkzeuge/sicherheitstest.py`
+**Ausgeführt:** ja, am 08.12.2026 · **Wiederholbar:** ja
+**Vorgehen:** eigene Instanzen mit eigenem Datenverzeichnis, drei Durchgänge
+mit unterschiedlich gesetzten Umgebungsvariablen. Geprüft wird jeweils der
+Umgehungsversuch, nicht der gutwillige Normalfall.
+
+### Durchgang 1 – ohne gesetzte PIN und ohne Freigabe
+
+| Nr | Prüfung | Ergebnis |
+|---|---|---|
+| P1 | Die alte Vorgabe-PIN `1234` kommt nicht mehr herein | **bestanden** |
+| P2 | Ersteinrichtung mit falschem Schlüssel abgewiesen | **bestanden** |
+| P3 | Der Einrichtungsschlüssel erscheint nicht in der Webseite | **bestanden** – nur in Datei und Protokoll auf dem Server |
+| P4 | Ersteinrichtung mit richtigem Schlüssel legt genau ein Konto an | **bestanden** – 1 Konto in der Datenbank |
+| P5 | Der Schlüssel gilt nur einmal | **bestanden** – zweiter Versuch abgewiesen, weiterhin 1 Konto |
+| P5b | Die Schlüsseldatei ist danach weg | **bestanden** |
+| P6 | Formular ohne Sicherheitsmerkmal abgewiesen | **bestanden** – HTTP 403 |
+| P7 | Fremde Herkunft abgewiesen, **auch mit gültigem Merkmal** | **bestanden** – HTTP 403 |
+| P7b | Hinter einem Webserver, der den Namen nicht weitergibt, bleibt die Anmeldung möglich | **bestanden** – sonst käme niemand mehr herein |
+| P7c | Dort ohne Merkmal trotzdem dicht | **bestanden** – HTTP 403 |
+| P8 | Sieben Verwaltungsseiten ohne Anmeldung nicht erreichbar | **bestanden** |
+| P9 | Die Standortanmeldung öffnet keine Verwaltungsseite | **bestanden** – vier Seiten geprüft |
+| P10 | Standort ohne gesetztes Passwort ist gesperrt | **bestanden** – leere Eingabe genügt nicht |
+| P11 | Nach mehreren Fehlversuchen wird gesperrt | **bestanden** – ab dem 9. Fehlversuch |
+| P12 | Während der Sperre kommt auch das richtige Passwort nicht herein | **bestanden** – die Sperre gilt für die Kennung, sonst ließe sie sich aussitzen |
+
+### Durchgang 2 – Notfallzugang gesetzt
+
+| Nr | Prüfung | Ergebnis |
+|---|---|---|
+| P13 | Notfallzugang mit langem Wert kommt herein | **bestanden** |
+| P14 | Er darf Konten, Sicherung und Geräte | **bestanden** – drei Seiten offen |
+| P15 | Er kommt **nicht** an Bestellungen, Buchhaltung, Einstellungen, Artikel, Unternehmen, Zeiten | **bestanden** – sechs Seiten gesperrt |
+| P16 | Seine Nutzung steht im Änderungsprotokoll | **bestanden** |
+| P17 | Ein zu kurzer Notfallzugang wird nicht angenommen | **bestanden** – „1234" wird abgewiesen |
+
+### Durchgang 3 – Sperre für ein zweites Unternehmen
+
+| Nr | Prüfung | Ergebnis |
+|---|---|---|
+| P18 | Ohne Freigabe meldet die Sperre „nicht bereit" | **bestanden** – 213 offene Abfragen, keine Freigabe |
+| P19 | Anlegen eines zweiten Unternehmens wird verweigert | **bestanden** – mit Begründung |
+| P20 | Die Freigabe allein genügt **nicht** | **bestanden** – Freigabe gesetzt, trotzdem nicht bereit, weil 213 Abfragen offen sind |
+| P21 | Auch mit Freigabe bleibt es verweigert | **bestanden** |
+
+**Ergebnis: 24 von 24 Prüfungen bestanden.**
+
+**Dabei gefunden und behoben:** Ein Formular von einer fremden Seite wurde
+angenommen, wenn es ein gültiges Sicherheitsmerkmal mitbrachte. Das ist
+übliche Praxis und war kein akuter Fehler – eine fremde Seite kann das
+Merkmal nicht lesen. Sie hatten aber ausdrücklich verlangt, dass fremde
+Herkunft abgewiesen wird, also wird sie es jetzt. Mit einer Einschränkung,
+die P7b prüft: liegt vor der Anwendung ein Webserver, der den
+ursprünglichen Namen nicht weitergibt, darf die Herkunft nicht entscheiden –
+sonst hätte diese Verschärfung auf dem Server **jede** Anmeldung unmöglich
+gemacht. Dort zählt weiter das Merkmal.
+
+**Nicht geprüft:** Zwei-Faktor-Anmeldung und vertrauenswürdige Geräte im
+Zusammenspiel mit echten Authentifizierungs-Apps. Die Rechenkerne dafür sind
+in T-08 einzeln geprüft, der Ablauf im Browser nicht.

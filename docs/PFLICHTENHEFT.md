@@ -421,3 +421,23 @@ sowie die Einrichtung der Testinstanz auf dem Server.
 
 *Wird fortgeschrieben, sobald Anforderungen dazukommen oder sich ändern.
 Zuletzt: 8. Dezember 2026.*
+
+---
+
+## 9. Nachbesserung AP02 (Betreiber, 08.12.2026)
+
+Verbindliche Ergänzungen aus dem Auftrag „AP02 – Nachbesserung und
+Qualitätssicherung". Die Abnahme von AP02 hängt an diesen Punkten.
+
+| Nr | Anforderung | Umgesetzt in |
+|---|---|---|
+| NB1 | Verbindliche Liste aller nicht mandantengeprüften Abfragen mit Datei, Funktion, Abfrage, Arbeitspaket und Bearbeitungsstand; nach jedem Paket neu zu erzeugen | `docs/MANDANTEN_ABFRAGEN.md`, `werkzeuge/mandanten_bericht.py` |
+| NB2 | Sperre für ein zweites Unternehmen serverseitig, nicht über Formulare oder Schnittstellen umgehbar; Zähler allein ist kein Sicherheitsnachweis; Freischaltung erst nach bestandenen unternehmensübergreifenden Zugriffstests **und** Freigabe des Betreibers | `mandanten.bereit_fuer_zweites`, Umgebungsvariable `ZWEITES_UNTERNEHMEN_FREIGEGEBEN` |
+| NB3 | Standard-PIN vollständig entfernt; gesperrter Zugang oder sichere Ersteinrichtung; alte Anmeldewege dürfen Zwei-Faktor und Berechtigungen nicht umgehen; Notfallzugang besonders geschützt, protokolliert und ausdrücklich konfiguriert | `app.py` (`NOTZUGANG_*`, `EINRICHTUNG_PFAD`, `NOTZUGANG_ERLAUBT`) |
+| NB4 | Die beiden noch nicht behobenen Sicherheitsbefunde ausdrücklich benennen und verbindlich zuordnen | `docs/AP01_BESTANDSAUFNAHME.md` Abschnitt 6, Spalte „Stand" |
+| NB5 | Sicherungsprüfung weit über Zeilenzahlen hinaus: beide Datenbanken, Einstellungen, Dokumente, Bilder, Belegarchiv, Konten, Berechtigungen, Standortzuordnungen, Schlüssel und Zugangskonfiguration; dokumentierte Schlüsselwiederherstellung nach Totalverlust; Stimmigkeit während laufender Änderungen; Schutz auch der automatischen Pakete; geprüfte Aufbewahrung 30/12; externe Sicherung bleibt offen; verständlicher Wiederherstellungsplan | `sicherung.pruefwiederherstellung` (14 Prüfungen), `docs/WIEDERHERSTELLUNG.md` |
+| NB6 | Testumgebung ohne Änderung des produktiven Programmstands, mit eigener Arbeitskopie, sieben zugesicherten Eigenschaften, nachgewiesen vollständiger Anonymisierung einschließlich Freitexten, Notizen und Mailinhalten, dazu eine Schritt-für-Schritt-Anleitung für Nicht-Entwickler | `testumgebung.sh`, `werkzeuge/anonymisieren.py`, `docs/TESTUMGEBUNG.md` |
+| NB7 | Automatisierte Tests mit realistischen künstlichen Datenmengen für sieben Mehrbenutzerlagen, einschließlich Nachweis, dass während eines längeren Vorgangs weitergearbeitet werden kann | `werkzeuge/lasttest.py`, `docs/TESTPROTOKOLL.md` T-11 |
+| NB8 | Rückrollverfahren abgesichert: niemand wird ausgesperrt, neu entstandene Bestellungen und Arbeitszeiten gehen nicht unbemerkt verloren | `update.sh zurueck`, `werkzeuge/zugaenge_zurueck.py`, `werkzeuge/verlustvorschau.py` |
+| NB9 | Verständliche Anleitung zum Austausch von Standortpasswörtern, App-Geheimnis, Verwaltungszugang, Mailzugang und Verschlüsselungsschlüssel, mit sofort sinnvollen Maßnahmen; keine Zugangsdaten in Chat oder Git | `docs/ZUGANGSDATEN.md` |
+| NB10 | Abschlussbericht unterscheidet: implementiert / automatisiert getestet / praktisch getestet / noch offen / durch fehlenden Serverzugang blockiert | Bericht zu AP02 |

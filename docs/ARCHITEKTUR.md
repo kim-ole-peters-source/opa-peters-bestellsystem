@@ -596,3 +596,37 @@ keine zweite unabhängige Software.
 ---
 
 *Wird bei jeder technischen Änderung nachgeführt. Zuletzt: 8. Dezember 2026, nach AP02.*
+
+---
+
+## Teil 4 – Was die Nachbesserung zu AP02 geändert hat
+
+### Sicherung
+
+| Vorher | Nachher |
+|---|---|
+| Datenbanken und Dateien wurden nacheinander kopiert | Beides läuft unter derselben Schreibsperre, die auch die Formulare serialisiert – die Kopie ist in sich stimmig |
+| Prüfung verglich Tabellenzeilen | 14 Kontrollen: beide Datenbanken, Zeilenzahlen, Einstellungen lesbar, Standorte mit verschlüsselten Passwörtern, kein Klartext, Dokumente/Bilder/Belegarchiv vollständig, Konten, Rollen, Unternehmen, Standortzuordnungen, Wiederherstellungscodes, alle Konten mit Passwort, Schlüssel **nicht** im Paket, Namensliste der Zugangskonfiguration |
+| `update.sh` sicherte eine Datenbank mit `cp` | Beide Datenbanken mit `VACUUM INTO` |
+
+### Testumgebung
+
+| Vorher | Nachher |
+|---|---|
+| Arbeitskopie wurde aus `/opt/opa-peters/app` geklont, die Anleitung begann mit `git pull` im Produktivordner | Arbeitskopie wird direkt aus GitHub geklont; die Adresse wird aus den Einstellungen nur gelesen. Am Produktivstand wird nichts geändert |
+| Anonymisierung war im Skript verstreut und deckte nur Passwörter und Löhne ab | Eigenes Werkzeug `anonymisieren.py`: Mustererkennung über alle Textspalten beider Datenbanken, Liste zu leerender Tabellen, Liste geheimer Spalten, Liste bewusst erhaltener Geschäftsspalten, anschließende Selbstprüfung mit Abbruch bei Resten |
+
+### Rückrollen
+
+Das Rückrollen setzt nur den Programmstand zurück, nie die Datenbank. Daraus
+folgte ein Problem: der alte Programmstand kann die mit PBKDF2 verschlüsselten
+Standort-Passwörter und die Verwaltungs-PIN nicht prüfen. Gelöst durch
+`werkzeuge/zugaenge_zurueck.py`, das aus der Sicherung, die `update.sh`
+unmittelbar vorher anlegt, **ausschließlich die Anmeldefelder**
+zurückschreibt. Standorte, für die in der Sicherung kein Wert liegt, werden
+namentlich gemeldet statt stillschweigend übergangen.
+
+Für den zweiten Fall – das Einspielen einer alten Datenbank – gibt es
+`werkzeuge/verlustvorschau.py`. Es vergleicht die Zeilenzahlen der
+Geschäftstabellen zwischen Paket und laufendem Stand und nennt das Datum des
+jeweils letzten Eintrags. Der Verlust ist damit vor der Entscheidung bekannt.

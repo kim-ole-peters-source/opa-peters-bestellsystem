@@ -137,15 +137,36 @@ sudo ./testumgebung.sh daten          # Produktivdaten anonymisiert übernehmen
 sudo ./testumgebung.sh stand <zweig>  # auf einen Entwicklungszweig setzen
 ```
 
+Die Arbeitskopie wird **aus GitHub** geklont, nie aus `/opt/opa-peters/app`.
+Die Einrichtung darf den produktiven Programmstand nicht verändern.
+
 Die Testinstanz läuft mit `TEST_MODUS=1`: Hinweisband in der Oberfläche, kein
-Mailversand, kein Push, keine produktiven Schnittstellen. Jede Änderung wird
-dort geprüft, bevor sie eingespielt wird.
+Mailversand, kein Push, keine produktiven Schnittstellen, nur auf 127.0.0.1.
+Jede Änderung wird dort geprüft, bevor sie eingespielt wird.
+Anleitung für den Betreiber: `docs/TESTUMGEBUNG.md`.
+
+## 8c. Werkzeuge
+
+| Werkzeug | Wofür |
+|---|---|
+| `werkzeuge/mandanten_bericht.py` | erzeugt `docs/MANDANTEN_ABFRAGEN.md` – **nach jedem Arbeitspaket neu laufen lassen** |
+| `werkzeuge/anonymisieren.py` | macht eine Datenkopie für die Testumgebung unkenntlich, prüft sich selbst |
+| `werkzeuge/lasttest.py` | Mehrbenutzertests mit realistischen Datenmengen, eigene Instanz, eigener Port |
+| `werkzeuge/zugaenge_zurueck.py` | holt beim Rückrollen die Anmeldedaten in das alte Format zurück |
+| `werkzeuge/verlustvorschau.py` | zeigt vor dem Einspielen einer Sicherung den Verlust |
+| `werkzeuge/schnellsicherung.py` | konsistente Datenbankkopien für `update.sh` |
+
+Vor jeder Änderung an Anmeldung oder Passwortspeicherung: prüfen, ob das
+Rückrollen noch funktioniert. Ein Rückrollen darf niemanden aussperren.
 
 ## 9. Prüfen vor dem Abgeben
 
 ```bash
 python -m py_compile app.py buchhaltung.py kundenbestellungen.py \
-  datenbank.py sicherheit.py sicherung.py mandanten.py verwaltung_sicherheit.py
+  datenbank.py sicherheit.py sicherung.py mandanten.py verwaltung_sicherheit.py \
+  werkzeuge/*.py
+bash -n update.sh
+bash -n testumgebung.sh
 node --check static/app.js
 node --check static/verwaltung.js
 node --check static/shop.js
@@ -190,6 +211,10 @@ direkt bearbeiten.
 | `docs/ARCHITEKTUR.md` | bei jeder technischen Änderung |
 | `docs/TESTPROTOKOLL.md` | bei jedem Test, auch bei nicht ausgeführten |
 | `docs/CHANGELOG.md` | bei jeder Änderung, mit Migrations- und Rückrollhinweis |
+| `docs/MANDANTEN_ABFRAGEN.md` | nach jedem Arbeitspaket neu erzeugen |
+| `docs/WIEDERHERSTELLUNG.md` | wenn sich Sicherung, Schlüssel oder Einspielweg ändern |
+| `docs/ZUGANGSDATEN.md` | wenn ein Geheimnis dazukommt oder wegfällt |
+| `docs/TESTUMGEBUNG.md` | wenn sich der Testbetrieb ändert |
 
 Eine Änderung ohne nachgeführte Dokumentation gilt als nicht fertig.
 
@@ -215,5 +240,5 @@ Code werden **markiert, nicht stillschweigend überschrieben**. Sie stehen in
 
 ---
 
-*Stand: 08.12.2026 · AP01 abgenommen, AP02 zur Abnahme. AP03 erst nach
-Freigabe.*
+*Stand: 08.12.2026 · AP01 abgenommen, AP02 samt Nachbesserung zur Abnahme.
+AP03 erst nach Freigabe.*

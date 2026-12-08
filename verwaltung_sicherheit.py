@@ -21,6 +21,12 @@ import sicherung as sic
 
 H = {}
 
+# Bei sensiblen Vorgängen wird das eigene Passwort erneut verlangt (AP02-15).
+BESTAETIGUNG = (
+    '<input type="password" name="bestaetigung" placeholder="eigenes Passwort" '
+    'required autocomplete="current-password">'
+)
+
 
 def init(helfer):
     H.update(helfer)
@@ -106,7 +112,8 @@ def seite_sicherung(handler, query):
                 f'<button type="submit">Wiederherstellung prüfen</button></form>'
                 f'<form method="post" action="/admin/sicherung/download" class="vw-inline-form">'
                 f'<input type="hidden" name="id" value="{esc(e["id"])}">'
-                f'<input type="password" name="kennwort" placeholder="Kennwort, mind. 10 Zeichen" required minlength="10">'
+                f'<input type="password" name="kennwort" placeholder="Kennwort fuer die Datei, mind. 10 Zeichen" required minlength="10">'
+                f'{BESTAETIGUNG}'
                 f'<button type="submit">Verschlüsselt herunterladen</button></form>'
             )
         zeilen.append(
@@ -121,6 +128,11 @@ def seite_sicherung(handler, query):
         try:
             bericht = json.loads(bericht_json)
             punkte = "".join(f"<li>{esc(m)}</li>" for m in bericht.get("meldungen", []))
+            zeilen_pruef = "".join(
+                f'<tr><td>{"✓" if ok else "✗"}</td><td>{esc(was)}</td>'
+                f'<td>{esc(bem)}</td></tr>'
+                for was, ok, bem in bericht.get("pruefungen", [])
+            )
             tabellen = "".join(
                 f"<li>{esc(name)}: " + ", ".join(
                     f"{esc(t)} {z}" for t, z in sorted(stand.items())
@@ -131,9 +143,16 @@ def seite_sicherung(handler, query):
                 f'<section class="box"><h2>Prüfung der Wiederherstellung</h2>'
                 f'<p><b>{"Bestanden" if bericht.get("erfolg") else "Nicht bestanden"}</b> · '
                 f'{bericht.get("dateien", 0)} Dateien zurückgespielt</p>'
-                f'<ul>{punkte}</ul><h3>Gezählte Zeilen je Datenbank</h3><ul>{tabellen}</ul>'
-                f'<p class="vw-klein">Zurückgespielt wurde in ein Prüfverzeichnis. '
-                f'Am laufenden Betrieb hat sich nichts geändert.</p></section>'
+                + (f'<div class="vw-tabelle-rollt"><table>'
+                   f'<tr><th></th><th>Geprüft</th><th>Ergebnis</th></tr>'
+                   f'{zeilen_pruef}</table></div>' if zeilen_pruef else '')
+                + f'<ul>{punkte}</ul>'
+                  f'<h3>Gezählte Zeilen je Datenbank</h3><ul>{tabellen}</ul>'
+                  f'<p class="vw-klein">Zurückgespielt wurde in ein Prüfverzeichnis. '
+                  f'Am laufenden Betrieb hat sich nichts geändert. Der Schlüssel für '
+                  f'die Portal-Zugangsdaten ist absichtlich nicht im Paket – wie er '
+                  f'nach einem Serverausfall zurückkommt, steht in '
+                  f'<code>docs/WIEDERHERSTELLUNG.md</code>.</p></section>'
             )
         except ValueError:
             pass
@@ -169,7 +188,8 @@ def seite_sicherung(handler, query):
          gleich mit. Hier lässt er sich einmalig getrennt herunterladen und
          an einem anderen Ort aufbewahren.</p>
       <form method="post" action="/admin/sicherung/schluessel" class="vw-inline-form">
-        <input type="password" name="kennwort" placeholder="Kennwort, mind. 10 Zeichen" required minlength="10">
+        <input type="password" name="kennwort" placeholder="Kennwort fuer die Datei, mind. 10 Zeichen" required minlength="10">
+        <input type="password" name="bestaetigung" placeholder="eigenes Passwort" required autocomplete="current-password">
         <button type="submit">Schlüssel verschlüsselt herunterladen</button>
       </form>
     </section>
@@ -217,12 +237,14 @@ def seite_benutzer(handler, query):
             <form method="post" action="/admin/benutzer/passwort" class="vw-inline-form">
               <input type="hidden" name="benutzer_id" value="{person["id"]}">
               <input type="password" name="passwort" placeholder="neues Passwort" minlength="10" required>
+              <input type="password" name="bestaetigung" placeholder="eigenes Passwort" required autocomplete="current-password">
               <button type="submit">Passwort setzen</button>
             </form>
             <form method="post" action="/admin/benutzer/status" class="vw-inline-form"
                   data-vw-confirm="{esc(person["email"])} wirklich umschalten?">
               <input type="hidden" name="benutzer_id" value="{person["id"]}">
               <input type="hidden" name="aktiv" value="{0 if person["aktiv"] else 1}">
+              <input type="password" name="bestaetigung" placeholder="eigenes Passwort" required autocomplete="current-password">
               <button type="submit" class="{"danger" if person["aktiv"] else ""}">
                 {"Abschalten" if person["aktiv"] else "Einschalten"}</button>
             </form>
@@ -373,6 +395,7 @@ def seite_geraete(handler, query):
                 <form method="post" action="/admin/geraete/loeschen" class="vw-inline-form"
                       data-vw-confirm="Gerät „{esc(g["name"])}“ wirklich entfernen?">
                   <input type="hidden" name="id" value="{esc(g["id"])}">
+                  <input type="password" name="bestaetigung" placeholder="eigenes Passwort" required autocomplete="current-password">
                   <button type="submit">Entfernen</button>
                 </form>
               </td>
@@ -447,7 +470,7 @@ def seite_sitzungen(handler, query):
 
 def seite_unternehmen(handler, query):
     alle = mand.liste(nur_aktive=False)
-    bereit, offen = mand.bereit_fuer_zweites()
+    bereit, offen, freigabe = mand.bereit_fuer_zweites()
     standorte = {u["id"]: mand.standorte_von(u["id"]) for u in alle}
 
     zeilen = "".join(f"""
@@ -464,23 +487,39 @@ def seite_unternehmen(handler, query):
           <div class="vw-raster">
             <label>Name<input name="name" required></label>
             <label>Kurzname<input name="kurz" placeholder="z. B. feinekost"></label>
+            <label>Eigenes Passwort zur Bestätigung<input type="password" name="bestaetigung" required autocomplete="current-password"></label>
           </div>
           <button class="primary" type="submit">Unternehmen anlegen</button>
         </form>"""
     else:
-        anlegen = f"""
-        <div class="error">
-          <p><b>Ein zweites Unternehmen ist noch nicht freigeschaltet.</b></p>
-          <p>Jeder Datensatz trägt schon sein Unternehmen, und alle neuen
-             Bereiche prüfen es. In den älteren Programmteilen filtern aber
-             noch <b>{offen}</b> Abfragen nicht nach Unternehmen. Würde jetzt
-             ein zweites Unternehmen angelegt, könnten dessen Daten in diesen
-             Abfragen auftauchen.</p>
-          <p>Diese Arbeit läuft in den Arbeitspaketen AP03 bis AP11, wenn die
-             Bereiche ohnehin angefasst werden. Sobald die Zahl bei null ist,
-             erscheint hier das Formular zum Anlegen – ohne weitere
-             Programmierung.</p>
-        </div>"""
+        punkte = []
+        if offen:
+            punkte.append(
+                f"In den älteren Programmteilen filtern noch <b>{offen}</b> "
+                "Abfragen nicht nach Unternehmen. Würde jetzt ein zweites "
+                "Unternehmen angelegt, könnten dessen Daten dort auftauchen. "
+                "Diese Arbeit läuft in AP03 bis AP11 und ist einzeln "
+                "nachvollziehbar in <code>docs/MANDANTEN_ABFRAGEN.md</code>."
+            )
+        else:
+            punkte.append("Alle Abfragen filtern nach Unternehmen.")
+        if not freigabe:
+            punkte.append(
+                "Die <b>ausdrückliche Freigabe</b> fehlt. Sie wird nicht hier "
+                "angeklickt, sondern auf dem Server gesetzt – damit sie nicht "
+                "versehentlich oder über einen manipulierten Aufruf gesetzt "
+                f"werden kann: <code>{mand.FREIGABE_VARIABLE}=1</code> in der "
+                "Dienstkonfiguration, dann Dienst neu starten. Vorher müssen "
+                "die unternehmensübergreifenden Zugriffstests bestanden sein."
+            )
+        else:
+            punkte.append("Die Freigabe des Betreibers liegt vor.")
+        anlegen = ('<div class="error"><p><b>Ein zweites Unternehmen ist nicht '
+                   'freigeschaltet.</b></p><ul>'
+                   + "".join(f"<li>{s}</li>" for s in punkte)
+                   + '</ul><p class="vw-klein">Der Zähler allein schaltet nichts '
+                     'frei. Er ist eine Hilfszahl aus einer Textsuche im '
+                     'Programm, kein Sicherheitsnachweis.</p></div>')
 
     return f"""
     {kopf("Unternehmen",

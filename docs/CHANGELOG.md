@@ -377,3 +377,51 @@ Beschreibungen einzelner Runden aus dieser Zeit liegen unter
 ---
 
 *Wird bei jeder Änderung am Programm nachgeführt.*
+
+## 08.12.2026 – AP02 Nachbesserung (Zweig `ap02-fundament`)
+
+**Migrationen:** keine neuen. Die Migrationen aus AP02 sind unverändert.
+**Rückrollbar:** ja, siehe unten.
+
+### Neu
+
+| Datei | Zweck |
+|---|---|
+| `werkzeuge/anonymisieren.py` | Macht eine Datenkopie für die Testumgebung unkenntlich und prüft sich selbst |
+| `werkzeuge/lasttest.py` | Automatisierte Mehrbenutzertests mit realistischen Datenmengen |
+| `werkzeuge/zugaenge_zurueck.py` | Holt beim Rückrollen die Anmeldedaten in das alte Format zurück |
+| `werkzeuge/verlustvorschau.py` | Zeigt vor dem Einspielen einer Sicherung, was dabei verloren gehen würde |
+| `werkzeuge/schnellsicherung.py` | Konsistente Datenbankkopien für `update.sh` |
+| `docs/WIEDERHERSTELLUNG.md` | Wiederherstellungsplan, vier Fälle bis zum Totalverlust des Servers |
+| `docs/ZUGANGSDATEN.md` | Anleitung zum Austausch der fünf Geheimnisse |
+| `docs/TESTUMGEBUNG.md` | Schritt-für-Schritt-Anleitung zur Testumgebung |
+| `docs/MANDANTEN_ABFRAGEN.md` | Verbindliche Liste der 213 offenen Abfragen |
+
+### Geändert
+
+| Datei | Änderung |
+|---|---|
+| `sicherung.py` | Sicherung läuft unter der Schreibsperre, damit Datenbanken und Dateien zueinander passen; `inhalt.json` mit Dateizahlen je Ordner; Prüfung der Wiederherstellung umfasst jetzt 14 Kontrollen statt eines Zeilenvergleichs |
+| `verwaltung_sicherheit.py` | Prüfbericht zeigt die 14 Kontrollen als Tabelle und verweist auf `docs/WIEDERHERSTELLUNG.md` |
+| `app.py` | `sic.init` erhält die Schreibsperre |
+| `testumgebung.sh` | Arbeitskopie wird aus GitHub geklont statt aus dem Produktivordner – die Einrichtung ändert am laufenden Stand nichts mehr; Anonymisierung über das neue Werkzeug mit Abbruch bei Resten; Hinweis zu den Hintergrundprozessen in der Dienstdatei |
+| `update.sh` | Sichert jetzt **beide** Datenbanken und mit `VACUUM INTO` statt `cp`; `zurueck` holt vorher die Anmeldedaten zurück und weist auf die Folgen eines zusätzlichen Datenbank-Einspielens hin |
+
+### Rückrollen dieser Änderung
+
+```bash
+cd /opt/opa-peters/app && sudo ./update.sh zurueck
+```
+
+Betrifft nur Programmdateien und Werkzeuge. Keine Datenbankänderung, also
+kein Datenverlust. Die Anmeldedaten werden dabei automatisch
+zurückgeholt – Einzelheiten in `docs/WIEDERHERSTELLUNG.md`, Abschnitt 1.
+
+### Nachtrag am selben Tag – gefunden durch den neuen Sicherheitstest
+
+| Datei | Änderung | Grund |
+|---|---|---|
+| `sicherheit.py` | `csrf_pruefen` weist eine nachweislich fremde Herkunft jetzt ab, auch wenn ein gültiges Formular-Merkmal mitkommt. Neue Hilfsfunktion `gastgeber_belastbar` entscheidet, ob der Vergleich überhaupt aussagekräftig ist | Ausdrückliche Forderung des Betreibers. Die Einschränkung verhindert, dass hinter einem Webserver, der den ursprünglichen Namen nicht weitergibt, niemand mehr hereinkommt |
+| `mandanten.py` | `freigabe_erteilt` nimmt außer `1` auch `ja`, `yes`, `true` und `freigegeben` an | Ein Schreibfehler in der Umgebungsvariablen hätte sonst wie eine fehlende Freigabe gewirkt – unbemerkt |
+| `static/service-worker.js` | Cache-Kennung auf `v85-ap02-nachbesserung` | Handy und iPad sehen sonst den alten Stand |
+| `werkzeuge/sicherheitstest.py` | neu – 24 Prüfungen in drei Durchgängen | Nachweis statt Zusicherung |

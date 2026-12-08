@@ -474,21 +474,50 @@ def herkunft_stimmt(kopfzeilen, gastgeber):
     return None
 
 
+def gastgeber_belastbar(gastgeber):
+    """Taugt das Gastgeber-Feld zum Vergleich mit der Herkunft?
+
+    Es taugt, wenn dort ein richtiger Name steht (mit Punkt, keine Zahl).
+    Steht dort ``127.0.0.1``, ``localhost`` oder ein interner Kurzname, dann
+    hat ein davorliegender Webserver den echten Namen nicht weitergegeben –
+    dann darf dieser Vergleich nichts entscheiden.
+    """
+    name = (gastgeber or "").split(",")[0].strip().lower().split(":")[0]
+    if not name or "." not in name:
+        return False
+    if name in ("localhost", "localhost.localdomain"):
+        return False
+    if all(teil.isdigit() for teil in name.split(".")):
+        return False
+    return True
+
+
 def csrf_pruefen(formularwert, kopfzeilen, gastgeber, sitzungs_id):
     """Ist diese ändernde Anfrage glaubhaft von unserer eigenen Seite?
 
     Anerkannt wird entweder das Formular-Merkmal oder eine nachgewiesen
     gleiche Herkunft. Eine Anfrage ohne beides wird abgewiesen.
     """
+    # Zuerst die Herkunft: steht dort nachweislich eine fremde Seite, wird
+    # abgewiesen, auch wenn ein gültiges Merkmal mitkommt. Zwei Schlösser sind
+    # besser als eines.
+    #
+    # Aber nur, wenn der Vergleich überhaupt belastbar ist: liegt vor der
+    # Anwendung ein Webserver, der den ursprünglichen Namen nicht
+    # weitergibt, steht im Gastgeber-Feld eine interne Adresse. Dann
+    # verglichen wir den echten Namen mit einer internen Adresse und würden
+    # alle Formulare abweisen – auch die Anmeldung. Niemand käme mehr
+    # herein. In dem Fall entscheidet daher weiter das Merkmal, das eine
+    # fremde Seite nicht kennen kann.
+    herkunft = herkunft_stimmt(kopfzeilen, gastgeber)
+    if herkunft is False and gastgeber_belastbar(gastgeber):
+        return False, "Die Anfrage kam von einer anderen Seite."
     if formularwert and hmac.compare_digest(
         str(formularwert), formular_merkmal(sitzungs_id)
     ):
         return True, ""
-    herkunft = herkunft_stimmt(kopfzeilen, gastgeber)
     if herkunft is True:
         return True, ""
-    if herkunft is False:
-        return False, "Die Anfrage kam von einer anderen Seite."
     return False, "Der Anfrage fehlt das Sicherheitsmerkmal. Bitte die Seite neu laden."
 
 
