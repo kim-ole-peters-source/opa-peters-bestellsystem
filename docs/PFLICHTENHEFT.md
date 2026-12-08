@@ -441,3 +441,15 @@ Qualitätssicherung". Die Abnahme von AP02 hängt an diesen Punkten.
 | NB8 | Rückrollverfahren abgesichert: niemand wird ausgesperrt, neu entstandene Bestellungen und Arbeitszeiten gehen nicht unbemerkt verloren | `update.sh zurueck`, `werkzeuge/zugaenge_zurueck.py`, `werkzeuge/verlustvorschau.py` |
 | NB9 | Verständliche Anleitung zum Austausch von Standortpasswörtern, App-Geheimnis, Verwaltungszugang, Mailzugang und Verschlüsselungsschlüssel, mit sofort sinnvollen Maßnahmen; keine Zugangsdaten in Chat oder Git | `docs/ZUGANGSDATEN.md` |
 | NB10 | Abschlussbericht unterscheidet: implementiert / automatisiert getestet / praktisch getestet / noch offen / durch fehlenden Serverzugang blockiert | Bericht zu AP02 |
+
+### Nachbesserungen zur bedingten Abnahme AP02 (08.12.2026)
+
+| Nr | Anforderung | Umgesetzt in |
+|---|---|---|
+| NB11 | Automatische und externe Datensicherungen sind vor produktiver Nutzung verbindlich verschlüsselt; ohne gültiges Kennwort wird nicht gesichert | `sicherung.py`, `geheimnisse.py` |
+| NB12 | Gescheiterte externe Sicherung wird ausdrücklich als solche angezeigt, auch bei erfolgreicher lokaler Sicherung | `sicherung.erzeugen/status`, `verwaltung_sicherheit.py` |
+| NB13 | Herkunftsprüfung und CSRF-Schutz hinter einem Reverse Proxy mit ausdrücklich konfigurierter öffentlicher Adresse, ohne unsichere Ausnahme; reguläre Anmeldungen funktionieren weiter | `sicherheit.csrf_pruefen`, `PUBLIC_BASE_URL` |
+| NB14 | Schwache Notfallpasswörter werden verhindert | `geheimnisse.py`, `app.py` |
+| NB15 | Weitere Entwicklungstests bevorzugt mit vollständig künstlichen Testdaten | `werkzeuge/testdaten.py`, `lasttest.py --nur-daten`, `testumgebung.sh kuenstlich` |
+| NB16 | Herkunft und Aufbewahrung von Testdaten dokumentiert; keine Produktivdaten in der Entwicklungsumgebung | `docs/FORTSCHRITT.md` |
+| NB17 | `settings.json` und alle Sicherungen sind vor unberechtigtem Zugriff geschützt (Dateirechte); vollständige Umstellung der Mitarbeiterdaten in AP11 | `datenbank.datei_sicher_schreiben`, `app.dateirechte_schuetzen`, `update.sh` |

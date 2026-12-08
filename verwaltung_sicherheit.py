@@ -85,8 +85,25 @@ def seite_sicherung(handler, query):
     zustand = sic.status()
     eintraege = sic.liste()[:40]
     warnung = ""
-    if zustand["warnung"]:
-        warnung = f'<div class="error box"><b>Achtung:</b> {esc(zustand["warnung"])}</div>'
+    if zustand["verschluesselung_problem"]:
+        warnung += (
+            '<div class="error box"><b>Es wird derzeit nicht gesichert – '
+            f'Verschlüsselung fehlt.</b> {esc(zustand["verschluesselung_problem"])}</div>'
+        )
+    elif zustand["warnung"]:
+        warnung += f'<div class="error box"><b>Achtung:</b> {esc(zustand["warnung"])}</div>'
+    # Die externe Sicherung steht für sich – auch wenn die lokale gelang.
+    if zustand["extern_status"] == "fehlgeschlagen":
+        warnung += (
+            '<div class="error box"><b>Externe Sicherung fehlgeschlagen.</b> '
+            f'{esc(zustand["extern_warnung"])} Solange das so ist, liegt die Sicherung '
+            'nur auf dem Server selbst und überlebt dessen Ausfall nicht.</div>'
+        )
+    elif zustand["extern_status"] == "nicht_eingerichtet":
+        warnung += (
+            '<div class="box"><b>Externe Sicherung: noch offen.</b> Es ist kein zweiter '
+            'Ort außerhalb des Servers eingerichtet.</div>'
+        )
 
     extern = (
         f'<p>Zweite Ablage: <code>{esc(zustand["extern"])}</code> '
@@ -112,13 +129,22 @@ def seite_sicherung(handler, query):
                 f'<button type="submit">Wiederherstellung prüfen</button></form>'
                 f'<form method="post" action="/admin/sicherung/download" class="vw-inline-form">'
                 f'<input type="hidden" name="id" value="{esc(e["id"])}">'
-                f'<input type="password" name="kennwort" placeholder="Kennwort fuer die Datei, mind. 10 Zeichen" required minlength="10">'
+                f'<input type="password" name="kennwort" placeholder="Kennwort für die Datei, mind. 12 Zeichen" required minlength="12">'
                 f'{BESTAETIGUNG}'
                 f'<button type="submit">Verschlüsselt herunterladen</button></form>'
             )
+        ext = e.get("extern_status") or ("ok" if e.get("extern") else "nicht_eingerichtet")
+        ext_text = {
+            "ok": "✓ extern abgelegt",
+            "fehlgeschlagen": "✗ EXTERN FEHLGESCHLAGEN: " + str(e.get("extern_fehler") or ""),
+            "nicht_eingerichtet": "– noch offen",
+            "offen": "– …",
+        }.get(ext, "")
+        ext_klasse = ' class="bh-fehler"' if ext == "fehlgeschlagen" else ""
         zeilen.append(
             f'<tr{klasse}><td>{zeichen}</td><td>{_zeit(e.get("zeit"))}</td>'
             f'<td>{esc(e.get("art"))}</td><td>{_groesse(e.get("bytes"))}</td>'
+            f'<td{ext_klasse}>{esc(ext_text)}</td>'
             f'<td>{esc(e.get("fehler") or "")}</td><td>{aktionen}</td></tr>'
         )
 
@@ -188,7 +214,7 @@ def seite_sicherung(handler, query):
          gleich mit. Hier lässt er sich einmalig getrennt herunterladen und
          an einem anderen Ort aufbewahren.</p>
       <form method="post" action="/admin/sicherung/schluessel" class="vw-inline-form">
-        <input type="password" name="kennwort" placeholder="Kennwort fuer die Datei, mind. 10 Zeichen" required minlength="10">
+        <input type="password" name="kennwort" placeholder="Kennwort für die Datei, mind. 12 Zeichen" required minlength="12">
         <input type="password" name="bestaetigung" placeholder="eigenes Passwort" required autocomplete="current-password">
         <button type="submit">Schlüssel verschlüsselt herunterladen</button>
       </form>
@@ -196,8 +222,8 @@ def seite_sicherung(handler, query):
     <section class="box">
       <h2>Verlauf</h2>
       <div class="vw-tabelle-rollt"><table>
-        <tr><th></th><th>Zeitpunkt</th><th>Art</th><th>Größe</th><th>Fehler</th><th></th></tr>
-        {"".join(zeilen) or '<tr><td colspan="6" class="muted">Noch keine Sicherung.</td></tr>'}
+        <tr><th></th><th>Zeitpunkt</th><th>Art</th><th>Größe</th><th>Externer Ort</th><th>Fehler</th><th></th></tr>
+        {"".join(zeilen) or '<tr><td colspan="7" class="muted">Noch keine Sicherung.</td></tr>'}
       </table></div>
     </section>"""
     return body

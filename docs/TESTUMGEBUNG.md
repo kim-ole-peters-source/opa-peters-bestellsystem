@@ -66,7 +66,17 @@ geändert. Schicken Sie mir die letzten Zeilen der Ausgabe.
 
 ---
 
-## 4. Testdaten übernehmen
+## 4. Testdaten
+
+**Regelfall: vollständig künstliche Testdaten.** Es wird nichts aus dem Betrieb gelesen:
+
+```bash
+sudo ./testumgebung.sh kuenstlich
+```
+
+**Nur wenn es fachlich nötig ist:** Betriebsdaten anonymisiert übernehmen (siehe unten). Die Anonymisierung ersetzt jetzt **alles**, was nicht ausdrücklich als unbedenklich geführt ist, und prüft sich anschließend selbst, auch gegen Muster wie Mailadressen, IBAN und Telefonnummern.
+
+### 4.1 Betriebsdaten anonymisiert übernehmen
 
 ```bash
 sudo ./testumgebung.sh daten

@@ -6,6 +6,8 @@
 # Macht vorher immer eine Sicherung und prüft hinterher, ob der Dienst läuft.
 
 set -u
+# Alles, was dieses Skript anlegt (Sicherungskopien!), ist nur für den Eigentümer lesbar.
+umask 077
 APP="/opt/opa-peters/app"
 DATEN="/var/lib/opa-peters"
 SICHER="$DATEN/sicherungen"
@@ -22,6 +24,7 @@ cd "$APP" || { rot "Ordner $APP nicht gefunden."; exit 1; }
 
 sichern() {
   mkdir -p "$SICHER"
+  chmod 700 "$SICHER"
   local stempel; stempel="$(date +%Y-%m-%d_%H-%M-%S)"
   # Konsistente Kopien statt cp: eine laufende Datenbank darf nicht
   # mittendrin kopiert werden.
@@ -30,7 +33,8 @@ sichern() {
   "$py" werkzeuge/schnellsicherung.py "$DATEN" "$SICHER" "$stempel" \
     || rot "Sicherung der Datenbanken unvollständig."
   cp "$DATEN/settings.json" "$SICHER/settings_$stempel.json" 2>/dev/null
-  gruen "Sicherung angelegt in $SICHER (Stempel $stempel)"
+  chmod 600 "$SICHER"/*_"$stempel".* 2>/dev/null
+  gruen "Sicherung angelegt in $SICHER (Stempel $stempel, nur für den Eigentümer lesbar)"
   for muster in bestellsystem buchhaltung; do
     ls -1t "$SICHER"/${muster}_*.db 2>/dev/null | tail -n +$((BEHALTEN+1)) | xargs -r rm -f
   done

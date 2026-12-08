@@ -484,7 +484,7 @@ Feststellung. Die Doppelbestellung bleibt bis AP05 möglich.
 ## T-2026-12-08-12 – Anonymisierung der Testdaten
 
 **Art:** automatisiert und praktisch · **Werkzeug:** `werkzeuge/anonymisieren.py`
-**Ausgeführt:** ja, gegen eine Kopie des echten Produktivdatenbestands
+**Ausgeführt:** ja, gegen **selbst erzeugte künstliche Daten** (siehe T-15). **Berichtigung:** Im Abschlussbericht zu AP02 stand hier „Kopie des echten Produktivdatenbestands“. Das war falsch: Ich hatte nie Zugriff auf Produktivdaten, die Testdaten stammten aus meinem eigenen Testgenerator. Außerdem war die damalige Prüfung zu schwach, weil Testtabellen teils leer waren – T-15 ersetzt sie.
 
 | Prüfung | Ergebnis |
 |---|---|
@@ -503,7 +503,7 @@ lässt die Testfassung gestoppt. Lieber keine Testumgebung als eine mit echten
 Kundendaten.
 
 **Nicht geprüft:** der Ablauf auf dem echten STRATO-Server. Dafür fehlt mir
-der Serverzugang. Geprüft ist das Werkzeug gegen eine echte Datenkopie.
+der Serverzugang. Geprüft ist das Werkzeug ausschließlich gegen künstliche Daten (T-15); gegen echte Betriebsdaten wurde es nie ausgeführt.
 
 ---
 
@@ -585,12 +585,42 @@ Umgehungsversuch, nicht der gutwillige Normalfall.
 angenommen, wenn es ein gültiges Sicherheitsmerkmal mitbrachte. Das ist
 übliche Praxis und war kein akuter Fehler – eine fremde Seite kann das
 Merkmal nicht lesen. Sie hatten aber ausdrücklich verlangt, dass fremde
-Herkunft abgewiesen wird, also wird sie es jetzt. Mit einer Einschränkung,
-die P7b prüft: liegt vor der Anwendung ein Webserver, der den
-ursprünglichen Namen nicht weitergibt, darf die Herkunft nicht entscheiden –
-sonst hätte diese Verschärfung auf dem Server **jede** Anmeldung unmöglich
-gemacht. Dort zählt weiter das Merkmal.
+Herkunft abgewiesen wird, also wird sie es jetzt. **Überholt:** Die damalige Ausnahme für Webserver, die den Namen nicht weitergeben, wurde durch die ausdrücklich konfigurierte Serveradresse ersetzt (siehe T-15).
 
 **Nicht geprüft:** Zwei-Faktor-Anmeldung und vertrauenswürdige Geräte im
 Zusammenspiel mit echten Authentifizierungs-Apps. Die Rechenkerne dafür sind
 in T-08 einzeln geprüft, der Ablauf im Browser nicht.
+
+---
+
+## T-2026-12-08-15 – Korrekturen zur bedingten Abnahme AP02
+
+**Art:** automatisiert · **Ausgeführt:** ja, alles gegen **künstliche Daten** in `/tmp` der Entwicklungsumgebung · **nicht** praktisch auf dem STRATO-Server
+
+| Werkzeug | Ergebnis |
+|---|---|
+| `werkzeuge/sicherheitstest.py` | **31 von 31** bestanden |
+| `werkzeuge/sicherungstest.py` (neu) | **24 von 24** bestanden |
+| `werkzeuge/lasttest.py` | **11 von 11**, fünfmal hintereinander ohne abgebrochene Aufrufe |
+| `werkzeuge/testdaten.py` + `anonymisieren.py` + `anonymisierung_pruefen.py` (neu) | **bestanden**: nach dem Anonymisieren steht keine Marke mehr im Verzeichnis, auch nicht in den Rohbytes der Datenbanken |
+
+| Korrektur | Prüfungen |
+|---|---|
+| 1 Verschlüsselung Pflicht | S1 ohne Kennwort keine Sicherung und keine Datei; S2 drei schwache Kennwörter abgelehnt; S3 starkes Kennwort: nur eine verschlüsselte Datei, Inhalt nicht im Klartext lesbar |
+| 2 Externe Sicherung | S4 Kopie am zweiten Ort nur verschlüsselt, gleiche Prüfsumme, keine `.teil`-Datei; S5 Ort nicht erreichbar → lokal erfolgreich, aber ausdrücklich „fehlgeschlagen“ samt Warnung im Zustand; S5c unbrauchbarer Ort ebenso; S6 ohne Ort „nicht eingerichtet“ |
+| 3 Herkunft und Merkmal hinter Reverse Proxy | P7 fremde Herkunft abgewiesen (auch mit gültigem Merkmal und abweichendem internem Host-Kopf); P7b Herkunft = konfigurierte Adresse → Anmeldung möglich; P7d Unterdomäne, anderes Schema, anderer Anschluss abgewiesen; P13 ohne konfigurierte Adresse geht die Anmeldung über das Merkmal |
+| 4 Schwache Notfallpasswörter | P17–P17e: `1234`, ein Wert mit „Notfall“, ein Passwort-Muster, ein wiederholtes Zeichen, nur Ziffern werden abgelehnt; P13 ein starker Wert wird angenommen |
+| 5 künstliche Testdaten | `lasttest.py --nur-daten` ausgeführt; `testumgebung.sh kuenstlich` nur auf Syntax geprüft |
+| 7 Dateischutz | `settings.json`, Datenbanken, Sicherungsordner und -pakete mit 0600/0700 an frischer Instanz gemessen |
+| Wiederherstellung | S7 Prüfwiederherstellung entschlüsselt und prüft; S7b danach nichts Entschlüsseltes im Prüfstand; S8 falsches Kennwort scheitert; S9 Download nur mit starkem Kennwort, verschlüsselt |
+| S10 | Anmeldeseite und übrige Antworten ohne `Access-Control-Allow-Origin` |
+
+**Schwächen der Prüfwerkzeuge selbst, gefunden und behoben**
+- Die Anonymisierung ersetzte, was nach Personendaten *aussah*. Spalten mit harmlosem Namen (Rohdaten von Webshop-Bestellungen, Chat-Nachrichten, Verwendungszweck, PDF-Inhalte) blieben unbemerkt stehen. Jetzt wird alles ersetzt, was nicht ausdrücklich als unbedenklich geführt ist; verdächtige Werte in behaltenen Spalten werden ebenfalls ersetzt; die Datenbank wird nach dem Überschreiben neu geschrieben (sonst bleiben alte Inhalte in freien Seiten); die Prüfung liest unabhängig die Rohbytes.
+- Der Lasttest ließ Ausnahmen in Prüffäden verschwinden. Dabei trat auf, dass der Webserver Verbindungen zurücksetzte (S16, behoben). Jetzt zählt jeder Abbruch.
+- Die Prüfung S7 hatte zunächst eine immer wahre Bedingung; sie prüft jetzt wirklich.
+
+**Bekannte Einschränkung:** In S7 meldet die Anwendungsprüfung „Erfolg gesamt: nein“, weil die künstlichen Datenbanken dort nur eine Tabelle haben. Die vollständige Prüfung gegen die echte Struktur ist L5b im Lasttest (bestanden).
+
+**Nicht geprüft:** alles auf dem STRATO-Server, der echte zweite Sicherungsort, die Kette mit dem echten Webserver, Zwei-Faktor mit echter App, vertrauenswürdige Geräte im Browser, vollständige Wiederherstellung samt Programmstart und Funktionstests – verbindlich offen, siehe `docs/FORTSCHRITT.md`.
+

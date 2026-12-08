@@ -450,73 +450,89 @@ def formulare_stempeln(html_text, sitzungs_id):
     return _form_auf.sub(ersetzen, html_text)
 
 
-def herkunft_stimmt(kopfzeilen, gastgeber):
-    """Prüft Origin bzw. Referer gegen den eigenen Namen.
+def herkunft_von_adresse(adresse):
+    """Macht aus einer Adresse die Herkunft: ``schema://name[:port]``.
 
-    Gibt True, False oder None (keine Angabe vorhanden) zurück.
+    ``https://bestellung.opapeters.de/irgendwas`` wird zu
+    ``https://bestellung.opapeters.de``. Standard-Ports fallen weg, Groß- und
+    Kleinschreibung auch. Ohne Schema wird ``https`` angenommen. Gibt ``""``
+    zurück, wenn daraus keine brauchbare Herkunft wird.
     """
+    adresse = str(adresse or "").strip()
+    if not adresse:
+        return ""
+    if "://" not in adresse:
+        adresse = "https://" + adresse
+    teil = urlparse(adresse)
+    if teil.scheme not in ("http", "https") or not teil.hostname:
+        return ""
+    try:
+        port = teil.port
+    except ValueError:
+        return ""
+    name = teil.hostname.lower()
+    if ":" in name:
+        name = "[" + name + "]"
+    standard = 443 if teil.scheme == "https" else 80
+    if port and port != standard:
+        name = f"{name}:{port}"
+    return f"{teil.scheme}://{name}"
+
+
+def herkunft_der_anfrage(kopfzeilen):
+    """Die Herkunft laut Origin- oder Referer-Kopf: ``""`` = keine Angabe,
+    ``"null"`` = ausdrücklich undurchsichtig (zum Beispiel aus einem Frame)."""
     for name in ("Origin", "Referer"):
-        wert = kopfzeilen.get(name)
+        wert = (kopfzeilen.get(name) or "").strip()
         if not wert:
             continue
         if wert == "null":
-            return False
-        teil = urlparse(wert)
-        if not teil.netloc:
-            continue
-        eigener = (gastgeber or "").split(",")[0].strip().lower()
-        fremder = teil.netloc.lower()
-        if fremder == eigener:
-            return True
-        if fremder.split(":")[0] == eigener.split(":")[0]:
-            return True
-        return False
-    return None
+            return "null"
+        herkunft = herkunft_von_adresse(wert)
+        if herkunft:
+            return herkunft
+    return ""
 
 
-def gastgeber_belastbar(gastgeber):
-    """Taugt das Gastgeber-Feld zum Vergleich mit der Herkunft?
-
-    Es taugt, wenn dort ein richtiger Name steht (mit Punkt, keine Zahl).
-    Steht dort ``127.0.0.1``, ``localhost`` oder ein interner Kurzname, dann
-    hat ein davorliegender Webserver den echten Namen nicht weitergegeben –
-    dann darf dieser Vergleich nichts entscheiden.
-    """
-    name = (gastgeber or "").split(",")[0].strip().lower().split(":")[0]
-    if not name or "." not in name:
-        return False
-    if name in ("localhost", "localhost.localdomain"):
-        return False
-    if all(teil.isdigit() for teil in name.split(".")):
-        return False
-    return True
-
-
-def csrf_pruefen(formularwert, kopfzeilen, gastgeber, sitzungs_id):
+def csrf_pruefen(formularwert, kopfzeilen, vertraute_adresse, sitzungs_id, inhaltstyp=""):
     """Ist diese ändernde Anfrage glaubhaft von unserer eigenen Seite?
 
-    Anerkannt wird entweder das Formular-Merkmal oder eine nachgewiesen
-    gleiche Herkunft. Eine Anfrage ohne beides wird abgewiesen.
+    ``vertraute_adresse`` ist die ausdrücklich konfigurierte öffentliche
+    Adresse des Servers (``PUBLIC_BASE_URL``). Nur mit ihr wird die Herkunft
+    verglichen. Es wird **nichts** aus dem Host-Kopf der Anfrage abgeleitet:
+    hinter einem Webserver steht dort oft eine interne Adresse, und ein
+    Vergleich damit würde entweder alle Anmeldungen abweisen oder, um das zu
+    verhindern, eine Ausnahme brauchen. Beides ist schlechter als eine
+    ausdrückliche Einstellung.
+
+    Mit konfigurierter Adresse:
+      * eine andere Herkunft wird immer abgewiesen, auch mit gültigem Merkmal,
+      * die eigene Herkunft genügt,
+      * ohne Herkunftsangabe zählt allein das Merkmal.
+
+    Ohne konfigurierte Adresse gibt es keinen Herkunftsvergleich. Dann gilt
+    für Formulare **nur** das Merkmal, das an die Sitzung gebunden ist und das
+    eine fremde Seite nicht kennen kann. Das ist sicher, aber der Betreiber
+    wird in der Verwaltung darauf hingewiesen, die Adresse zu setzen.
     """
-    # Zuerst die Herkunft: steht dort nachweislich eine fremde Seite, wird
-    # abgewiesen, auch wenn ein gültiges Merkmal mitkommt. Zwei Schlösser sind
-    # besser als eines.
-    #
-    # Aber nur, wenn der Vergleich überhaupt belastbar ist: liegt vor der
-    # Anwendung ein Webserver, der den ursprünglichen Namen nicht
-    # weitergibt, steht im Gastgeber-Feld eine interne Adresse. Dann
-    # verglichen wir den echten Namen mit einer internen Adresse und würden
-    # alle Formulare abweisen – auch die Anmeldung. Niemand käme mehr
-    # herein. In dem Fall entscheidet daher weiter das Merkmal, das eine
-    # fremde Seite nicht kennen kann.
-    herkunft = herkunft_stimmt(kopfzeilen, gastgeber)
-    if herkunft is False and gastgeber_belastbar(gastgeber):
-        return False, "Die Anfrage kam von einer anderen Seite."
-    if formularwert and hmac.compare_digest(
+    herkunft = herkunft_der_anfrage(kopfzeilen)
+    if herkunft == "null":
+        return False, "Die Anfrage kam aus einem undurchsichtigen Zusammenhang."
+    merkmal_gueltig = bool(formularwert) and hmac.compare_digest(
         str(formularwert), formular_merkmal(sitzungs_id)
-    ):
+    )
+    if vertraute_adresse:
+        if herkunft and herkunft != vertraute_adresse:
+            return False, "Die Anfrage kam von einer anderen Seite."
+        if herkunft == vertraute_adresse or merkmal_gueltig:
+            return True, ""
+        return False, "Der Anfrage fehlt das Sicherheitsmerkmal. Bitte die Seite neu laden."
+    if merkmal_gueltig:
         return True, ""
-    if herkunft is True:
+    if str(inhaltstyp or "").startswith("application/json"):
+        # Ein JSON-Aufruf mit Anmelde-Cookie aus einer fremden Seite scheitert
+        # schon im Browser: er verlangt eine Vorabfrage, die dieser Server
+        # fremden Herkunften nicht erlaubt.
         return True, ""
     return False, "Der Anfrage fehlt das Sicherheitsmerkmal. Bitte die Seite neu laden."
 

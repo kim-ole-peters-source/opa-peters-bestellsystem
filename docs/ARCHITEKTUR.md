@@ -554,6 +554,7 @@ Dazu die Spalte `unternehmen_id` an 21 Tabellen in `bestellsystem.db` und 18 in
 | Wie | `cp` auf die laufende Datei | `VACUUM INTO`, danach Integritätsprüfung |
 | Umfang | zwei Dateien | beide Datenbanken, Einstellungen, Dokumente, Bilder, Namen der Umgebungsvariablen |
 | Wo | derselbe Server | dazu ein zweiter Ort, über `SICHERUNG_EXTERN` |
+| Verschlüsselung | keine | **Pflicht** für jedes Paket (scrypt + Fernet, `SICHERUNG_KENNWORT`), auch am zweiten Ort; ohne gültiges Kennwort keine Sicherung |
 | Download | unverschlüsselt | verschlüsselt mit einem Kennwort des Betreibers |
 | Wiederherstellung | nie geprüft | Rückspielen in ein Prüfverzeichnis mit Zählvergleich, im Adminbereich auf Knopfdruck |
 | Schlüssel | lag neben den Daten | nie im Paket, getrennte Schlüsselsicherung |
@@ -630,3 +631,12 @@ Für den zweiten Fall – das Einspielen einer alten Datenbank – gibt es
 `werkzeuge/verlustvorschau.py`. Es vergleicht die Zeilenzahlen der
 Geschäftstabellen zwischen Paket und laufendem Stand und nennt das Datum des
 jeweils letzten Eintrags. Der Verlust ist damit vor der Entscheidung bekannt.
+
+---
+
+## Ergänzung: Herkunftsprüfung, Geheimnisse, Dateirechte (08.12.2026)
+
+* **Herkunftsprüfung:** Vergleich der Herkunft (Origin/Referer) ausschließlich mit der konfigurierten `PUBLIC_BASE_URL`. Der Host-Kopf der Anfrage wird nicht ausgewertet. Andere Herkunft: immer abgewiesen. Eigene Herkunft: genügt. Keine Angabe: das sitzungsgebundene Formularmerkmal entscheidet. Ohne konfigurierte Adresse entscheidet nur das Merkmal.
+* **`geheimnisse.py`:** gemeinsame Stärkeprüfung für Notfallzugang, Sicherungskennwort und Downloadkennwort.
+* **Dateirechte:** `umask 077` beim Start, Dateien 0600, Ordner 0700.
+* **CORS:** `Access-Control-Allow-Origin` nur für `/api/production-job`.

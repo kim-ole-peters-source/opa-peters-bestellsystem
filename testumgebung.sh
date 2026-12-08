@@ -16,6 +16,7 @@
 #   * Der laufende Betrieb wird nicht angefasst.
 
 set -u
+umask 077
 PROD_APP="/opt/opa-peters/app"
 TEST_APP="/opt/opa-peters/test"
 TEST_DATEN="/var/lib/opa-peters-test"
@@ -117,6 +118,21 @@ UNIT
   fi
 }
 
+kuenstlich() {
+  info "Vollständig künstliche Testdaten anlegen"
+  echo "Es wird nichts aus dem Betrieb gelesen. Die Testdaten werden neu erzeugt."
+  read -r -p "Vorhandene Testdaten ersetzen? (ja/nein) " antwort
+  [ "$antwort" = "ja" ] || { echo "Abgebrochen."; exit 0; }
+  systemctl stop "$DIENST" 2>/dev/null
+  rm -rf "$TEST_DATEN"
+  mkdir -p "$TEST_DATEN"
+  "$TEST_APP/.venv/bin/python" "$TEST_APP/werkzeuge/lasttest.py" --nur-daten "$TEST_DATEN" \
+    || { rot "Die künstlichen Testdaten konnten nicht angelegt werden."; exit 1; }
+  chmod -R 700 "$TEST_DATEN"
+  systemctl start "$DIENST"
+  gruen "Fertig: Testinstanz läuft mit künstlichen Daten."
+}
+
 daten() {
   info "Produktivdaten anonymisiert in die Testinstanz übernehmen"
   echo "Die Produktivdaten werden dabei NICHT verändert – es wird nur gelesen."
@@ -194,6 +210,7 @@ stand() {
 
 case "${1:-}" in
   einrichten) einrichten ;;
+  kuenstlich) kuenstlich ;;
   daten)      daten ;;
   stand)      stand "${2:-}" ;;
   start)      systemctl start "$DIENST" && gruen "Gestartet." ;;
@@ -202,7 +219,8 @@ case "${1:-}" in
   *)
     echo "Verwendung:"
     echo "  $0 einrichten        Testinstanz einmalig anlegen"
-    echo "  $0 daten             Produktivdaten anonymisiert übernehmen"
+    echo "  $0 kuenstlich        vollständig künstliche Testdaten anlegen (bevorzugt)"
+    echo "  $0 daten             Produktivdaten anonymisiert übernehmen (nur wenn nötig)"
     echo "  $0 stand <zweig>     Testinstanz auf einen Entwicklungszweig setzen"
     echo "  $0 start|stop|status"
     ;;

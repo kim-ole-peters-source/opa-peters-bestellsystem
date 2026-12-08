@@ -1,6 +1,6 @@
 # Fortschritt – aktueller Entwicklungsstand
 
-**Letzte Aktualisierung:** 8. Dezember 2026 (AP02 zur Abnahme)
+**Letzte Aktualisierung:** 8. Dezember 2026 (AP02 bedingt abgenommen, Korrekturen erledigt, AP03 freigegeben)
 
 Einstieg in einem neuen Chat: Hier steht, wo wir stehen, was blockiert und was
 als Nächstes kommt.
@@ -29,7 +29,7 @@ als Nächstes kommt.
 | Paket | Status | Bemerkung |
 |---|---|---|
 | AP01 Bestandsaufnahme und technische Architektur | **abgenommen** 08.12.2026 | Ergebnisse in `AP01_BESTANDSAUFNAHME.md`, `ARCHITEKTUR.md`, `TESTPROTOKOLL.md` |
-| AP02 Unternehmen, Rechte, Sicherheit, Sicherung | **zur Abnahme** | Branch `ap02-fundament`, 10 Sicherheitsbefunde behoben, Datensicherung mit geprüfter Wiederherstellung |
+| AP02 Unternehmen, Rechte, Sicherheit, Sicherung | **bedingt abgenommen** 08.12.2026 | Korrekturen erledigt (T-15). Die praktischen Serverprüfungen bleiben verbindlich offen und sind vor jeder produktiven Veröffentlichung zu erledigen |
 | AP03 Design, Navigation, Dashboards | offen | braucht zusätzlich die Calder-Schrift (Z7) |
 | AP04 Artikel- und Lieferantenstammdaten | offen | |
 | AP05 Interne Warenbestellungen | offen | |
@@ -41,6 +41,35 @@ als Nächstes kommt.
 | AP11 Personal, Zeit, Urlaub, Lohnvorbereitung | offen | Berechnungsregeln fachlich zu klären |
 | AP12 Suche, Benachrichtigungen, Push | offen | |
 | AP13 Gesamttests, Performance, Produktivbetrieb | offen | |
+
+---
+
+## Verbindlich offen bis zur produktiven Veröffentlichung (bedingte Abnahme AP02)
+
+Diese Punkte sind **nicht erledigt**, auch wenn Programmteile dafür vorbereitet
+sind. Sie müssen tatsächlich ausgeführt werden, bevor irgendetwas veröffentlicht wird.
+
+| Nr. | Aufgabe | Zuständig |
+|---|---|---|
+| O-1 | geschützte Testumgebung auf dem STRATO-Server einrichten (B-1) | Betreiber, mit Anleitung |
+| O-2 | Zwei-Faktor-Anmeldung praktisch mit einer Authenticator-App testen | Betreiber |
+| O-3 | vertrauenswürdige Geräte praktisch im Browser testen | Betreiber |
+| O-4 | externe Datensicherung einrichten und eine Sicherung dorthin prüfen | Betreiber |
+| O-5 | vollständige Wiederherstellung einschließlich Programmstart und Funktionstests | Betreiber/Entwicklung |
+| O-6 | alte Zugangsdaten sicher austauschen (`ZUGANGSDATEN.md`) | Betreiber |
+| O-7 | vollständige Mandantentrennung (213 Abfragen, B-5); Anlage weiterer Unternehmen **bleibt gesperrt**, verwaltet wird nur OPA PETERS Eis mit Schwarzenbek und Büchen | AP03 bis AP11 |
+| O-8 | Schutz vor versehentlich doppelt abgesendeten Bestellungen | AP05 |
+| O-9 | geschützte Mitarbeiterdaten (Löhne bis dahin in `settings.json`, durch Dateirechte geschützt, S9) | AP11 |
+
+**Herkunft der Testdaten (Klarstellung).** Im Abschlussbericht zu AP02 war von
+einer „echten Produktivdatenkopie“ die Rede. Das war falsch. Es gab nie eine
+Kopie von Produktivdaten in der Entwicklungsumgebung: alle Tests liefen gegen
+künstliche Daten, die `werkzeuge/lasttest.py` bzw. `werkzeuge/testdaten.py`
+erzeugt. Sie lagen nur im Verzeichnis `/tmp` der Entwicklungsumgebung, nie im
+Repository, und werden mit der Umgebung verworfen. Für weitere Entwicklung
+gelten künstliche Testdaten als Regelfall (`testumgebung.sh kuenstlich`); die
+anonymisierte Produktivkopie (`testumgebung.sh daten`) nur, wenn es fachlich
+nötig ist und nur auf dem Server.
 
 ---
 
@@ -79,8 +108,7 @@ Vollständige Liste der fehlenden Zugänge: `AP01_BESTANDSAUFNAHME.md` Abschnitt
   wird getrennt gesichert
 
 **Sicherheit** – 10 der 12 Befunde aus AP01 behoben (S1 bis S8, S12, dazu die
-Sitzungsverwaltung). Offen: S9 (Löhne, kommt mit AP11), S10 (niedrig),
-S11 (auf dem Server zu prüfen)
+Sitzungsverwaltung). Offen: S9 (Löhne, kommt mit AP11), S11 (auf dem Server zu prüfen). S10 ist erst mit den Korrekturen vom 08.12.2026 tatsächlich behoben
 
 **Mehrbenutzerbetrieb** – umgestellt, Nutzen aber noch nicht belegt. Die
 blockierende Eigenschaft ist beseitigt (`ThreadingHTTPServer`, WAL, eine

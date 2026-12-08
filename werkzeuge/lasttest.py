@@ -39,10 +39,24 @@ import urllib.request
 from datetime import datetime, timedelta
 
 HIER = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+FADEN_FEHLER = []
+
+
+class Faden(threading.Thread):
+    """Wie ein normaler Faden, merkt sich aber Ausnahmen. Früher gingen sie
+    verloren: ein abgebrochener Aufruf zählte dann nicht als Fehler."""
+
+    def run(self):
+        try:
+            super().run()
+        except BaseException as fehler:   # noqa: BLE001 - bewusst alles erfassen
+            FADEN_FEHLER.append(f"{type(fehler).__name__}: {fehler}")
+
+
 PORT = int(os.environ.get("LASTTEST_PORT", "8777"))
 DATEN = os.environ.get("LASTTEST_DATEN", "/tmp/op-lasttest")
 BASIS = f"http://127.0.0.1:{PORT}"
-NOTZUGANG = "LasttestNotfallZugang"
+NOTZUGANG = "Kornfeld-Tulpe-5Q!Marzipan"   # nur künstlicher Testwert
 
 # Betriebsnahe Größen
 PRODUKTE = 300
@@ -188,6 +202,7 @@ def starten(code_verzeichnis, verzeichnis):
     umgebung.update({
         "DATA_DIR": verzeichnis, "HOST": "127.0.0.1", "PORT": str(PORT),
         "NOTZUGANG_PIN": NOTZUGANG, "ADMIN_PIN": NOTZUGANG,
+        "SICHERUNG_KENNWORT": "Sorbet-Waffel-7Q!Kugelzeit", "PUBLIC_BASE_URL": BASIS,
         "APP_SECRET": "lasttest-geheimnis", "TEST_MODUS": "1",
     })
     prozess = subprocess.Popen(
@@ -239,7 +254,7 @@ def probe_gleichzeitige_bestellungen(cookies):
     faeden = []
     for nummer in range(anzahl_je_standort):
         for standort, cookie in cookies.items():
-            faeden.append(threading.Thread(target=bestellen, args=(standort, cookie, nummer)))
+            faeden.append(Faden(target=bestellen, args=(standort, cookie, nummer)))
     start = time.time()
     for f in faeden:
         f.start()
@@ -269,7 +284,7 @@ def probe_gleichzeitige_zeiten(cookies):
             if status not in (200, 303):
                 fehler.append(f"{standort}/{nummer}: HTTP {status}")
 
-    faeden = [threading.Thread(target=erfassen, args=(s, c, i))
+    faeden = [Faden(target=erfassen, args=(s, c, i))
               for i in range(20) for s, c in cookies.items()]
     for f in faeden:
         f.start()
@@ -296,7 +311,7 @@ def probe_gleichzeitige_aenderungen(admin, bestell_ids):
             if status not in (200, 303):
                 fehler.append(f"{bid}: HTTP {status}")
 
-    faeden = [threading.Thread(target=aendern, args=(bid, i))
+    faeden = [Faden(target=aendern, args=(bid, i))
               for bid in ziel for i in range(5)]
     for f in faeden:
         f.start()
@@ -328,7 +343,7 @@ def probe_langer_vorgang(admin, cookies):
         ergebnis["status"] = status
         ergebnis["bytes"] = len(inhalt)
 
-    faden = threading.Thread(target=langer)
+    faden = Faden(target=langer)
     faden.start()
     time.sleep(0.4)
     mit = messen(15)
@@ -369,7 +384,7 @@ def probe_sicherung_unter_last(admin, cookies):
                 else:
                     gezaehlt["fehler"] += 1
 
-    faeden = [threading.Thread(target=schreiben) for _ in range(4)]
+    faeden = [Faden(target=schreiben) for _ in range(4)]
     for f in faeden:
         f.start()
     _, text, _ = ruf("/admin/sicherung", cookie=admin)
@@ -430,7 +445,7 @@ def probe_datenbankkonflikte(verzeichnis):
         finally:
             con.close()
 
-    faeden = [threading.Thread(target=schreiber, args=(i,)) for i in range(10)]
+    faeden = [Faden(target=schreiber, args=(i,)) for i in range(10)]
     start = time.time()
     for f in faeden:
         f.start()
@@ -459,7 +474,7 @@ def probe_doppelte_bestellung(cookies):
         with sperre:
             ergebnis.append(status)
 
-    faeden = [threading.Thread(target=senden) for _ in range(2)]
+    faeden = [Faden(target=senden) for _ in range(2)]
     for f in faeden:
         f.start()
     for f in faeden:
@@ -477,7 +492,24 @@ def probe_doppelte_bestellung(cookies):
 
 # ---------------------------------------------------------------- Ablauf
 
+def nur_daten(verzeichnis):
+    """Nur künstliche Testdaten in ein Verzeichnis schreiben, ohne Lasttest.
+
+    Für die Testumgebung: ``testumgebung.sh kuenstlich``. Es wird nichts
+    aus dem Betrieb gelesen oder übernommen.
+    """
+    os.makedirs(verzeichnis, exist_ok=True)
+    prozess = starten(HIER, verzeichnis)      # legt die Struktur an
+    prozess.send_signal(signal.SIGTERM)
+    prozess.wait(timeout=30)
+    daten_erzeugen(verzeichnis)
+    print(f"Künstliche Testdaten angelegt in {verzeichnis} ({groesse(verzeichnis):.1f} MB).")
+    return 0
+
+
 def main():
+    if "--nur-daten" in sys.argv:
+        return nur_daten(sys.argv[sys.argv.index("--nur-daten") + 1])
     code = HIER
     if "--alt" in sys.argv:
         code = sys.argv[sys.argv.index("--alt") + 1]
@@ -552,6 +584,9 @@ def main():
         except subprocess.TimeoutExpired:
             prozess.kill()
 
+    melde("L0", "Kein Aufruf in einem Prüffaden ist abgebrochen",
+          not FADEN_FEHLER,
+          f"{len(FADEN_FEHLER)} abgebrochen, z. B. {FADEN_FEHLER[0]}" if FADEN_FEHLER else "alle durchgelaufen")
     bestanden = sum(1 for _, _, ok, _ in ergebnisse if ok)
     print(f"\n==== {bestanden} von {len(ergebnisse)} Proben bestanden ====")
     for nr, was, ok, bem in ergebnisse:

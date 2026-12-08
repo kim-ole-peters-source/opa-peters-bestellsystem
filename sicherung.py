@@ -27,11 +27,18 @@ gibt ein Kennwort ein, daraus wird der Schlüssel abgeleitet (scrypt), das
 Paket wird damit verschlüsselt ausgeliefert. Das Kennwort wird nirgends
 gespeichert – es liegt beim Betreiber, nicht beim Server.
 
-Die Pakete auf dem Server selbst liegen unverschlüsselt, mit Dateirechten nur
-für den Dienstbenutzer. Grund: eine Wiederherstellung muss auch dann möglich
-sein, wenn niemand ein Kennwort zur Hand hat. Wer das anders will, setzt
-``SICHERUNG_KENNWORT`` – dann werden auch die Pakete auf der Platte
-verschlüsselt.
+Pakete werden **nie unverschlüsselt abgelegt** – weder auf der Platte des
+Servers noch am zweiten Ort. Dafür braucht der Dienst ``SICHERUNG_KENNWORT``
+(mindestens 14 Zeichen, geprüft von ``geheimnisse.py``). Fehlt es oder ist es
+zu schwach, wird **keine** Sicherung angelegt, und das steht gut sichtbar in
+der Verwaltung. Eine fehlende Sicherung ist sichtbar und behebbar; eine
+unverschlüsselte, die irgendwo herumliegt, ist es nicht.
+
+Konsequenz für die Wiederherstellung: das Kennwort muss auch dann vorhanden
+sein, wenn der Server weg ist. Es gehört in den Passwortspeicher des
+Betreibers (docs/WIEDERHERSTELLUNG.md, docs/ZUGANGSDATEN.md).
+
+Dateirechte: Ordner nur für den Dienstbenutzer (0700), Dateien 0600.
 """
 
 import io
@@ -43,7 +50,10 @@ import threading
 import time
 from datetime import datetime, timedelta
 
+import hashlib
+
 import datenbank as dbk
+import geheimnisse
 
 # ---------------------------------------------------------------- Einstellungen
 
@@ -60,8 +70,35 @@ BEHALTEN_MONATLICH = int(os.environ.get("SICHERUNG_MONATLICH", "12"))
 # Zusätzlicher Ort außerhalb des Servers (eingebundenes Laufwerk, zweiter
 # Server). Kein kostenpflichtiger Anbieter – der ist noch nicht freigegeben.
 EXTERN = os.environ.get("SICHERUNG_EXTERN", "").strip()
-# Wenn gesetzt, liegen auch die Pakete auf der Platte verschlüsselt.
+# Pflicht: mit diesem Kennwort werden alle Pakete verschlüsselt, auf der Platte
+# wie am zweiten Ort. Ohne gültiges Kennwort wird nicht gesichert.
 KENNWORT_AUF_PLATTE = os.environ.get("SICHERUNG_KENNWORT", "").strip()
+
+
+class VerschluesselungFehlt(RuntimeError):
+    """Es wurde nichts gesichert, weil die Verschlüsselung nicht in Ordnung ist."""
+
+
+def verschluesselung_problem():
+    """Warum gerade nicht gesichert werden darf – leer, wenn alles in Ordnung ist."""
+    if not KENNWORT_AUF_PLATTE:
+        return ("Das Kennwort für die Verschlüsselung (SICHERUNG_KENNWORT) ist nicht "
+                "eingerichtet. Es wird nichts unverschlüsselt gespeichert, deshalb "
+                "wird derzeit gar nicht gesichert.")
+    grund = geheimnisse.schwaches_geheimnis(KENNWORT_AUF_PLATTE, geheimnisse.MIN_SICHERUNG)
+    if grund:
+        return (f"Das Kennwort für die Verschlüsselung (SICHERUNG_KENNWORT) ist zu "
+                f"schwach: {grund}. Es wird nichts unverschlüsselt gespeichert, "
+                f"deshalb wird derzeit gar nicht gesichert.")
+    return ""
+
+
+def schuetzen(pfad):
+    """Rechte nur für den Dienstbenutzer: Ordner 0700, Dateien 0600."""
+    try:
+        os.chmod(pfad, 0o700 if os.path.isdir(pfad) else 0o600)
+    except OSError:
+        pass
 # Uhrzeit des Nachtlaufs
 STUNDE = int(os.environ.get("SICHERUNG_STUNDE", "3"))
 
@@ -114,10 +151,11 @@ def init(daten_dir, datenbanken, schreib_sperre=None):
     HISTORIE_PFAD = os.path.join(BASIS, "historie.json")
     for ordner in (BASIS, PAKETE, PRUEFSTAND):
         os.makedirs(ordner, exist_ok=True)
-        try:
-            os.chmod(ordner, 0o700)
-        except OSError:
-            pass
+        schuetzen(ordner)
+    # Auch alles, was schon da ist (Pakete früherer Stände, Historie)
+    for wurzel, ordner, dateien in os.walk(BASIS):
+        for name in ordner + dateien:
+            schuetzen(os.path.join(wurzel, name))
 
 
 # ---------------------------------------------------------------- Historie
@@ -137,6 +175,7 @@ def _historie_schreiben(eintraege):
     dbk.datei_sicher_schreiben(
         HISTORIE_PFAD, json.dumps(eintraege[-400:], indent=2, ensure_ascii=False)
     )
+    schuetzen(HISTORIE_PFAD)
 
 
 def _historie_ergaenzen(eintrag):
@@ -179,14 +218,54 @@ def status():
             warnung = f"Die letzte Sicherung ist {int(alter)} Stunden alt."
     if letzter_fehler and (not letzte or letzter_fehler.get("zeit", "") > letzte.get("zeit", "")):
         warnung = "Die letzte Sicherung ist fehlgeschlagen: " + str(letzter_fehler.get("fehler", ""))
+
+    # Zweiter Ort: getrennt von der lokalen Sicherung bewertet. Eine
+    # erfolgreiche lokale Sicherung darf einen fehlgeschlagenen externen
+    # Versuch nicht überdecken.
+    verschluesselung = verschluesselung_problem()
+    extern_status = "nicht_eingerichtet"
+    extern_warnung = ""
+    letzte_extern = None
+    if EXTERN:
+        extern_status = "ok"
+        letzter_versuch = next(
+            (e for e in eintraege if e.get("extern_status") in ("ok", "fehlgeschlagen")), None
+        )
+        letzte_extern = next((e for e in eintraege if e.get("extern_status") == "ok"), None)
+        if not os.path.isdir(EXTERN):
+            extern_status = "fehlgeschlagen"
+            extern_warnung = f"Der externe Sicherungsort {EXTERN} ist nicht erreichbar."
+        elif letzter_versuch and letzter_versuch.get("extern_status") == "fehlgeschlagen":
+            extern_status = "fehlgeschlagen"
+            extern_warnung = (
+                "Die EXTERNE Sicherung ist fehlgeschlagen – die lokale Sicherung vom "
+                f"{str(letzter_versuch.get('zeit', ''))[:16].replace('T', ' ')} war "
+                f"erfolgreich. Grund: {letzter_versuch.get('extern_fehler', 'unbekannt')}"
+            )
+        elif not letzte_extern:
+            extern_status = "fehlgeschlagen"
+            extern_warnung = "Es gibt noch keine erfolgreiche externe Sicherung."
+        else:
+            alter_extern = _alter_in_stunden(letzte_extern.get("zeit", ""))
+            if alter_extern is None or alter_extern > 36:
+                extern_status = "fehlgeschlagen"
+                extern_warnung = (
+                    "Die letzte erfolgreiche externe Sicherung ist "
+                    f"{int(alter_extern) if alter_extern is not None else '?'} Stunden alt."
+                )
     return {
+        "verschluesselung_problem": verschluesselung,
+        "verschluesselung_ok": not verschluesselung,
+        "extern_status": extern_status,
+        "extern_warnung": extern_warnung,
+        "letzte_extern": letzte_extern,
         "letzte": letzte,
         "letzter_fehler": letzter_fehler,
         "anzahl": len(erfolgreiche),
         "warnung": warnung,
         "extern": EXTERN,
         "extern_bereit": bool(EXTERN and os.path.isdir(EXTERN)),
-        "auf_platte_verschluesselt": bool(KENNWORT_AUF_PLATTE),
+        "auf_platte_verschluesselt": not verschluesselung,
         "behalten_taeglich": BEHALTEN_TAEGLICH,
         "behalten_monatlich": BEHALTEN_MONATLICH,
     }
@@ -261,10 +340,16 @@ def erzeugen(art="manuell", durch=""):
             "zaehlstand": {},
             "dauer_s": 0,
             "extern": "",
-            "verschluesselt": bool(KENNWORT_AUF_PLATTE),
+            "extern_status": "nicht_eingerichtet" if not EXTERN else "offen",
+            "extern_fehler": "",
+            "verschluesselt": False,
         }
         try:
+            problem = verschluesselung_problem()
+            if problem:
+                raise VerschluesselungFehlt(problem)
             os.makedirs(arbeits_ordner, exist_ok=True)
+            schuetzen(arbeits_ordner)
             # Datenbanken und Dateien werden unter der Schreibsperre der
             # Anwendung erfasst. Sonst könnte eine Bestellung mitten im
             # Kopieren hereinkommen: die Datenbank hätte sie, die
@@ -278,15 +363,27 @@ def erzeugen(art="manuell", durch=""):
                 _dateien_sichern(arbeits_ordner)
             _umgebung_sichern(arbeits_ordner, zaehlstand)
             _packen(arbeits_ordner, paket_pfad)
-            if KENNWORT_AUF_PLATTE:
-                paket_pfad = _paket_verschluesseln(paket_pfad)
+            # Immer verschlüsseln. Das unverschlüsselte Zwischenpaket wird in
+            # _paket_verschluesseln entfernt, auch wenn es dabei scheitert.
+            paket_pfad = _paket_verschluesseln(paket_pfad)
+            eintrag_neu["verschluesselt"] = True
             eintrag_neu["datei"] = os.path.basename(paket_pfad)
             eintrag_neu["bytes"] = os.path.getsize(paket_pfad)
             eintrag_neu["zaehlstand"] = zaehlstand
             eintrag_neu["inhalt"] = _inhalt_aus_json(paket_pfad)
             eintrag_neu["erfolg"] = True
             if EXTERN:
-                eintrag_neu["extern"] = _extern_ablegen(paket_pfad)
+                # Eigener Versuch: scheitert nur der zweite Ort, bleibt die
+                # lokale Sicherung erfolgreich – aber der Fehler steht
+                # ausdrücklich als Fehler der EXTERNEN Sicherung im Eintrag.
+                try:
+                    eintrag_neu["extern"] = _extern_ablegen(paket_pfad)
+                    eintrag_neu["extern_status"] = "ok"
+                except Exception as extern_fehler:
+                    eintrag_neu["extern_status"] = "fehlgeschlagen"
+                    eintrag_neu["extern_fehler"] = f"{type(extern_fehler).__name__}: {extern_fehler}"
+        except VerschluesselungFehlt as fehler:
+            eintrag_neu["fehler"] = str(fehler)
         except Exception as fehler:  # bewusst weit: eine gescheiterte Sicherung muss sichtbar werden
             eintrag_neu["fehler"] = f"{type(fehler).__name__}: {fehler}"
         finally:
@@ -410,28 +507,66 @@ def _packen(quell_ordner, paket_pfad):
 
 
 def _paket_verschluesseln(paket_pfad):
-    with open(paket_pfad, "rb") as f:
-        daten = f.read()
     ziel = paket_pfad + ".verschluesselt"
-    with open(ziel, "wb") as f:
-        f.write(verschluesseln(daten, KENNWORT_AUF_PLATTE))
     try:
-        os.chmod(ziel, 0o600)
-    except OSError:
-        pass
-    os.remove(paket_pfad)
+        with open(paket_pfad, "rb") as f:
+            daten = f.read()
+        alte_maske = os.umask(0o077)
+        try:
+            with open(ziel, "wb") as f:
+                f.write(verschluesseln(daten, KENNWORT_AUF_PLATTE))
+                f.flush()
+                os.fsync(f.fileno())
+        finally:
+            os.umask(alte_maske)
+        schuetzen(ziel)
+    except Exception:
+        if os.path.exists(ziel):
+            os.remove(ziel)
+        raise
+    finally:
+        # Das unverschlüsselte Zwischenpaket darf unter keinen Umständen bleiben
+        if os.path.exists(paket_pfad):
+            os.remove(paket_pfad)
     return ziel
 
 
 def _extern_ablegen(paket_pfad):
     """Zweite Ablage außerhalb des Servers, wenn ein Ort eingerichtet ist."""
+    if not paket_pfad.endswith(".verschluesselt"):
+        raise RuntimeError("Ein unverschlüsseltes Paket wird nie extern abgelegt.")
     if not os.path.isdir(EXTERN):
         raise RuntimeError(
             f"Der externe Sicherungsort {EXTERN} ist nicht erreichbar."
         )
     ziel = os.path.join(EXTERN, os.path.basename(paket_pfad))
-    shutil.copy2(paket_pfad, ziel)
+    neben = ziel + ".teil"
+    try:
+        alte_maske = os.umask(0o077)
+        try:
+            shutil.copyfile(paket_pfad, neben)
+        finally:
+            os.umask(alte_maske)
+        # Nicht darauf vertrauen, dass das Kopieren geklappt hat: nachprüfen
+        if _pruefsumme(neben) != _pruefsumme(paket_pfad):
+            raise RuntimeError("Die Kopie am externen Ort stimmt nicht mit dem Paket überein.")
+        os.replace(neben, ziel)
+        schuetzen(ziel)
+    finally:
+        if os.path.exists(neben):
+            try:
+                os.remove(neben)
+            except OSError:
+                pass
     return ziel
+
+
+def _pruefsumme(pfad):
+    h = hashlib.sha256()
+    with open(pfad, "rb") as f:
+        for block in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(block)
+    return h.hexdigest()
 
 
 # ---------------------------------------------------------------- Aufräumen
@@ -482,8 +617,11 @@ def download_bytes(kennung, kennwort):
 
     Der Download ist immer verschlüsselt. Das Kennwort wird nicht gespeichert.
     """
-    if not kennwort or len(kennwort) < 10:
-        raise ValueError("Bitte ein Kennwort mit mindestens 10 Zeichen vergeben.")
+    grund = geheimnisse.schwaches_geheimnis(kennwort, geheimnisse.MIN_DOWNLOAD)
+    if grund:
+        raise ValueError(f"Das Kennwort für die Datei ist zu schwach: {grund}. "
+                         f"Bitte mindestens {geheimnisse.MIN_DOWNLOAD} Zeichen, "
+                         "am besten mehrere zufällige Wörter.")
     pfad = paket_pfad(kennung)
     if not pfad:
         raise ValueError("Diese Sicherung ist nicht mehr vorhanden.")
@@ -499,6 +637,21 @@ def download_bytes(kennung, kennwort):
 # ---------------------------------------------------------------- Wiederherstellen
 
 def pruefwiederherstellung(kennung, kennwort=""):
+    """Prüft eine Sicherung und räumt danach den entschlüsselten Prüfstand ab.
+
+    Der Prüfstand enthält die vollständig ausgepackten Datenbanken. Er darf
+    nach der Prüfung nicht liegen bleiben – dort wären Kundendaten und
+    Einstellungen unverschlüsselt auf der Platte.
+    """
+    try:
+        bericht = _pruefwiederherstellung_intern(kennung, kennwort)
+    finally:
+        pruefstand_aufraeumen(kennung)
+    bericht["verzeichnis"] = "(nach der Prüfung gelöscht)"
+    return bericht
+
+
+def _pruefwiederherstellung_intern(kennung, kennwort=""):
     """Spielt eine Sicherung in ein Prüfverzeichnis zurück und vergleicht.
 
     Ändert **nichts** am laufenden Betrieb: alles landet unter
@@ -720,8 +873,11 @@ def schluessel_sicherung(kennwort, schluessel_pfade):
     Getrennt von den Datensicherungen – damit ein gestohlenes Datenpaket nicht
     gleich den Schlüssel mitbringt.
     """
-    if not kennwort or len(kennwort) < 10:
-        raise ValueError("Bitte ein Kennwort mit mindestens 10 Zeichen vergeben.")
+    grund = geheimnisse.schwaches_geheimnis(kennwort, geheimnisse.MIN_DOWNLOAD)
+    if grund:
+        raise ValueError(f"Das Kennwort für die Datei ist zu schwach: {grund}. "
+                         f"Bitte mindestens {geheimnisse.MIN_DOWNLOAD} Zeichen, "
+                         "am besten mehrere zufällige Wörter.")
     puffer = io.BytesIO()
     gefunden = []
     with tarfile.open(fileobj=puffer, mode="w:gz") as paket:

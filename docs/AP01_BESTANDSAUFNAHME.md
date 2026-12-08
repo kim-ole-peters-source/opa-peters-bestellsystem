@@ -429,7 +429,7 @@ beobachten.
 | **S7** | **`Secure`-Kennzeichen am Cookie fehlt.** Bei einem versehentlichen HTTP-Aufruf würde das Cookie unverschlüsselt übertragen | mittel | **nachgewiesen**, Prüfung A4 | **behoben** (AP02) |
 | **S8** | **Verschlüsselungsschlüssel neben den verschlüsselten Daten**: `buchhaltung/zugang.key` liegt im selben Ordner wie die Portal-Zugangsdaten. Eine Sicherung des Datenverzeichnisses enthält beides – die Verschlüsselung schützt dann nicht mehr | hoch | Code gelesen, Datei in der Testinstanz vorhanden | **behoben** (AP02) – nie im Paket, getrennte Schlüsselsicherung |
 | **S9** | **Gehaltsdaten im Klartext** in `settings.json` (Stundenlohn je Mitarbeiter). Die Datei liegt unverschlüsselt im Datenverzeichnis und in jeder Sicherung | hoch | Code gelesen | **offen** – kommt mit AP11, wenn die Mitarbeiterdaten in die Datenbank wandern |
-| **S10** | **`Access-Control-Allow-Origin: *`** auf allen JSON-Antworten. Ohne `Allow-Credentials` kann eine fremde Seite damit keine angemeldeten Daten lesen; die Freigabe ist aber weiter als nötig | niedrig | Code gelesen | **behoben** (AP02) |
+| **S10** | **`Access-Control-Allow-Origin: *`** auf allen JSON-Antworten. Ohne `Allow-Credentials` kann eine fremde Seite damit keine angemeldeten Daten lesen; die Freigabe ist aber weiter als nötig | niedrig | Code gelesen | **behoben** (AP02-Korrektur vom 08.12.2026). **Berichtigung:** In der ersten Nachbesserung wurde S10 als behoben gemeldet, obwohl `send_json` die weite Freigabe noch auf allen JSON-Antworten setzte. Erst jetzt gilt sie nur noch für `/api/production-job`. Geprüft: Anmeldeseite und übrige Antworten tragen keinen `Access-Control-Allow-Origin`-Kopf. |
 | **S11** | **Vorgabe-PIN `1234`** im Code, falls `ADMIN_PIN` auf dem Server nicht gesetzt ist. Ob sie dort gesetzt ist, war nicht prüfbar | mittel | Code gelesen | **behoben** (AP02 Nachbesserung) – die eingebaute Vorgabe ist entfernt. Ohne gesetzte Variable ist der Notfallzugang gesperrt, nicht offen. Siehe unten |
 | **S12** | **Kein Audit-Protokoll** außerhalb der Buchhaltung. Wer eine Arbeitszeit geändert oder eine Bestellung gelöscht hat, ist nicht nachvollziehbar | mittel | Code gelesen | **behoben** (AP02) – Tabelle `sich_protokoll` und eigene Seite |
 
@@ -583,3 +583,15 @@ und an einem anderen Ort ablegen.
 
 *Wird nachgeführt, sobald fehlende Zugänge geklärt oder Befunde behoben sind.
 Zuletzt: 8. Dezember 2026.*
+
+---
+
+## 10. Nachträge zur bedingten Abnahme AP02 (08.12.2026)
+
+| Nr. | Befund | Einordnung | Zuständig |
+|---|---|---|---|
+| **S13** | Das Buchhaltungsmodul legt vor dem Leeren einer Auswertung eine **unverschlüsselte** Sicherheitskopie `buchhaltung_vor_leeren_*.zip` im Sicherungsordner ab (`buchhaltung.py`, ca. Zeile 2406). Sie ist durch Dateirechte (nur Dienstbenutzer) geschützt, aber nicht verschlüsselt. | mittel; Altmodul, laut Auftrag unverändert | AP10 (Buchhaltung) – bis dahin nur durch Rechte geschützt |
+| **S14** | `update.sh` legt vor jedem Einspielen Kopien der Datenbanken ab. Sie sind durch Rechte (0700/0600) geschützt, aber **nicht verschlüsselt**. | mittel | vor der ersten produktiven Veröffentlichung entscheiden: Kopien verschlüsseln oder kurz aufbewahren |
+| **S15** | Der zweite Sicherungsort hat **keine Aufbewahrungsgrenze**: er wächst, bis jemand aufräumt. | niedrig | vor Einrichtung des zweiten Ortes (Betreiber) festlegen |
+| **S16** | Der Webserver nahm bei vielen gleichzeitigen Verbindungen nicht alle an (Warteschlange auf fünf begrenzt; im Lasttest als zurückgesetzte Verbindungen beobachtet). | niedrig, beim Lasttest gefunden | **behoben** (Warteschlange 128) |
+

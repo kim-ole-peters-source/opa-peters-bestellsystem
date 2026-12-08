@@ -14,6 +14,31 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 08.12.2026 – AP02: Korrekturen zur bedingten Abnahme
+
+**Branch:** `ap02-fundament` · **nicht eingespielt, nicht veröffentlicht**
+**Datenbank:** keine Migration. **Rückrollen:** Branch verwerfen bzw. `./update.sh zurueck`; neue Umgebungsvariablen werden von älteren Ständen ignoriert.
+
+**Sicherheit**
+- Sicherungen werden **immer** verschlüsselt (`SICHERUNG_KENNWORT`, mindestens 14 Zeichen, nicht schwach). Ohne gültiges Kennwort wird nicht gesichert und nichts unverschlüsselt abgelegt; das Zwischenpaket wird in jedem Fall gelöscht. Der zweite Ort erhält nur Verschlüsseltes, mit Prüfsummenvergleich und unteilbarem Umbenennen.
+- Eine fehlgeschlagene externe Sicherung wird getrennt von der lokalen angezeigt (`nicht eingerichtet` / `ok` / `fehlgeschlagen`), auch bei erfolgreicher lokaler Sicherung.
+- Herkunftsprüfung und CSRF-Schutz vergleichen nur mit der ausdrücklich konfigurierten öffentlichen Adresse (`PUBLIC_BASE_URL`); nichts wird aus dem Host-Kopf abgeleitet, es gibt keine Ausnahme. Ohne konfigurierte Adresse zählt das an die Sitzung gebundene Merkmal.
+- Notfallzugang: schwache Werte werden abgelehnt (`geheimnisse.py`, mindestens 14 Zeichen, keine Wörter wie „Notfall“, keine Muster).
+- `settings.json`, Datenbanken, Sicherungsordner, -pakete und Schlüssel: Rechte nur für den Dienstbenutzer (0600/0700, `umask 077`, auch in `update.sh` und `testumgebung.sh`).
+- Der entschlüsselte Prüfstand wird nach der Wiederherstellungsprüfung gelöscht.
+- S10 tatsächlich behoben: `Access-Control-Allow-Origin` nur noch für `/api/production-job`.
+
+**Geändert**
+- Webserver: Warteschlange für neue Verbindungen auf 128 (S16).
+- `werkzeuge/anonymisieren.py` neu aufgebaut (alles ersetzen, außer ausdrücklich unbedenklich; Mustersuche; Neuschreiben der Datenbank).
+
+**Neu**
+- `geheimnisse.py`, `werkzeuge/testdaten.py`, `werkzeuge/anonymisierung_pruefen.py`, `werkzeuge/sicherungstest.py`, `lasttest.py --nur-daten`, `testumgebung.sh kuenstlich`.
+
+**Berichtigungen früherer Angaben**
+- Die im Abschlussbericht erwähnte „echte Produktivdatenkopie“ gab es nicht; die Testdaten waren künstlich und liegen nur im Arbeitsspeicher-Verzeichnis `/tmp` der Entwicklungsumgebung, nie im Repository.
+- S10 war zu früh als behoben gemeldet.
+
 ### 08.12.2026 – AP02: Unternehmen, Rechte, Sicherheit, Datensicherung
 
 **Branch:** `ap02-fundament` · **nicht eingespielt, nicht veröffentlicht**
@@ -73,8 +98,7 @@ Versionsverlauf des Repositorys zusammengestellt.
 - S9 Löhne stehen weiter im Klartext in `settings.json`. Wird mit AP11
   behoben, wenn die Mitarbeiterdaten in die Datenbank wandern. Die Datei liegt
   mit Rechten nur für den Dienstbenutzer und nicht im Repository.
-- S10 weite Freigabe auf JSON-Antworten – ohne Zugangsdaten kein Zugriff,
-  Bewertung niedrig
+- (S10 stand hier als offen; inzwischen behoben, siehe Eintrag „Korrekturen zur bedingten Abnahme“)
 - S11 Vorgabe-PIN `1234`, falls `ADMIN_PIN` nicht gesetzt ist – auf dem Server
   zu prüfen (Z1)
 

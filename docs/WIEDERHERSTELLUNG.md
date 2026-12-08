@@ -244,3 +244,13 @@ Betriebsstillstand. Genau deshalb steht 4.2 oben in dieser Anleitung.
 
 Die Aufbewahrung ist mit 402 künstlichen Paketen durchgespielt: 40 blieben
 übrig, 12 Monate waren abgedeckt.
+
+---
+
+## 6. Ergänzung nach der bedingten Abnahme (08.12.2026)
+
+* **Alle Pakete sind verschlüsselt**, auf dem Server wie am zweiten Ort (Endung `.verschluesselt`). Zum Zurückspielen wird das Kennwort `SICHERUNG_KENNWORT` gebraucht. **Ohne dieses Kennwort ist eine Sicherung wertlos** – es gehört in den Passwortspeicher, getrennt von den Paketen, und muss bei der Wiederherstellung nach Totalverlust vorliegen.
+* Ist das Kennwort nicht gesetzt oder zu schwach, wird nicht gesichert. Die Verwaltung zeigt das deutlich an.
+* **Externe Sicherung:** scheitert sie, zeigt die Verwaltung „externe Sicherung fehlgeschlagen“ mit Fehlertext, auch wenn die lokale Sicherung gelang. Der zweite Ort hat keine Aufbewahrungsgrenze (S15) und muss vom Betreiber aufgeräumt werden.
+* Die Wiederherstellungsprüfung entschlüsselt in einen Prüfstand und **löscht ihn danach**.
+* Noch nicht praktisch geprüft: die vollständige Wiederherstellung auf dem Server mit Programmstart und Funktionstests (O-5 in `FORTSCHRITT.md`).

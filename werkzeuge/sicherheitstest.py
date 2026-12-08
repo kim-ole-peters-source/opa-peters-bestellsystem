@@ -25,6 +25,9 @@ import urllib.request
 
 HIER = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PORT = int(os.environ.get("SICHERHEITSTEST_PORT", "8778"))
+OEFFENTLICH = "https://bestellung.opapeters.de"
+SICHERUNGS_KENNWORT = "Sorbet-Waffel-7Q!Kugelzeit"   # nur für diesen Test
+STARKER_NOTFALL = "Gelato-Hafen-Q7x!Wiese9"          # nur für diesen Test
 DATEN = "/tmp/op-sicherheitstest"
 BASIS = f"http://127.0.0.1:{PORT}"
 
@@ -75,10 +78,15 @@ def starten(umgebung_extra=None, warten=60):
     umgebung = dict(os.environ)
     umgebung.update({"DATA_DIR": DATEN, "HOST": "127.0.0.1", "PORT": str(PORT),
                      "APP_SECRET": "sicherheitstest", "TEST_MODUS": "1"})
-    for schluessel in ("NOTZUGANG_PIN", "ADMIN_PIN",
-                       "ZWEITES_UNTERNEHMEN_FREIGEGEBEN"):
+    for schluessel in ("NOTZUGANG_PIN", "ADMIN_PIN", "PUBLIC_BASE_URL",
+                       "SICHERUNG_KENNWORT", "ZWEITES_UNTERNEHMEN_FREIGEGEBEN"):
         umgebung.pop(schluessel, None)
+    # Ausdrücklich konfigurierte öffentliche Adresse und ein starkes
+    # Sicherungskennwort – beides gehört zum Betrieb (nur künstliche Testwerte).
+    umgebung.update({"PUBLIC_BASE_URL": OEFFENTLICH,
+                     "SICHERUNG_KENNWORT": SICHERUNGS_KENNWORT})
     umgebung.update(umgebung_extra or {})
+    umgebung = {k: v for k, v in umgebung.items() if v is not None}
     prozess = subprocess.Popen([sys.executable, "-u", os.path.join(HIER, "app.py")],
                                cwd=HIER, env=umgebung,
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -201,23 +209,35 @@ def main():
             "passwort": "Passwort12345", "rolle": "geschaeftsfuehrung",
             "op_merkmal": tok}, admin,
             {"Origin": "https://boese-seite.example",
-             "Host": "bestellung.opapeters.de"})
+             "Host": "intern.example:8000"})
         melde("P7", "Fremde Herkunft wird auch mit gültigem Merkmal abgewiesen",
               status == 403, f"HTTP {status}")
 
-        # Gegenprobe: liegt ein Webserver davor, der den echten Namen nicht
-        # weitergibt, darf die Herkunft nicht entscheiden – sonst käme
-        # niemand mehr herein. Dann zählt das Merkmal.
+        # Gegenprobe hinter einem Reverse Proxy: der Host-Kopf zeigt eine
+        # interne Adresse, die Herkunft des Browsers ist die ausdrücklich
+        # konfigurierte öffentliche Adresse. Das muss funktionieren.
         _, text, _ = ruf("/admin/benutzer", cookie=admin)
         tok = merkmal(text)
         status, _, _ = ruf("/admin/benutzer/neu", {
             "name": "Hinter Webserver", "email": "z@example.invalid",
             "passwort": "Passwort12345", "rolle": "geschaeftsfuehrung",
             "op_merkmal": tok}, admin,
-            {"Origin": "https://bestellung.opapeters.de"})
-        melde("P7b", "Hinter einem Webserver bleibt die Anmeldung möglich",
+            {"Origin": OEFFENTLICH, "Host": "intern.example:8000"})
+        melde("P7b", "Hinter einem Reverse Proxy bleibt die Anmeldung möglich",
               status in (200, 303),
-              f"HTTP {status} – internes Gastgeber-Feld entscheidet nicht")
+              f"HTTP {status} – verglichen wird mit der konfigurierten Adresse")
+
+        # Herkunft nur ähnlich (Unterdomäne, anderes Schema, andere Endung)
+        for name, kopf_origin in (("Unterdomäne", "https://bestellung.opapeters.de.boese.example"),
+                                  ("anderes Schema", "http://bestellung.opapeters.de"),
+                                  ("anderer Anschluss", "https://bestellung.opapeters.de:8443")):
+            _, text, _ = ruf("/admin/benutzer", cookie=admin)
+            status, _, _ = ruf("/admin/benutzer/neu", {
+                "name": "Aehnlich", "email": "a@example.invalid",
+                "passwort": "Passwort12345", "rolle": "geschaeftsfuehrung",
+                "op_merkmal": merkmal(text)}, admin, {"Origin": kopf_origin})
+            melde("P7d", f"Ähnliche Herkunft ({name}) wird abgewiesen", status == 403,
+                  f"HTTP {status}")
 
         # Und ohne Merkmal bleibt es auch dort verschlossen
         status, _, _ = ruf("/admin/benutzer/neu", {
@@ -312,11 +332,12 @@ def main():
 
     # ---- Durchgang 2: Notfallzugang gesetzt
     print("\nDurchgang 2: Notfallzugang gesetzt\n")
-    p = starten({"NOTZUGANG_PIN": "LangerNotfallZugang"})
+    # ohne konfigurierte Adresse: Anmeldung muss über das Merkmal weiter gehen
+    p = starten({"NOTZUGANG_PIN": STARKER_NOTFALL, "PUBLIC_BASE_URL": None})
     try:
         _, text, _ = ruf("/admin/login")
         tok = merkmal(text)
-        status, _, kopf = ruf("/admin/login", {"pin": "LangerNotfallZugang",
+        status, _, kopf = ruf("/admin/login", {"pin": STARKER_NOTFALL,
                                                "op_merkmal": tok})
         not_cookie = cookie_von(kopf, "admin")
         melde("P13", "Der Notfallzugang kommt mit langem Wert herein",
@@ -346,12 +367,17 @@ def main():
 
         # kurzer Notfallzugang wird abgewiesen
         beenden(p)
-        p = starten({"NOTZUGANG_PIN": "1234"})
-        _, text, _ = ruf("/admin/login")
-        tok = merkmal(text)
-        _, _, kopf = ruf("/admin/login", {"pin": "1234", "op_merkmal": tok})
-        melde("P17", "Ein zu kurzer Notfallzugang wird nicht angenommen",
-              not cookie_von(kopf, "admin"), "Mindestlänge acht Zeichen")
+        for kennung, schwach in (("P17", "1234"), ("P17b", "LangerNotfallZugang"),
+                                 ("P17c", "Passwort1234567!"), ("P17d", "aaaaaaaaaaaaaaaaaaaa"),
+                                 ("P17e", "12345678901234")):
+            p = starten({"NOTZUGANG_PIN": schwach})
+            _, text, _ = ruf("/admin/login")
+            tok = merkmal(text)
+            _, _, kopf = ruf("/admin/login", {"pin": schwach, "op_merkmal": tok})
+            melde(kennung, f"Schwacher Notfallzugang wird nicht angenommen ({schwach[:6]}…)",
+                  not cookie_von(kopf, "admin"), "Mindeststärke nach geheimnisse.py")
+            beenden(p)
+        p = starten({})
     finally:
         beenden(p)
 

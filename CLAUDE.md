@@ -121,7 +121,8 @@ iPad und Standort-Tablets.
 | `datenbank.py` | Verbindungen, WAL, Transaktionen, Migrationen, Zählstände |
 | `sicherheit.py` | Sitzungen, Passwörter, CSRF, Fehlversuche, Zwei-Faktor, Geräte, Rollen, Änderungsprotokoll |
 | `mandanten.py` | Unternehmen und Zuordnung |
-| `sicherung.py` | Datensicherung und Wiederherstellung |
+| `sicherung.py` | Datensicherung (immer verschlüsselt) und Wiederherstellung |
+| `geheimnisse.py` | Stärkeprüfung für Notfallzugang und Sicherungskennwörter |
 | `verwaltung_sicherheit.py` | die Verwaltungsseiten aus AP02 |
 | `buchhaltung.py`, `kundenbestellungen.py` | unverändert |
 
@@ -133,10 +134,12 @@ immer über `datenbank.verbinden`, ein mehrstufiger Schreibvorgang immer in
 
 ```bash
 sudo ./testumgebung.sh einrichten     # einmalig
-sudo ./testumgebung.sh daten          # Produktivdaten anonymisiert übernehmen
+sudo ./testumgebung.sh kuenstlich     # vollständig künstliche Testdaten (Regelfall)
+sudo ./testumgebung.sh daten          # Produktivdaten anonymisiert übernehmen (nur wenn nötig)
 sudo ./testumgebung.sh stand <zweig>  # auf einen Entwicklungszweig setzen
 ```
 
+Entwicklungstests laufen bevorzugt mit **vollständig künstlichen Testdaten**; in der Entwicklungsumgebung liegen keine Produktivdaten.
 Die Arbeitskopie wird **aus GitHub** geklont, nie aus `/opt/opa-peters/app`.
 Die Einrichtung darf den produktiven Programmstand nicht verändern.
 
@@ -150,7 +153,9 @@ Anleitung für den Betreiber: `docs/TESTUMGEBUNG.md`.
 | Werkzeug | Wofür |
 |---|---|
 | `werkzeuge/mandanten_bericht.py` | erzeugt `docs/MANDANTEN_ABFRAGEN.md` – **nach jedem Arbeitspaket neu laufen lassen** |
-| `werkzeuge/anonymisieren.py` | macht eine Datenkopie für die Testumgebung unkenntlich, prüft sich selbst |
+| `werkzeuge/anonymisieren.py` | ersetzt alles außer ausdrücklich Unbedenklichem, prüft sich selbst |
+| `werkzeuge/testdaten.py`, `werkzeuge/anonymisierung_pruefen.py` | künstliche Testdaten mit Marken und unabhängige Restsuche |
+| `werkzeuge/sicherungstest.py`, `werkzeuge/sicherheitstest.py` | gezielte Tests von Sicherung und Zugang |
 | `werkzeuge/lasttest.py` | Mehrbenutzertests mit realistischen Datenmengen, eigene Instanz, eigener Port |
 | `werkzeuge/zugaenge_zurueck.py` | holt beim Rückrollen die Anmeldedaten in das alte Format zurück |
 | `werkzeuge/verlustvorschau.py` | zeigt vor dem Einspielen einer Sicherung den Verlust |
@@ -163,7 +168,7 @@ Rückrollen noch funktioniert. Ein Rückrollen darf niemanden aussperren.
 
 ```bash
 python -m py_compile app.py buchhaltung.py kundenbestellungen.py \
-  datenbank.py sicherheit.py sicherung.py mandanten.py verwaltung_sicherheit.py \
+  datenbank.py sicherheit.py sicherung.py mandanten.py verwaltung_sicherheit.py geheimnisse.py \
   werkzeuge/*.py
 bash -n update.sh
 bash -n testumgebung.sh

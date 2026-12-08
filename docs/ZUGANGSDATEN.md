@@ -89,7 +89,7 @@ Für den Fall, dass Sie sich selbst aussperren, kann ein Notfallzugang als
 Umgebungsvariable `NOTZUGANG_PIN` gesetzt werden. Dazu drei Dinge:
 
 * Er ist **nicht** voreingestellt. Ohne gesetzte Variable gibt es ihn nicht.
-* Er muss mindestens acht Zeichen haben, sonst wird er abgewiesen.
+* Er muss mindestens 14 Zeichen haben, Groß- und Kleinbuchstaben, Ziffern oder Sonderzeichen mischen und darf keine Wörter wie „Notfall“, „Admin“, „Passwort“ oder Zahlenfolgen enthalten. Schwache Werte werden **nicht angenommen** (der Notfallzugang bleibt dann aus, die Verwaltung weist darauf hin).
 * Er darf **nur** drei Dinge: Konten verwalten, Sicherungen verwalten, Geräte
   sperren. Bestellungen, Buchhaltung und Einstellungen sind für ihn
   gesperrt, und jede Nutzung steht im Änderungsprotokoll.
@@ -178,7 +178,7 @@ Das Kennwort, mit dem die heruntergeladenen Sicherungen verschlüsselt werden,
 und das Kennwort des Schlüsselpakets (siehe `docs/WIEDERHERSTELLUNG.md`,
 Abschnitt 4.2).
 
-* Beide müssen mindestens zehn Zeichen haben.
+* Das Kennwort für die Sicherungen (`SICHERUNG_KENNWORT`) ist **Pflicht**: ohne ein gültiges Kennwort (mindestens 14 Zeichen, nicht schwach) wird gar nicht gesichert, damit nie etwas unverschlüsselt auf der Platte oder am zweiten Ort landet. Das Kennwort für heruntergeladene Pakete und das Schlüsselpaket muss mindestens 12 Zeichen haben.
 * Beide gehören in den Passwortspeicher – **nicht** in dieselbe Ablage wie
   die Sicherungen selbst. Ein Paket und sein Kennwort im gleichen Ordner sind
   zusammen so sicher wie ein unverschlüsseltes Paket.
@@ -214,3 +214,11 @@ vor einem versehentlichen Kopieren.
 
 Wenn Sie mir etwas zeigen müssen, schwärzen Sie den Wert und schreiben nur,
 **wo** er steht.
+
+---
+
+## 9. Neu: öffentliche Serveradresse und Dateirechte
+
+* **`PUBLIC_BASE_URL`** – die öffentliche Adresse, zum Beispiel `https://bestellung.opapeters.de`, als Umgebungsvariable des Dienstes. Sie ist kein Geheimnis. Mit ihr vergleicht die Anwendung die Herkunft von Formularen (Schutz vor fremden Seiten). Ohne sie gilt allein das Sicherheitsmerkmal im Formular; die Verwaltung weist dann darauf hin. Regulär anmelden kann man in beiden Fällen.
+* **Dateirechte:** `settings.json`, beide Datenbanken, der Sicherungsordner und alle Pakete sind nur für den Dienstbenutzer lesbar (0600/0700). Das schützt vor anderen Benutzern des Servers, **nicht** vor einem Zugriff über den Dienst selbst und ersetzt keine Verschlüsselung. Pakete sind deshalb zusätzlich verschlüsselt.
+* Heute noch **nicht** verschlüsselt, nur durch Rechte geschützt: die Kopien von `update.sh` (S14) und die Sicherheitskopie des Buchhaltungsmoduls beim Leeren (S13) – siehe `AP01_BESTANDSAUFNAHME.md` Abschnitt 10.

@@ -26,6 +26,7 @@ import datenbank as dbk          # AP02: Verbindungen, WAL, Transaktionen
 import sicherheit as sich        # AP02: Sitzungen, PINs, CSRF, 2FA, Geräte
 import mandanten as mand         # AP02: Unternehmen
 import sicherung as sic          # AP02: Datensicherung
+import geheimnisse                # AP02: Prüfung schwacher Zugangswerte
 import verwaltung_sicherheit as vws  # AP02: die neuen Verwaltungsseiten
 from difflib import SequenceMatcher
 from email.parser import BytesParser
@@ -84,8 +85,14 @@ for _name in ["bestellsystem.db", "settings.json"]:
 #   ADMIN_PIN       der alte Name, wird weiter anerkannt und wie NOTZUGANG_PIN
 #                   behandelt, damit niemand nach dem Einspielen draußen steht.
 NOTZUGANG_PIN = (os.environ.get("NOTZUGANG_PIN") or os.environ.get("ADMIN_PIN") or "").strip()
-NOTZUGANG_MINDESTLAENGE = 8
+NOTZUGANG_MINDESTLAENGE = geheimnisse.MIN_NOTFALL
 ADMIN_PIN = NOTZUGANG_PIN  # alter Name, für den vorhandenen Code
+
+# Die ausdrücklich konfigurierte öffentliche Adresse dieses Servers. Nur mit ihr
+# wird bei ändernden Anfragen die Herkunft verglichen (CSRF-Schutz, siehe
+# sicherheit.csrf_pruefen). Nichts davon wird aus Anfrage-Köpfen abgeleitet.
+OEFFENTLICHE_ADRESSE_EINGABE = (os.environ.get("PUBLIC_BASE_URL") or "").strip()
+OEFFENTLICHE_ADRESSE = sich.herkunft_von_adresse(OEFFENTLICHE_ADRESSE_EINGABE)
 
 # Welche Rechte der Notfallzugang bekommt: nur das, was zum Aufräumen nötig
 # ist. Kein Zugriff auf Geschäftsdaten, keine Umgehung der Rollen.
@@ -297,19 +304,33 @@ def einrichtungsschluessel_verbrauchen():
         pass
 
 
+def notzugang_problem():
+    """Warum der konfigurierte Notfallwert nicht taugt (leer = taugt oder fehlt).
+
+    Genannt wird nur der Grund, nie der Wert.
+    """
+    if not NOTZUGANG_PIN:
+        return ""
+    return geheimnisse.schwaches_geheimnis(NOTZUGANG_PIN, NOTZUGANG_MINDESTLAENGE)
+
+
 def notzugang_eingerichtet():
-    """Ist ein Notfallzugang ausdrücklich und ausreichend lang eingerichtet?"""
-    return len(NOTZUGANG_PIN) >= NOTZUGANG_MINDESTLAENGE
+    """Ist ein Notfallzugang ausdrücklich eingerichtet **und** stark genug?
+
+    Ein schwacher Wert wird nicht mit Warnung angenommen, sondern nicht
+    verwendet: der Notfallzugang bleibt dann abgeschaltet.
+    """
+    return bool(NOTZUGANG_PIN) and not notzugang_problem()
 
 
 def notzugang_hinweis():
     """Warum der Notfallzugang gerade nicht gilt – für die Anmeldeseite."""
-    if not NOTZUGANG_PIN:
+    grund = notzugang_problem()
+    if not grund:
         return ""
-    if len(NOTZUGANG_PIN) < NOTZUGANG_MINDESTLAENGE:
-        return (f"Der Notfallzugang ist abgeschaltet: die eingerichtete PIN hat "
-                f"weniger als {NOTZUGANG_MINDESTLAENGE} Zeichen.")
-    return ""
+    return (f"Der Notfallzugang ist abgeschaltet: der eingerichtete Wert ist zu "
+            f"schwach ({grund}). Verlangt sind mindestens {NOTZUGANG_MINDESTLAENGE} "
+            "Zeichen, am besten mehrere zufällige Wörter.")
 
 
 def hash_pin(pin):
@@ -3088,13 +3109,41 @@ def ap02_warnungen():
     hinweise = []
     try:
         zustand = sic.status()
-        if zustand["warnung"]:
+        if zustand["verschluesselung_problem"]:
+            hinweise.append(
+                f'<b>Sicherung nicht verschlüsselt möglich:</b> '
+                f'{esc(zustand["verschluesselung_problem"])} '
+                '<a href="/admin/sicherung">Jetzt ansehen</a>'
+            )
+        elif zustand["warnung"]:
             hinweise.append(
                 f'<b>Datensicherung:</b> {esc(zustand["warnung"])} '
                 '<a href="/admin/sicherung">Jetzt ansehen</a>'
             )
+        if zustand["extern_status"] == "fehlgeschlagen":
+            hinweise.append(
+                f'<b>Externe Sicherung fehlgeschlagen:</b> {esc(zustand["extern_warnung"])} '
+                '<a href="/admin/sicherung">Jetzt ansehen</a>'
+            )
+        elif zustand["extern_status"] == "nicht_eingerichtet":
+            hinweise.append(
+                '<b>Externe Sicherung noch offen:</b> es gibt noch keinen zweiten Ort '
+                'außerhalb des Servers. '
+                '<a href="/admin/sicherung">Jetzt ansehen</a>'
+            )
     except Exception:
         pass
+    if notzugang_problem():
+        hinweise.append("<b>Notfallzugang abgeschaltet:</b> " + esc(notzugang_hinweis()))
+    if not OEFFENTLICHE_ADRESSE:
+        hinweise.append(
+            "<b>Öffentliche Serveradresse nicht eingerichtet:</b> "
+            + ("der eingetragene Wert ist keine gültige Adresse. "
+               if OEFFENTLICHE_ADRESSE_EINGABE else "")
+            + "Ohne sie gilt als Schutz gegen fremde Formulare nur das "
+              "Sicherheitsmerkmal, nicht zusätzlich die Herkunft. Einzutragen als "
+              "<code>PUBLIC_BASE_URL</code> (siehe docs/ZUGANGSDATEN.md)."
+        )
     try:
         ohne = [l["name"] for l in get_locations() if not l.get("password")]
         if ohne:
@@ -4710,7 +4759,9 @@ class App(BaseHTTPRequestHandler):
         return kennung or mand.STAMM_UNTERNEHMEN
 
     def sicher(self):
-        """Läuft die Anfrage über HTTPS? Hinter einem Webserver am Kopf erkennbar."""
+        """Läuft die Anfrage über HTTPS? Mit konfigurierter Adresse gilt deren Schema."""
+        if OEFFENTLICHE_ADRESSE:
+            return OEFFENTLICHE_ADRESSE.startswith("https://")
         weiter = (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
         if weiter:
             return weiter == "https"
@@ -4761,9 +4812,13 @@ class App(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-API-Key")
-        self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
+        # Befund S10: die offene CORS-Freigabe gab es auf allen JSON-Antworten.
+        # Sie gilt jetzt nur noch für die eine Schnittstelle, die von einer
+        # fremden Seite aufgerufen wird (und die sich per Token selbst schützt).
+        if urlparse(getattr(self, "path", "") or "").path == "/api/production-job":
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-API-Key")
+            self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
         self.end_headers()
         self.wfile.write(body)
 
@@ -11984,7 +12039,7 @@ class App(BaseHTTPRequestHandler):
                         admin=self.is_admin(), buyer_key=self.current_buyer_key(),
                     ), 413)
             in_ordnung, grund = sich.csrf_pruefen(
-                formularwert, self.headers, self.headers.get("Host", ""), self.sitzungs_id()
+                formularwert, self.headers, OEFFENTLICHE_ADRESSE, self.sitzungs_id(), inhalt
             )
             if not in_ordnung:
                 sich.protokollieren(
@@ -13742,9 +13797,48 @@ def erzeuge_kunden_produktionsauftrag(eintrag):
 
 
 
+def dateirechte_schuetzen():
+    """Nur der Dienstbenutzer darf Daten, Einstellungen, Schlüssel und Sicherungen lesen.
+
+    Gilt für alles Neue durch ``umask`` und für alles Vorhandene durch dieses
+    Nachziehen bei jedem Start. Aufgeführt sind bewusst nur die empfindlichen
+    Dateien; Dokumente und Bilder werden von der Anwendung selbst ausgeliefert.
+    Gibt die Pfade zurück, bei denen das Setzen der Rechte nicht gelang.
+    """
+    misslungen = []
+    ordner = [DATA_DIR, os.path.dirname(BH_DB_PATH), os.path.join(DATA_DIR, "sicherungen")]
+    dateien = [SETTINGS_PATH, SETTINGS_PATH + ".neu", DB_PATH, BH_DB_PATH,
+               DB_PATH + "-wal", DB_PATH + "-shm", BH_DB_PATH + "-wal", BH_DB_PATH + "-shm",
+               os.path.join(DATA_DIR, "app_secret"), EINRICHTUNG_PFAD,
+               os.path.join(os.path.dirname(BH_DB_PATH), "zugang.key")]
+    for pfad in ordner:
+        if os.path.isdir(pfad):
+            try:
+                os.chmod(pfad, 0o700)
+            except OSError:
+                misslungen.append(pfad)
+    for pfad in dateien:
+        if os.path.isfile(pfad):
+            try:
+                os.chmod(pfad, 0o600)
+            except OSError:
+                misslungen.append(pfad)
+    # lose Dateien direkt in sicherungen/ (zum Beispiel Sicherungen vor dem Leeren)
+    sich_ordner = os.path.join(DATA_DIR, "sicherungen")
+    if os.path.isdir(sich_ordner):
+        for wurzel, unterordner, namen in os.walk(sich_ordner):
+            for name in unterordner + namen:
+                pfad = os.path.join(wurzel, name)
+                try:
+                    os.chmod(pfad, 0o700 if os.path.isdir(pfad) else 0o600)
+                except OSError:
+                    misslungen.append(pfad)
+    return misslungen
+
+
 def main():
-    # AP02: zuerst die Grundlagen. WAL erlaubt Lesen und Schreiben
-    # gleichzeitig; ohne WAL sperrt jeder Schreibvorgang die ganze Datei.
+    # AP02: alles, was der Dienst neu anlegt, ist nur für ihn lesbar.
+    os.umask(0o077)
     dbk.einrichten(DB_PATH)
     init_db()
     bh.init(DATA_DIR)
@@ -13769,6 +13863,9 @@ def main():
     sic.init(DATA_DIR, {"bestellsystem": DB_PATH, "buchhaltung": BH_DB_PATH},
              schreib_sperre=SCHREIB_SPERRE)
     sic.nachtlauf_starten()
+    nicht_geschuetzt = dateirechte_schuetzen()
+    if nicht_geschuetzt:
+        print("ACHTUNG: Rechte konnten nicht gesetzt werden für: " + ", ".join(nicht_geschuetzt[:5]))
 
     schluessel = einrichtungsschluessel_erzeugen()
     if schluessel:
@@ -13778,12 +13875,23 @@ def main():
         print(f"  (steht auch in {EINRICHTUNG_PFAD})")
         print("  Damit unter /admin/ersteinrichtung das erste Konto anlegen.")
         print("")
-    if not notzugang_eingerichtet() and NOTZUGANG_PIN:
+    if notzugang_problem():
         print(f"ACHTUNG: {notzugang_hinweis()}")
+    if not OEFFENTLICHE_ADRESSE:
+        print("ACHTUNG: PUBLIC_BASE_URL ist nicht (gültig) gesetzt – die Herkunftsprüfung "
+              "gegen fremde Formulare ist ausgeschaltet, es gilt nur das Sicherheitsmerkmal.")
+    else:
+        print(f"Öffentliche Adresse: {OEFFENTLICHE_ADRESSE}")
 
     zustand = sic.status()
-    if zustand["warnung"]:
+    if zustand["verschluesselung_problem"]:
+        print(f"ACHTUNG Sicherung: {zustand['verschluesselung_problem']}")
+    elif zustand["warnung"]:
         print(f"Datensicherung: {zustand['warnung']}")
+    if zustand["extern_status"] == "fehlgeschlagen":
+        print(f"ACHTUNG externe Sicherung: {zustand['extern_warnung']}")
+    elif zustand["extern_status"] == "nicht_eingerichtet":
+        print("Externe Sicherung: noch nicht eingerichtet (offen).")
     offen, _ = mand.offene_abfragen()
     if offen:
         print(f"Mandantentrennung: {offen} Abfragen filtern noch nicht nach Unternehmen (AP03-AP11).")
@@ -13799,6 +13907,10 @@ def main():
     print("Standort-Zugänge werden im Adminbereich unter Standorte gepflegt.")
     # Parallele Anfragen: eine langsame Abfrage hält die anderen Nutzer nicht
     # mehr auf. Jede Anfrage bekommt ihre eigene Datenbankverbindung.
+    # Warteschlange für neue Verbindungen: der Standardwert von fünf lässt bei
+    # vielen gleichzeitigen Anfragen Verbindungen zurücksetzen (im Lasttest
+    # beobachtet). Mehr Platz kostet nichts.
+    ThreadingHTTPServer.request_queue_size = 128
     ThreadingHTTPServer((HOST, PORT), App).serve_forever()
 
 

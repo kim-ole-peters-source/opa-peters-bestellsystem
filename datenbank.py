@@ -278,8 +278,15 @@ def datei_sicher_schreiben(pfad, text):
         verzeichnis = os.path.dirname(os.path.abspath(pfad)) or "."
         os.makedirs(verzeichnis, exist_ok=True)
         neben = pfad + ".neu"
-        with open(neben, "w", encoding="utf-8") as f:
+        # 0600: nur der Dienstbenutzer darf die Datei lesen – von Anfang an,
+        # nicht erst nach einem späteren Nachziehen der Rechte.
+        fd = os.open(neben, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(text)
             f.flush()
             os.fsync(f.fileno())
         os.replace(neben, pfad)
+        try:
+            os.chmod(pfad, 0o600)
+        except OSError:
+            pass
