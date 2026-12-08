@@ -202,7 +202,7 @@ DEFAULT_SETTINGS = {
 APP_NAME = "Opa Peters Bestellung"
 APP_SHORT_NAME = "OP Bestellung"
 THEME_COLOR = "#1e3a8a"
-ASSET_VERSION = "2026-11-26-rezepte"
+ASSET_VERSION = "2026-12-08-ap03-design"
 BACKGROUND_COLOR = "#f6f7fb"
 MAX_FORM_BYTES = 12 * 1024 * 1024
 MAX_CART_DRAFT_BYTES = 220 * 1024
@@ -2016,13 +2016,23 @@ def delete_cart_draft(location_id):
     con.close()
 
 
+# Das Unternehmen der gerade bearbeiteten Anfrage. Es wird zu Beginn jeder
+# Anfrage aus der Sitzung gesetzt (nie aus Adresse oder Formular) und von den
+# Abfragen auf Standort-Nachrichten und Tagesaufgaben verwendet (AP03).
+_ANFRAGE = threading.local()
+
+
+def unternehmen_jetzt():
+    return int(getattr(_ANFRAGE, "unternehmen_id", mand.STAMM_UNTERNEHMEN) or mand.STAMM_UNTERNEHMEN)
+
+
 def get_cockpit_states(location_id):
     if not location_id:
         return {}
     con = db()
     rows = con.execute(
-        "SELECT item_type, item_id, state FROM cockpit_item_states WHERE location_id=?",
-        (location_id,),
+        "SELECT item_type, item_id, state FROM cockpit_item_states WHERE location_id=? AND unternehmen_id=?",
+        (location_id, unternehmen_jetzt()),
     ).fetchall()
     con.close()
     return {(row["item_type"], row["item_id"]): row["state"] for row in rows}
@@ -2033,8 +2043,8 @@ def get_cockpit_state_details(location_id):
         return {}
     con = db()
     rows = con.execute(
-        "SELECT item_type, item_id, state, completed_by, updated_at FROM cockpit_item_states WHERE location_id=?",
-        (location_id,),
+        "SELECT item_type, item_id, state, completed_by, updated_at FROM cockpit_item_states WHERE location_id=? AND unternehmen_id=?",
+        (location_id, unternehmen_jetzt()),
     ).fetchall()
     con.close()
     return {
@@ -2069,17 +2079,18 @@ def set_cockpit_state(location_id, item_type, item_id, state, completed_by=""):
     con = db()
     if state == "open":
         con.execute(
-            "DELETE FROM cockpit_item_states WHERE location_id=? AND item_type=? AND item_id=?",
-            (location_id, item_type, item_id),
+            "DELETE FROM cockpit_item_states WHERE location_id=? AND item_type=? AND item_id=? AND unternehmen_id=?",
+            (location_id, item_type, item_id, unternehmen_jetzt()),
         )
     else:
         con.execute(
             """
-            INSERT INTO cockpit_item_states (location_id, item_type, item_id, state, completed_by, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO cockpit_item_states (location_id, item_type, item_id, state, completed_by, updated_at, unternehmen_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(location_id, item_type, item_id) DO UPDATE SET state=excluded.state, completed_by=excluded.completed_by, updated_at=excluded.updated_at
+            WHERE cockpit_item_states.unternehmen_id=excluded.unternehmen_id
             """,
-            (location_id, item_type, item_id, state, completed_by, berlin_now().strftime("%d.%m.%Y %H:%M")),
+            (location_id, item_type, item_id, state, completed_by, berlin_now().strftime("%d.%m.%Y %H:%M"), unternehmen_jetzt()),
         )
     con.commit()
     con.close()
@@ -2100,9 +2111,9 @@ def create_cockpit_message(location_id, recipient_name, sender_role, sender_name
         """
         INSERT INTO cockpit_messages (
             location_id, location_name, recipient_name, sender_role, sender_name,
-            message, read_by_admin_at, read_by_location_at, created_at
+            message, read_by_admin_at, read_by_location_at, created_at, unternehmen_id
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             location["id"],
@@ -2114,6 +2125,7 @@ def create_cockpit_message(location_id, recipient_name, sender_role, sender_name
             now if sender_role == "admin" else None,
             now if sender_role == "location" else None,
             now,
+            unternehmen_jetzt(),
         ),
     )
     con.commit()
@@ -2124,11 +2136,13 @@ def create_cockpit_message(location_id, recipient_name, sender_role, sender_name
 def count_unread_messages(for_role, location_id=""):
     con = db()
     if for_role == "admin":
-        row = con.execute("SELECT COUNT(*) AS count FROM cockpit_messages WHERE sender_role='location' AND read_by_admin_at IS NULL").fetchone()
+        row = con.execute("SELECT COUNT(*) AS count FROM cockpit_messages WHERE sender_role='location' AND read_by_admin_at IS NULL AND unternehmen_id=?",
+            (unternehmen_jetzt(),),
+        ).fetchone()
     else:
         row = con.execute(
-            "SELECT COUNT(*) AS count FROM cockpit_messages WHERE location_id=? AND sender_role='admin' AND read_by_location_at IS NULL",
-            (location_id,),
+            "SELECT COUNT(*) AS count FROM cockpit_messages WHERE location_id=? AND sender_role='admin' AND read_by_location_at IS NULL AND unternehmen_id=?",
+            (location_id, unternehmen_jetzt()),
         ).fetchone()
     con.close()
     return int(row["count"] or 0) if row else 0
@@ -2145,11 +2159,12 @@ def cockpit_message_threads(location_id=""):
     con = db()
     if location_id:
         rows = con.execute(
-            "SELECT * FROM cockpit_messages WHERE location_id=? ORDER BY id DESC",
-            (location_id,),
+            "SELECT * FROM cockpit_messages WHERE location_id=? AND unternehmen_id=? ORDER BY id DESC",
+            (location_id, unternehmen_jetzt()),
         ).fetchall()
     else:
-        rows = con.execute("SELECT * FROM cockpit_messages ORDER BY id DESC").fetchall()
+        rows = con.execute("SELECT * FROM cockpit_messages WHERE unternehmen_id=? ORDER BY id DESC",
+                           (unternehmen_jetzt(),)).fetchall()
     con.close()
     threads = {}
     for row in rows:
@@ -2185,13 +2200,13 @@ def get_cockpit_messages(location_id, recipient_name, mark_read_for=""):
         column = "read_by_admin_at" if mark_read_for == "admin" else "read_by_location_at"
         sender = "location" if mark_read_for == "admin" else "admin"
         con.execute(
-            f"UPDATE cockpit_messages SET {column}=? WHERE location_id=? AND recipient_name=? COLLATE NOCASE AND sender_role=? AND {column} IS NULL",
-            (berlin_now().strftime("%d.%m.%Y %H:%M"), location_id, recipient_name, sender),
+            f"UPDATE cockpit_messages SET {column}=? WHERE location_id=? AND recipient_name=? COLLATE NOCASE AND sender_role=? AND {column} IS NULL AND unternehmen_id=?",
+            (berlin_now().strftime("%d.%m.%Y %H:%M"), location_id, recipient_name, sender, unternehmen_jetzt()),
         )
         con.commit()
     rows = con.execute(
-        "SELECT * FROM cockpit_messages WHERE location_id=? AND recipient_name=? COLLATE NOCASE ORDER BY id",
-        (location_id, recipient_name),
+        "SELECT * FROM cockpit_messages WHERE location_id=? AND recipient_name=? COLLATE NOCASE AND unternehmen_id=? ORDER BY id",
+        (location_id, recipient_name, unternehmen_jetzt()),
     ).fetchall()
     con.close()
     return rows
@@ -3069,8 +3084,8 @@ def create_combined_order_pdf(orders):
 ADMIN_NAV = [
     # (Adresse, Name, Symbol, zugehörige Seiten, nur am PC)
     ("/admin", "Übersicht", "🏠", ["/admin"], False),
-    ("/admin/orders", "Bestellungen", "🧾", ["/admin/orders", "/admin/einkauf"], False),
-    ("/admin/kundenbestellungen", "Bestellungen und Reservierungen", "🛒", ["/admin/kundenbestellungen", "/admin/kundenbestellung", "/admin/kundenbestellungen/kalender"], False),
+    ("/admin/orders", "Interne Bestellungen", "🧾", ["/admin/orders", "/admin/einkauf"], False),
+    ("/admin/kundenbestellungen", "Kundenaufträge", "🛒", ["/admin/kundenbestellungen", "/admin/kundenbestellung", "/admin/kundenbestellungen/kalender"], False),
     ("/admin/messages", "Nachrichten", "✉️", ["/admin/messages"], False),
     ("/admin/products", "Sortiment", "📦", ["/admin/products", "/admin/edit-product", "/admin/categories", "/admin/import", "/admin/preisliste"], True),
     ("/admin/time", "Team", "👥", ["/admin/time", "/admin/employees", "/admin/aufgaben", "/admin/cockpit-content", "/admin/task-report"], False),
@@ -3081,27 +3096,6 @@ ADMIN_NAV = [
     ("/admin/settings", "Einstellungen", "⚙️", ["/admin/settings", "/admin/mehr"], True),
     ("/admin/mehr", "Mehr", "☰", ["/admin/mehr", "/admin/kalkulation", "/admin/kalkulation/rezept", "/admin/kalkulation/preise", "/admin/rezepte", "/admin/rezepte/blatt", "/admin/buchhaltung", "/admin/products", "/admin/edit-product", "/admin/categories", "/admin/import", "/admin/locations", "/admin/location", "/admin/inventur", "/admin/settings", "/admin/sicherung", "/admin/benutzer", "/admin/geraete", "/admin/sitzungen", "/admin/unternehmen", "/admin/protokoll"], None),
 ]
-
-
-def admin_nav_html():
-    try:
-        unread_messages = count_unread_messages("admin")
-        open_orders = len([order for order in get_orders() if not order["completed_at"]])
-    except Exception:
-        unread_messages = open_orders = 0
-    try:
-        neue_kundenbestellungen = kb.kennzahlen()["offen"]
-    except Exception:
-        neue_kundenbestellungen = 0
-    dots = {"/admin/orders": open_orders, "/admin/messages": unread_messages, "/admin/kundenbestellungen": neue_kundenbestellungen}
-    links = []
-    for href, label, icon, matches, desktop_only in ADMIN_NAV:
-        css = "nav-pc" if desktop_only else ("nav-handy" if desktop_only is None else "")
-        dot = f'<span class="nav-dot" aria-label="{dots[href]} neu"></span>' if dots.get(href) else ""
-        links.append(
-            f'<a class="nav-with-dot {css}" href="{href}" title="{esc(label)}" data-icon="{icon}" data-match="{" ".join(matches)}">{esc(label)}{dot}</a>'
-        )
-    return "".join(links)
 
 
 def ap02_warnungen():
@@ -3229,34 +3223,138 @@ TEST_BAND = (
 )
 
 
+ICONS = {
+    "/admin": "M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10",
+    "/admin/orders": "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6",
+    "/admin/kundenbestellungen": "M3 4h3l2 12h10l2-8H7M10 20a1 1 0 100-2 1 1 0 000 2zM17 20a1 1 0 100-2 1 1 0 000 2z",
+    "/admin/messages": "M4 5h16v11H9l-5 4zM8 9h8M8 12h5",
+    "/admin/products": "M12 3l9 5v8l-9 5-9-5V8zM3 8l9 5 9-5M12 13v8",
+    "/admin/time": "M9 11a3 3 0 100-6 3 3 0 000 6zM3 20c0-3 3-5 6-5s6 2 6 5M16 5a3 3 0 010 6M18 15c2 .5 3 2.200 3 5",
+    "/admin/kalkulation": "M6 3h12v18H6zM9 7h6M9 12h2M13 12h2M9 16h2M13 16h2",
+    "/admin/buchhaltung": "M5 3h11a3 3 0 013 3v15H8a3 3 0 01-3-3zM9 8h6M9 12h6",
+    "/admin/locations": "M12 21s7-6 7-12a7 7 0 10-14 0c0 6 7 12 7 12zM12 11a2.500 2.500 0 100-5 2.500 2.500 0 000 5z",
+    "/admin/sicherung": "M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6zM9 12l2 2 4-4",
+    "/admin/settings": "M12 15a3 3 0 100-6 3 3 0 000 6zM19 12a7 7 0 00-.1-1.200l2-1.500-2-3.400-2.300 1a7 7 0 00-2-1.200L14.300 3h-4l-.3 2.700a7 7 0 00-2 1.200l-2.300-1-2 3.400 2 1.500A7 7 0 005 12a7 7 0 00.1 1.200l-2 1.500 2 3.400 2.300-1a7 7 0 002 1.200l.3 2.700h4l.3-2.700a7 7 0 002-1.200l2.300 1 2-3.400-2-1.500c.1-.4.100-.8.100-1.200z",
+    "/cockpit": "M3 11l9-8 9 8M5 10v10h14V10",
+    "/": "M3 4h3l2 12h10l2-8H7",
+    "/time": "M12 21a9 9 0 100-18 9 9 0 000 18zM12 7v5l3 2",
+    "/inventur": "M9 4h6l1 2h3v15H5V6h3zM9 12l2 2 4-4",
+    "/messages/select": "M4 5h16v11H9l-5 4z",
+    "/meine-bestellungen": "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6",
+}
+
+
+def symbol(adresse):
+    d = ICONS.get(adresse, "M5 12h14")
+    return f'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="{d}"/></svg>'
+
+
+def admin_zaehler():
+    """Zahlen für Navigation und Glocke – dieselben wie bisher, je Anfrage einmal."""
+    if getattr(_ANFRAGE, "zaehler", None) is not None:
+        return _ANFRAGE.zaehler
+    _ANFRAGE.zaehler = _admin_zaehler_berechnen()
+    return _ANFRAGE.zaehler
+
+
+def _admin_zaehler_berechnen():
+    try:
+        ungelesen = count_unread_messages("admin")
+        offene = len([o for o in get_orders() if not o["completed_at"]])
+    except Exception:
+        ungelesen = offene = 0
+    try:
+        kunden = kb.kennzahlen()["offen"]
+    except Exception:
+        kunden = 0
+    return {"/admin/orders": offene, "/admin/messages": ungelesen, "/admin/kundenbestellungen": kunden}
+
+
+def admin_nav_html():
+    dots = admin_zaehler()
+    links = []
+    for href, label, icon, matches, desktop_only in ADMIN_NAV:
+        if desktop_only is None:        # „Mehr“ gab es nur für das Handy
+            continue
+        dot = f'<span class="nav-dot" aria-label="{dots[href]} neu"></span>' if dots.get(href) else ""
+        links.append(
+            f'<a href="{href}" title="{esc(label)}" data-match="{" ".join(matches)}">{symbol(href)}<span>{esc(label)}</span>{dot}</a>'
+        )
+    return "".join(links)
+
+FILTER_SEITEN = ("/admin", "/admin/aufgaben")
+
+
+def admin_leiste():
+    """Obere Leiste der Verwaltung: Unternehmen, Standortfilter, Suche, Glocke, Profil."""
+    zaehler = admin_zaehler()
+    firma = esc(mand.name_von(unternehmen_jetzt()) or mand.STAMM_NAME)
+    pfad = getattr(_ANFRAGE, "pfad", "")
+    filter_html = ""
+    if pfad in FILTER_SEITEN:
+        aktuell = getattr(_ANFRAGE, "standort_filter", "")
+        optionen = '<option value="">Alle Standorte</option>' + "".join(
+            f'<option value="{esc(l["id"])}"{" selected" if l["id"] == aktuell else ""}>{esc(l["name"])}</option>'
+            for l in get_locations()
+        )
+        filter_html = (
+            '<label class="leiste-feld"><span>Standort</span>'
+            '<select aria-label="Standort filtern" onchange="var v=this.value;location.href=location.pathname+(v?\'?standort=\'+encodeURIComponent(v):\'\')">'
+            + optionen + '</select></label>'
+        )
+    eintraege = [
+        ("/admin/orders", "Offene interne Bestellungen"),
+        ("/admin/kundenbestellungen", "Neue Kundenaufträge"),
+        ("/admin/messages", "Ungelesene Nachrichten"),
+    ]
+    gesamt = sum(zaehler.values())
+    zeilen = "".join(
+        f'<a href="{h}"><span>{esc(t)}</span><b>{zaehler[h]}</b></a>' for h, t in eintraege if zaehler.get(h)
+    ) or '<p class="leer">Nichts Neues.</p>'
+    zahl = f'<span class="zahl">{gesamt if gesamt < 100 else "99+"}</span>' if gesamt else ""
+    name = esc(getattr(_ANFRAGE, "person_name", "") or "Verwaltung")
+    rolle = esc(getattr(_ANFRAGE, "person_rolle", "") or "")
+    anfang = esc((getattr(_ANFRAGE, "person_name", "") or "V")[:1].upper())
+    return f"""
+    <header class="leiste">
+      <label for="navtoggle" class="leiste-menue" aria-label="Menü öffnen"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></label>
+      <label class="leiste-feld"><span>Unternehmen</span>
+        <select aria-label="Unternehmen" disabled title="Weitere Unternehmen sind gesperrt – verwaltet wird nur {firma}"><option>{firma}</option></select></label>
+      {filter_html}
+      <div class="leiste-suche"><input type="search" disabled aria-label="Globale Suche" placeholder="Globale Suche – folgt mit AP12" title="Die globale Suche wird in AP12 gebaut"></div>
+      <div class="leiste-rechts">
+        <details class="glocke"><summary class="leiste-icon" aria-label="Neuigkeiten"><svg viewBox="0 0 24 24"><path d="M6 17V11a6 6 0 1112 0v6l2 2H4zM10 21a2 2 0 004 0"/></svg>{zahl}</summary>
+          <div class="leiste-menue-box"><h4>Neu</h4>{zeilen}</div></details>
+        <details class="profil"><summary><span class="avatar">{anfang}</span><span>{name}</span></summary>
+          <div class="leiste-menue-box"><div class="person"><b>{name}</b><small>{rolle}</small></div>
+            <a href="/admin/zwei-faktor">Zwei-Faktor-Anmeldung</a><a href="/admin/sitzungen">Meine Sitzungen</a><a href="/admin/logout">Abmelden</a></div></details>
+      </div>
+    </header>"""
+
+
+def standort_nav_html(buyer_key, location):
+    eintraege = [("/cockpit", "Tagesübersicht", [])]
+    if location_can_order(location):
+        eintraege.append(("/", "Bestellen", []))
+    eintraege.append(("/meine-bestellungen", "Bestellsuche", []))
+    if location_can_time(location):
+        eintraege.append(("/time", "Zeiten", []))
+    try:
+        if inventur_offen_fuer(buyer_key):
+            eintraege.append(("/inventur", "Inventur", ["punkt"]))
+    except Exception:
+        pass
+    ungelesen = count_unread_messages("location", buyer_key)
+    eintraege.append(("/messages/select", "Nachrichten", ["punkt"] if ungelesen else []))
+    return "".join(
+        f'<a href="{h}" data-match="{h}">{symbol(h)}<span>{esc(t)}</span>'
+        + ('<span class="nav-dot" aria-label="neu"></span>' if "punkt" in f else "") + "</a>"
+        for h, t, f in eintraege
+    )
+
+
 def page(title, body, admin=False, buyer_key=None):
-    if admin:
-        nav = admin_nav_html()
-    elif buyer_key:
-        location = find_location(buyer_key)
-        nav_links = []
-        if location_can_order(location):
-            nav_links.append('<a href="/">Bestellen</a>')
-        nav_links.append('<a href="/cockpit">Mein Tag</a>')
-        try:
-            if inventur_offen_fuer(buyer_key):
-                nav_links.append('<a class="nav-with-dot" href="/inventur">Inventur<span class="nav-dot" aria-label="Inventur läuft"></span></a>')
-        except Exception:
-            pass
-        if location_can_time(location):
-            nav_links.append('<a href="/time">Zeiten</a>')
-        unread_messages = count_unread_messages("location", buyer_key)
-        message_dot = '<span class="nav-dot" aria-label="Neue Nachrichten"></span>' if unread_messages else ""
-        nav_links.append(f'<a class="nav-with-dot" href="/messages/select">Nachrichten{message_dot}</a>')
-        nav_links.append('<a href="/logout">Abmelden</a>')
-        nav = "".join(nav_links)
-    else:
-        nav = '<a href="/login">Standort Login</a><a href="/admin/login">Admin</a>'
-    subtitle = "" if title == "Besteller Login" else "<p>Opa Peters · internes Bestellsystem</p>"
-    # Der Push-Schalter steht jetzt nur noch in den Einstellungen.
-    push_control = ""
-    body_class = ' class="vw"' if admin else ""
-    return f"""<!doctype html>
+    kopf = f"""<!doctype html>
 <html lang="de">
 <head>
 <meta charset="utf-8">
@@ -3270,11 +3368,10 @@ def page(title, body, admin=False, buyer_key=None):
 <link rel="icon" href="/static/icons/icon-192.png">
 <link rel="apple-touch-icon" href="/static/icons/icon-192.png">
 <link rel="stylesheet" href="/static/style.css?v={ASSET_VERSION}">
+<link rel="stylesheet" href="/static/design.css?v={ASSET_VERSION}">
 </head>
-<body{body_class}>
-{TEST_BAND if TEST_MODUS else ""}
-<header class="topbar"><div class="brand"><div class="brand-mark"><img src="/static/icons/opa-peters-logo.png" alt="Opa Peters"></div><div><h1>{esc(title)}</h1>{subtitle}</div></div><nav>{nav}</nav></header>
-<main>{push_control}{body}</main>
+"""
+    fuss = f"""
 <button id="installApp" class="install-app" hidden>App installieren</button>
 <div id="iosInstallHelp" class="install-help" hidden>
   <div class="install-help-card">
@@ -3285,12 +3382,45 @@ def page(title, body, admin=False, buyer_key=None):
   </div>
 </div>
 <script>
-(function(){{var p=location.pathname;document.querySelectorAll('.topbar nav a').forEach(function(a){{var h=a.getAttribute('href');var m=(a.getAttribute('data-match')||'').split(' ').filter(Boolean);var treffer=m.length?m.some(function(x){{return x==='/admin'?p==='/admin':(p===x||p.indexOf(x+'/')===0||p.indexOf(x+'-')===0);}}):(h===p||(h==='/messages/select'&&p.indexOf('/messages')===0));if(treffer){{a.setAttribute('aria-current','page');}}}});}})();
+(function(){{var p=location.pathname;document.querySelectorAll('.seite-nav a, .standort-tabs a').forEach(function(a){{var h=a.getAttribute('href');var m=(a.getAttribute('data-match')||'').split(' ').filter(Boolean);var treffer=m.length?m.some(function(x){{return x==='/admin'?p==='/admin':x==='/'?p==='/':(p===x||p.indexOf(x+'/')===0||p.indexOf(x+'-')===0);}}):(h===p);if(treffer){{a.setAttribute('aria-current','page');}}}});}})();
 </script>
 <script src="/static/suche.js?v={ASSET_VERSION}"></script>
 <script src="/static/app.js?v={ASSET_VERSION}" defer></script>
 </body>
-</html>""".encode("utf-8")
+</html>"""
+    band = TEST_BAND if TEST_MODUS else ""
+    marke_bild = '<img src="/static/icons/opa-peters-logo.png" alt="Opa Peters">'
+    if admin:
+        innen = f"""<body class="vw mit-seitenleiste">
+{band}
+<input type="checkbox" id="navtoggle" class="navtoggle" aria-hidden="true" tabindex="-1">
+<div class="shell">
+<aside class="seite" aria-label="Hauptnavigation">
+  <a class="seite-marke" href="/admin">{marke_bild}<span>OPA PETERS<small>Zentrale</small></span></a>
+  <div class="seite-nav" role="navigation" aria-label="Bereiche">{admin_nav_html()}</div>
+  <div class="seite-fuss">{esc(mand.STAMM_NAME)}<br>Schwarzenbek · Büchen</div>
+</aside>
+<label for="navtoggle" class="seite-schleier" aria-label="Menü schließen"></label>
+<div class="shell-haupt">
+{admin_leiste()}
+<main>{body}</main>
+</div>
+</div>"""
+    elif buyer_key:
+        location = find_location(buyer_key)
+        innen = f"""<body class="standort">
+{band}
+<header class="standort-kopf">{marke_bild}<div class="titel">{esc(location["name"])}<small>Opa Peters · Standort</small></div>
+<div class="rechts"><a class="abmelden" href="/logout">Abmelden</a></div></header>
+<div class="standort-tabs" role="navigation" aria-label="Standortbereiche">{standort_nav_html(buyer_key, location)}</div>
+<main class="standort-haupt">{body}</main>"""
+    else:
+        innen = f"""<body class="offen">
+{band}
+<div class="offen-kopf">{marke_bild}<span>OPA PETERS</span></div>
+<div class="offen-nav"><a href="/login">Standort-Anmeldung</a><a href="/admin/login">Verwaltung</a></div>
+<main>{body}</main>"""
+    return (kopf + innen + fuss).encode("utf-8")
 
 
 def admin_menu():
@@ -4748,6 +4878,31 @@ class App(BaseHTTPRequestHandler):
     def darf(self, recht):
         return recht in self.aktuelle_rechte()
 
+    def unternehmen_der_anfrage_setzen(self):
+        """Merkt sich das Unternehmen dieser Anfrage für die Abfragen (AP03)."""
+        try:
+            _ANFRAGE.unternehmen_id = self.aktuelles_unternehmen()
+        except Exception:
+            _ANFRAGE.unternehmen_id = mand.STAMM_UNTERNEHMEN
+        # Angaben für die Kopfleiste der Verwaltung (nur Anzeige)
+        teil = urlparse(self.path)
+        _ANFRAGE.pfad = teil.path
+        _ANFRAGE.zaehler = None
+        wunsch = (parse_qs(teil.query).get("standort", [""])[0] or "").strip()
+        _ANFRAGE.standort_filter = wunsch if wunsch and find_location(wunsch) else ""
+        _ANFRAGE.person_name = _ANFRAGE.person_rolle = ""
+        try:
+            person = self.angemeldeter_benutzer()
+            if person:
+                _ANFRAGE.person_name = person.get("name") or person.get("email") or ""
+                if person.get("rollen"):
+                    _ANFRAGE.person_rolle = str(person["rollen"][0].get("rolle", "")).replace("_", " ").capitalize()
+            elif self.is_admin():
+                _ANFRAGE.person_name = "Verwaltung"
+                _ANFRAGE.person_rolle = "gemeinsamer Zugang"
+        except Exception:
+            pass
+
     def aktuelles_unternehmen(self):
         """Welches Unternehmen gilt – allein aus der Sitzung (AP02-7).
 
@@ -4967,6 +5122,7 @@ class App(BaseHTTPRequestHandler):
     def do_GET(self):
         parsed = urlparse(self.path)
         path = parsed.path
+        self.unternehmen_der_anfrage_setzen()
         maybe_run_auto_time_export()
         if path.startswith("/admin") and self.notzugang_gesperrt(path):
             return self.notzugang_abweisen()
@@ -5027,6 +5183,8 @@ class App(BaseHTTPRequestHandler):
             return self.show_order_form(query=parse_qs(parsed.query))
         if path == "/cockpit":
             return self.show_location_cockpit(query=parse_qs(parsed.query))
+        if path == "/meine-bestellungen":
+            return self.show_location_orders(query=parse_qs(parsed.query))
         if path == "/inventur":
             return self.show_inventur(query=parse_qs(parsed.query))
         if path == "/admin/inventur":
@@ -5522,7 +5680,7 @@ class App(BaseHTTPRequestHandler):
                 )
             order_section = f"""
             <section class="box cockpit-panel">
-                <div class="section-head"><div><h2>Bestellungen</h2><p class="muted">Hinterlegte Bestellungen und heute fällige Eisvitrinen/Eistorten.</p></div><span class="pill">{len(order_cards)}</span></div>
+                <div class="section-head"><div><h2>Kundenabholungen und Aufträge</h2><p class="muted">Hinterlegte Abholungen und heute fällige Eisvitrinen/Eistorten.</p></div><span class="pill">{len(order_cards)}</span></div>
                 <div class="cockpit-list">{''.join(order_cards) if order_cards else '<p class="muted">Für diesen Standort sind aktuell keine Bestellungen hinterlegt.</p>'}</div>
             </section>
             """
@@ -5531,7 +5689,7 @@ class App(BaseHTTPRequestHandler):
                 order_cards.append(cockpit_order_card(item))
             order_section = f"""
             <section class="box cockpit-panel">
-                <div class="section-head"><div><h2>Bestellungen</h2><p class="muted">Status für hinterlegte Bestellinformationen setzen.</p></div><span class="pill">{len(cockpit_orders)}</span></div>
+                <div class="section-head"><div><h2>Kundenabholungen</h2><p class="muted">Status für hinterlegte Abholungen setzen.</p></div><span class="pill">{len(cockpit_orders)}</span></div>
                 <div class="cockpit-list">{''.join(order_cards)}</div>
             </section>
             """
@@ -5555,7 +5713,7 @@ class App(BaseHTTPRequestHandler):
             )
         info_section = f"""
             <section class="box cockpit-panel cockpit-info-panel">
-                <div class="section-head"><div><h2>Info</h2><p class="muted">Wichtige Hinweise für diesen Standort.</p></div><span class="pill">{len(cockpit_infos)}</span></div>
+                <div class="section-head"><div><h2>Betriebliche Informationen</h2><p class="muted">Wichtige Hinweise für diesen Standort.</p></div><span class="pill">{len(cockpit_infos)}</span></div>
                 <div class="cockpit-list">{''.join(info_cards) if info_cards else '<p class="muted">Für diesen Standort sind aktuell keine Infos hinterlegt.</p>'}</div>
             </section>
         """
@@ -5644,6 +5802,24 @@ class App(BaseHTTPRequestHandler):
                 </details>
             </section>
             """
+        heute_iso_text = berlin_now().date().strftime("%Y-%m-%d")
+        abholungen_heute = [i for i in cockpit_orders if i.get("pickup_date") == heute_iso_text]
+        aufgaben_erledigt = sum(1 for t in tasks if state_details.get(("task", t["id"]), {}).get("state") == "done")
+        wochentag = WOCHENTAGE_KURZ[berlin_now().weekday()]
+        kacheln = []
+        if location_can_order(location):
+            kacheln.append(f'<a class="tag-kachel" href="/">{symbol("/")}<span>Intern bestellen<small>Ware für den Standort</small></span></a>')
+        if location_can_time(location):
+            kacheln.append(f'<a class="tag-kachel" href="/time">{symbol("/time")}<span>Zeit erfassen<small>Arbeitszeiten eintragen</small></span></a>')
+        kacheln.append('<a class="tag-kachel hell" href="/beleg"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4zM12 17a4 4 0 100-8 4 4 0 000 8z"/></svg><span>Beleg fotografieren<small>Quittung ablegen</small></span></a>')
+        tag_kopf = f"""
+        <div class="tag-kopf"><div><h2>Tagesübersicht</h2><p>{esc(location['name'])} · {wochentag}, {berlin_now().strftime('%d.%m.%Y')}</p></div></div>
+        <div class="tag-zahlen">
+            <div class="tag-zahl"><b>{aufgaben_erledigt}/{len(tasks)}</b><span>Tagesaufgaben erledigt</span></div>
+            <div class="tag-zahl"><b>{len(abholungen_heute)}</b><span>Kundenabholungen heute</span></div>
+            <div class="tag-zahl"><b>{len(cockpit_infos)}</b><span>Betriebliche Infos</span></div>
+        </div>
+        <div class="tag-kacheln">{''.join(kacheln)}</div>"""
         body = f"""
         {f'<div class="success box narrow">{esc(msg)}</div>' if msg else ''}
         <div class="task-complete-modal" id="taskCompleteModal" hidden>
@@ -5667,13 +5843,7 @@ class App(BaseHTTPRequestHandler):
             </div>
         </div>
         {inventur_banner}
-        <section class="box cockpit-hero">
-            <div>
-                <h2>Cockpit {esc(location['name'])}</h2>
-                <p class="muted">Übersicht für Tagesaufgaben und Bestellinformationen.</p>
-            </div>
-            <div class="table-actions cockpit-actions">{''.join(quick_actions)}</div>
-        </section>
+        {tag_kopf}
         <section class="cockpit-grid">
             <section class="box cockpit-panel">
                 <div class="section-head"><div><h2>Tagesaufgaben</h2><p class="muted">Zum Erledigen antippen.</p></div><span class="pill">{len(tasks)}</span></div>
@@ -5685,6 +5855,51 @@ class App(BaseHTTPRequestHandler):
         {production_section}
         """
         self.send_html(page("Cockpit", body, buyer_key=buyer_key))
+
+    def show_location_orders(self, query=None):
+        """Bestellsuche für den Standort: nur die eigenen internen Bestellungen.
+
+        Bewusst ohne Händler, Preise und Einkaufsdaten – der Standort sieht,
+        was bestellt wurde und ob es erledigt ist, mehr nicht.
+        """
+        buyer_key = self.current_buyer_key()
+        location = find_location(buyer_key) if buyer_key else None
+        if not location:
+            return self.redirect("/login")
+        query = query or {}
+        suche = self.query_text(query, "q")
+        eigene = [o for o in get_orders() if o["location"] in (location["name"], location["id"])]
+        zeilen = []
+        for order in eigene[:200]:
+            posten = get_order_items(order["id"])
+            text = " ".join(
+                [str(order["ordered_by"] or ""), str(order["note"] or ""), str(order["order_number"] or "")]
+                + [p["product_name"] for p in posten]
+            )
+            if suche and not suche_passt(text, suche):
+                continue
+            erledigt = bool(order["completed_at"])
+            liste = "".join(
+                f'<li>{p["quantity"]} × {esc(p["product_name"])} <small>{esc(p["package_size"])}</small></li>'
+                for p in posten
+            ) or "<li class='muted'>Keine Positionen</li>"
+            notiz = f'<p class="muted">„{esc(order["note"])}“</p>' if order["note"] else ""
+            zeilen.append(
+                f'<article class="box"><div class="section-head"><div><h3>{esc(freundliches_datum(order["created_at"]))}</h3>'
+                f'<p class="muted">{esc(order["ordered_by"] or "")} · {len(posten)} Positionen</p></div>'
+                f'<span class="status {"ok" if erledigt else "offen"}">{"erledigt" if erledigt else "offen"}</span></div>'
+                f'{notiz}<ul>{liste}</ul></article>'
+            )
+        body = f"""
+        <div class="tag-kopf"><div><h2>Bestellsuche</h2><p>Eure letzten 200 Bestellungen · Suche nach Artikel, Name oder Notiz</p></div></div>
+        <form method="get" action="/meine-bestellungen" class="box" style="display:flex;gap:10px;flex-wrap:wrap">
+            <input type="search" name="q" value="{esc(suche)}" placeholder="Zum Beispiel Vanille oder Name" style="flex:1 1 240px">
+            <button class="primary" type="submit">Suchen</button>
+            {'<a class="button" href="/meine-bestellungen">Zurücksetzen</a>' if suche else ''}
+        </form>
+        {''.join(zeilen) if zeilen else '<p class="muted box">Keine passenden Bestellungen gefunden.</p>'}
+        """
+        self.send_html(page("Bestellsuche", body, buyer_key=buyer_key))
 
     def show_location_message_select(self, query=None):
         buyer_key = self.current_buyer_key()
@@ -7028,7 +7243,11 @@ class App(BaseHTTPRequestHandler):
         if self.query_text(query, "q"):
             return self.redirect("/admin/products?q=" + quote_plus(self.query_text(query, "q")))
         heute = berlin_now()
+        filter_id = getattr(_ANFRAGE, "standort_filter", "")
+        filter_ort = find_location(filter_id) if filter_id else None
         offene = offene_bestellungen()
+        if filter_ort:
+            offene = [o for o in offene if o["location"] in (filter_ort["name"], filter_ort["id"])]
         bestell_zeilen = []
         for order in offene[:6]:
             anzahl = len(get_order_items(order["id"]))
@@ -7050,7 +7269,7 @@ class App(BaseHTTPRequestHandler):
             </div>
         </section>"""
 
-        threads = cockpit_message_threads()
+        threads = cockpit_message_threads(filter_id) if filter_ort else cockpit_message_threads()
         ungelesen = [t for t in threads if t["unread_admin"]]
         nachricht_zeilen = []
         for thread in (ungelesen or threads)[:5]:
@@ -7070,14 +7289,18 @@ class App(BaseHTTPRequestHandler):
         </section>"""
 
         heute_iso = today_iso()
-        heute_eintraege = [e for e in get_time_entries(current_month()) if e["work_date"] == heute_iso]
+        heute_eintraege = [e for e in get_time_entries(current_month()) if e["work_date"] == heute_iso
+                           and (not filter_ort or e["work_location"] == filter_ort["name"])]
         dienst_zeilen = "".join(
             f'<div class="vw-zeile"><span><b>{esc(e["employee_name"])}</b><small>{esc(e["work_location"])}</small></span>'
             f'<span class="vw-zeit">{esc(e["start_time"])}–{esc(e["end_time"])}</span></div>'
             for e in sorted(heute_eintraege, key=lambda e: e["start_time"] or "")
         )
         aufgaben_zeilen = []
+        aufgaben_offen = 0
         for location in get_locations():
+            if filter_ort and location["id"] != filter_id:
+                continue
             tasks = [t for t in normalize_cockpit_tasks(location.get("cockpit_tasks", [])) if t.get("active")]
             if not tasks:
                 continue
@@ -7086,6 +7309,7 @@ class App(BaseHTTPRequestHandler):
                 1 for t in tasks
                 if states.get(("task", t["id"]), {}).get("state") == "done" and cockpit_state_is_from_today(states.get(("task", t["id"])))
             )
+            aufgaben_offen += len(tasks) - erledigt
             prozent = round(100 * erledigt / len(tasks))
             aufgaben_zeilen.append(
                 f'<a class="vw-zeile" href="/admin/aufgaben?standort={quote_plus(location["id"])}"><span><b>{esc(location["name"])}</b>'
@@ -7107,10 +7331,27 @@ class App(BaseHTTPRequestHandler):
                 for text, link, label in hinweise
             ) + "</section>"
         produkte = get_products(False)
+        try:
+            neue_kunden = kb.kennzahlen()["offen"]
+        except Exception:
+            neue_kunden = 0
+
+        def kennzahl(zahl, text, link, dringend=False):
+            klasse = "dringend" if (dringend and zahl) else ("ruhig" if not zahl else "")
+            return f'<a class="kennzahl {klasse}" href="{link}"><b>{zahl}</b><span>{esc(text)}</span></a>'
+        kennzahlen_html = '<section class="kennzahlen" aria-label="Offene Vorgänge">' + "".join([
+            kennzahl(len(offene), "offene interne Bestellungen", "/admin/orders", True),
+            kennzahl(neue_kunden, "neue Kundenaufträge", "/admin/kundenbestellungen", True),
+            kennzahl(sum(t["unread_admin"] for t in threads), "ungelesene Nachrichten", "/admin/messages", True),
+            kennzahl(aufgaben_offen, "offene Tagesaufgaben", "/admin/aufgaben"),
+            kennzahl(len(heute_eintraege), "heute im Dienst", "/admin/time"),
+        ]) + "</section>"
+        filter_text = f" · Standort {filter_ort['name']}" if filter_ort else ""
         body = f"""
         {admin_meldungen(self.query_text(query, 'msg'), self.query_text(query, 'error'))}
         {ap02_warnungen()}
-        {admin_kopf('Übersicht', f'{WOCHENTAGE_KURZ[heute.weekday()]}, {heute.strftime("%d.%m.%Y")} · {len(produkte)} Produkte · {len(get_locations())} Standorte')}
+        {admin_kopf('Übersicht', f'{WOCHENTAGE_KURZ[heute.weekday()]}, {heute.strftime("%d.%m.%Y")} · {len(produkte)} Produkte · {len(get_locations())} Standorte{esc(filter_text)}')}
+        {kennzahlen_html}
         <div class="vw-raster-3">{kb.karte_uebersicht()}{bestell_karte}{nachrichten_karte}{dienst_karte}</div>
         {hinweis_html}
         """
@@ -8115,7 +8356,8 @@ class App(BaseHTTPRequestHandler):
             month = current_month()
         con = db()
         rows = con.execute(
-            "SELECT location_id, item_id, completed_by, updated_at FROM cockpit_item_states WHERE item_type='task' AND state='done' AND completed_by IS NOT NULL AND TRIM(completed_by) != '' ORDER BY updated_at DESC"
+            "SELECT location_id, item_id, completed_by, updated_at FROM cockpit_item_states WHERE item_type='task' AND state='done' AND completed_by IS NOT NULL AND TRIM(completed_by) != '' AND unternehmen_id=? ORDER BY updated_at DESC",
+            (unternehmen_jetzt(),),
         ).fetchall()
         con.close()
         lookup = {}
@@ -12019,6 +12261,7 @@ class App(BaseHTTPRequestHandler):
     def do_POST(self):
         parsed = urlparse(self.path)
         path = parsed.path
+        self.unternehmen_der_anfrage_setzen()
         maybe_run_auto_time_export()
         if path.startswith("/admin") and self.notzugang_gesperrt(path):
             return self.notzugang_abweisen()

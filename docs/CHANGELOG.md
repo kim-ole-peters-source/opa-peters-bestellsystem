@@ -14,6 +14,25 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 08.12.2026 – AP03: Firmendesign und Benutzeroberfläche
+
+**Branch:** `ap03-design` (enthält `ap02-fundament`) · **nicht eingespielt, nicht veröffentlicht**
+**Datenbank:** keine Migration. **Rückrollen:** Branch verwerfen bzw. `./update.sh zurueck`; Cache-Kennung `v86-ap03-design` sorgt dafür, dass Geräte den alten Stand wieder laden.
+
+**Neu**
+- `static/design.css`: einheitliches Design (Creme, Beige, Anthrazit, Warmes Grau), Schriftersatz Barlow Condensed, bis die Calder-Schrift vorliegt.
+- Verwaltung: Seitenmenü, Unternehmensanzeige, Standortfilter (nur wo wirksam), Glocke, Profil, Suchfeld (gesperrt, „folgt mit AP12“); auf dem Handy ausklappbares Menü.
+- Übersicht mit Kennzahlen offener Vorgänge (echte Zählungen, keine erfundenen Werte).
+- Standortbereich eigenständig und touchfreundlich: Tagesübersicht (Tagesaufgaben, Kundenabholungen heute, betriebliche Infos), Bestellsuche `/meine-bestellungen` (ohne Händler und Preise).
+- `werkzeuge/oberflaechentest.py` samt Bildschirmfotos.
+
+**Geändert**
+- Alle Module liegen im neuen Rahmen; keine Funktion entfernt. Einige Menünamen vereinheitlicht.
+
+**Sicherheit**
+- Die acht Abfragen auf `cockpit_item_states` und `cockpit_messages` filtern jetzt nach Unternehmen (Zuordnung je Anfrage).
+- Standortmitarbeiter sehen keine Verwaltungsseiten und keine vertraulichen Unternehmensinformationen (getestet).
+
 ### 08.12.2026 – AP02: Korrekturen zur bedingten Abnahme
 
 **Branch:** `ap02-fundament` · **nicht eingespielt, nicht veröffentlicht**

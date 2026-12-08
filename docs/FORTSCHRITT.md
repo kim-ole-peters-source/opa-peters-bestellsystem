@@ -1,6 +1,6 @@
 # Fortschritt – aktueller Entwicklungsstand
 
-**Letzte Aktualisierung:** 8. Dezember 2026 (AP02 bedingt abgenommen, Korrekturen erledigt, AP03 freigegeben)
+**Letzte Aktualisierung:** 8. Dezember 2026 (AP03 umgesetzt, wartet auf Abnahme)
 
 Einstieg in einem neuen Chat: Hier steht, wo wir stehen, was blockiert und was
 als Nächstes kommt.
@@ -18,7 +18,7 @@ als Nächstes kommt.
 | **Aktuelles Arbeitspaket** | AP02 – Unternehmen, Benutzerrechte, Sicherheit, Datensicherung |
 | **Status** | **zur Abnahme** |
 | **Branch** | `ap02-fundament` |
-| **Nächster Schritt** | Abnahme AP02, Testinstanz auf dem Server einrichten, dann Freigabe von AP03 |
+| **Nächster Schritt** | Abnahme AP03; AP04 erst nach ausdrücklicher Freigabe |
 | **Produktivdaten verändert** | nein |
 | **Geschäftsabläufe verändert** | nein |
 | **Programmcode verändert** | ja, im Branch `ap02-fundament` – nicht eingespielt |
@@ -30,7 +30,7 @@ als Nächstes kommt.
 |---|---|---|
 | AP01 Bestandsaufnahme und technische Architektur | **abgenommen** 08.12.2026 | Ergebnisse in `AP01_BESTANDSAUFNAHME.md`, `ARCHITEKTUR.md`, `TESTPROTOKOLL.md` |
 | AP02 Unternehmen, Rechte, Sicherheit, Sicherung | **bedingt abgenommen** 08.12.2026 | Korrekturen erledigt (T-15). Die praktischen Serverprüfungen bleiben verbindlich offen und sind vor jeder produktiven Veröffentlichung zu erledigen |
-| AP03 Design, Navigation, Dashboards | offen | braucht zusätzlich die Calder-Schrift (Z7) |
+| AP03 Design, Navigation, Dashboards | **umgesetzt, wartet auf Abnahme** (Branch `ap03-design`) | Calder-Schrift fehlt weiterhin (Z7), Ersatzschrift aktiv |
 | AP04 Artikel- und Lieferantenstammdaten | offen | |
 | AP05 Interne Warenbestellungen | offen | |
 | AP06 Öffentlicher Onlineshop | offen | **blockiert** ohne WordPress-Zugang (Z3) |
@@ -88,6 +88,10 @@ Vollständige Liste der fehlenden Zugänge: `AP01_BESTANDSAUFNAHME.md` Abschnitt
 ---
 
 ## Erledigt
+
+### 08.12.2026 – AP03: Firmendesign und Benutzeroberfläche
+
+Umgesetzt auf `ap03-design`: neues Design, Seitenmenü, Standortfilter, Glocke, Profil, Standortbereich mit Tagesübersicht und Bestellsuche, Kennzahlen offener Vorgänge, Mandantenfilter für `cockpit_item_states` und `cockpit_messages`. Tests siehe `TESTPROTOKOLL.md` T-2026-12-08-16 (16/16, dazu alle früheren Tests grün). Nicht umgesetzt, weil anderen Paketen zugeordnet: Suche und Benachrichtigungen mit Inhalt (AP12). Suchfeld und Unternehmenswahl sind sichtbar, aber gesperrt und beschriftet. Beobachtung: Bestellseite braucht bei 2000 gleichzeitig offenen Bestellungen ≈ 3 s (schon vorher so) → AP05.
 
 ### 08.12.2026 – AP02: Unternehmen, Rechte, Sicherheit, Datensicherung
 

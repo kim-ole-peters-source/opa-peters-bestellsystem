@@ -640,3 +640,9 @@ jeweils letzten Eintrags. Der Verlust ist damit vor der Entscheidung bekannt.
 * **`geheimnisse.py`:** gemeinsame Stärkeprüfung für Notfallzugang, Sicherungskennwort und Downloadkennwort.
 * **Dateirechte:** `umask 077` beim Start, Dateien 0600, Ordner 0700.
 * **CORS:** `Access-Control-Allow-Origin` nur für `/api/production-job`.
+
+## AP03: Oberfläche
+
+- `page()` in `app.py` baut den Rahmen: Verwaltung mit Seitenmenü (`admin_nav_html`), Kopfzeile (`admin_leiste`), Standortbereich mit eigener Kopfzeile (`standort_nav_html`). Menü auf dem Handy per reinem CSS (kein Skript).
+- `static/design.css` überlagert `style.css` und lenkt die alten Farbvariablen auf die neuen um; Altseiten behalten damit ihr Verhalten.
+- Das Unternehmen der laufenden Anfrage wird je Anfrage gesetzt (`unternehmen_jetzt()`), damit Abfragen darauf filtern können.

@@ -113,7 +113,7 @@ also **keinen** dauerhaften Technologie-Stack fest.
 Einheitliches OPA PETERS Firmendesign, optimiert für Computer, MacBook, iPhone,
 iPad und Standort-Tablets.
 
-## 8a. Wo was liegt (Stand nach AP02)
+## 8a. Wo was liegt (Stand nach AP03)
 
 | Datei | Zuständig für |
 |---|---|
@@ -124,6 +124,7 @@ iPad und Standort-Tablets.
 | `sicherung.py` | Datensicherung (immer verschlüsselt) und Wiederherstellung |
 | `geheimnisse.py` | Stärkeprüfung für Notfallzugang und Sicherungskennwörter |
 | `verwaltung_sicherheit.py` | die Verwaltungsseiten aus AP02 |
+| `static/design.css` | das gesamte Firmendesign (nach `style.css` geladen) |
 | `buchhaltung.py`, `kundenbestellungen.py` | unverändert |
 
 Neues wächst in eigenen Dateien, nicht in `app.py`. Eine Datenbankverbindung
@@ -156,6 +157,7 @@ Anleitung für den Betreiber: `docs/TESTUMGEBUNG.md`.
 | `werkzeuge/anonymisieren.py` | ersetzt alles außer ausdrücklich Unbedenklichem, prüft sich selbst |
 | `werkzeuge/testdaten.py`, `werkzeuge/anonymisierung_pruefen.py` | künstliche Testdaten mit Marken und unabhängige Restsuche |
 | `werkzeuge/sicherungstest.py`, `werkzeuge/sicherheitstest.py` | gezielte Tests von Sicherung und Zugang |
+| `werkzeuge/oberflaechentest.py` | Browsertest der Oberfläche mit Bildschirmfotos (`--fotos <Ordner>`) |
 | `werkzeuge/lasttest.py` | Mehrbenutzertests mit realistischen Datenmengen, eigene Instanz, eigener Port |
 | `werkzeuge/zugaenge_zurueck.py` | holt beim Rückrollen die Anmeldedaten in das alte Format zurück |
 | `werkzeuge/verlustvorschau.py` | zeigt vor dem Einspielen einer Sicherung den Verlust |

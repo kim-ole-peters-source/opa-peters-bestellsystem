@@ -453,3 +453,7 @@ Qualitätssicherung". Die Abnahme von AP02 hängt an diesen Punkten.
 | NB15 | Weitere Entwicklungstests bevorzugt mit vollständig künstlichen Testdaten | `werkzeuge/testdaten.py`, `lasttest.py --nur-daten`, `testumgebung.sh kuenstlich` |
 | NB16 | Herkunft und Aufbewahrung von Testdaten dokumentiert; keine Produktivdaten in der Entwicklungsumgebung | `docs/FORTSCHRITT.md` |
 | NB17 | `settings.json` und alle Sicherungen sind vor unberechtigtem Zugriff geschützt (Dateirechte); vollständige Umstellung der Mitarbeiterdaten in AP11 | `datenbank.datei_sicher_schreiben`, `app.dateirechte_schuetzen`, `update.sh` |
+
+## AP03 – Umsetzungsstand Oberfläche
+
+Seitenmenü, Unternehmens- und Standortanzeige, Glocke, Profil, einheitliche Tabellen/Knöpfe/Formulare, Standortbereich (Tagesübersicht, Abholungen, Tagesaufgaben, Zeiten, interne Bestellungen, Bestellsuche): umgesetzt. Globale Suche und Benachrichtigungslogik: AP12. Calder-Schrift: offen (Z7).

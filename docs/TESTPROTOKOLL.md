@@ -1,6 +1,6 @@
 # Testprotokoll
 
-**Letzte Aktualisierung:** 8. Dezember 2026 (AP02)
+**Letzte Aktualisierung:** 8. Dezember 2026 (AP03)
 
 Jeder Test wird hier festgehalten: was geprüft wurde, womit, was herauskam –
 und was **nicht** geprüft wurde. Ein Arbeitspaket gilt erst als fertig, wenn
@@ -624,3 +624,22 @@ in T-08 einzeln geprüft, der Ablauf im Browser nicht.
 
 **Nicht geprüft:** alles auf dem STRATO-Server, der echte zweite Sicherungsort, die Kette mit dem echten Webserver, Zwei-Faktor mit echter App, vertrauenswürdige Geräte im Browser, vollständige Wiederherstellung samt Programmstart und Funktionstests – verbindlich offen, siehe `docs/FORTSCHRITT.md`.
 
+---
+
+## T-2026-12-08-16 – AP03: Oberfläche, Standortbereich, Mandantenabfragen
+
+**Umgebung:** eigene Instanz, eigener Port, vollständig künstliche Testdaten (2000 offene Bestellungen, 303 Artikel, zwei Standorte), echter Chrome-Browser (Playwright). Keine Produktivdaten.
+
+| Werkzeug | Ergebnis |
+|---|---|
+| `werkzeuge/oberflaechentest.py --fotos` | **16 von 16** bestanden |
+| `werkzeuge/sicherheitstest.py` | 31 von 31 |
+| `werkzeuge/sicherungstest.py` | 24 von 24 |
+| `werkzeuge/lasttest.py` | 11 von 11 |
+| `py_compile`, `node --check`, `bash -n` (Liste aus CLAUDE.md §9) | ohne Fehler |
+
+**Was der Oberflächentest prüft:** Anmeldung beider Standorte; 24 Verwaltungsseiten laden im neuen Rahmen; keine Verwaltungsseite über 2 Sekunden (außer Bestellseite, Grenze 5 Sekunden, mit 2000 offenen Bestellungen 2,5–3,1 s; vor AP03 ≈ 2,9 s, also nicht schlechter, Verbesserung ist AP05); Seitenmenü, Unternehmen, Glocke, Profil; Suche gesperrt und als „folgt mit AP12“ gekennzeichnet; Standortfilter nur dort, wo er wirkt; Standortseiten ohne Verwaltungsmenü; Standort kommt in keine Verwaltungsseite (9 Seiten); Bestellsuche zeigt keine Händler und keine Preise; Schwarzenbek findet seine Bestellung, Büchen nicht; ohne Anmeldung keine Bestellsuche.
+
+**Bildschirmfotos (künstliche Daten):** Verwaltung Computer/iPad/iPhone, Menü iPhone, Sortiment, Bestellungen, Glocke, Standort-Tagesübersicht iPad/iPhone, Bestellsuche iPad, Anmeldung iPhone. Durchgesehen: Computer-Verwaltung, iPad-Tagesübersicht, iPhone-Übersicht.
+
+**Nicht ausgeführt:** echtes iPhone/iPad/MacBook (nur nachgebildete Bildschirmgrößen); Test mit den echten Standorttablets; Bedienung durch Mitarbeiter; Calder-Schrift (nicht vorhanden, Ersatzschrift Barlow Condensed); jede einzelne Altseite im Detail auf Feinheiten des Aussehens; Barrierefreiheit mit Vorlesehilfe; Test auf dem STRATO-Server.

@@ -1,6 +1,6 @@
 # Mandantenbezug der Abfragen – verbindliche Liste
 
-**Stand:** 08.12.2026 20:23 · **Offene Abfragen:** 213
+**Stand:** 08.12.2026 20:35 · **Offene Abfragen:** 205
 
 Automatisch erzeugt mit `python3 werkzeuge/mandanten_bericht.py`.
 Nach jedem Arbeitspaket neu erzeugen, dann stimmt der Stand.
@@ -23,7 +23,6 @@ selbst aus der Liste.
 
 | Arbeitspaket | Offene Abfragen | Betroffene Tabellen |
 |---|---:|---|
-| AP03 | 8 | cockpit_item_states, cockpit_messages |
 | AP04 | 33 | categories, products, produkt_haendler |
 | AP05 | 15 | cart_drafts, order_items, orders, pdf_files |
 | AP07 | 19 | kb_bestellungen, kb_dokumente, kb_geloescht, kb_posten |
@@ -32,20 +31,7 @@ selbst aus der Liste.
 | AP11 | 5 | time_entries, time_export_logs |
 | AP12 | 1 | push_subscriptions |
 
-| **Summe** | **213** | |
-
-## AP03 – 8 Abfragen
-
-| Datei | Zeile | Funktion | Tabelle | Abfrage | Stand |
-|---|---:|---|---|---|---|
-| `app.py` | 2024 | `get_cockpit_states` | `cockpit_item_states` | `SELECT item_type, item_id, state FROM cockpit_item_states WHERE location_id=?", (location_id,), ).fetchall() con.close()` | offen |
-| `app.py` | 2036 | `get_cockpit_state_details` | `cockpit_item_states` | `SELECT item_type, item_id, state, completed_by, updated_at FROM cockpit_item_states WHERE location_id=?", (location_id,)` | offen |
-| `app.py` | 2127 | `count_unread_messages` | `cockpit_messages` | `SELECT COUNT(*) AS count FROM cockpit_messages WHERE sender_role='location' AND read_by_admin_at IS NULL").fetchone() el` | offen |
-| `app.py` | 2130 | `count_unread_messages` | `cockpit_messages` | `SELECT COUNT(*) AS count FROM cockpit_messages WHERE location_id=? AND sender_role='admin' AND read_by_location_at IS NU` | offen |
-| `app.py` | 2148 | `cockpit_message_threads` | `cockpit_messages` | `SELECT * FROM cockpit_messages WHERE location_id=? ORDER BY id DESC", (location_id,), ).fetchall() else: rows = con.ex` | offen |
-| `app.py` | 2152 | `cockpit_message_threads` | `cockpit_messages` | `SELECT * FROM cockpit_messages ORDER BY id DESC").fetchall() con.close() threads = {} for row in rows: key = message_thr` | offen |
-| `app.py` | 2193 | `get_cockpit_messages` | `cockpit_messages` | `SELECT * FROM cockpit_messages WHERE location_id=? AND recipient_name=? COLLATE NOCASE ORDER BY id", (location_id, recip` | offen |
-| `app.py` | 8118 | `show_task_report` | `cockpit_item_states` | `SELECT location_id, item_id, completed_by, updated_at FROM cockpit_item_states WHERE item_type='task' AND state='done' A` | offen |
+| **Summe** | **205** | |
 
 ## AP04 – 33 Abfragen
 
@@ -63,27 +49,27 @@ selbst aus der Liste.
 | `app.py` | 1564 | `get_all_categories` | `categories` | `SELECT * FROM categories" conditions = [] if active_only: conditions.append("active=1") if not include_deleted: conditio` | offen |
 | `app.py` | 1633 | `visible_category_names` | `products` | `SELECT category FROM products WHERE deleted_at IS NULL").fetchall() con.close() if not any(product_has_category(row["cat` | offen |
 | `app.py` | 1666 | `get_product` | `products` | `SELECT * FROM products WHERE id=? AND deleted_at IS NULL", (product_id,)).fetchone() con.close() return row def get_cate` | offen |
-| `app.py` | 3661 | `kalk_init` | `products` | `SELECT id, package_size FROM products WHERE inhalt_menge IS NULL").fetchall() for p in offen: menge, einheit = gebinde_a` | offen |
-| `app.py` | 3861 | `preisliste_uebernehmen` | `products` | `SELECT id, name, artikelnummer, package_size, inhalt_menge, inhalt_einheit FROM products").fetchall() nach_nr, nach_name` | offen |
-| `app.py` | 3942 | `hausnummer_erzeugen` | `products` | `SELECT 1 FROM products WHERE artikelnummer=?", (nummer,)).fetchone(): return nummer return HAUSNUMMER_PRAEFIX + uuid.uui` | offen |
-| `app.py` | 3978 | `haendler_init` | `produkt_haendler` | `SELECT 1 FROM produkt_haendler WHERE product_id=?", (p["id"],)).fetchone() if not hat_zeile and (p["artikelnummer"] or p` | offen |
-| `app.py` | 3995 | `haendler_zeilen` | `produkt_haendler` | `SELECT * FROM produkt_haendler WHERE product_id=? ORDER BY haendler COLLATE NOCASE", (product_id,) ).fetchall() con.clos` | offen |
-| `app.py` | 4014 | `produkt_preis_neu_berechnen` | `produkt_haendler` | `SELECT * FROM produkt_haendler WHERE product_id=? AND einkaufspreis IS NOT NULL", (product_id,) ).fetchall() bester, bes` | offen |
-| `app.py` | 4044 | `haendlerpreis_setzen` | `produkt_haendler` | `SELECT * FROM produkt_haendler WHERE haendler=? AND artikelnummer=?", (haendler, nummer)).fetchone() if not zeile:` | offen |
-| `app.py` | 4047 | `haendlerpreis_setzen` | `produkt_haendler` | `SELECT * FROM produkt_haendler WHERE product_id=? AND haendler=?", (product_id, haendler)).fetchone() if zeile:` | offen |
-| `app.py` | 4123 | `preisliste_pruefen` | `products` | `SELECT id, name, package_size, source, artikelnummer FROM products WHERE deleted_at IS NULL" ).fetchall() nach_haus = {p` | offen |
-| `app.py` | 4131 | `preisliste_pruefen` | `produkt_haendler` | `SELECT artikelnummer, product_id FROM produkt_haendler WHERE haendler=?", (haendler,)) if z["artikelnummer"] } con.close` | offen |
-| `app.py` | 4351 | `rename_category` | `products` | `SELECT id, category FROM products WHERE deleted_at IS NULL").fetchall(): categories = product_categories(row) if any(nor` | offen |
-| `app.py` | 4362 | `rename_category` | `categories` | `SELECT id FROM categories WHERE name=? COLLATE NOCASE", (new_name,)).fetchone() old_row = con.execute("SELECT id FROM ca` | offen |
-| `app.py` | 4363 | `rename_category` | `categories` | `SELECT id FROM categories WHERE name=? COLLATE NOCASE AND deleted_at IS NULL", (old_name,)).fetchone() if new_row and (n` | offen |
-| `app.py` | 4566 | `inventur_menge_speichern` | `products` | `SELECT * FROM products WHERE id=?", (product_id,)).fetchone() if not produkt: con.close() return False alt = con.execute` | offen |
-| `app.py` | 9870 | `show_kalk_rezept` | `products` | `SELECT id, name, package_size, einkaufspreis FROM products WHERE active=1 ORDER BY name COLLATE NOCASE" ).fetchall() con` | offen |
-| `app.py` | 10298 | `handle_kalk_preise_speichern` | `products` | `SELECT einkaufspreis, inhalt_menge, inhalt_einheit, artikelnummer, preis_stand FROM products WHERE id=?", (pid,)).fetcho` | offen |
-| `app.py` | 10309 | `handle_kalk_preise_speichern` | `products` | `SELECT source FROM products WHERE id=?", (pid,)).fetchone() haendlerpreis_setzen(con, pid, produkt["source"] if produkt ` | offen |
-| `app.py` | 11910 | `handle_admin_inventur_status` | `products` | `UPDATE inventur_posten SET einkaufspreis=(SELECT einkaufspreis FROM products WHERE products.id=inventur_posten.product_i` | offen |
-| `app.py` | 11912 | `handle_admin_inventur_status` | `products` | `SELECT einkaufspreis FROM products WHERE products.id=inventur_posten.product_id) IS NOT NULL", (int(iid),)) con.execute(` | offen |
-| `app.py` | 12879 | `handle_delete_category` | `products` | `SELECT category FROM products WHERE deleted_at IS NULL").fetchall() product_count = sum(1 for row in product_rows if pro` | offen |
-| `app.py` | 13230 | `handle_visibility` | `products` | `SELECT id, category, visible_to FROM products WHERE deleted_at IS NULL").fetchall() updated = 0 for row in rows: visible` | offen |
+| `app.py` | 3791 | `kalk_init` | `products` | `SELECT id, package_size FROM products WHERE inhalt_menge IS NULL").fetchall() for p in offen: menge, einheit = gebinde_a` | offen |
+| `app.py` | 3991 | `preisliste_uebernehmen` | `products` | `SELECT id, name, artikelnummer, package_size, inhalt_menge, inhalt_einheit FROM products").fetchall() nach_nr, nach_name` | offen |
+| `app.py` | 4072 | `hausnummer_erzeugen` | `products` | `SELECT 1 FROM products WHERE artikelnummer=?", (nummer,)).fetchone(): return nummer return HAUSNUMMER_PRAEFIX + uuid.uui` | offen |
+| `app.py` | 4108 | `haendler_init` | `produkt_haendler` | `SELECT 1 FROM produkt_haendler WHERE product_id=?", (p["id"],)).fetchone() if not hat_zeile and (p["artikelnummer"] or p` | offen |
+| `app.py` | 4125 | `haendler_zeilen` | `produkt_haendler` | `SELECT * FROM produkt_haendler WHERE product_id=? ORDER BY haendler COLLATE NOCASE", (product_id,) ).fetchall() con.clos` | offen |
+| `app.py` | 4144 | `produkt_preis_neu_berechnen` | `produkt_haendler` | `SELECT * FROM produkt_haendler WHERE product_id=? AND einkaufspreis IS NOT NULL", (product_id,) ).fetchall() bester, bes` | offen |
+| `app.py` | 4174 | `haendlerpreis_setzen` | `produkt_haendler` | `SELECT * FROM produkt_haendler WHERE haendler=? AND artikelnummer=?", (haendler, nummer)).fetchone() if not zeile:` | offen |
+| `app.py` | 4177 | `haendlerpreis_setzen` | `produkt_haendler` | `SELECT * FROM produkt_haendler WHERE product_id=? AND haendler=?", (product_id, haendler)).fetchone() if zeile:` | offen |
+| `app.py` | 4253 | `preisliste_pruefen` | `products` | `SELECT id, name, package_size, source, artikelnummer FROM products WHERE deleted_at IS NULL" ).fetchall() nach_haus = {p` | offen |
+| `app.py` | 4261 | `preisliste_pruefen` | `produkt_haendler` | `SELECT artikelnummer, product_id FROM produkt_haendler WHERE haendler=?", (haendler,)) if z["artikelnummer"] } con.close` | offen |
+| `app.py` | 4481 | `rename_category` | `products` | `SELECT id, category FROM products WHERE deleted_at IS NULL").fetchall(): categories = product_categories(row) if any(nor` | offen |
+| `app.py` | 4492 | `rename_category` | `categories` | `SELECT id FROM categories WHERE name=? COLLATE NOCASE", (new_name,)).fetchone() old_row = con.execute("SELECT id FROM ca` | offen |
+| `app.py` | 4493 | `rename_category` | `categories` | `SELECT id FROM categories WHERE name=? COLLATE NOCASE AND deleted_at IS NULL", (old_name,)).fetchone() if new_row and (n` | offen |
+| `app.py` | 4696 | `inventur_menge_speichern` | `products` | `SELECT * FROM products WHERE id=?", (product_id,)).fetchone() if not produkt: con.close() return False alt = con.execute` | offen |
+| `app.py` | 10112 | `show_kalk_rezept` | `products` | `SELECT id, name, package_size, einkaufspreis FROM products WHERE active=1 ORDER BY name COLLATE NOCASE" ).fetchall() con` | offen |
+| `app.py` | 10540 | `handle_kalk_preise_speichern` | `products` | `SELECT einkaufspreis, inhalt_menge, inhalt_einheit, artikelnummer, preis_stand FROM products WHERE id=?", (pid,)).fetcho` | offen |
+| `app.py` | 10551 | `handle_kalk_preise_speichern` | `products` | `SELECT source FROM products WHERE id=?", (pid,)).fetchone() haendlerpreis_setzen(con, pid, produkt["source"] if produkt ` | offen |
+| `app.py` | 12152 | `handle_admin_inventur_status` | `products` | `UPDATE inventur_posten SET einkaufspreis=(SELECT einkaufspreis FROM products WHERE products.id=inventur_posten.product_i` | offen |
+| `app.py` | 12154 | `handle_admin_inventur_status` | `products` | `SELECT einkaufspreis FROM products WHERE products.id=inventur_posten.product_id) IS NOT NULL", (int(iid),)) con.execute(` | offen |
+| `app.py` | 13122 | `handle_delete_category` | `products` | `SELECT category FROM products WHERE deleted_at IS NULL").fetchall() product_count = sum(1 for row in product_rows if pro` | offen |
+| `app.py` | 13473 | `handle_visibility` | `products` | `SELECT id, category, visible_to FROM products WHERE deleted_at IS NULL").fetchall() updated = 0 for row in rows: visible` | offen |
 
 ## AP05 – 15 Abfragen
 
@@ -93,17 +79,17 @@ selbst aus der Liste.
 | `app.py` | 1861 | `get_open_order_product_quantities` | `order_items` | `SELECT oi.product_id, SUM(oi.quantity) AS total_quantity FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE o` | offen |
 | `app.py` | 1932 | `get_order_items` | `order_items` | `SELECT * FROM order_items WHERE order_id=? AND deleted_at IS NULL ORDER BY category, product_name", (order_id,), ).fetch` | offen |
 | `app.py` | 1978 | `get_cart_draft` | `cart_drafts` | `SELECT cart_json, updated_at FROM cart_drafts WHERE location_id=?", (location_id,)).fetchone() con.close() if not row: r` | offen |
-| `app.py` | 2219 | `get_order_by_pdf_filename` | `orders` | `SELECT * FROM orders WHERE pdf_filename=?", (pdf_filename,)).fetchone() con.close() return row def store_pdf_file(filena` | offen |
-| `app.py` | 2240 | `get_cached_pdf_file` | `pdf_files` | `SELECT pdf_data FROM pdf_files WHERE filename=?", (filename,)).fetchone() con.close() return bytes(row["pdf_data"]) if r` | offen |
-| `app.py` | 2251 | `get_orders_by_ids` | `orders` | `SELECT * FROM orders WHERE id IN ({placeholders}) ORDER BY created_at, id", order_ids).fetchall() con.close() return row` | offen |
-| `app.py` | 3450 | `bestellungen_vom_tag` | `orders` | `SELECT id, order_number, location, ordered_by, buyer_group, note, pdf_filename, order_image_filename, created_at FROM or` | offen |
-| `app.py` | 3493 | `tageszusammenfassung_bauen` | `orders` | `SELECT pdf_data FROM orders WHERE id=?", (o["id"],)).fetchone() con.close() daten = r["pdf_data"] if r and r["pdf_data"]` | offen |
-| `app.py` | 4260 | `bestell_positionen` | `order_items` | `SELECT * FROM order_items WHERE deleted_at IS NULL AND order_id IN ({placeholders})" if nur_offene: query += " AND compl` | offen |
-| `app.py` | 4300 | `bestellungen_automatisch_erledigen` | `orders` | `SELECT o.id FROM orders o WHERE o.completed_at IS NULL AND EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id A` | offen |
-| `app.py` | 4302 | `bestellungen_automatisch_erledigen` | `order_items` | `SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.deleted_at IS NULL) AND NOT EXISTS (SELECT 1 FROM order_items ` | offen |
-| `app.py` | 4303 | `bestellungen_automatisch_erledigen` | `order_items` | `SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.deleted_at IS NULL AND i.completed_at IS NULL)` | offen |
-| `app.py` | 9573 | `bh_einkauf_pruefen` | `order_items` | `SELECT DISTINCT source FROM order_items WHERE deleted_at IS NULL AND source != ''")] con.close() passend = [q for q in q` | offen |
-| `app.py` | 9584 | `bh_einkauf_pruefen` | `orders` | `SELECT id, location, created_at FROM orders").fetchall() con.close() orders = [o for o in alle if von <= parse_order_cre` | offen |
+| `app.py` | 2234 | `get_order_by_pdf_filename` | `orders` | `SELECT * FROM orders WHERE pdf_filename=?", (pdf_filename,)).fetchone() con.close() return row def store_pdf_file(filena` | offen |
+| `app.py` | 2255 | `get_cached_pdf_file` | `pdf_files` | `SELECT pdf_data FROM pdf_files WHERE filename=?", (filename,)).fetchone() con.close() return bytes(row["pdf_data"]) if r` | offen |
+| `app.py` | 2266 | `get_orders_by_ids` | `orders` | `SELECT * FROM orders WHERE id IN ({placeholders}) ORDER BY created_at, id", order_ids).fetchall() con.close() return row` | offen |
+| `app.py` | 3580 | `bestellungen_vom_tag` | `orders` | `SELECT id, order_number, location, ordered_by, buyer_group, note, pdf_filename, order_image_filename, created_at FROM or` | offen |
+| `app.py` | 3623 | `tageszusammenfassung_bauen` | `orders` | `SELECT pdf_data FROM orders WHERE id=?", (o["id"],)).fetchone() con.close() daten = r["pdf_data"] if r and r["pdf_data"]` | offen |
+| `app.py` | 4390 | `bestell_positionen` | `order_items` | `SELECT * FROM order_items WHERE deleted_at IS NULL AND order_id IN ({placeholders})" if nur_offene: query += " AND compl` | offen |
+| `app.py` | 4430 | `bestellungen_automatisch_erledigen` | `orders` | `SELECT o.id FROM orders o WHERE o.completed_at IS NULL AND EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id A` | offen |
+| `app.py` | 4432 | `bestellungen_automatisch_erledigen` | `order_items` | `SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.deleted_at IS NULL) AND NOT EXISTS (SELECT 1 FROM order_items ` | offen |
+| `app.py` | 4433 | `bestellungen_automatisch_erledigen` | `order_items` | `SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.deleted_at IS NULL AND i.completed_at IS NULL)` | offen |
+| `app.py` | 9815 | `bh_einkauf_pruefen` | `order_items` | `SELECT DISTINCT source FROM order_items WHERE deleted_at IS NULL AND source != ''")] con.close() passend = [q for q in q` | offen |
+| `app.py` | 9826 | `bh_einkauf_pruefen` | `orders` | `SELECT id, location, created_at FROM orders").fetchall() con.close() orders = [o for o in alle if von <= parse_order_cre` | offen |
 
 ## AP07 – 19 Abfragen
 
@@ -133,90 +119,90 @@ selbst aus der Liste.
 
 | Datei | Zeile | Funktion | Tabelle | Abfrage | Stand |
 |---|---:|---|---|---|---|
-| `app.py` | 3695 | `rezept_laden` | `rezepte` | `SELECT * FROM rezepte WHERE id=?", (rezept_id,)).fetchone() if not rezept: con.close() return None, [] zutaten = con.exe` | offen |
-| `app.py` | 3700 | `rezept_laden` | `rezept_zutaten` | `SELECT z.*, p.name AS produkt_name, p.package_size, p.source, p.einkaufspreis, p.inhalt_menge, p.inhalt_einheit FROM rez` | offen |
-| `app.py` | 3797 | `alle_rezepte_rechnen` | `rezepte` | `SELECT * FROM rezepte" + wo + " ORDER BY name COLLATE NOCASE").fetchall() con.close() standard = kalk_standardfaktor() e` | offen |
-| `app.py` | 4516 | `inventur_holen` | `inventuren` | `SELECT * FROM inventuren WHERE id=?", (inventur_id,)).fetchone() con.close() return zeile def inventur_standort_ids(inve` | offen |
-| `app.py` | 4528 | `inventur_offen_fuer` | `inventuren` | `SELECT * FROM inventuren WHERE status='offen' ORDER BY stichtag DESC, id DESC").fetchall() con.close() for z in zeilen: ` | offen |
-| `app.py` | 4546 | `inventur_posten` | `inventuren` | `SELECT status FROM inventuren WHERE id=?", (inventur_id,)).fetchone() offen = not (status and status["status"] == "abges` | offen |
-| `app.py` | 4570 | `inventur_menge_speichern` | `inventur_posten` | `SELECT id FROM inventur_posten WHERE inventur_id=? AND location_id=? AND product_id=?", (inventur_id, location_id, produ` | offen |
-| `app.py` | 4593 | `inventur_zusammenfassung` | `inventur_meldungen` | `SELECT * FROM inventur_meldungen WHERE inventur_id=?", (inventur["id"],)).fetchall()} con.close() alle_posten = inventur` | offen |
-| `app.py` | 5412 | `show_location_cockpit` | `inventur_meldungen` | `SELECT von, zeit FROM inventur_meldungen WHERE inventur_id=? AND location_id=?", (laufende_inventur["id"], buyer_key)).f` | offen |
-| `app.py` | 11686 | `show_admin_inventur` | `inventuren` | `SELECT * FROM inventuren ORDER BY stichtag DESC, id DESC").fetchall() con.close() locations = get_locations() karten = [` | offen |
+| `app.py` | 3825 | `rezept_laden` | `rezepte` | `SELECT * FROM rezepte WHERE id=?", (rezept_id,)).fetchone() if not rezept: con.close() return None, [] zutaten = con.exe` | offen |
+| `app.py` | 3830 | `rezept_laden` | `rezept_zutaten` | `SELECT z.*, p.name AS produkt_name, p.package_size, p.source, p.einkaufspreis, p.inhalt_menge, p.inhalt_einheit FROM rez` | offen |
+| `app.py` | 3927 | `alle_rezepte_rechnen` | `rezepte` | `SELECT * FROM rezepte" + wo + " ORDER BY name COLLATE NOCASE").fetchall() con.close() standard = kalk_standardfaktor() e` | offen |
+| `app.py` | 4646 | `inventur_holen` | `inventuren` | `SELECT * FROM inventuren WHERE id=?", (inventur_id,)).fetchone() con.close() return zeile def inventur_standort_ids(inve` | offen |
+| `app.py` | 4658 | `inventur_offen_fuer` | `inventuren` | `SELECT * FROM inventuren WHERE status='offen' ORDER BY stichtag DESC, id DESC").fetchall() con.close() for z in zeilen: ` | offen |
+| `app.py` | 4676 | `inventur_posten` | `inventuren` | `SELECT status FROM inventuren WHERE id=?", (inventur_id,)).fetchone() offen = not (status and status["status"] == "abges` | offen |
+| `app.py` | 4700 | `inventur_menge_speichern` | `inventur_posten` | `SELECT id FROM inventur_posten WHERE inventur_id=? AND location_id=? AND product_id=?", (inventur_id, location_id, produ` | offen |
+| `app.py` | 4723 | `inventur_zusammenfassung` | `inventur_meldungen` | `SELECT * FROM inventur_meldungen WHERE inventur_id=?", (inventur["id"],)).fetchall()} con.close() alle_posten = inventur` | offen |
+| `app.py` | 5570 | `show_location_cockpit` | `inventur_meldungen` | `SELECT von, zeit FROM inventur_meldungen WHERE inventur_id=? AND location_id=?", (laufende_inventur["id"], buyer_key)).f` | offen |
+| `app.py` | 11928 | `show_admin_inventur` | `inventuren` | `SELECT * FROM inventuren ORDER BY stichtag DESC, id DESC").fetchall() con.close() locations = get_locations() karten = [` | offen |
 
 ## AP10 – 122 Abfragen
 
 | Datei | Zeile | Funktion | Tabelle | Abfrage | Stand |
 |---|---:|---|---|---|---|
-| `app.py` | 3379 | `bh_erinnerung_text` | `belege` | `SELECT COUNT(*) FROM belege WHERE substr(datum,1,7)=? AND status='neu'", (monat,)).fetchone()[0] z["unsicher"] = con.exe` | offen |
-| `app.py` | 3380 | `bh_erinnerung_text` | `belege` | `SELECT COUNT(*) FROM belege WHERE status='unsicher'").fetchone()[0] z["portal"] = con.execute("SELECT COUNT(*) FROM bele` | offen |
-| `app.py` | 3381 | `bh_erinnerung_text` | `belege` | `SELECT COUNT(*) FROM belege WHERE substr(datum,1,7)=? AND status='portal'", (monat,)).fetchone()[0] con.close() name = f` | offen |
-| `app.py` | 3410 | `bh_monatserinnerung` | `monate` | `SELECT 1 FROM monate WHERE monat=? AND abgeschlossen_am IS NOT NULL AND abgeschlossen_am != ''", (vormonat,)).fetchone()` | offen |
-| `app.py` | 3411 | `bh_monatserinnerung` | `belege` | `SELECT 1 FROM belege WHERE substr(datum,1,7)=? UNION SELECT 1 FROM buchungen WHERE substr(datum,1,7)=? LIMIT 1", (vormon` | offen |
-| `app.py` | 3411 | `bh_monatserinnerung` | `buchungen` | `SELECT 1 FROM buchungen WHERE substr(datum,1,7)=? LIMIT 1", (vormonat, vormonat)).fetchone() if schon or abgeschlossen o` | offen |
-| `app.py` | 9102 | `show_bh_beleg` | `belege` | `SELECT * FROM belege WHERE id=?", (bid,)).fetchone() if bid.isdigit() else None if not b: con.close() return self.send` | offen |
-| `app.py` | 9106 | `show_bh_beleg` | `zuordnung` | `SELECT bu.* FROM zuordnung z JOIN buchungen bu ON bu.id=z.buchung_id WHERE z.beleg_id=?", (b["id"],)).fetchall() con.clo` | offen |
-| `app.py` | 9171 | `show_bh_datei` | `belege` | `SELECT * FROM belege WHERE id=?", (bid,)).fetchone() if bid.isdigit() else None con.close() if not b: return self.send_e` | offen |
-| `app.py` | 9216 | `handle_bh_beleg_upload` | `belege` | `SELECT * FROM belege WHERE id=?", (int(ersetzt),)).fetchone() if alt and alt["status"] == "portal": bh.beleg_aendern(int` | offen |
-| `app.py` | 9255 | `handle_bh_beleg_speichern` | `belege` | `SELECT status FROM belege WHERE id=?", (int(bid),)).fetchone() con.close() bh.beleg_aendern(int(bid), felder) ganz = boo` | offen |
-| `app.py` | 9305 | `show_bh_buchung` | `buchungen` | `SELECT * FROM buchungen WHERE id=?", (bid,)).fetchone() if bid.isdigit() else None if not bu: con.close() return self.` | offen |
-| `app.py` | 9309 | `show_bh_buchung` | `zuordnung` | `SELECT b.* FROM zuordnung z JOIN belege b ON b.id=z.beleg_id WHERE z.buchung_id=?", (bu["id"],)).fetchall() kand = bh.ka` | offen |
-| `app.py` | 9312 | `show_bh_buchung` | `konten` | `SELECT name FROM konten WHERE id=?", (bu["konto_id"],)).fetchone() con.close() monat = (bu["datum"] or "")[:7] zugeordne` | offen |
-| `app.py` | 9421 | `handle_bh_konto_upload` | `buchungen` | `SELECT MAX(datum) FROM buchungen WHERE import_id=(SELECT MAX(id) FROM importe)").fetchone()[0] z.close() monat = (letzte` | offen |
-| `app.py` | 9421 | `handle_bh_konto_upload` | `importe` | `SELECT MAX(id) FROM importe)").fetchone()[0] z.close() monat = (letzter or "")[:7] or bh.jetzt().strftime("%Y-%m") self.` | offen |
-| `app.py` | 9498 | `bh_adresse_raten` | `belege` | `SELECT lieferant, mail_von FROM belege WHERE mail_von != '' ORDER BY id DESC").fetchall(): if woerter & bh._woerter(b["l` | offen |
-| `app.py` | 9503 | `bh_adresse_raten` | `lieferanten` | `SELECT * FROM lieferanten WHERE muster LIKE '%@%'").fetchall(): if woerter & bh._woerter(r["name"]): return r["mus` | offen |
-| `app.py` | 9527 | `bh_anfordern_html` | `anforderungen` | `SELECT * FROM anforderungen WHERE buchung_id=? ORDER BY id DESC", (bu["id"],)).fetchall() con.close() an = self.bh_adres` | offen |
-| `app.py` | 9691 | `show_bh_einkauf` | `belege` | `SELECT * FROM belege WHERE art='ER' AND status NOT IN ('ignoriert','doppelt','portal') AND datum >= ? ORDER BY datum DES` | offen |
-| `app.py` | 10524 | `bh_summen` | `buchungen` | `SELECT COALESCE(SUM(CASE WHEN betrag<0 THEN -betrag END),0) aus, COALESCE(SUM(CASE WHEN betrag>0 THEN betrag END),0) ein` | offen |
-| `app.py` | 10539 | `bh_pruefpunkte` | `buchungen` | `SELECT * FROM buchungen WHERE substr(datum,1,7)=? AND status='offen' ORDER BY ABS(betrag) DESC", (monat,)).fetchall() vo` | offen |
-| `app.py` | 10540 | `bh_pruefpunkte` | `buchungen` | `SELECT COUNT(*) FROM buchungen WHERE substr(datum,1,7)=? AND status='vorschlag'", (monat,)).fetchone()[0] unsicher = con` | offen |
-| `app.py` | 10541 | `bh_pruefpunkte` | `belege` | `SELECT * FROM belege WHERE status='unsicher' ORDER BY id DESC").fetchall() portal = con.execute("SELECT COUNT(*) FROM be` | offen |
-| `app.py` | 10542 | `bh_pruefpunkte` | `belege` | `SELECT COUNT(*) FROM belege WHERE status='portal'").fetchone()[0] neu = con.execute("SELECT COUNT(*) FROM belege WHERE s` | offen |
-| `app.py` | 10543 | `bh_pruefpunkte` | `belege` | `SELECT COUNT(*) FROM belege WHERE status='neu' AND sicher=0 AND substr(datum,1,7)=?", (monat,)).fetchone()[0] konten = c` | offen |
-| `app.py` | 10544 | `bh_pruefpunkte` | `konten` | `SELECT k.name, MAX(b.datum) bis FROM konten k LEFT JOIN buchungen b ON b.konto_id=k.id GROUP BY k.id").fetchall() # Ausg` | offen |
-| `app.py` | 10550 | `bh_pruefpunkte` | `buchungen` | `SELECT gegenpartei, substr(datum,1,7) m, -SUM(betrag) s FROM buchungen WHERE betrag<0 AND substr(datum,1,7) IN (?,?,?,?)` | offen |
-| `app.py` | 10552 | `bh_pruefpunkte` | `buchungen` | `SELECT DISTINCT gegenpartei FROM buchungen WHERE substr(datum,1,7) < ?", (monat,))} hat_vormonate = con.execute("SELECT ` | offen |
-| `app.py` | 10553 | `bh_pruefpunkte` | `buchungen` | `SELECT 1 FROM buchungen WHERE substr(datum,1,7) < ? LIMIT 1", (monat,)).fetchone() neue = con.execute("SELECT gegenparte` | offen |
-| `app.py` | 10554 | `bh_pruefpunkte` | `buchungen` | `SELECT gegenpartei, MIN(datum) d, SUM(betrag) s FROM buchungen WHERE substr(datum,1,7)=? AND betrag<0 GROUP BY gegenpart` | offen |
-| `app.py` | 10600 | `show_bh_uebersicht` | `quellen` | `SELECT * FROM quellen ORDER BY name").fetchall() letzter = bh.einstellung(con, "letzter_lauf") adresse = bh.einstellung(` | offen |
-| `app.py` | 10603 | `show_bh_uebersicht` | `monate` | `SELECT * FROM monate WHERE monat=?", (monat,)).fetchone() belege_monat = con.execute("SELECT COUNT(*) FROM belege WHERE ` | offen |
-| `app.py` | 10604 | `show_bh_uebersicht` | `belege` | `SELECT COUNT(*) FROM belege WHERE substr(datum,1,7)=? AND status NOT IN ('ignoriert','doppelt','unsicher')", (monat,)).f` | offen |
-| `app.py` | 10605 | `show_bh_uebersicht` | `belege` | `SELECT * FROM belege WHERE status NOT IN ('ignoriert','doppelt') ORDER BY id DESC LIMIT 6").fetchall() auto = con.execut` | offen |
-| `app.py` | 10606 | `show_bh_uebersicht` | `zuordnung` | `SELECT COUNT(DISTINCT z.buchung_id) FROM zuordnung z JOIN buchungen b ON b.id=z.buchung_id WHERE substr(b.datum,1,7)=? A` | offen |
-| `app.py` | 10707 | `show_bh_bank` | `konten` | `SELECT k.*, MAX(b.datum) bis FROM konten k LEFT JOIN buchungen b ON b.konto_id=k.id GROUP BY k.id ORDER BY k.name").fetc` | offen |
-| `app.py` | 10709 | `show_bh_bank` | `buchungen` | `SELECT * FROM buchungen WHERE substr(datum,1,7)=? ORDER BY datum DESC, id DESC", (monat,)).fetchall() zuord = {} for r i` | offen |
-| `app.py` | 10711 | `show_bh_bank` | `zuordnung` | `SELECT z.buchung_id, b.id, b.lieferant, b.rechnungsnr, b.art, b.bar, b.dauer FROM zuordnung z JOIN belege b ON b.id=z.be` | offen |
-| `app.py` | 10713 | `show_bh_bank` | `belege` | `SELECT * FROM belege WHERE id IN (SELECT vorschlag_id FROM buchungen WHERE vorschlag_id IS NOT NULL)")} con.close() if s` | offen |
-| `app.py` | 10713 | `show_bh_bank` | `buchungen` | `SELECT vorschlag_id FROM buchungen WHERE vorschlag_id IS NOT NULL)")} con.close() if suche: buchungen = suche_filter(buc` | offen |
-| `app.py` | 10800 | `show_bh_belege` | `zuordnung` | `SELECT beleg_id FROM zuordnung")} unsicher = con.execute("SELECT * FROM belege WHERE status='unsicher' ORDER BY id DESC"` | offen |
-| `app.py` | 10801 | `show_bh_belege` | `belege` | `SELECT * FROM belege WHERE status='unsicher' ORDER BY id DESC").fetchall() portal = con.execute("SELECT * FROM belege WH` | offen |
-| `app.py` | 10802 | `show_bh_belege` | `belege` | `SELECT * FROM belege WHERE status='portal' ORDER BY id DESC").fetchall() im_monat = con.execute("SELECT * FROM belege WH` | offen |
-| `app.py` | 10803 | `show_bh_belege` | `belege` | `SELECT * FROM belege WHERE substr(COALESCE(NULLIF(datum,''), erstellt),1,7)=? AND status NOT IN ('unsicher','portal') OR` | offen |
-| `app.py` | 10804 | `show_bh_belege` | `belege` | `SELECT * FROM belege WHERE status IN ('ignoriert','doppelt') ORDER BY id DESC LIMIT 300").fetchall() zuletzt = con.execu` | offen |
-| `app.py` | 10805 | `show_bh_belege` | `belege` | `SELECT * FROM belege WHERE status NOT IN ('ignoriert','doppelt') ORDER BY id DESC LIMIT 40").fetchall() uebersprungen = ` | offen |
-| `app.py` | 10806 | `show_bh_belege` | `uebersprungen` | `SELECT * FROM uebersprungen WHERE uebernommen=0 ORDER BY id DESC LIMIT 200").fetchall() if filt == "ignoriert" else [] #` | offen |
-| `app.py` | 10949 | `bh_lieferanten_daten` | `belege` | `SELECT * FROM belege WHERE art IN ('ER','GS') AND status NOT IN ('ignoriert','doppelt','unsicher','portal') AND substr(d` | offen |
-| `app.py` | 10950 | `bh_lieferanten_daten` | `buchungen` | `SELECT * FROM buchungen WHERE status='offen' AND betrag<0 AND substr(datum,1,4)=?", (jahr,)).fetchall() belegt = {r["bel` | offen |
-| `app.py` | 10951 | `bh_lieferanten_daten` | `zuordnung` | `SELECT beleg_id FROM zuordnung")} gelernt = {r["absender"]: r["urteil"] for r in con.execute("SELECT * FROM gelernt WHER` | offen |
-| `app.py` | 10952 | `bh_lieferanten_daten` | `gelernt` | `SELECT * FROM gelernt WHERE titel='*'")} con.close() liste = {} for b in belege: key = bh.schluessel_text(b["liefe` | offen |
-| `app.py` | 11076 | `show_bh_export` | `monate` | `SELECT * FROM monate WHERE monat=?", (monat,)).fetchone() abschluesse = {r["monat"]: r for r in con.execute("SELECT * FR` | offen |
-| `app.py` | 11077 | `show_bh_export` | `monate` | `SELECT * FROM monate")} unsicher = con.execute("SELECT COUNT(*) FROM belege WHERE status='unsicher'").fetchone()[0] er =` | offen |
-| `app.py` | 11078 | `show_bh_export` | `belege` | `SELECT COUNT(*) FROM belege WHERE status='unsicher'").fetchone()[0] er = con.execute("SELECT COUNT(*) FROM belege WHERE ` | offen |
-| `app.py` | 11079 | `show_bh_export` | `belege` | `SELECT COUNT(*) FROM belege WHERE art IN ('ER','GS') AND status NOT IN ('ignoriert','doppelt','portal','unsicher') AND s` | offen |
-| `app.py` | 11080 | `show_bh_export` | `belege` | `SELECT COUNT(*) FROM belege WHERE art='AR' AND status NOT IN ('ignoriert','doppelt','portal','unsicher') AND substr(datu` | offen |
-| `app.py` | 11081 | `show_bh_export` | `konten` | `SELECT k.name, MAX(b.datum) bis FROM konten k LEFT JOIN buchungen b ON b.konto_id=k.id GROUP BY k.id").fetchall() nachtr` | offen |
-| `app.py` | 11082 | `show_bh_export` | `belege` | `SELECT COUNT(*) FROM belege b JOIN monate m ON m.monat=substr(b.datum,1,7) WHERE b.erstellt > m.abgeschlossen_am AND b.s` | offen |
-| `app.py` | 11138 | `show_bh_einstellungen` | `quellen` | `SELECT * FROM quellen ORDER BY name").fetchall() namen = bh.einstellung(con, "eigene_namen") domains = bh.einstellung(co` | offen |
-| `app.py` | 11143 | `show_bh_einstellungen` | `gelernt` | `SELECT * FROM gelernt ORDER BY erstellt DESC").fetchall() regeln = con.execute("SELECT * FROM regeln ORDER BY name").fet` | offen |
-| `app.py` | 11144 | `show_bh_einstellungen` | `regeln` | `SELECT * FROM regeln ORDER BY name").fetchall() importe = con.execute("SELECT i.*, k.name konto FROM importe i LEFT JOIN` | offen |
-| `app.py` | 11145 | `show_bh_einstellungen` | `importe` | `SELECT i.*, k.name konto FROM importe i LEFT JOIN konten k ON k.id=i.konto_id ORDER BY i.id DESC LIMIT 5").fetchall() co` | offen |
-| `app.py` | 11258 | `handle_bh_sammel` | `buchungen` | `SELECT * FROM buchungen WHERE id IN ({','.join('?' for _ in ids)}) AND status != 'zugeordnet'", ids).fetchall() vorhande` | offen |
-| `app.py` | 11259 | `handle_bh_sammel` | `regeln` | `SELECT muster FROM regeln")} con.close() if aktion == "offen": con = bh.db() regel_ids = {r["regel_id"] for r` | offen |
-| `app.py` | 11264 | `handle_bh_sammel` | `regeln` | `SELECT muster FROM regeln WHERE id IN ({','.join('?' for _ in regel_ids)})", list(regel_ids))] if regel_ids else [] con.` | offen |
-| `app.py` | 11330 | `show_bh_uebersprungen_datei` | `uebersprungen` | `SELECT * FROM uebersprungen WHERE id=?", (eid,)).fetchone() if eid.isdigit() else None con.close() pfad = bh.uebersprung` | offen |
-| `app.py` | 11388 | `show_bh_protokoll` | `quellen` | `SELECT id, name FROM quellen ORDER BY name").fetchall() if not qid.isdigit() and quellen: qid = str(quellen[0]["id"]) qu` | offen |
-| `app.py` | 11392 | `show_bh_protokoll` | `abhol_protokoll` | `SELECT * FROM abhol_protokoll WHERE quelle_id=? ORDER BY id DESC LIMIT 1500", (int(qid) if qid.isdigit() else -1,)).fetc` | offen |
+| `app.py` | 3509 | `bh_erinnerung_text` | `belege` | `SELECT COUNT(*) FROM belege WHERE substr(datum,1,7)=? AND status='neu'", (monat,)).fetchone()[0] z["unsicher"] = con.exe` | offen |
+| `app.py` | 3510 | `bh_erinnerung_text` | `belege` | `SELECT COUNT(*) FROM belege WHERE status='unsicher'").fetchone()[0] z["portal"] = con.execute("SELECT COUNT(*) FROM bele` | offen |
+| `app.py` | 3511 | `bh_erinnerung_text` | `belege` | `SELECT COUNT(*) FROM belege WHERE substr(datum,1,7)=? AND status='portal'", (monat,)).fetchone()[0] con.close() name = f` | offen |
+| `app.py` | 3540 | `bh_monatserinnerung` | `monate` | `SELECT 1 FROM monate WHERE monat=? AND abgeschlossen_am IS NOT NULL AND abgeschlossen_am != ''", (vormonat,)).fetchone()` | offen |
+| `app.py` | 3541 | `bh_monatserinnerung` | `belege` | `SELECT 1 FROM belege WHERE substr(datum,1,7)=? UNION SELECT 1 FROM buchungen WHERE substr(datum,1,7)=? LIMIT 1", (vormon` | offen |
+| `app.py` | 3541 | `bh_monatserinnerung` | `buchungen` | `SELECT 1 FROM buchungen WHERE substr(datum,1,7)=? LIMIT 1", (vormonat, vormonat)).fetchone() if schon or abgeschlossen o` | offen |
+| `app.py` | 9344 | `show_bh_beleg` | `belege` | `SELECT * FROM belege WHERE id=?", (bid,)).fetchone() if bid.isdigit() else None if not b: con.close() return self.send` | offen |
+| `app.py` | 9348 | `show_bh_beleg` | `zuordnung` | `SELECT bu.* FROM zuordnung z JOIN buchungen bu ON bu.id=z.buchung_id WHERE z.beleg_id=?", (b["id"],)).fetchall() con.clo` | offen |
+| `app.py` | 9413 | `show_bh_datei` | `belege` | `SELECT * FROM belege WHERE id=?", (bid,)).fetchone() if bid.isdigit() else None con.close() if not b: return self.send_e` | offen |
+| `app.py` | 9458 | `handle_bh_beleg_upload` | `belege` | `SELECT * FROM belege WHERE id=?", (int(ersetzt),)).fetchone() if alt and alt["status"] == "portal": bh.beleg_aendern(int` | offen |
+| `app.py` | 9497 | `handle_bh_beleg_speichern` | `belege` | `SELECT status FROM belege WHERE id=?", (int(bid),)).fetchone() con.close() bh.beleg_aendern(int(bid), felder) ganz = boo` | offen |
+| `app.py` | 9547 | `show_bh_buchung` | `buchungen` | `SELECT * FROM buchungen WHERE id=?", (bid,)).fetchone() if bid.isdigit() else None if not bu: con.close() return self.` | offen |
+| `app.py` | 9551 | `show_bh_buchung` | `zuordnung` | `SELECT b.* FROM zuordnung z JOIN belege b ON b.id=z.beleg_id WHERE z.buchung_id=?", (bu["id"],)).fetchall() kand = bh.ka` | offen |
+| `app.py` | 9554 | `show_bh_buchung` | `konten` | `SELECT name FROM konten WHERE id=?", (bu["konto_id"],)).fetchone() con.close() monat = (bu["datum"] or "")[:7] zugeordne` | offen |
+| `app.py` | 9663 | `handle_bh_konto_upload` | `buchungen` | `SELECT MAX(datum) FROM buchungen WHERE import_id=(SELECT MAX(id) FROM importe)").fetchone()[0] z.close() monat = (letzte` | offen |
+| `app.py` | 9663 | `handle_bh_konto_upload` | `importe` | `SELECT MAX(id) FROM importe)").fetchone()[0] z.close() monat = (letzter or "")[:7] or bh.jetzt().strftime("%Y-%m") self.` | offen |
+| `app.py` | 9740 | `bh_adresse_raten` | `belege` | `SELECT lieferant, mail_von FROM belege WHERE mail_von != '' ORDER BY id DESC").fetchall(): if woerter & bh._woerter(b["l` | offen |
+| `app.py` | 9745 | `bh_adresse_raten` | `lieferanten` | `SELECT * FROM lieferanten WHERE muster LIKE '%@%'").fetchall(): if woerter & bh._woerter(r["name"]): return r["mus` | offen |
+| `app.py` | 9769 | `bh_anfordern_html` | `anforderungen` | `SELECT * FROM anforderungen WHERE buchung_id=? ORDER BY id DESC", (bu["id"],)).fetchall() con.close() an = self.bh_adres` | offen |
+| `app.py` | 9933 | `show_bh_einkauf` | `belege` | `SELECT * FROM belege WHERE art='ER' AND status NOT IN ('ignoriert','doppelt','portal') AND datum >= ? ORDER BY datum DES` | offen |
+| `app.py` | 10766 | `bh_summen` | `buchungen` | `SELECT COALESCE(SUM(CASE WHEN betrag<0 THEN -betrag END),0) aus, COALESCE(SUM(CASE WHEN betrag>0 THEN betrag END),0) ein` | offen |
+| `app.py` | 10781 | `bh_pruefpunkte` | `buchungen` | `SELECT * FROM buchungen WHERE substr(datum,1,7)=? AND status='offen' ORDER BY ABS(betrag) DESC", (monat,)).fetchall() vo` | offen |
+| `app.py` | 10782 | `bh_pruefpunkte` | `buchungen` | `SELECT COUNT(*) FROM buchungen WHERE substr(datum,1,7)=? AND status='vorschlag'", (monat,)).fetchone()[0] unsicher = con` | offen |
+| `app.py` | 10783 | `bh_pruefpunkte` | `belege` | `SELECT * FROM belege WHERE status='unsicher' ORDER BY id DESC").fetchall() portal = con.execute("SELECT COUNT(*) FROM be` | offen |
+| `app.py` | 10784 | `bh_pruefpunkte` | `belege` | `SELECT COUNT(*) FROM belege WHERE status='portal'").fetchone()[0] neu = con.execute("SELECT COUNT(*) FROM belege WHERE s` | offen |
+| `app.py` | 10785 | `bh_pruefpunkte` | `belege` | `SELECT COUNT(*) FROM belege WHERE status='neu' AND sicher=0 AND substr(datum,1,7)=?", (monat,)).fetchone()[0] konten = c` | offen |
+| `app.py` | 10786 | `bh_pruefpunkte` | `konten` | `SELECT k.name, MAX(b.datum) bis FROM konten k LEFT JOIN buchungen b ON b.konto_id=k.id GROUP BY k.id").fetchall() # Ausg` | offen |
+| `app.py` | 10792 | `bh_pruefpunkte` | `buchungen` | `SELECT gegenpartei, substr(datum,1,7) m, -SUM(betrag) s FROM buchungen WHERE betrag<0 AND substr(datum,1,7) IN (?,?,?,?)` | offen |
+| `app.py` | 10794 | `bh_pruefpunkte` | `buchungen` | `SELECT DISTINCT gegenpartei FROM buchungen WHERE substr(datum,1,7) < ?", (monat,))} hat_vormonate = con.execute("SELECT ` | offen |
+| `app.py` | 10795 | `bh_pruefpunkte` | `buchungen` | `SELECT 1 FROM buchungen WHERE substr(datum,1,7) < ? LIMIT 1", (monat,)).fetchone() neue = con.execute("SELECT gegenparte` | offen |
+| `app.py` | 10796 | `bh_pruefpunkte` | `buchungen` | `SELECT gegenpartei, MIN(datum) d, SUM(betrag) s FROM buchungen WHERE substr(datum,1,7)=? AND betrag<0 GROUP BY gegenpart` | offen |
+| `app.py` | 10842 | `show_bh_uebersicht` | `quellen` | `SELECT * FROM quellen ORDER BY name").fetchall() letzter = bh.einstellung(con, "letzter_lauf") adresse = bh.einstellung(` | offen |
+| `app.py` | 10845 | `show_bh_uebersicht` | `monate` | `SELECT * FROM monate WHERE monat=?", (monat,)).fetchone() belege_monat = con.execute("SELECT COUNT(*) FROM belege WHERE ` | offen |
+| `app.py` | 10846 | `show_bh_uebersicht` | `belege` | `SELECT COUNT(*) FROM belege WHERE substr(datum,1,7)=? AND status NOT IN ('ignoriert','doppelt','unsicher')", (monat,)).f` | offen |
+| `app.py` | 10847 | `show_bh_uebersicht` | `belege` | `SELECT * FROM belege WHERE status NOT IN ('ignoriert','doppelt') ORDER BY id DESC LIMIT 6").fetchall() auto = con.execut` | offen |
+| `app.py` | 10848 | `show_bh_uebersicht` | `zuordnung` | `SELECT COUNT(DISTINCT z.buchung_id) FROM zuordnung z JOIN buchungen b ON b.id=z.buchung_id WHERE substr(b.datum,1,7)=? A` | offen |
+| `app.py` | 10949 | `show_bh_bank` | `konten` | `SELECT k.*, MAX(b.datum) bis FROM konten k LEFT JOIN buchungen b ON b.konto_id=k.id GROUP BY k.id ORDER BY k.name").fetc` | offen |
+| `app.py` | 10951 | `show_bh_bank` | `buchungen` | `SELECT * FROM buchungen WHERE substr(datum,1,7)=? ORDER BY datum DESC, id DESC", (monat,)).fetchall() zuord = {} for r i` | offen |
+| `app.py` | 10953 | `show_bh_bank` | `zuordnung` | `SELECT z.buchung_id, b.id, b.lieferant, b.rechnungsnr, b.art, b.bar, b.dauer FROM zuordnung z JOIN belege b ON b.id=z.be` | offen |
+| `app.py` | 10955 | `show_bh_bank` | `belege` | `SELECT * FROM belege WHERE id IN (SELECT vorschlag_id FROM buchungen WHERE vorschlag_id IS NOT NULL)")} con.close() if s` | offen |
+| `app.py` | 10955 | `show_bh_bank` | `buchungen` | `SELECT vorschlag_id FROM buchungen WHERE vorschlag_id IS NOT NULL)")} con.close() if suche: buchungen = suche_filter(buc` | offen |
+| `app.py` | 11042 | `show_bh_belege` | `zuordnung` | `SELECT beleg_id FROM zuordnung")} unsicher = con.execute("SELECT * FROM belege WHERE status='unsicher' ORDER BY id DESC"` | offen |
+| `app.py` | 11043 | `show_bh_belege` | `belege` | `SELECT * FROM belege WHERE status='unsicher' ORDER BY id DESC").fetchall() portal = con.execute("SELECT * FROM belege WH` | offen |
+| `app.py` | 11044 | `show_bh_belege` | `belege` | `SELECT * FROM belege WHERE status='portal' ORDER BY id DESC").fetchall() im_monat = con.execute("SELECT * FROM belege WH` | offen |
+| `app.py` | 11045 | `show_bh_belege` | `belege` | `SELECT * FROM belege WHERE substr(COALESCE(NULLIF(datum,''), erstellt),1,7)=? AND status NOT IN ('unsicher','portal') OR` | offen |
+| `app.py` | 11046 | `show_bh_belege` | `belege` | `SELECT * FROM belege WHERE status IN ('ignoriert','doppelt') ORDER BY id DESC LIMIT 300").fetchall() zuletzt = con.execu` | offen |
+| `app.py` | 11047 | `show_bh_belege` | `belege` | `SELECT * FROM belege WHERE status NOT IN ('ignoriert','doppelt') ORDER BY id DESC LIMIT 40").fetchall() uebersprungen = ` | offen |
+| `app.py` | 11048 | `show_bh_belege` | `uebersprungen` | `SELECT * FROM uebersprungen WHERE uebernommen=0 ORDER BY id DESC LIMIT 200").fetchall() if filt == "ignoriert" else [] #` | offen |
+| `app.py` | 11191 | `bh_lieferanten_daten` | `belege` | `SELECT * FROM belege WHERE art IN ('ER','GS') AND status NOT IN ('ignoriert','doppelt','unsicher','portal') AND substr(d` | offen |
+| `app.py` | 11192 | `bh_lieferanten_daten` | `buchungen` | `SELECT * FROM buchungen WHERE status='offen' AND betrag<0 AND substr(datum,1,4)=?", (jahr,)).fetchall() belegt = {r["bel` | offen |
+| `app.py` | 11193 | `bh_lieferanten_daten` | `zuordnung` | `SELECT beleg_id FROM zuordnung")} gelernt = {r["absender"]: r["urteil"] for r in con.execute("SELECT * FROM gelernt WHER` | offen |
+| `app.py` | 11194 | `bh_lieferanten_daten` | `gelernt` | `SELECT * FROM gelernt WHERE titel='*'")} con.close() liste = {} for b in belege: key = bh.schluessel_text(b["liefe` | offen |
+| `app.py` | 11318 | `show_bh_export` | `monate` | `SELECT * FROM monate WHERE monat=?", (monat,)).fetchone() abschluesse = {r["monat"]: r for r in con.execute("SELECT * FR` | offen |
+| `app.py` | 11319 | `show_bh_export` | `monate` | `SELECT * FROM monate")} unsicher = con.execute("SELECT COUNT(*) FROM belege WHERE status='unsicher'").fetchone()[0] er =` | offen |
+| `app.py` | 11320 | `show_bh_export` | `belege` | `SELECT COUNT(*) FROM belege WHERE status='unsicher'").fetchone()[0] er = con.execute("SELECT COUNT(*) FROM belege WHERE ` | offen |
+| `app.py` | 11321 | `show_bh_export` | `belege` | `SELECT COUNT(*) FROM belege WHERE art IN ('ER','GS') AND status NOT IN ('ignoriert','doppelt','portal','unsicher') AND s` | offen |
+| `app.py` | 11322 | `show_bh_export` | `belege` | `SELECT COUNT(*) FROM belege WHERE art='AR' AND status NOT IN ('ignoriert','doppelt','portal','unsicher') AND substr(datu` | offen |
+| `app.py` | 11323 | `show_bh_export` | `konten` | `SELECT k.name, MAX(b.datum) bis FROM konten k LEFT JOIN buchungen b ON b.konto_id=k.id GROUP BY k.id").fetchall() nachtr` | offen |
+| `app.py` | 11324 | `show_bh_export` | `belege` | `SELECT COUNT(*) FROM belege b JOIN monate m ON m.monat=substr(b.datum,1,7) WHERE b.erstellt > m.abgeschlossen_am AND b.s` | offen |
+| `app.py` | 11380 | `show_bh_einstellungen` | `quellen` | `SELECT * FROM quellen ORDER BY name").fetchall() namen = bh.einstellung(con, "eigene_namen") domains = bh.einstellung(co` | offen |
+| `app.py` | 11385 | `show_bh_einstellungen` | `gelernt` | `SELECT * FROM gelernt ORDER BY erstellt DESC").fetchall() regeln = con.execute("SELECT * FROM regeln ORDER BY name").fet` | offen |
+| `app.py` | 11386 | `show_bh_einstellungen` | `regeln` | `SELECT * FROM regeln ORDER BY name").fetchall() importe = con.execute("SELECT i.*, k.name konto FROM importe i LEFT JOIN` | offen |
+| `app.py` | 11387 | `show_bh_einstellungen` | `importe` | `SELECT i.*, k.name konto FROM importe i LEFT JOIN konten k ON k.id=i.konto_id ORDER BY i.id DESC LIMIT 5").fetchall() co` | offen |
+| `app.py` | 11500 | `handle_bh_sammel` | `buchungen` | `SELECT * FROM buchungen WHERE id IN ({','.join('?' for _ in ids)}) AND status != 'zugeordnet'", ids).fetchall() vorhande` | offen |
+| `app.py` | 11501 | `handle_bh_sammel` | `regeln` | `SELECT muster FROM regeln")} con.close() if aktion == "offen": con = bh.db() regel_ids = {r["regel_id"] for r` | offen |
+| `app.py` | 11506 | `handle_bh_sammel` | `regeln` | `SELECT muster FROM regeln WHERE id IN ({','.join('?' for _ in regel_ids)})", list(regel_ids))] if regel_ids else [] con.` | offen |
+| `app.py` | 11572 | `show_bh_uebersprungen_datei` | `uebersprungen` | `SELECT * FROM uebersprungen WHERE id=?", (eid,)).fetchone() if eid.isdigit() else None con.close() pfad = bh.uebersprung` | offen |
+| `app.py` | 11630 | `show_bh_protokoll` | `quellen` | `SELECT id, name FROM quellen ORDER BY name").fetchall() if not qid.isdigit() and quellen: qid = str(quellen[0]["id"]) qu` | offen |
+| `app.py` | 11634 | `show_bh_protokoll` | `abhol_protokoll` | `SELECT * FROM abhol_protokoll WHERE quelle_id=? ORDER BY id DESC LIMIT 1500", (int(qid) if qid.isdigit() else -1,)).fetc` | offen |
 | `buchhaltung.py` | 581 | `lieferant_aus_absender` | `lieferanten` | `SELECT name FROM lieferanten WHERE muster=?", (muster,)).fetchone() if row: return row["name"] if name: name =` | offen |
 | `buchhaltung.py` | 602 | `beleg_anlegen` | `belege` | `SELECT id FROM belege WHERE sha256=?", (sha,)).fetchone() if alt: return alt["id"], False, "schon vorhanden" endung = os` | offen |
 | `buchhaltung.py` | 691 | `beleg_anlegen` | `belege` | `SELECT * FROM belege WHERE id=?", (beleg_id,)).fetchone() if b["rechnungsnr"] and b["betrag"] is not None: zwilling = co` | offen |
@@ -275,17 +261,17 @@ selbst aus der Liste.
 
 | Datei | Zeile | Funktion | Tabelle | Abfrage | Stand |
 |---|---:|---|---|---|---|
-| `app.py` | 2382 | `get_time_entries` | `time_entries` | `SELECT * FROM time_entries WHERE work_date LIKE ?" params = [f"{month}%"] if employee: q += " AND employee_name LIKE ?" ` | offen |
-| `app.py` | 2413 | `time_entry_by_id` | `time_entries` | `SELECT * FROM time_entries WHERE id=?", (entry_id,)).fetchone() con.close() return row def find_duplicate_time_entry(emp` | offen |
-| `app.py` | 2424 | `find_duplicate_time_entry` | `time_entries` | `SELECT * FROM time_entries WHERE work_date=? AND employee_name = ? COLLATE NOCASE` | offen |
-| `app.py` | 2550 | `latest_time_export_log` | `time_export_logs` | `SELECT * FROM time_export_logs ORDER BY id DESC LIMIT 1").fetchone() con.close() return row def auto_time_export_attempt` | offen |
-| `app.py` | 2557 | `auto_time_export_attempted` | `time_export_logs` | `SELECT id FROM time_export_logs WHERE export_month=? AND auto=1 LIMIT 1", (month,)).fetchone() con.close() return bool(r` | offen |
+| `app.py` | 2397 | `get_time_entries` | `time_entries` | `SELECT * FROM time_entries WHERE work_date LIKE ?" params = [f"{month}%"] if employee: q += " AND employee_name LIKE ?" ` | offen |
+| `app.py` | 2428 | `time_entry_by_id` | `time_entries` | `SELECT * FROM time_entries WHERE id=?", (entry_id,)).fetchone() con.close() return row def find_duplicate_time_entry(emp` | offen |
+| `app.py` | 2439 | `find_duplicate_time_entry` | `time_entries` | `SELECT * FROM time_entries WHERE work_date=? AND employee_name = ? COLLATE NOCASE` | offen |
+| `app.py` | 2565 | `latest_time_export_log` | `time_export_logs` | `SELECT * FROM time_export_logs ORDER BY id DESC LIMIT 1").fetchone() con.close() return row def auto_time_export_attempt` | offen |
+| `app.py` | 2572 | `auto_time_export_attempted` | `time_export_logs` | `SELECT id FROM time_export_logs WHERE export_month=? AND auto=1 LIMIT 1", (month,)).fetchone() con.close() return bool(r` | offen |
 
 ## AP12 – 1 Abfragen
 
 | Datei | Zeile | Funktion | Tabelle | Abfrage | Stand |
 |---|---:|---|---|---|---|
-| `app.py` | 2651 | `push_subscription_rows` | `push_subscriptions` | `SELECT * FROM push_subscriptions" if enabled_only: q += " WHERE enabled=1" rows = con.execute(q).fetchall() con.close() ` | offen |
+| `app.py` | 2666 | `push_subscription_rows` | `push_subscriptions` | `SELECT * FROM push_subscriptions" if enabled_only: q += " WHERE enabled=1" rows = con.execute(q).fetchall() con.close() ` | offen |
 
 ---
 
