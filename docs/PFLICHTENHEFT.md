@@ -386,12 +386,58 @@ Weiterhin fachlich maßgeblich: `README_KUNDENBESTELLUNGEN.md` (Webshop-Schnitts
 Quellen, Nummernkreise, Löschlogik) und `README_AENDERUNGEN_MEHRFACHBEARBEITUNG.md`
 (siehe A4). `README_SCHRITT_FUER_SCHRITT.md` ist überholt und nicht zu befolgen.
 
-## 8. Offene Punkte
+## 8. Festlegungen des Betreibers
+
+Verbindliche Ergänzungen aus der Freigabe von AP01 und dem Arbeitsauftrag für
+AP02 vom 08.12.2026. Sie gelten wie der Masterauftrag.
+
+| Nr. | Festlegung |
+|---|---|
+| FB1 | **Sämtliche vorhandenen Daten gehören ausschließlich zu OPA PETERS Eis.** Zugehörige Standorte: Schwarzenbek und Büchen. Die fachliche Zuordnung ist damit bestätigt; bestehende Standortzuordnungen bleiben erhalten. |
+| FB2 | Zunächst wird **nur OPA PETERS Eis** als Unternehmen angelegt. Das System muss dennoch vollständig mandantenfähig sein. |
+| FB3 | Weitere Unternehmen müssen später **selbstständig im Adminbereich** angelegt werden können, ohne erneute Programmierung. |
+| FB4 | Die **produktive Datenbankmigration** braucht weiterhin eine gesonderte Freigabe. Keine irreversible Migration ohne nachweislich funktionierende Wiederherstellung. |
+| FB5 | Einer separaten, geschützten **Testinstanz auf dem bestehenden Server** ist grundsätzlich zugestimmt: eigenes Datenverzeichnis, separate Testdatenbanken, eigener Port, kein öffentlicher Zugriff, keine echten E-Mails, keine produktiven Bestellungen, keine Zugriffe auf produktive Schnittstellen, keine Beeinträchtigung des laufenden Betriebs. Es darf **keine zweite unabhängige Software** entstehen. Die notwendigen Schritte auf dem Server sind vorab mitzuteilen. |
+| FB6 | **Datensicherung mit höchster Priorität.** Beide Datenbanken, sämtliche Einstellungen, Dokumente, Bilder und notwendige Zugangskonfigurationen. Ein einfacher Kopiervorgang laufender SQLite-Datenbanken ist nicht ausreichend. Die vollständige Wiederherstellung ist in einer sicheren Testumgebung zu testen. |
+| FB7 | **Sämtliche in AP01 festgestellten Sicherheitslücken beheben**, priorisiert: Standortzugänge ohne Passwort, dauerhaft gültige Admin-Cookies, sichere Sitzungsverwaltung, CSRF-Schutz, Schutz vertraulicher Zugangsdaten, Begrenzung von Anmeldeversuchen, sichere Passwort- und PIN-Speicherung, Zwei-Faktor-Authentifizierung, vertrauenswürdige Geräte, Geräteverwaltung, Rollen und individuelle Benutzerrechte, vollständige Mandantentrennung. |
+| FB8 | Prüfen, ob bisherige Zugangsdaten oder Schlüssel durch die bestehende Umsetzung gefährdet gewesen sein könnten, und gegebenenfalls einen sicheren Austausch vorschlagen. |
+| FB9 | **Mehrbenutzerbetrieb verbessern**, mit Prüfung von gleichzeitigen Datenbankzugriffen, Transaktionen, SQLite-Sperren, konkurrierenden Änderungen, doppelten Bestellungen und lang laufenden Hintergrundprozessen. Eine einfache Umstellung auf parallele Anfragen ohne Prüfung der Datenbankzugriffe ist nicht ausreichend. |
+| FB10 | **Zentrale Terminberechnung für AP06 und AP08 ist freigegeben.** Ebenso werden Dokumentenablage, E-Mail-Anbindung, Einheitenumrechnung und Änderungsprotokollierung zentral entwickelt und wiederverwendet, jeweils im vorgesehenen Arbeitspaket. |
+| FB11 | **Reine Dokumentationsänderungen** dürfen direkt auf `main`. **Programmänderungen** erfolgen grundsätzlich in Entwicklungsbranches. |
+| FB12 | **Ressourcenschonend arbeiten**: vorhandene Bestandsaufnahme nutzen, keine wiederholten vollständigen Repository-Analysen, gezielt lesen, keine unnötigen Neuentwicklungen, keine unnötig ausführlichen Zwischenberichte. Die Einsparung darf nicht zulasten von Sicherheit oder Qualität gehen. |
+| FB13 | Sind Teilaufgaben wegen fehlender Serverzugänge blockiert, werden **zuerst alle unabhängigen Aufgaben** bearbeitet und die verbleibenden Blocker dokumentiert. |
+| FB14 | Keine kostenpflichtigen Dienste, keine produktive Veröffentlichung, keine irreversible Datenänderung und keine produktive Migration ohne ausdrückliche Freigabe. AP03 beginnt erst nach Freigabe. |
+
+## 9. Offene Punkte
 
 Gesammelt in `docs/AP01_BESTANDSAUFNAHME.md`:
 Abschnitt 8 (fehlende Zugänge und Voraussetzungen) und Abschnitt 9 (Widersprüche).
+
+Mit FB1, FB2 und FB5 sind die Blocker B-1 und B-2 aus `docs/FORTSCHRITT.md`
+fachlich geklärt. Offen bleiben B-3 (WordPress-Zugang) und B-4 (Mailzugänge)
+sowie die Einrichtung der Testinstanz auf dem Server.
 
 ---
 
 *Wird fortgeschrieben, sobald Anforderungen dazukommen oder sich ändern.
 Zuletzt: 8. Dezember 2026.*
+
+---
+
+## 9. Nachbesserung AP02 (Betreiber, 08.12.2026)
+
+Verbindliche Ergänzungen aus dem Auftrag „AP02 – Nachbesserung und
+Qualitätssicherung". Die Abnahme von AP02 hängt an diesen Punkten.
+
+| Nr | Anforderung | Umgesetzt in |
+|---|---|---|
+| NB1 | Verbindliche Liste aller nicht mandantengeprüften Abfragen mit Datei, Funktion, Abfrage, Arbeitspaket und Bearbeitungsstand; nach jedem Paket neu zu erzeugen | `docs/MANDANTEN_ABFRAGEN.md`, `werkzeuge/mandanten_bericht.py` |
+| NB2 | Sperre für ein zweites Unternehmen serverseitig, nicht über Formulare oder Schnittstellen umgehbar; Zähler allein ist kein Sicherheitsnachweis; Freischaltung erst nach bestandenen unternehmensübergreifenden Zugriffstests **und** Freigabe des Betreibers | `mandanten.bereit_fuer_zweites`, Umgebungsvariable `ZWEITES_UNTERNEHMEN_FREIGEGEBEN` |
+| NB3 | Standard-PIN vollständig entfernt; gesperrter Zugang oder sichere Ersteinrichtung; alte Anmeldewege dürfen Zwei-Faktor und Berechtigungen nicht umgehen; Notfallzugang besonders geschützt, protokolliert und ausdrücklich konfiguriert | `app.py` (`NOTZUGANG_*`, `EINRICHTUNG_PFAD`, `NOTZUGANG_ERLAUBT`) |
+| NB4 | Die beiden noch nicht behobenen Sicherheitsbefunde ausdrücklich benennen und verbindlich zuordnen | `docs/AP01_BESTANDSAUFNAHME.md` Abschnitt 6, Spalte „Stand" |
+| NB5 | Sicherungsprüfung weit über Zeilenzahlen hinaus: beide Datenbanken, Einstellungen, Dokumente, Bilder, Belegarchiv, Konten, Berechtigungen, Standortzuordnungen, Schlüssel und Zugangskonfiguration; dokumentierte Schlüsselwiederherstellung nach Totalverlust; Stimmigkeit während laufender Änderungen; Schutz auch der automatischen Pakete; geprüfte Aufbewahrung 30/12; externe Sicherung bleibt offen; verständlicher Wiederherstellungsplan | `sicherung.pruefwiederherstellung` (14 Prüfungen), `docs/WIEDERHERSTELLUNG.md` |
+| NB6 | Testumgebung ohne Änderung des produktiven Programmstands, mit eigener Arbeitskopie, sieben zugesicherten Eigenschaften, nachgewiesen vollständiger Anonymisierung einschließlich Freitexten, Notizen und Mailinhalten, dazu eine Schritt-für-Schritt-Anleitung für Nicht-Entwickler | `testumgebung.sh`, `werkzeuge/anonymisieren.py`, `docs/TESTUMGEBUNG.md` |
+| NB7 | Automatisierte Tests mit realistischen künstlichen Datenmengen für sieben Mehrbenutzerlagen, einschließlich Nachweis, dass während eines längeren Vorgangs weitergearbeitet werden kann | `werkzeuge/lasttest.py`, `docs/TESTPROTOKOLL.md` T-11 |
+| NB8 | Rückrollverfahren abgesichert: niemand wird ausgesperrt, neu entstandene Bestellungen und Arbeitszeiten gehen nicht unbemerkt verloren | `update.sh zurueck`, `werkzeuge/zugaenge_zurueck.py`, `werkzeuge/verlustvorschau.py` |
+| NB9 | Verständliche Anleitung zum Austausch von Standortpasswörtern, App-Geheimnis, Verwaltungszugang, Mailzugang und Verschlüsselungsschlüssel, mit sofort sinnvollen Maßnahmen; keine Zugangsdaten in Chat oder Git | `docs/ZUGANGSDATEN.md` |
+| NB10 | Abschlussbericht unterscheidet: implementiert / automatisiert getestet / praktisch getestet / noch offen / durch fehlenden Serverzugang blockiert | Bericht zu AP02 |

@@ -68,16 +68,16 @@ berührt.**
 | AP02-7 | Minimale Rechte, serverseitige Prüfung überall | ◐ | Anmeldeprüfung vorhanden, Rollenprüfung nur für Standortrollen |
 | AP02-8 | Mitarbeiter-PIN für personenbezogene Aktionen | ◐ | in der Zeiterfassung und bei Aufgaben über Mitarbeiterauswahl, aber ohne PIN je Person |
 | AP02-9 | Kein privates Mitarbeiterportal | ● | gibt es nicht |
-| AP02-10 | PINs sicher gehasht, Fehlversuche begrenzt | ○ | Standortpasswörter im Klartext, Admin-PIN schwach gehasht, keine Begrenzung – Abschnitt 7 |
+| **behoben** (AP02) – PBKDF2, Umstellung beim Start | PINs sicher gehasht, Fehlversuche begrenzt | ○ | Standortpasswörter im Klartext, Admin-PIN schwach gehasht, keine Begrenzung – Abschnitt 7 |
 | AP02-11 | Standortgeräte registrieren und sperren | ○ | fehlt |
 | AP02-12 | Keine Einkaufs- oder Gehaltsdaten im Standort | ◐ | Preise sind im Standortbereich nicht sichtbar; durchgehend geprüft ist das nicht |
 | AP02-13 | Zwei-Faktor-Anmeldung, Wiederherstellungscodes | ○ | fehlt vollständig |
-| AP02-14 | Vertrauenswürdige Geräte, Sitzungen widerrufen | ○ | Admin-Cookie ist ein fester Wert ohne Ablauf – nachgewiesen |
+| **behoben** (AP02) – Sitzung mit Ablauf und Widerruf | Vertrauenswürdige Geräte, Sitzungen widerrufen | ○ | Admin-Cookie ist ein fester Wert ohne Ablauf – nachgewiesen |
 | AP02-15 | Sicherheitsbestätigung, Audit-Protokoll | ◐ | Protokoll nur in der Buchhaltung |
-| AP02-16 | CSRF, XSS, Injection, Brute Force, Bot, Uploads | ◐ | XSS, Injection und Uploads gut; CSRF und Brute Force fehlen – Abschnitt 7 |
+| **behoben** (AP02) | CSRF, XSS, Injection, Brute Force, Bot, Uploads | ◐ | XSS, Injection und Uploads gut; CSRF und Brute Force fehlen – Abschnitt 7 |
 | AP02-17 | Täglich automatisch, extern, verschlüsselt, Wiederherstellung | ○ | Sicherung nur beim Einspielen, auf demselben Server, unverschlüsselt, nie wiederhergestellt |
 | AP02-18 | Konsistent sichern | ○ | `cp` auf laufende Datenbank kann Zwischenstand erwischen |
-| AP02-20 | Schlüssel separat | ○ | `zugang.key` liegt neben den verschlüsselten Daten |
+| **behoben** (AP02) – nie im Paket, getrennte Schlüsselsicherung | Schlüssel separat | ○ | `zugang.key` liegt neben den verschlüsselten Daten |
 | AP02-21 | Wiederherstellung regelmäßig testen | ○ | nie getestet |
 
 ### AP03 – Design, Navigation, Dashboards
@@ -242,12 +242,44 @@ berührt.**
 
 ### Zusammenfassung der Matrix
 
-| Stand | Anzahl bewerteter Punkte |
+| Stand | Anzahl bewerteter Zeilen |
 |---|---|
 | ● vorhanden | 29 |
-| ◐ teilweise vorhanden | 48 |
-| ○ fehlt | 55 |
-| ? nicht prüfbar | 6 |
+| ◐ teilweise vorhanden | 50 |
+| ○ fehlt | 47 |
+| ? nicht prüfbar | 4 |
+| **Summe** | **130** |
+
+> **Korrektur vom 08.12.2026, nachmittags:** Hier standen zuvor 29 / 48 / 55 / 6,
+> zusammen 138. Die Zahlen waren von Hand geschätzt und falsch. Nachgezählt sind
+> es 130 bewertete Zeilen in der Verteilung oben.
+
+### Warum 257 Anforderungen, aber nur 130 bewertete Zeilen
+
+Die beiden Zahlen messen Verschiedenes, und das ist kein Widerspruch:
+
+| | Anzahl | Was gezählt wird |
+|---|---:|---|
+| Anforderungen im Pflichtenheft | 257 | jede einzeln nummerierte Anforderung: G 7, E 12, B 4, AP01–AP13 206, N 14, A 14 |
+| Bewertete Zeilen in dieser Matrix | 130 | jede Zeile, die einen Stand (●◐○?) vergibt |
+
+Die Differenz von 127 entsteht aus vier Gründen:
+
+1. **Zusammengefasste Zeilen.** Wo mehrere Anforderungen denselben Stand haben,
+   steht eine Zeile für mehrere Nummern – etwa „AP02-1 bis 5" für fünf
+   Anforderungen oder „AP07-7 bis 10" für vier. Das betrifft den größten Teil
+   der Differenz.
+2. **AP01 selbst wird nicht bewertet.** Die 13 Anforderungen AP01-1 bis AP01-13
+   beschreiben diese Bestandsaufnahme. Ihr Erfüllungsstand steht in den
+   Abnahmekriterien des Fahrplans, nicht als Stand in der Matrix.
+3. **N1 bis N14 haben keinen Stand.** Sie sagen, was *nicht* gebaut wird. Dort
+   wäre „vorhanden" oder „fehlt" sinnlos.
+4. **A1 bis A14 sind Bestandsschutz, nicht Soll.** Sie halten fest, was erhalten
+   bleiben muss. Ihr Stand ist überall „vorhanden", sonst wären sie nicht
+   aufgeführt; sie stehen deshalb in der Matrix nicht noch einmal einzeln.
+
+Wer prüfen will, ob eine bestimmte Anforderung bewertet ist, sucht ihre Nummer
+in Abschnitt 2 – entweder einzeln oder in einer Sammelzeile.
 
 Das System deckt die **Mitte** des Masterauftrags schon gut ab: Bestellwesen,
 Kalkulation, Inventur und Buchhaltung sind weit. Es fehlt vor allem das
@@ -322,13 +354,37 @@ Zwei weitere Punkte sind keine Doppelpflege, aber verwandt:
 
 | Frage | Befund | Bewertung |
 |---|---|---|
-| **Mehrbenutzerbetrieb** | `HTTPServer`, nicht `ThreadingHTTPServer` – Anfragen werden nacheinander abgearbeitet | **kritisch.** Gemessen: unter 40 gleichzeitigen Anfragen steigt eine Seitenladung von 1 ms auf 106 ms im Mittel und bis 1.031 ms. Eine lange Arbeit wie die Belegabholung hält alle anderen Nutzer auf. |
+| **Mehrbenutzerbetrieb** | `HTTPServer`, nicht `ThreadingHTTPServer` – Anfragen werden nacheinander abgearbeitet | **hoch.** Aus dem Code ablesbar und dokumentiertes Verhalten. Betrifft nicht die schnellen Seiten, sondern lange Vorgänge: Belegabholung (bis 40 Sekunden je Postfachverbindung), Monatsexporte, große PDFs. Solange so einer läuft, wartet jeder andere Nutzer. Die zuerst genannten Messwerte waren falsch – siehe Korrektur unten. |
 | **Parallele Zugriffe auf die Datenbank** | Beide Datenbanken im Modus `delete`, kein WAL, kein `busy_timeout`, nur Verbindungs-`timeout` von 15 bzw. 30 Sekunden | **hoch.** Ein Schreibvorgang sperrt die ganze Datei. |
 | **Transaktionen** | 104 `commit()`-Aufrufe, aber **kein einziger** `with`-Block und kein `rollback` | **mittel-hoch.** Bricht ein mehrstufiger Vorgang in der Mitte ab, bleibt die Hälfte stehen. Betrifft besonders Bestellung-mit-Positionen, Import und Monatsabschluss. |
 | **Mandantenfähigkeit** | keine Unternehmenskennung | wird in AP02 gebaut |
 | **Hintergrundprozesse** | Tagesmail-Uhr als Dauerschleife im Programm, Buchhaltungsabgleich beim Start, Push als kurze Nebenläufe; kein Cron, keine Warteschlange | **mittel.** Nach einem Neustart beginnt die Uhr von vorn. Ob eine versäumte Tagesmail nachgeholt wird, ist in AP07 zu prüfen. Beim Start der Testinstanz wurde die Tagesmail sofort versucht – das ist beobachtet, nicht nur gelesen. |
 | **Migrationen** | additiv und idempotent gelöst (`add_column_if_missing` mit `PRAGMA table_info`, `CREATE TABLE IF NOT EXISTS`), richten sich beim Start selbst ein | **gut** – mit zwei Lücken: keine Versionsnummer des Datenbankstands, keine gemeinsame Transaktion |
 | **Sicherungen** | nur beim Einspielen, 20 Stände, auf demselben Server, mit `cp` auf die laufende Datei, unverschlüsselt, Wiederherstellung nie geprüft | **kritisch.** Siehe `ARCHITEKTUR.md` Abschnitt 12 und 18. |
+
+
+> **Korrektur vom 08.12.2026, abends (AP02).** Die hier zuerst genannten
+> Messwerte – 1 ms ohne Last, 106 ms im Mittel und 1.031 ms im schlechtesten
+> Fall unter 40 gleichzeitigen Anfragen – sind **nicht belastbar**. Der
+> Messaufbau war falsch: die 40 Last-Anfragen und die Messung liefen in
+> **einem** Python-Prozess. Python lässt in einem Prozess immer nur einen
+> Faden rechnen, also hat sich der messende Faden selbst ausgebremst, nicht
+> der Server.
+>
+> Mit getrennten Prozessen gemessen (12 parallele Lastprozesse) hält der alte
+> Stand schnelle Anfragen gut aus: 1,7 ms ohne Last, 3,7 ms unter Last. Der
+> neue Stand liegt bei 1,7 ms und 6,3 ms – also **kein messbarer Vorteil bei
+> schnellen Anfragen**.
+>
+> Der Befund selbst bleibt richtig, aber mit anderer Begründung: dass
+> `HTTPServer` Anfragen nacheinander abarbeitet, steht im Code und ist
+> dokumentiertes Verhalten. Es trifft nicht die schnellen Seiten, sondern die
+> **langen** Vorgänge: die Belegabholung wartet je Postfachverbindung bis zu 40
+> Sekunden, ein Monatsexport baut ZIP-Dateien. Solange so ein Vorgang läuft,
+> wartet jeder andere Nutzer – im alten Stand bis zum Ende. Nachweisen ließ
+> sich das auf einer leeren Testinstanz nicht, weil dort nichts lange genug
+> läuft. Die Umstellung bleibt richtig und ist umgesetzt; der gemessene
+> Nutzen ist aber vorerst **nicht belegt**.
 
 **Empfehlung:** SQLite behalten, aber in drei Schritten tragfähig machen
 (`ThreadingHTTPServer`, WAL, lange Arbeiten in eine Warteschlange). Ein Wechsel
@@ -337,26 +393,44 @@ nicht reicht. Begründung in `ARCHITEKTUR.md` Abschnitt 16.2.
 
 ---
 
+### Die noch nicht behobenen Befunde – verbindliche Zuordnung
+
+Nach der Nachbesserung zu AP02 sind von den zwölf Befunden **zehn behoben**.
+Offen sind genau diese zwei, und zwar ausdrücklich zugeordnet:
+
+| Nr. | Befund | Warum nicht in AP02 | Verbindlich zuständig | Was dann geschieht |
+|---|---|---|---|---|
+| **S9** | Stundenlöhne liegen im Klartext in `settings.json` und damit in jeder Sicherung | Die Mitarbeiterdaten liegen heute in einer Einstellungsdatei, nicht in der Datenbank. Sie dort zu verschlüsseln wäre Flickwerk und würde die Lohnvorbereitung in AP11 zweimal umbauen | **AP11** (Personal, Zeit, Urlaub, Lohnvorbereitung), Anforderung AP11-3 | Mitarbeiterdaten wandern in die Datenbank, Löhne werden verschlüsselt gespeichert und sind nur mit dem Recht `lohn.sehen` lesbar. Danach gilt S9 als geschlossen |
+| **S4-Rest** | Zwei Befunde waren gleichzeitig Befund und Beobachtung: der **Standard-PIN** (S11) ist mit dieser Nachbesserung entfallen. Was bleibt, ist die Frage, ob auf dem Server noch ein schwaches `ADMIN_PIN` gesetzt **ist** | Ich habe keinen Serverzugang und kann die gesetzten Umgebungsvariablen nicht lesen | **Betreiber**, Blocker B-9, Anleitung `docs/ZUGANGSDATEN.md` Abschnitt 2 | Der Betreiber legt über den Einrichtungsschlüssel ein eigenes Konto an und setzt, falls gewünscht, einen langen Notfallzugang. Danach ist der Punkt geschlossen |
+
+**Keine weiteren Befunde bleiben offen.** Beobachtungen, die kein
+Sicherheitsbefund sind, stehen in `docs/FORTSCHRITT.md` (B1 bis B16).
+
+
 ## 7. Sicherheitsbefunde (AP01-9)
 
 Bewertung: **hoch** = sollte vor der Veröffentlichung weiterer Funktionen
 behoben werden · **mittel** = im zuständigen Paket beheben · **niedrig** =
 beobachten.
 
-| Nr. | Befund | Bewertung | Nachweis | Beheben in |
+> **Stand nach AP02 (08.12.2026):** 10 der 12 Befunde sind im Branch
+> `ap02-fundament` behoben und geprüft. Die Spalte „Stand" sagt, wie es jetzt
+> ist. Nachweise in `docs/TESTPROTOKOLL.md`, T-2026-12-08-06 bis -08.
+
+| Nr. | Befund | Bewertung | Nachweis | Stand |
 |---|---|---|---|---|
-| **S1** | **Standortpasswörter liegen im Klartext** in `settings.json`, werden mit `==` verglichen (nicht zeitkonstant) und im Adminformular im Feld angezeigt | hoch | Code gelesen | AP02-10 |
-| **S2** | **Ein Standort ohne gesetztes Passwort ist für jeden betretbar** – leere Eingabe genügt. Das Formular bietet das ausdrücklich an („leer = ohne PIN") | hoch | **nachgewiesen** an der Testinstanz: leere Eingabe führte zu gültiger Anmeldung | AP02-7/10 |
-| **S3** | **Das Admin-Cookie ist ein fester Wert** (HMAC über das Wort `admin`), ändert sich nie, läuft nicht ab. Nach dem Abmelden bleibt es gültig; einzelne Sitzungen lassen sich nicht widerrufen. Wer den Wert einmal hat, hat ihn bis `APP_SECRET` gewechselt wird | hoch | **nachgewiesen**, Prüfung A6: Zugriff mit dem Cookie nach dem Abmelden erfolgreich | AP02-14 |
-| **S4** | **Admin-PIN schwach gehasht**: einfaches SHA-256 mit festem Zusatz, kein Salz je Benutzer, keine Rechenverzögerung. Eine vierstellige PIN ist aus dem Hash in Sekunden zu ermitteln | hoch | Code gelesen | AP02-10/13 |
-| **S5** | **Keine Begrenzung der Fehlversuche** bei Admin- und Standortanmeldung | hoch | Code gelesen, keine Begrenzung gefunden | AP02-10/16 |
-| **S6** | **Kein CSRF-Schutz.** Es gibt kein Formular-Token; Schutz besteht nur durch `SameSite=Lax` | mittel | Code gelesen | AP02-16 |
-| **S7** | **`Secure`-Kennzeichen am Cookie fehlt.** Bei einem versehentlichen HTTP-Aufruf würde das Cookie unverschlüsselt übertragen | mittel | **nachgewiesen**, Prüfung A4 | AP02-16 |
-| **S8** | **Verschlüsselungsschlüssel neben den verschlüsselten Daten**: `buchhaltung/zugang.key` liegt im selben Ordner wie die Portal-Zugangsdaten. Eine Sicherung des Datenverzeichnisses enthält beides – die Verschlüsselung schützt dann nicht mehr | hoch | Code gelesen, Datei in der Testinstanz vorhanden | AP02-20 |
-| **S9** | **Gehaltsdaten im Klartext** in `settings.json` (Stundenlohn je Mitarbeiter). Die Datei liegt unverschlüsselt im Datenverzeichnis und in jeder Sicherung | hoch | Code gelesen | AP11-2, AP02-18 |
-| **S10** | **`Access-Control-Allow-Origin: *`** auf allen JSON-Antworten. Ohne `Allow-Credentials` kann eine fremde Seite damit keine angemeldeten Daten lesen; die Freigabe ist aber weiter als nötig | niedrig | Code gelesen | AP02-16 |
-| **S11** | **Vorgabe-PIN `1234`** im Code, falls `ADMIN_PIN` auf dem Server nicht gesetzt ist. Ob sie dort gesetzt ist, war nicht prüfbar | mittel | Code gelesen | zu prüfen, Z1 |
-| **S12** | **Kein Audit-Protokoll** außerhalb der Buchhaltung. Wer eine Arbeitszeit geändert oder eine Bestellung gelöscht hat, ist nicht nachvollziehbar | mittel | Code gelesen | AP02-15, AP11-13 |
+| **S1** | **Standortpasswörter liegen im Klartext** in `settings.json`, werden mit `==` verglichen (nicht zeitkonstant) und im Adminformular im Feld angezeigt | hoch | Code gelesen | **behoben** (AP02) – PBKDF2, Umstellung beim Start |
+| **S2** | **Ein Standort ohne gesetztes Passwort ist für jeden betretbar** – leere Eingabe genügt. Das Formular bietet das ausdrücklich an („leer = ohne PIN") | hoch | **nachgewiesen** an der Testinstanz: leere Eingabe führte zu gültiger Anmeldung | **behoben** (AP02) – Standort ohne Passwort ist gesperrt |
+| **S3** | **Das Admin-Cookie ist ein fester Wert** (HMAC über das Wort `admin`), ändert sich nie, läuft nicht ab. Nach dem Abmelden bleibt es gültig; einzelne Sitzungen lassen sich nicht widerrufen. Wer den Wert einmal hat, hat ihn bis `APP_SECRET` gewechselt wird | hoch | **nachgewiesen**, Prüfung A6: Zugriff mit dem Cookie nach dem Abmelden erfolgreich | **behoben** (AP02) – Sitzung mit Ablauf und Widerruf |
+| **S4** | **Admin-PIN schwach gehasht**: einfaches SHA-256 mit festem Zusatz, kein Salz je Benutzer, keine Rechenverzögerung. Eine vierstellige PIN ist aus dem Hash in Sekunden zu ermitteln | hoch | Code gelesen | **behoben** (AP02) – PBKDF2, Umstellung beim Anmelden |
+| **S5** | **Keine Begrenzung der Fehlversuche** bei Admin- und Standortanmeldung | hoch | Code gelesen, keine Begrenzung gefunden | **behoben** (AP02) – zunehmende Wartezeit ab acht Versuchen |
+| **S6** | **Kein CSRF-Schutz.** Es gibt kein Formular-Token; Schutz besteht nur durch `SameSite=Lax` | mittel | Code gelesen | **behoben** (AP02) |
+| **S7** | **`Secure`-Kennzeichen am Cookie fehlt.** Bei einem versehentlichen HTTP-Aufruf würde das Cookie unverschlüsselt übertragen | mittel | **nachgewiesen**, Prüfung A4 | **behoben** (AP02) |
+| **S8** | **Verschlüsselungsschlüssel neben den verschlüsselten Daten**: `buchhaltung/zugang.key` liegt im selben Ordner wie die Portal-Zugangsdaten. Eine Sicherung des Datenverzeichnisses enthält beides – die Verschlüsselung schützt dann nicht mehr | hoch | Code gelesen, Datei in der Testinstanz vorhanden | **behoben** (AP02) – nie im Paket, getrennte Schlüsselsicherung |
+| **S9** | **Gehaltsdaten im Klartext** in `settings.json` (Stundenlohn je Mitarbeiter). Die Datei liegt unverschlüsselt im Datenverzeichnis und in jeder Sicherung | hoch | Code gelesen | **offen** – kommt mit AP11, wenn die Mitarbeiterdaten in die Datenbank wandern |
+| **S10** | **`Access-Control-Allow-Origin: *`** auf allen JSON-Antworten. Ohne `Allow-Credentials` kann eine fremde Seite damit keine angemeldeten Daten lesen; die Freigabe ist aber weiter als nötig | niedrig | Code gelesen | **behoben** (AP02) |
+| **S11** | **Vorgabe-PIN `1234`** im Code, falls `ADMIN_PIN` auf dem Server nicht gesetzt ist. Ob sie dort gesetzt ist, war nicht prüfbar | mittel | Code gelesen | **behoben** (AP02 Nachbesserung) – die eingebaute Vorgabe ist entfernt. Ohne gesetzte Variable ist der Notfallzugang gesperrt, nicht offen. Siehe unten |
+| **S12** | **Kein Audit-Protokoll** außerhalb der Buchhaltung. Wer eine Arbeitszeit geändert oder eine Bestellung gelöscht hat, ist nicht nachvollziehbar | mittel | Code gelesen | **behoben** (AP02) – Tabelle `sich_protokoll` und eigene Seite |
 
 **Gut gelöst** und ausdrücklich erwähnt, damit es beim Umbau nicht verloren
 geht: Platzhalter in Datenbankabfragen, `html.escape` bei der Ausgabe,

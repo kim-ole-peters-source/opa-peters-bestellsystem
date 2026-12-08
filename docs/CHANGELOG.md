@@ -14,6 +14,95 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 08.12.2026 – AP02: Unternehmen, Rechte, Sicherheit, Datensicherung
+
+**Branch:** `ap02-fundament` · **nicht eingespielt, nicht veröffentlicht**
+
+**Neu**
+- `datenbank.py` – zentrale Datenbankgrundlagen: WAL, Wartezeit bei Sperren,
+  Transaktionen, Versionsnummer je Datenbank, konsistentes Kopieren
+  (`VACUUM INTO`), Zählstände, unteilbares Schreiben von Dateien
+- `sicherung.py` – Datensicherung: tägliche automatische Sicherung, manuelle
+  Sicherung, verschlüsselter Download, geprüfte Wiederherstellung mit
+  Zählvergleich, Historie, Fehlermeldungen, zweiter Ort außerhalb des Servers,
+  getrennte Schlüsselsicherung
+- `sicherheit.py` – Zugang: PBKDF2 für Passwörter und PINs, Sitzungen mit
+  Ablauf und Widerruf, CSRF-Schutz, Begrenzung der Fehlversuche,
+  Zwei-Faktor-Anmeldung über Authenticator-App, Wiederherstellungscodes,
+  vertrauenswürdige Geräte, Geräteverwaltung, sechs Rollen mit Rechten,
+  Änderungsprotokoll
+- `mandanten.py` – Unternehmen: Tabelle, Standortzuordnung, `unternehmen_id`
+  an allen Datentabellen, Prüfung der Zugehörigkeit, Messung der noch offenen
+  Abfragen
+- `verwaltung_sicherheit.py` – die neuen Verwaltungsseiten: Datensicherung,
+  Benutzer, Zweiter Schritt, Geräte, Sitzungen, Unternehmen, Protokoll
+- `testumgebung.sh` – richtet die geschützte Testinstanz auf dem Server ein,
+  übernimmt Produktivdaten anonymisiert, setzt sie auf einen Entwicklungszweig
+- Testbetrieb (`TEST_MODUS=1`): Hinweisband, kein Mailversand, kein Push
+
+**Geändert**
+- `app.py`: Verbindungen über das zentrale Modul, Einstellungen werden
+  unteilbar geschrieben, Sitzungen statt fester Cookie-Werte, Formulare werden
+  beim Ausliefern mit dem Sicherheitsmerkmal gestempelt, Anmeldeseite mit
+  persönlichem Konto und PIN als Notzugang, Navigationseintrag „Sicherheit",
+  Warnungen auf der Übersicht
+- **Paralleler Betrieb**: `ThreadingHTTPServer` statt `HTTPServer`. Lesen läuft
+  parallel, Schreiben nacheinander. Damit blockiert ein langer Vorgang
+  (Belegabholung, Monatsexport) die übrigen Nutzer nicht mehr. **Der Nutzen ist
+  noch nicht gemessen** – bei schnellen Seiten bringt die Umstellung keinen
+  Vorteil, und ein langer Vorgang ließ sich auf einer leeren Testinstanz nicht
+  erzeugen. Die Messwerte aus AP01, die hier eine Verbesserung von 106 ms auf
+  7 ms behaupteten, sind verworfen: der Messaufbau war falsch (siehe
+  `TESTPROTOKOLL.md`, T-2026-12-08-04)
+- Standort-Passwortfeld zeigt den gespeicherten Wert nicht mehr an; leer
+  gelassen heißt „unverändert"
+
+**Sicherheit** – diese Befunde aus AP01 sind behoben
+- S1 Standortpasswörter lagen im Klartext → PBKDF2, Umstellung beim Start
+- S2 Standort ohne Passwort war für jeden betretbar → gesperrt
+- S3 Admin-Cookie war ein fester Wert ohne Ablauf → Sitzung mit Ablauf und Widerruf
+- S4 Admin-PIN schwach gehasht → PBKDF2, Umstellung beim ersten Anmelden
+- S5 keine Begrenzung der Fehlversuche → zunehmende Wartezeit ab acht Versuchen
+- S6 kein CSRF-Schutz → Merkmal in jedem Formular, dazu Herkunftsprüfung
+- S7 `Secure` am Cookie fehlte → wird gesetzt, sobald die Anfrage über HTTPS kommt
+- S8 Schlüssel lag neben den verschlüsselten Daten → nie im Sicherungspaket,
+  getrennte Schlüsselsicherung
+- S12 kein Änderungsprotokoll → `sich_protokoll`, Seite unter Verwaltung
+
+**Offen geblieben**
+- S9 Löhne stehen weiter im Klartext in `settings.json`. Wird mit AP11
+  behoben, wenn die Mitarbeiterdaten in die Datenbank wandern. Die Datei liegt
+  mit Rechten nur für den Dienstbenutzer und nicht im Repository.
+- S10 weite Freigabe auf JSON-Antworten – ohne Zugangsdaten kein Zugriff,
+  Bewertung niedrig
+- S11 Vorgabe-PIN `1234`, falls `ADMIN_PIN` nicht gesetzt ist – auf dem Server
+  zu prüfen (Z1)
+
+**Datenbank**
+- Neue Tabellen in `bestellsystem.db`: `unternehmen`, `unternehmen_standorte`,
+  `sich_benutzer`, `sich_benutzer_rollen`, `sich_sitzungen`, `sich_geraete`,
+  `sich_versuche`, `sich_codes`, `sich_protokoll`
+- Neue Spalte `unternehmen_id` mit Vorgabewert 1 an 21 Tabellen in
+  `bestellsystem.db` und 18 in `buchhaltung.db`, dazu je ein Index
+- Beide Datenbanken auf WAL umgestellt
+- **Alles additiv.** Keine Spalte und keine Tabelle wurde entfernt, umbenannt
+  oder im Typ geändert. Nachgewiesen in T-2026-12-08-08: keine Zeile verloren.
+
+**Rückrollhinweis**
+- Der Programmstand lässt sich mit `./update.sh zurueck` zurücknehmen.
+- Die neuen Tabellen und Spalten bleiben dabei stehen. Das ist unkritisch: der
+  alte Programmstand liest sie nicht und wird davon nicht gestört – geprüft,
+  indem derselbe Datenordner mit beiden Ständen gestartet wurde.
+- **Eine Einschränkung:** Standortpasswörter und die Admin-PIN sind nach dem
+  Start des neuen Stands gehasht gespeichert. Der alte Stand kann einen Hash
+  nicht prüfen. Vor dem Zurückrollen also entweder die Sicherung aus dem
+  Zeitpunkt davor einspielen oder die Passwörter im alten Stand neu setzen.
+  Darum wird vor dem Einspielen eine Sicherung heruntergeladen – siehe Bericht.
+- WAL lässt sich mit `PRAGMA journal_mode=delete` zurückstellen, ist aber nicht
+  nötig: der alte Stand liest WAL-Datenbanken ohne Weiteres.
+
+**Test:** T-2026-12-08-06 bis T-2026-12-08-10
+
 ### 08.12.2026 – AP01: Masterauftrag übernommen und Bestandsaufnahme
 
 **Neu**
@@ -288,3 +377,51 @@ Beschreibungen einzelner Runden aus dieser Zeit liegen unter
 ---
 
 *Wird bei jeder Änderung am Programm nachgeführt.*
+
+## 08.12.2026 – AP02 Nachbesserung (Zweig `ap02-fundament`)
+
+**Migrationen:** keine neuen. Die Migrationen aus AP02 sind unverändert.
+**Rückrollbar:** ja, siehe unten.
+
+### Neu
+
+| Datei | Zweck |
+|---|---|
+| `werkzeuge/anonymisieren.py` | Macht eine Datenkopie für die Testumgebung unkenntlich und prüft sich selbst |
+| `werkzeuge/lasttest.py` | Automatisierte Mehrbenutzertests mit realistischen Datenmengen |
+| `werkzeuge/zugaenge_zurueck.py` | Holt beim Rückrollen die Anmeldedaten in das alte Format zurück |
+| `werkzeuge/verlustvorschau.py` | Zeigt vor dem Einspielen einer Sicherung, was dabei verloren gehen würde |
+| `werkzeuge/schnellsicherung.py` | Konsistente Datenbankkopien für `update.sh` |
+| `docs/WIEDERHERSTELLUNG.md` | Wiederherstellungsplan, vier Fälle bis zum Totalverlust des Servers |
+| `docs/ZUGANGSDATEN.md` | Anleitung zum Austausch der fünf Geheimnisse |
+| `docs/TESTUMGEBUNG.md` | Schritt-für-Schritt-Anleitung zur Testumgebung |
+| `docs/MANDANTEN_ABFRAGEN.md` | Verbindliche Liste der 213 offenen Abfragen |
+
+### Geändert
+
+| Datei | Änderung |
+|---|---|
+| `sicherung.py` | Sicherung läuft unter der Schreibsperre, damit Datenbanken und Dateien zueinander passen; `inhalt.json` mit Dateizahlen je Ordner; Prüfung der Wiederherstellung umfasst jetzt 14 Kontrollen statt eines Zeilenvergleichs |
+| `verwaltung_sicherheit.py` | Prüfbericht zeigt die 14 Kontrollen als Tabelle und verweist auf `docs/WIEDERHERSTELLUNG.md` |
+| `app.py` | `sic.init` erhält die Schreibsperre |
+| `testumgebung.sh` | Arbeitskopie wird aus GitHub geklont statt aus dem Produktivordner – die Einrichtung ändert am laufenden Stand nichts mehr; Anonymisierung über das neue Werkzeug mit Abbruch bei Resten; Hinweis zu den Hintergrundprozessen in der Dienstdatei |
+| `update.sh` | Sichert jetzt **beide** Datenbanken und mit `VACUUM INTO` statt `cp`; `zurueck` holt vorher die Anmeldedaten zurück und weist auf die Folgen eines zusätzlichen Datenbank-Einspielens hin |
+
+### Rückrollen dieser Änderung
+
+```bash
+cd /opt/opa-peters/app && sudo ./update.sh zurueck
+```
+
+Betrifft nur Programmdateien und Werkzeuge. Keine Datenbankänderung, also
+kein Datenverlust. Die Anmeldedaten werden dabei automatisch
+zurückgeholt – Einzelheiten in `docs/WIEDERHERSTELLUNG.md`, Abschnitt 1.
+
+### Nachtrag am selben Tag – gefunden durch den neuen Sicherheitstest
+
+| Datei | Änderung | Grund |
+|---|---|---|
+| `sicherheit.py` | `csrf_pruefen` weist eine nachweislich fremde Herkunft jetzt ab, auch wenn ein gültiges Formular-Merkmal mitkommt. Neue Hilfsfunktion `gastgeber_belastbar` entscheidet, ob der Vergleich überhaupt aussagekräftig ist | Ausdrückliche Forderung des Betreibers. Die Einschränkung verhindert, dass hinter einem Webserver, der den ursprünglichen Namen nicht weitergibt, niemand mehr hereinkommt |
+| `mandanten.py` | `freigabe_erteilt` nimmt außer `1` auch `ja`, `yes`, `true` und `freigegeben` an | Ein Schreibfehler in der Umgebungsvariablen hätte sonst wie eine fehlende Freigabe gewirkt – unbemerkt |
+| `static/service-worker.js` | Cache-Kennung auf `v85-ap02-nachbesserung` | Handy und iPad sehen sonst den alten Stand |
+| `werkzeuge/sicherheitstest.py` | neu – 24 Prüfungen in drei Durchgängen | Nachweis statt Zusicherung |

@@ -1,0 +1,216 @@
+# Zugangsdaten austauschen
+
+**Für den Betreiber. Keine Fachkenntnisse nötig.**
+Stand: 08.12.2026 · gehört zu AP02
+
+In dieser Datei stehen **keine** Zugangsdaten und werden auch nie welche
+stehen. Sie beschreibt nur, wo welches Geheimnis sitzt und wie Sie es
+austauschen.
+
+---
+
+## 1. Warum überhaupt austauschen?
+
+Bei der Bestandsaufnahme in AP01 sind diese Befunde aufgefallen:
+
+| Befund | Was das heißt |
+|---|---|
+| Die Verwaltung war mit einer fest eingebauten PIN „1234" erreichbar | Jeder, der die Adresse kannte, hätte hereinkommen können |
+| Standort-Passwörter lagen im Klartext in `settings.json` | Wer die Datei lesen konnte, kannte alle Passwörter |
+| Es gab keine Begrenzung der Fehlversuche | Passwörter ließen sich durchprobieren |
+| Es gab keinen Schutz gegen fremde Formulare | Ein untergeschobener Link hätte in Ihrem Namen handeln können |
+
+Alles davon ist in AP02 behoben. Aber: **behoben heißt nicht ungeschehen.**
+Ob in der Zeit davor jemand mitgelesen hat, lässt sich im Nachhinein nicht
+feststellen – es gab keine Protokollierung, die es zeigen könnte. Deshalb der
+Austausch.
+
+### Wie groß ist das Risiko wirklich?
+
+Ehrlich eingeschätzt, ohne Beschönigung und ohne Dramatik:
+
+* Das System ist **nicht** öffentlich verlinkt und hat eine eigene Adresse.
+* Es gab aber auch **keine** Begrenzung, keine Protokollierung und bis AP02
+  keine Zwei-Faktor-Anmeldung.
+* Ich habe **keinen Serverzugang** und kann deshalb nicht in die Protokolle
+  des Webservers sehen. Ich kann Ihnen also nicht sagen, ob es Versuche gab.
+  Wer Ihnen das ohne Protokolle verspricht, rät.
+
+Mein Rat: Punkt 2 heute, Punkt 3 bis 5 in den nächsten Tagen.
+
+---
+
+## 2. Heute: Standort-Passwörter und Verwaltungs-PIN
+
+**Aufwand: zehn Minuten. Das ist der Punkt mit dem größten Nutzen.**
+
+### 2.1 Verwaltungs-PIN
+
+Die eingebaute PIN „1234" gibt es nicht mehr. Stattdessen:
+
+* Beim ersten Start nach der Aktualisierung schreibt das Programm einen
+  **Einrichtungsschlüssel** in sein Protokoll. Den lesen Sie so:
+  ```bash
+  sudo journalctl -u opa-peters -n 40 | grep -i einrichtung
+  ```
+* Mit diesem Schlüssel legen Sie unter `/admin/einrichtung` **Ihr eigenes
+  Konto** an: Name, Mailadresse, eigenes Passwort.
+* Der Schlüssel gilt **einmal**. Danach ist er verbraucht.
+* Danach melden Sie sich mit Mailadresse und Passwort an, nicht mehr mit einer
+  PIN.
+
+**Nehmen Sie ein Passwort, das Sie nirgendwo sonst benutzen.** Mindestens
+zwölf Zeichen. Ein Satz mit Zahlen darin ist leichter zu merken und schwerer
+zu erraten als ein kurzes kryptisches Wort.
+
+Danach gleich die **Zwei-Faktor-Anmeldung** einschalten: *Sicherheit →
+Zwei-Faktor*. Das ist der Sechs-Ziffern-Code aus einer App auf Ihrem Handy
+(Google Authenticator, 1Password, iPhone-Passwörter). Damit ist das Konto
+selbst dann geschützt, wenn das Passwort irgendwo durchsickert. Die zehn
+Wiederherstellungscodes, die Sie dabei bekommen, drucken Sie aus und legen sie
+weg – nicht in dieselbe App.
+
+### 2.2 Standort-Passwörter
+
+Setzen Sie für **jeden** Standort ein neues Passwort:
+
+*Verwaltung → Einstellungen → Standorte → Passwort ändern*
+
+* Für jeden Standort ein **eigenes** Passwort, nicht dasselbe überall.
+* Die Standort-Passwörter werden jetzt verschlüsselt gespeichert. Sie können
+  sie danach **nicht mehr nachlesen** – auch ich nicht. Das ist Absicht.
+  Schreiben Sie sie also auf, bevor Sie sie weggeben.
+* Geben Sie sie den Mitarbeitern persönlich oder über einen Kanal, in dem sie
+  nicht dauerhaft stehenbleiben.
+
+### 2.3 Notfallzugang
+
+Für den Fall, dass Sie sich selbst aussperren, kann ein Notfallzugang als
+Umgebungsvariable `NOTZUGANG_PIN` gesetzt werden. Dazu drei Dinge:
+
+* Er ist **nicht** voreingestellt. Ohne gesetzte Variable gibt es ihn nicht.
+* Er muss mindestens acht Zeichen haben, sonst wird er abgewiesen.
+* Er darf **nur** drei Dinge: Konten verwalten, Sicherungen verwalten, Geräte
+  sperren. Bestellungen, Buchhaltung und Einstellungen sind für ihn
+  gesperrt, und jede Nutzung steht im Änderungsprotokoll.
+
+Mein Rat: setzen Sie ihn, aber mit einem langen Wert, und legen Sie den in den
+Passwortspeicher. Er ist Ihre Rückversicherung, nicht Ihr Alltagszugang.
+
+---
+
+## 3. Diese Woche: das App-Geheimnis
+
+`APP_SECRET` ist der Schlüssel, mit dem Anmeldungen und Formulare unterschrieben
+werden. Wird er ausgetauscht, werden alle Anmeldungen ungültig – alle müssen
+sich einmal neu anmelden. Daten gehen nicht verloren.
+
+Austauschen lohnt sich, wenn der Wert bisher in einer Datei stand, die auch
+andere lesen konnten.
+
+```bash
+# neuen Wert erzeugen
+openssl rand -hex 32
+```
+
+Den Wert in die Dienstdatei eintragen (`Environment=APP_SECRET=...` in
+`/etc/systemd/system/opa-peters.service` oder in die dort eingebundene
+Umgebungsdatei), dann:
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl restart opa-peters
+```
+
+**Wichtig:** Den alten Wert vorher in den Passwortspeicher, nicht löschen.
+Falls etwas schiefgeht, kommen Sie damit zurück.
+
+---
+
+## 4. Diese Woche: Mailzugang
+
+Betrifft das STRATO-Postfach, aus dem die Buchhaltung Belege abholt, und das
+Postfach, über das die Tagesmail verschickt wird.
+
+1. Bei STRATO im Kundenbereich das Passwort des betroffenen Postfachs ändern.
+2. Den neuen Wert in der Verwaltung unter *Buchhaltung → Mailzugänge*
+   eintragen – dort wird er verschlüsselt gespeichert, nicht im Klartext.
+3. Den Wert für den Versand (`SMTP_PASSWORT`) in der Dienstdatei ändern, dann
+   `daemon-reload` und `restart` wie oben.
+4. Nachsehen, ob die Tagesmail am nächsten Tag ankommt, und ob die Buchhaltung
+   neue Belege abholt.
+
+**Bitte in dieser Reihenfolge.** Ändern Sie es erst bei STRATO und dann
+nirgends nach, holt das System nichts mehr ab und meldet Anmeldefehler.
+
+---
+
+## 5. Diese Woche: Webshop-Schnittstelle und Cockpit-Zugang
+
+Zwei Geheimnisse, mit denen andere Programme beim Bestellsystem anklopfen:
+
+| Variable | Wofür |
+|---|---|
+| `WEBSHOP_SECRET` | Unterschrift der Meldungen von der WordPress-Seite |
+| `COCKPIT_API_TOKEN` | Zugang für die Cockpit-Abfragen |
+
+Beide austauschen heißt: **beide Seiten gleichzeitig** umstellen. Sonst
+nimmt die eine Seite die Meldungen der anderen nicht mehr an.
+
+```bash
+openssl rand -hex 32
+```
+
+1. Neuen Wert erzeugen.
+2. Im Bestellsystem in die Dienstdatei eintragen, `daemon-reload`, `restart`.
+3. **Sofort danach** denselben Wert auf der WordPress-Seite beim OP-Connector
+   eintragen (beziehungsweise im Cockpit).
+4. Eine Testbestellung über den Webshop durchschicken und nachsehen, ob sie
+   ankommt.
+
+Planen Sie das für eine ruhige Stunde ein, nicht mittags.
+
+---
+
+## 6. Diese Woche: Kennwort der Sicherungen
+
+Das Kennwort, mit dem die heruntergeladenen Sicherungen verschlüsselt werden,
+und das Kennwort des Schlüsselpakets (siehe `docs/WIEDERHERSTELLUNG.md`,
+Abschnitt 4.2).
+
+* Beide müssen mindestens zehn Zeichen haben.
+* Beide gehören in den Passwortspeicher – **nicht** in dieselbe Ablage wie
+  die Sicherungen selbst. Ein Paket und sein Kennwort im gleichen Ordner sind
+  zusammen so sicher wie ein unverschlüsseltes Paket.
+* Nach dem Ändern: eine neue Sicherung anlegen und einmal mit dem neuen
+  Kennwort öffnen. Ein Kennwort, das nie geprüft wurde, ist kein Kennwort.
+
+---
+
+## 7. Checkliste
+
+```
+[ ] eigenes Verwaltungskonto über den Einrichtungsschlüssel angelegt
+[ ] Zwei-Faktor-Anmeldung eingeschaltet, Wiederherstellungscodes ausgedruckt
+[ ] Standort-Passwörter neu gesetzt, je Standort ein eigenes
+[ ] Notfallzugang gesetzt und im Passwortspeicher abgelegt
+[ ] APP_SECRET ausgetauscht
+[ ] Mailpasswort bei STRATO geändert und im System nachgetragen
+[ ] WEBSHOP_SECRET auf beiden Seiten getauscht, Testbestellung geprüft
+[ ] COCKPIT_API_TOKEN getauscht
+[ ] Kennwörter für Sicherung und Schlüsselpaket gesetzt und einmal geprüft
+[ ] Schlüsselpaket heruntergeladen und an zwei Orten außerhalb des Servers
+```
+
+---
+
+## 8. Was nicht in Git gehört
+
+Zur Sicherheit noch einmal ausdrücklich: Keiner der oben genannten Werte darf
+jemals in das Repository, in eine Nachricht an mich oder in einen Chat. Die
+Dateien `settings.json`, `app_secret`, `zugang.key` und die Datenbanken sind
+durch `.gitignore` ausgeschlossen – aber das schützt sie nur vor Git, nicht
+vor einem versehentlichen Kopieren.
+
+Wenn Sie mir etwas zeigen müssen, schwärzen Sie den Wert und schreiben nur,
+**wo** er steht.

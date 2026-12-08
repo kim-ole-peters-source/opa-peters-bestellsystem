@@ -1,6 +1,6 @@
 # Testprotokoll
 
-**Letzte Aktualisierung:** 8. Dezember 2026
+**Letzte Aktualisierung:** 8. Dezember 2026 (AP02)
 
 Jeder Test wird hier festgehalten: was geprüft wurde, womit, was herauskam –
 und was **nicht** geprüft wurde. Ein Arbeitspaket gilt erst als fertig, wenn
@@ -177,30 +177,24 @@ Eigenschaften des Systems.
 
 ---
 
-## T-2026-12-08-04 · Lastprobe Mehrbenutzerbetrieb
+## T-2026-12-08-04 · Lastprobe Mehrbenutzerbetrieb – **verworfen**
 
 | | |
 |---|---|
 | **Stufe** | 2 |
-| **Arbeitspaket** | AP01 (AP01-6) |
-| **Frage** | Blockiert eine laufende Abfrage die anderen Nutzer? |
-| **Ergebnis** | **Ja** – nachgewiesen |
+| **Arbeitspaket** | AP01 |
+| **Ergebnis** | **verworfen, Messaufbau falsch** |
 
-| Messung | Wert |
-|---|---|
-| Anmeldeseite ohne Last, Mittel aus 10 Aufrufen | 1,0 ms |
-| Anmeldeseite unter 40 gleichzeitigen Anfragen, Mittel aus 10 | 105,9 ms |
-| Faktor | 108 |
-| langsamster Einzelaufruf unter Last | 1.031 ms |
+Gemessen wurde: 1,0 ms ohne Last, 105,9 ms unter 40 gleichzeitigen Anfragen,
+1.031 ms im schlechtesten Fall. Daraus wurde geschlossen, die sequentielle
+Abarbeitung bremse den Alltag erheblich.
 
-Ergänzend: sechs gleichzeitige Abfragen brauchten etwa das Fünffache einer
-einzelnen – passend zur Abarbeitung nacheinander.
+**Der Schluss war falsch.** Die 40 Last-Anfragen und die Messung liefen in
+einem einzigen Python-Prozess. Python lässt dort immer nur einen Faden
+rechnen – der messende Faden wurde von den Lastfäden ausgebremst, nicht vom
+Server. Der Test hat den Testclient gemessen, nicht die Anwendung.
 
-Zusätzlich gelesen: beide Datenbanken laufen im Modus `delete`, nicht `WAL`.
-
-**Bewertung:** bestätigt den Befund in `AP01_BESTANDSAUFNAHME.md` Abschnitt 6.
-Dies ist die Ausgangsmessung; nach der Umstellung in AP02 wird mit demselben
-Verfahren erneut gemessen.
+Ersetzt durch T-2026-12-08-09.
 
 ---
 
@@ -224,6 +218,186 @@ Verfahren erneut gemessen.
 
 ---
 
+## T-2026-12-08-06 · AP02: Grundlagen, Sicherung, Sicherheit (Modulprüfung)
+
+| | |
+|---|---|
+| **Stufe** | 2 |
+| **Arbeitspaket** | AP02 |
+| **Grundlage** | Branch `ap02-fundament` |
+| **Ergebnis** | **bestanden**, 54 von 54 |
+
+**Datenbankgrundlagen** (`datenbank.py`)
+
+| Prüfung | Ergebnis |
+|---|---|
+| WAL wird auf beiden Datenbanken gesetzt | bestanden – `journal_mode` ist `wal` |
+| Transaktion wird bei einem Fehler vollständig zurückgenommen | bestanden – Zeilenzahl vor und nach dem Abbruch gleich |
+| Strukturschritt läuft genau einmal | bestanden – zweiter Aufruf tut nichts |
+| Gescheiterter Strukturschritt lässt den Stand unverändert | bestanden – Version bleibt auf 2 |
+| Konsistentes Kopieren und Prüfen einer Datenbank | bestanden |
+
+**Datensicherung** (`sicherung.py`)
+
+| Prüfung | Ergebnis |
+|---|---|
+| Sicherung erzeugt, beide Datenbanken enthalten | bestanden |
+| Zählstand je Tabelle wird mitgeschrieben | bestanden |
+| Prüfwiederherstellung: Datenbanken lesbar, Zählstände gleich | **bestanden** |
+| Schlüssel `zugang.key` liegt **nicht** im Paket | bestanden – Befund S8 behoben |
+| Download ist verschlüsselt | bestanden |
+| Falsches Kennwort wird abgelehnt | bestanden |
+| Kennwort unter 10 Zeichen wird abgelehnt | bestanden |
+| Schlüsselsicherung getrennt und verschlüsselt | bestanden |
+
+**Zugang und Sicherheit** (`sicherheit.py`)
+
+| Prüfung | Ergebnis |
+|---|---|
+| PBKDF2-Speicherung, richtiges und falsches Passwort | bestanden |
+| Alter SHA-256-Hash wird erkannt und als veraltet gemeldet | bestanden |
+| Klartextpasswort aus dem Bestand wird erkannt und als veraltet gemeldet | bestanden |
+| Leerer gespeicherter Wert gilt nie | bestanden |
+| Rollenrechte: Geschäftsführung 15, Service 0, Buchhaltung 2 | bestanden |
+| Rechte in einem fremden Unternehmen sind leer | bestanden |
+| Abweichung je Person (Zusatz und Entzug) wirkt | bestanden |
+| Fehlversuche werden nach acht Versuchen gebremst | bestanden |
+| Sitzung nach Widerruf ungültig | bestanden |
+| Abgelaufene Sitzung ungültig | bestanden |
+| Sammelwiderruf lässt die eigene Sitzung stehen | bestanden |
+| Erfundenes Cookie gilt nicht | bestanden |
+| CSRF: richtiges Merkmal, fremdes Merkmal, ohne alles, gleiche und fremde Herkunft | bestanden (5 Fälle) |
+| Merkmal einer anderen Sitzung gilt nicht | bestanden |
+| POST-Formulare werden gestempelt, GET-Formulare nicht | bestanden |
+| Zwei-Faktor: Code erkannt, mit Leerzeichen, falscher Code, alter Code | bestanden (4 Fälle) |
+| Wiederherstellungscodes: einlösen, nur einmal, erfundener Code | bestanden |
+| Vertrauenswürdiges Gerät nur für den eigenen Benutzer | bestanden |
+| Gerätesperre beendet die laufende Sitzung sofort | bestanden |
+| Änderungsprotokoll mit Vorher und Nachher | bestanden |
+
+---
+
+## T-2026-12-08-07 · AP02: Anwendung im Zusammenspiel
+
+| | |
+|---|---|
+| **Stufe** | 2 |
+| **Arbeitspaket** | AP02 |
+| **Umgebung** | leeres Datenverzeichnis, eigener Port |
+| **Ergebnis** | **bestanden**, 26 von 26 |
+
+| Nr. | Prüfung | Ergebnis |
+|---|---|---|
+| C1 | Jedes Formular trägt das Sicherheitsmerkmal | bestanden |
+| C3 | POST ohne Merkmal und ohne Herkunft abgewiesen | bestanden (HTTP 403) |
+| C4 | POST von fremder Seite abgewiesen | bestanden (HTTP 403) |
+| C5 | POST mit gleicher Herkunft angenommen | bestanden |
+| A1 | Anmeldung mit PIN erzeugt eine Sitzung | bestanden |
+| A2 | Sitzungskennung ist lang und zufällig (43 Zeichen) | bestanden |
+| S3 | **Cookie nach dem Abmelden ungültig** | bestanden – Befund S3 behoben |
+| S4 | Erfundenes Sitzungs-Cookie gilt nicht | bestanden |
+| S2 | **Standort ohne Passwort lässt niemanden herein** | bestanden – Befund S2 behoben |
+| S5 | Standort-Anmeldung mit gesetztem Passwort | bestanden |
+| S6 | Falsches Standort-Passwort abgewiesen | bestanden |
+| S1 | **Passwort nicht mehr im Klartext in den Einstellungen** | bestanden – Befund S1 behoben |
+| S7 | Fehlversuche werden gebremst | bestanden – Befund S5 behoben |
+| V1 | 19 Verwaltungsseiten laden | bestanden |
+| X1 | Webshop-Schnittstelle weist fehlende Signatur ab, ohne CSRF-Fehler | bestanden |
+| X2 | Produktionsauftrag ohne Token gesperrt | bestanden |
+| B1–B6 | Sicherung erzeugen, im Verlauf sichtbar, Wiederherstellung geprüft, Prüfbericht, verschlüsselter Download, kurzes Kennwort abgewiesen | bestanden |
+| U1–U5 | Konto anlegen, in der Liste, Anmeldeseite zeigt Konto und Notzugang, Anmeldung mit E-Mail, falsches Passwort abgewiesen | bestanden |
+| R1–R3 | Service-Rolle kommt nicht an Sicherung und Benutzer; eigene Sitzungen darf jeder sehen | bestanden |
+| M1–M3 | Unternehmen sichtbar, zweites begründet gesperrt, Anlegen abgewiesen und nicht angelegt | bestanden |
+| P1–P2 | Protokoll zeigt Vorgänge und Anmeldungen | bestanden |
+
+---
+
+## T-2026-12-08-08 · AP02: Bestandsschutz bei der Umstellung
+
+| | |
+|---|---|
+| **Stufe** | 3 |
+| **Arbeitspaket** | AP02 |
+| **Verfahren** | Mit dem **alten** Programmstand ein Datenverzeichnis angelegt und gefüllt (15 Produkte, Warengruppen, Standortpasswort im Klartext). Dann denselben Ordner mit dem **neuen** Stand gestartet und verglichen. |
+| **Ergebnis** | **bestanden** |
+
+| Prüfung | Erwartet | Ergebnis |
+|---|---|---|
+| Keine Zeile verloren, in beiden Datenbanken | kein Rückgang | **bestanden** – alle 40 Tabellen unverändert oder gewachsen |
+| Neue Tabellen kommen hinzu | 9 | bestanden (7 × `sich_`, `unternehmen`, `unternehmen_standorte`) |
+| `unternehmen_id` an den Datentabellen | vorhanden | bestanden |
+| Bestandsdaten gehören Unternehmen 1 | alle | bestanden – 15 von 15 Produkten |
+| Standorte dem Stammunternehmen zugeordnet | alle | bestanden |
+| WAL ist aktiv | ja | bestanden |
+| Klartextpasswort ist aus der Datei verschwunden | ja | bestanden |
+| **Standort kann sich mit dem bisherigen Passwort anmelden** | ja | **bestanden** |
+| **Admin kann sich mit der bisherigen PIN anmelden** | ja | **bestanden** |
+| Admin-PIN wird beim Anmelden auf PBKDF2 umgestellt | ja | bestanden |
+| Altprodukte, Warengruppen, Bestellungen, Buchhaltung, Inventur, Kalkulation erreichbar | ja | bestanden |
+
+**Bewertung:** Niemand muss ein neues Passwort bekommen. Die Umstellung
+passiert beim Start (Standorte) und beim ersten Anmelden (Admin-PIN), ohne
+Zutun und ohne Unterbrechung.
+
+---
+
+## T-2026-12-08-09 · Mehrbenutzerbetrieb, saubere Messung beider Stände
+
+| | |
+|---|---|
+| **Stufe** | 2 |
+| **Arbeitspaket** | AP02 |
+| **Verfahren** | **12 getrennte Lastprozesse** (nicht Fäden in einem Prozess), dazwischen 15 Seitenaufrufe aus einem eigenen Prozess. Beide Programmstände nacheinander, identisches Verfahren. |
+| **Ergebnis** | **durchgeführt – kein messbarer Vorteil bei schnellen Anfragen** |
+
+| Messung | Alter Stand (`HTTPServer`, kein WAL) | Neuer Stand (`ThreadingHTTPServer`, WAL) |
+|---|---|---|
+| Seitenladung ohne Last, Mittel | 1,7 ms | 1,7 ms |
+| Seitenladung unter Last, Mittel | 3,7 ms | 6,3 ms |
+| Median unter Last | 2,1–2,6 ms | 4,9–5,1 ms |
+| langsamste Einzelabfrage | 25,2 ms | 23,6 ms |
+
+**Bewertung, ehrlich:** Für schnelle Seiten bringt die Umstellung **keinen**
+messbaren Vorteil; unter Last ist der neue Stand im Mittel sogar etwas langsamer,
+weil je Anfrage ein Faden angelegt wird. Der Grund für die Umstellung ist ein
+anderer: ein **einzelner langer Vorgang** blockiert im alten Stand alle übrigen
+Nutzer für seine gesamte Dauer. Belegabholung aus einem Postfach wartet je
+Verbindung bis zu 40 Sekunden, ein Monatsexport baut ZIP-Dateien.
+
+**Nachweis dafür steht aus.** Auf einer leeren Testinstanz läuft keine Anfrage
+lang genug: der Versuch mit `/admin/backup` brauchte 15 ms und blockierte
+erwartungsgemäß nichts. Ein belastbarer Nachweis braucht echte Datenmengen
+(Z5) oder ein eingerichtetes Postfach (Z4) und wird dort nachgeholt.
+
+**Was gesichert ist:** `HTTPServer` arbeitet Anfragen nacheinander ab – das
+steht im Code und ist dokumentiertes Verhalten von Python. Die Umstellung
+beseitigt diese Eigenschaft. Dass sie im Alltag hilft, ist plausibel, aber bis
+zur Messung mit echten Daten **nicht belegt**.
+
+---
+
+## T-2026-12-08-10 · AP02: Testbetrieb
+
+| | |
+|---|---|
+| **Stufe** | 2 |
+| **Arbeitspaket** | AP02 |
+| **Ergebnis** | **bestanden** |
+
+| Prüfung | Ergebnis |
+|---|---|
+| Hinweisband „TESTBETRIEB" auf Anmeldeseite und in der Verwaltung | bestanden |
+| `mail_senden` verschickt nichts, **auch mit gesetzten SMTP-Daten** | bestanden – Meldung „Testbetrieb: es werden keine echten E-Mails verschickt." |
+| SMTP-Verbindung wird verweigert | bestanden |
+| Push-Nachrichten werden nicht verschickt | bestanden |
+| Testmail im Adminbereich geht nicht hinaus | bestanden |
+| `testumgebung.sh` ist syntaktisch fehlerfrei | bestanden |
+
+**Nicht geprüft:** die Einrichtung auf dem echten Server. Dafür fehlt der
+Serverzugang (Z1). Das Skript ist vorbereitet, die Schritte stehen im Bericht.
+
+---
+
 ## Nicht ausgeführte Tests
 
 Ausdrücklich benannt, wie der Masterauftrag es verlangt (B3):
@@ -239,7 +413,10 @@ Ausdrücklich benannt, wie der Masterauftrag es verlangt (B3):
 | Push-Nachrichten | keine VAPID-Schlüssel, keine Testgeräte | in AP12 |
 | Performance an echten Tabellengrößen | Testdatenbank war leer, also unrealistisch schnell | sobald Z5 vorliegt |
 | Tests auf iPhone, iPad und Standort-Tablet | keine Geräte in dieser Umgebung | durch den Betreiber, in AP03 |
-| Wiederherstellung einer Sicherung | es gibt noch kein Sicherungsverfahren, das sich prüfen ließe | in AP02, erster Schritt |
+| ~~Wiederherstellung einer Sicherung~~ | **in AP02 erledigt**, siehe T-2026-12-08-06 und -07 | – |
+| Einrichtung der Testinstanz auf dem Server | kein Serverzugang (Z1); Skript und Anleitung liegen vor | der Betreiber das Skript ausführt |
+| Wiederherstellung mit echten Datenmengen | keine Kopie der Produktivdatenbank (Z5) | eine anonymisierte Kopie vorliegt |
+| Zwei-Faktor-Anmeldung auf einem echten Handy | keine Authenticator-App in dieser Umgebung; die Code-Berechnung ist geprüft | der Betreiber es einmal einrichtet |
 
 ---
 
@@ -269,3 +446,151 @@ Ausdrücklich benannt, wie der Masterauftrag es verlangt (B3):
 ---
 
 *Wird bei jedem Test nachgeführt.*
+
+---
+
+## T-2026-12-08-11 – Mehrbenutzerbetrieb mit realistischen Datenmengen
+
+**Art:** automatisiert · **Werkzeug:** `werkzeuge/lasttest.py` · **Stand:** `ap02-fundament`
+**Ausgeführt:** ja, am 08.12.2026 · **Wiederholbar:** ja, `python3 werkzeuge/lasttest.py`
+
+**Datenbestand:** 300 Artikel, 2.000 Bestellungen, 6.000 Bestellpositionen,
+5.000 Arbeitszeiten, 40 MB Belege – zusammen 41,6 MB. Alles künstlich
+erzeugt, keine Produktivdaten.
+
+| Nr | Lage | Ergebnis |
+|---|---|---|
+| L1 | 24 gleichzeitige Bestellungen beider Standorte | **bestanden** – 24 von 24 angenommen in 1,8 s, keine Fehler |
+| L2 | 40 gleichzeitige Zeiterfassungen | **bestanden** – alle angenommen |
+| L3 | 30 gleichzeitige Statusänderungen an 6 Bestellungen | **bestanden** – keine verlorene Änderung, kein Fehler |
+| L4a | Langer Vorgang braucht messbar Zeit | **bestanden** – Sicherungsdownload 1,8 s, 40,0 MB |
+| L4b | Standort arbeitet während des langen Vorgangs weiter | **bestanden** – Bestellseite ohne Last 20 ms, während des Vorgangs 23 ms, langsamste Antwort 26 ms |
+| L5a | Sicherung während laufender Schreibvorgänge | **bestanden** – Paket erzeugt, 11 Schreibvorgänge parallel, 0 Fehler |
+| L5b | Diese Sicherung ist in sich stimmig | **bestanden** – alle 14 Prüfungen der Wiederherstellung bestanden |
+| L5c | Keine Schreibfehler während der Sicherung | **bestanden** – 0 Fehler |
+| L6 | 400 Schreibvorgänge aus 10 Fäden auf derselben Datenbank | **bestanden** – 400 geschrieben in 0,2 s, kein Sperrfehler |
+| L7 | Doppelte Bestellung aus zwei gleichzeitigen Absenden | **Verhalten festgehalten** – es entstehen **zwei** Bestellungen. Ein Schutz dagegen ist nicht gebaut und gehört nach AP05-5. Kein Datenverlust, aber eine Doppelbestellung muss heute von Hand erkannt werden. |
+
+**Bewertung von L4b:** Das ist der von Ihnen geforderte Nachweis. Während ein
+Vorgang 1,8 Sekunden lang 40 MB zusammenpackt, antwortet die Bestellseite
+weiter in 23 Millisekunden statt 20. Vor der Umstellung auf parallele
+Bearbeitung hätte der Standort 1,8 Sekunden lang gewartet.
+
+**Offen geblieben:** L7 ist keine bestandene Prüfung, sondern eine
+Feststellung. Die Doppelbestellung bleibt bis AP05 möglich.
+
+---
+
+## T-2026-12-08-12 – Anonymisierung der Testdaten
+
+**Art:** automatisiert und praktisch · **Werkzeug:** `werkzeuge/anonymisieren.py`
+**Ausgeführt:** ja, gegen eine Kopie des echten Produktivdatenbestands
+
+| Prüfung | Ergebnis |
+|---|---|
+| Alle Textspalten mit Personenbezug in beiden Datenbanken ersetzt | **bestanden** |
+| Konten, Sitzungen, Geräte, Protokolle, Fehlversuche geleert | **bestanden** – 7 Tabellen |
+| Mailzugänge, Belege, Belegzuordnungen, Kundendokumente geleert | **bestanden** – 13 Tabellen |
+| Gespeicherte Geheimnisse (`einstellungen.wert`) geleert | **bestanden** – 7 Zeilen |
+| Standort-Passwörter, PIN-Hash, Mailadressen in den Einstellungen geleert | **bestanden** |
+| Löhne und Stundenziele auf 0 | **bestanden** |
+| Dokumente, Belegarchiv, Bilder, Exporte, Schlüssel nicht übernommen | **bestanden** |
+| Selbstprüfung findet keine Reste | **bestanden** – „keine personenbezogenen Reste gefunden" |
+| System bleibt bedienbar | **bestanden** – 15 Artikel mit Namen und Einheit erhalten, Unternehmen erhalten |
+
+**Wichtig:** Findet die Selbstprüfung Reste, bricht die Einrichtung ab und
+lässt die Testfassung gestoppt. Lieber keine Testumgebung als eine mit echten
+Kundendaten.
+
+**Nicht geprüft:** der Ablauf auf dem echten STRATO-Server. Dafür fehlt mir
+der Serverzugang. Geprüft ist das Werkzeug gegen eine echte Datenkopie.
+
+---
+
+## T-2026-12-08-13 – Rückrollen ohne Aussperren und ohne Datenverlust
+
+**Art:** automatisiert · **Werkzeuge:** `werkzeuge/zugaenge_zurueck.py`, `werkzeuge/verlustvorschau.py`
+**Ausgeführt:** ja
+
+| Prüfung | Ergebnis |
+|---|---|
+| Standort mit Klartext-Passwort vor der Umstellung | **zurückgeholt** – alter Stand kommt wieder herein |
+| Standort mit `sha256:`-Passwort vor der Umstellung | **zurückgeholt** |
+| Standort, der schon vorher existierte | **zurückgeholt** |
+| Standort, der erst **nach** der Umstellung angelegt wurde | **ausdrücklich gemeldet** – „Für diese Standorte war in der Sicherung kein Passwort", mit Namen; muss von Hand neu gesetzt werden |
+| Zugang zur Verwaltung | **zurückgeholt**, mit Warnung, dass damit die alte PIN wieder gilt |
+| 17 Bestellungen, die nach der Umstellung entstanden sind | **alle 17 erhalten** – die Datenbank wird beim Rückrollen nicht angefasst |
+| Sicherheitskopie der aktuellen Einstellungen angelegt | **ja** – `settings.json.vor_zugaengen_zurueck` |
+| Verlustvorschau vor dem Einspielen einer alten Sicherung | **bestanden** – meldete 13.825 Einträge Verlust (2.049 Bestellungen, 6.076 Positionen, 5.400 Arbeitszeiten, 300 Artikel) samt Datum des letzten Eintrags und verweigerte nicht, sondern warnte deutlich |
+
+**Was damit widerlegt ist:** die Sorge, ein Rückrollen könnte alle
+Standortmitarbeiter aussperren, und die Sorge, ein Einspielen könnte
+unbemerkt neue Geschäftsdaten löschen. Unbemerkt geht es nicht mehr.
+
+**Nicht geprüft:** `./update.sh zurueck` auf dem echten Server. Geprüft sind
+die beiden Werkzeuge, die es aufruft.
+
+---
+
+## T-2026-12-08-14 – Sicherheitszusagen aus AP02
+
+**Art:** automatisiert · **Werkzeug:** `werkzeuge/sicherheitstest.py`
+**Ausgeführt:** ja, am 08.12.2026 · **Wiederholbar:** ja
+**Vorgehen:** eigene Instanzen mit eigenem Datenverzeichnis, drei Durchgänge
+mit unterschiedlich gesetzten Umgebungsvariablen. Geprüft wird jeweils der
+Umgehungsversuch, nicht der gutwillige Normalfall.
+
+### Durchgang 1 – ohne gesetzte PIN und ohne Freigabe
+
+| Nr | Prüfung | Ergebnis |
+|---|---|---|
+| P1 | Die alte Vorgabe-PIN `1234` kommt nicht mehr herein | **bestanden** |
+| P2 | Ersteinrichtung mit falschem Schlüssel abgewiesen | **bestanden** |
+| P3 | Der Einrichtungsschlüssel erscheint nicht in der Webseite | **bestanden** – nur in Datei und Protokoll auf dem Server |
+| P4 | Ersteinrichtung mit richtigem Schlüssel legt genau ein Konto an | **bestanden** – 1 Konto in der Datenbank |
+| P5 | Der Schlüssel gilt nur einmal | **bestanden** – zweiter Versuch abgewiesen, weiterhin 1 Konto |
+| P5b | Die Schlüsseldatei ist danach weg | **bestanden** |
+| P6 | Formular ohne Sicherheitsmerkmal abgewiesen | **bestanden** – HTTP 403 |
+| P7 | Fremde Herkunft abgewiesen, **auch mit gültigem Merkmal** | **bestanden** – HTTP 403 |
+| P7b | Hinter einem Webserver, der den Namen nicht weitergibt, bleibt die Anmeldung möglich | **bestanden** – sonst käme niemand mehr herein |
+| P7c | Dort ohne Merkmal trotzdem dicht | **bestanden** – HTTP 403 |
+| P8 | Sieben Verwaltungsseiten ohne Anmeldung nicht erreichbar | **bestanden** |
+| P9 | Die Standortanmeldung öffnet keine Verwaltungsseite | **bestanden** – vier Seiten geprüft |
+| P10 | Standort ohne gesetztes Passwort ist gesperrt | **bestanden** – leere Eingabe genügt nicht |
+| P11 | Nach mehreren Fehlversuchen wird gesperrt | **bestanden** – ab dem 9. Fehlversuch |
+| P12 | Während der Sperre kommt auch das richtige Passwort nicht herein | **bestanden** – die Sperre gilt für die Kennung, sonst ließe sie sich aussitzen |
+
+### Durchgang 2 – Notfallzugang gesetzt
+
+| Nr | Prüfung | Ergebnis |
+|---|---|---|
+| P13 | Notfallzugang mit langem Wert kommt herein | **bestanden** |
+| P14 | Er darf Konten, Sicherung und Geräte | **bestanden** – drei Seiten offen |
+| P15 | Er kommt **nicht** an Bestellungen, Buchhaltung, Einstellungen, Artikel, Unternehmen, Zeiten | **bestanden** – sechs Seiten gesperrt |
+| P16 | Seine Nutzung steht im Änderungsprotokoll | **bestanden** |
+| P17 | Ein zu kurzer Notfallzugang wird nicht angenommen | **bestanden** – „1234" wird abgewiesen |
+
+### Durchgang 3 – Sperre für ein zweites Unternehmen
+
+| Nr | Prüfung | Ergebnis |
+|---|---|---|
+| P18 | Ohne Freigabe meldet die Sperre „nicht bereit" | **bestanden** – 213 offene Abfragen, keine Freigabe |
+| P19 | Anlegen eines zweiten Unternehmens wird verweigert | **bestanden** – mit Begründung |
+| P20 | Die Freigabe allein genügt **nicht** | **bestanden** – Freigabe gesetzt, trotzdem nicht bereit, weil 213 Abfragen offen sind |
+| P21 | Auch mit Freigabe bleibt es verweigert | **bestanden** |
+
+**Ergebnis: 24 von 24 Prüfungen bestanden.**
+
+**Dabei gefunden und behoben:** Ein Formular von einer fremden Seite wurde
+angenommen, wenn es ein gültiges Sicherheitsmerkmal mitbrachte. Das ist
+übliche Praxis und war kein akuter Fehler – eine fremde Seite kann das
+Merkmal nicht lesen. Sie hatten aber ausdrücklich verlangt, dass fremde
+Herkunft abgewiesen wird, also wird sie es jetzt. Mit einer Einschränkung,
+die P7b prüft: liegt vor der Anwendung ein Webserver, der den
+ursprünglichen Namen nicht weitergibt, darf die Herkunft nicht entscheiden –
+sonst hätte diese Verschärfung auf dem Server **jede** Anmeldung unmöglich
+gemacht. Dort zählt weiter das Merkmal.
+
+**Nicht geprüft:** Zwei-Faktor-Anmeldung und vertrauenswürdige Geräte im
+Zusammenspiel mit echten Authentifizierungs-Apps. Die Rechenkerne dafür sind
+in T-08 einzeln geprüft, der Ablauf im Browser nicht.
