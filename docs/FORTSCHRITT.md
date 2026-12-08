@@ -1,6 +1,6 @@
 # Fortschritt – aktueller Entwicklungsstand
 
-**Letzte Aktualisierung:** 8. Dezember 2026
+**Letzte Aktualisierung:** 8. Dezember 2026 (AP02 zur Abnahme)
 
 Einstieg in einem neuen Chat: Hier steht, wo wir stehen, was blockiert und was
 als Nächstes kommt.
@@ -15,20 +15,21 @@ als Nächstes kommt.
 | **Auftrag** | `docs/MASTERAUFTRAG.md` Version 1.0 vom 08.12.2026 |
 | **Repository** | `kim-ole-peters-source/opa-peters-bestellsystem`, Zweig `main` |
 | **Produktivstand** | `https://bestellung.opapeters.de`, Commit `e37cbbe` vom 07.12.2026 – **unverändert** |
-| **Aktuelles Arbeitspaket** | AP01 – Bestandsaufnahme und technische Architektur |
+| **Aktuelles Arbeitspaket** | AP02 – Unternehmen, Benutzerrechte, Sicherheit, Datensicherung |
 | **Status** | **zur Abnahme** |
-| **Nächster Schritt** | Abnahme AP01 durch den Betreiber, dann Freigabe von AP02 |
+| **Branch** | `ap02-fundament` |
+| **Nächster Schritt** | Abnahme AP02, Testinstanz auf dem Server einrichten, dann Freigabe von AP03 |
 | **Produktivdaten verändert** | nein |
 | **Geschäftsabläufe verändert** | nein |
-| **Programmcode verändert** | nein |
+| **Programmcode verändert** | ja, im Branch `ap02-fundament` – nicht eingespielt |
 | **Veröffentlicht** | nein |
 
 ## Status der Arbeitspakete
 
 | Paket | Status | Bemerkung |
 |---|---|---|
-| AP01 Bestandsaufnahme und technische Architektur | **zur Abnahme** | Ergebnisse in `AP01_BESTANDSAUFNAHME.md`, `ARCHITEKTUR.md`, `TESTPROTOKOLL.md` |
-| AP02 Unternehmen, Rechte, Sicherheit, Sicherung | offen | wartet auf Freigabe; zwei Punkte vorher klären (siehe Blocker) |
+| AP01 Bestandsaufnahme und technische Architektur | **abgenommen** 08.12.2026 | Ergebnisse in `AP01_BESTANDSAUFNAHME.md`, `ARCHITEKTUR.md`, `TESTPROTOKOLL.md` |
+| AP02 Unternehmen, Rechte, Sicherheit, Sicherung | **zur Abnahme** | Branch `ap02-fundament`, 10 Sicherheitsbefunde behoben, Datensicherung mit geprüfter Wiederherstellung |
 | AP03 Design, Navigation, Dashboards | offen | braucht zusätzlich die Calder-Schrift (Z7) |
 | AP04 Artikel- und Lieferantenstammdaten | offen | |
 | AP05 Interne Warenbestellungen | offen | |
@@ -47,8 +48,9 @@ als Nächstes kommt.
 
 | Nr. | Blocker | Blockiert | Was gebraucht wird |
 |---|---|---|---|
-| **B-1** | **Keine Testumgebung auf dem Server.** Der Masterauftrag E3 verlangt, das ausdrücklich als Blocker zu benennen – hiermit getan. | jede produktive Änderung ab AP02 | ein zweiter Dienst auf demselben Server mit eigenem Datenverzeichnis und eigenem Port, nicht von außen erreichbar. Kosten: keine. Vorschlag liegt vor. |
-| **B-2** | **Zuordnung Standort ↔ Unternehmen ungeklärt.** Welcher heutige Standort gehört zu OPA PETERS Eis, Feine Kost oder OLIVICIO? | AP02, Migrationsschritt M6 | Entscheidung des Betreibers. Wird nicht geraten (AP02-5). |
+| **B-1** | **Testinstanz auf dem Server noch nicht eingerichtet.** Grundsätzlich zugestimmt (FB5); das Skript `testumgebung.sh` liegt vor und ist geprüft. | das Einspielen von AP02 in den Produktivbetrieb | der Betreiber führt `sudo ./testumgebung.sh einrichten` aus. Kosten: keine. Schritte im Bericht. |
+| ~~B-2~~ | ~~Zuordnung Standort ↔ Unternehmen ungeklärt~~ | – | **erledigt** durch FB1: alle Bestandsdaten gehören zu OPA PETERS Eis, Standorte Schwarzenbek und Büchen |
+| **B-5** | **213 Abfragen in den Altmodulen filtern noch nicht nach Unternehmen.** Solange nur ein Unternehmen besteht, kann daraus nichts austreten; das Anlegen eines zweiten Unternehmens ist deshalb im Programm gesperrt. | ein zweites Unternehmen (FB3) | wird in AP03 bis AP11 abgebaut, wenn die Module ohnehin angefasst werden. Die Zahl steht in der Verwaltung unter Unternehmen. |
 | **B-3** | **Kein Zugang zu WordPress/WooCommerce** | AP06 vollständig | Administrator-Zugang oder eine Liste der aktiven Plugins und Produkttypen (Z3) |
 | **B-4** | **Keine Mailzugänge** | Echtbetrieb von AP07, AP09, AP10 | Einrichtung auf dem Server als Umgebungsvariablen – nicht im Chat (Z4) |
 
@@ -57,6 +59,63 @@ Vollständige Liste der fehlenden Zugänge: `AP01_BESTANDSAUFNAHME.md` Abschnitt
 ---
 
 ## Erledigt
+
+### 08.12.2026 – AP02: Unternehmen, Rechte, Sicherheit, Datensicherung
+
+**Branch `ap02-fundament`, nicht eingespielt.**
+
+**Datensicherung** (höchste Priorität nach FB6)
+- Beide Datenbanken werden konsistent über `VACUUM INTO` gesichert, nicht
+  kopiert; dazu Einstellungen, Dokumente, Bilder und die Namen der nötigen
+  Umgebungsvariablen
+- Täglich automatisch, dazu manuell per Knopfdruck, Historie mit Fehlermeldung
+- Verschlüsselter Download mit einem Kennwort, das der Betreiber vergibt und
+  das nirgends gespeichert wird
+- **Wiederherstellung geprüft**: Rückspielen in ein Prüfverzeichnis mit
+  Vergleich der Zeilenzahlen je Tabelle – getestet und bestanden
+- Zweiter Ort außerhalb des Servers vorbereitet, über `SICHERUNG_EXTERN`;
+  kein kostenpflichtiger Anbieter
+- Der Schlüssel der Portal-Zugangsdaten liegt **nie** im Sicherungspaket und
+  wird getrennt gesichert
+
+**Sicherheit** – 10 der 12 Befunde aus AP01 behoben (S1 bis S8, S12, dazu die
+Sitzungsverwaltung). Offen: S9 (Löhne, kommt mit AP11), S10 (niedrig),
+S11 (auf dem Server zu prüfen)
+
+**Mehrbenutzerbetrieb** – umgestellt, Nutzen aber noch nicht belegt. Die
+blockierende Eigenschaft ist beseitigt (`ThreadingHTTPServer`, WAL, eine
+Verbindung je Anfrage). Bei schnellen Seiten bringt das keinen messbaren
+Vorteil; der Schaden lag bei langen Vorgängen, und so einer ließ sich auf
+einer leeren Testinstanz nicht erzeugen. **Die Messwerte aus AP01 waren
+falsch** – der Messaufbau hat sich selbst ausgebremst. Richtigstellung in
+`TESTPROTOKOLL.md`, T-2026-12-08-04 und -09.
+
+**Unternehmen** – Tabelle angelegt, OPA PETERS Eis als Unternehmen 1, alle
+Bestandsdaten und Standorte zugeordnet, `unternehmen_id` additiv an 39
+Tabellen, Anlegen weiterer Unternehmen im Adminbereich vorbereitet und bis
+zum Abschluss der Umstellung gesperrt
+
+**Benutzer und Rollen** – persönliche Konten mit sechs Rollen und 15 Rechten,
+Abweichungen je Person, Zwei-Faktor-Anmeldung, Wiederherstellungscodes,
+vertrauenswürdige Geräte, Geräteverwaltung für die Standort-Tablets,
+Sitzungsübersicht mit Widerruf, Änderungsprotokoll
+
+**Testbetrieb** – `testumgebung.sh` für die geschützte Instanz auf dem Server;
+im Testbetrieb kein Mailversand, kein Push, Hinweisband in der Oberfläche
+
+**Bestandsschutz** – mit dem alten Stand Daten angelegt, dann mit dem neuen
+Stand gestartet: keine Zeile verloren, bisherige Passwörter und die Admin-PIN
+funktionieren weiter und werden still auf das sichere Verfahren umgestellt
+
+**Tests** – 5 Testläufe, 98 Einzelprüfungen bestanden (T-2026-12-08-06 bis
+-10), dazu eine verworfene Messung aus AP01 richtiggestellt. Nicht geprüft:
+Einrichtung auf dem echten Server, Wiederherstellung mit echten Datenmengen,
+Zwei-Faktor auf einem echten Handy, Nutzen des parallelen Betriebs
+
+**Neuer Code**: 2.915 Zeilen in sechs neuen Dateien, 830 Zeilen Änderung in
+`app.py`. Keine neue Abhängigkeit – `cryptography` war schon vorhanden.
+
+
 
 ### 08.12.2026 – AP01: Bestandsaufnahme und technische Architektur
 
@@ -77,8 +136,8 @@ Vollständige Liste der fehlenden Zugänge: `AP01_BESTANDSAUFNAHME.md` Abschnitt
 
 - 21.908 Zeilen Code gelesen, 40 Tabellen in **zwei** Datenbanken erfasst,
   169 Adressen gezählt, 5 Hintergrundprozesse und 2 Schnittstellen beschrieben
-- Ist/Soll-Matrix über alle Anforderungen: 29 vorhanden, 48 teilweise,
-  55 fehlen, 6 nicht prüfbar
+- Ist/Soll-Matrix über alle Anforderungen: 130 bewertete Zeilen – 29 vorhanden,
+  50 teilweise, 47 fehlen, 4 nicht prüfbar
 - 4 Stellen mit doppelter Stammdatenpflege gefunden, Zusammenführung ohne
   Verlust historischer Daten vorgeschlagen
 - 12 Sicherheitsbefunde, davon 6 mit Bewertung „hoch"
@@ -92,8 +151,9 @@ Vollständige Liste der fehlenden Zugänge: `AP01_BESTANDSAUFNAHME.md` Abschnitt
 - 5 Testläufe, 46 Einzelprüfungen, dokumentiert in `docs/TESTPROTOKOLL.md`
 - Testinstanz mit leerer Datenbank gestartet; 23 von 26 Funktionsprüfungen
   bestanden, 3 bestehende Sicherheitsbefunde nachgewiesen
-- Lastprobe: die sequentielle Abarbeitung ist belegt (1 ms → 106 ms im Mittel,
-  bis 1.031 ms unter 40 gleichzeitigen Anfragen)
+- Lastprobe: Messung verworfen, der Aufbau war falsch. Richtigstellung in
+  `TESTPROTOKOLL.md`, T-2026-12-08-04. Dass `HTTPServer` Anfragen nacheinander
+  abarbeitet, bleibt als Codebefund richtig
 - 11 nicht ausgeführte Tests ausdrücklich benannt
 
 **Nicht geändert:** `app.py`, `buchhaltung.py`, `kundenbestellungen.py`,
@@ -122,6 +182,9 @@ sondern einem Paket zugeordnet.
 | B3 | Kein einziger automatischer Test im Repository | Fehler fallen erst im Betrieb auf | ab AP02 mitschreiben |
 | B4 | `README_SCHRITT_FUER_SCHRITT.md` enthält überholte Anweisungen (Datenbank ins Repository hochladen) | wäre heute ein Sicherheitsproblem | erledigt – als überholt gekennzeichnet |
 | B5 | Vorgabe-PIN `1234` im Code, falls `ADMIN_PIN` nicht gesetzt ist | kritisch, falls auf dem Server nicht gesetzt | **sofort prüfen**, siehe Befund S11 |
+| B11 | Löhne stehen weiter im Klartext in `settings.json` | Befund S9, noch offen | AP11, wenn die Mitarbeiterdaten in die Datenbank wandern |
+| B13 | Nutzen des parallelen Betriebs ist nicht belegt | braucht echte Datenmengen oder ein eingerichtetes Postfach | in AP13, oder früher sobald Z4/Z5 vorliegen |
+| B12 | `app.py` ist trotz AP02 weiter gewachsen (neue Adressen und Handler) | die neuen Bereiche liegen in eigenen Dateien, der Verteiler bleibt in `app.py` | wird in den folgenden Paketen weiter entflochten |
 | B6 | Tagesabschluss und Kassenabschluss seit November 2026 entfernt | in keinem Arbeitspaket enthalten, daher nicht beauftragt | als N14 geführt |
 | B7 | `pyproject.toml` nennt 2 von 7 Paketen aus `requirements.txt` | betrifft nur den Vercel-Testbetrieb | bei Gelegenheit, nicht dringend |
 | B8 | Keine Transaktionen: 104 `commit()`-Aufrufe, kein `rollback`, kein `with`-Block | ein abgebrochener Vorgang kann halb gespeichert bleiben | AP02, Schritt 2 |
@@ -150,7 +213,8 @@ automatisches Verfahren gibt (Risiko R1).
 | Datum | Paket | Was gemacht wurde | Commit |
 |---|---|---|---|
 | 08.12.2026 | Vorbereitung | Repository geprüft, System erfasst, Dokumentationsgerüst angelegt, alte READMEs übernommen | `1563d70` |
-| 08.12.2026 | AP01 | Masterauftrag übernommen, Bestandsaufnahme, Ist/Soll-Matrix, Zielarchitektur, Migrations- und Sicherungsplan, 5 Testläufe mit 46 Prüfungen | folgt |
+| 08.12.2026 | AP01 | Masterauftrag übernommen, Bestandsaufnahme, Ist/Soll-Matrix, Zielarchitektur, Migrations- und Sicherungsplan, 5 Testläufe mit 46 Prüfungen | `5a96ff3` |
+| 08.12.2026 | AP02 | Datensicherung mit geprüfter Wiederherstellung, 10 Sicherheitsbefunde behoben, paralleler Betrieb, Mandantenschicht, Benutzer und Rollen, Testbetrieb; 5 Testläufe mit 98 Prüfungen; eine Messung aus AP01 richtiggestellt | Branch `ap02-fundament` |
 
 ---
 

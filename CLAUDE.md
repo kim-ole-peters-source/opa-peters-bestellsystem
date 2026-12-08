@@ -113,10 +113,39 @@ also **keinen** dauerhaften Technologie-Stack fest.
 Einheitliches OPA PETERS Firmendesign, optimiert für Computer, MacBook, iPhone,
 iPad und Standort-Tablets.
 
+## 8a. Wo was liegt (Stand nach AP02)
+
+| Datei | Zuständig für |
+|---|---|
+| `app.py` | Verteiler der Adressen, Seiten der Altbereiche |
+| `datenbank.py` | Verbindungen, WAL, Transaktionen, Migrationen, Zählstände |
+| `sicherheit.py` | Sitzungen, Passwörter, CSRF, Fehlversuche, Zwei-Faktor, Geräte, Rollen, Änderungsprotokoll |
+| `mandanten.py` | Unternehmen und Zuordnung |
+| `sicherung.py` | Datensicherung und Wiederherstellung |
+| `verwaltung_sicherheit.py` | die Verwaltungsseiten aus AP02 |
+| `buchhaltung.py`, `kundenbestellungen.py` | unverändert |
+
+Neues wächst in eigenen Dateien, nicht in `app.py`. Eine Datenbankverbindung
+immer über `datenbank.verbinden`, ein mehrstufiger Schreibvorgang immer in
+`datenbank.transaktion`.
+
+## 8b. Testbetrieb
+
+```bash
+sudo ./testumgebung.sh einrichten     # einmalig
+sudo ./testumgebung.sh daten          # Produktivdaten anonymisiert übernehmen
+sudo ./testumgebung.sh stand <zweig>  # auf einen Entwicklungszweig setzen
+```
+
+Die Testinstanz läuft mit `TEST_MODUS=1`: Hinweisband in der Oberfläche, kein
+Mailversand, kein Push, keine produktiven Schnittstellen. Jede Änderung wird
+dort geprüft, bevor sie eingespielt wird.
+
 ## 9. Prüfen vor dem Abgeben
 
 ```bash
-python -m py_compile app.py buchhaltung.py kundenbestellungen.py
+python -m py_compile app.py buchhaltung.py kundenbestellungen.py \
+  datenbank.py sicherheit.py sicherung.py mandanten.py verwaltung_sicherheit.py
 node --check static/app.js
 node --check static/verwaltung.js
 node --check static/shop.js
@@ -186,5 +215,5 @@ Code werden **markiert, nicht stillschweigend überschrieben**. Sie stehen in
 
 ---
 
-*Stand: 08.12.2026 · Aktuelle Freigabe laut Masterauftrag: nur
-Dokumentationsübernahme und AP01.*
+*Stand: 08.12.2026 · AP01 abgenommen, AP02 zur Abnahme. AP03 erst nach
+Freigabe.*

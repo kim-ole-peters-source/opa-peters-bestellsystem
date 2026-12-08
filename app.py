@@ -14,6 +14,7 @@ import base64
 import hashlib
 import sqlite3
 import smtplib
+import threading
 import calendar
 from datetime import datetime, date, timedelta
 from email.message import EmailMessage
@@ -21,11 +22,16 @@ from http import cookies
 from urllib.parse import parse_qs, urlparse, quote, quote_plus, urlencode
 import buchhaltung as bh
 import kundenbestellungen as kb
+import datenbank as dbk          # AP02: Verbindungen, WAL, Transaktionen
+import sicherheit as sich        # AP02: Sitzungen, PINs, CSRF, 2FA, Geräte
+import mandanten as mand         # AP02: Unternehmen
+import sicherung as sic          # AP02: Datensicherung
+import verwaltung_sicherheit as vws  # AP02: die neuen Verwaltungsseiten
 from difflib import SequenceMatcher
 from email.parser import BytesParser
 from email.policy import default as email_policy
 from email.utils import parseaddr
-from http.server import HTTPServer, BaseHTTPRequestHandler
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 try:
     from zoneinfo import ZoneInfo
 except Exception:
@@ -52,6 +58,12 @@ ORDER_DIR = os.path.join(DATA_DIR, "orders")
 ORDER_IMAGE_DIR = os.path.join(DATA_DIR, "order_images")
 TIME_EXPORT_DIR = os.path.join(DATA_DIR, "time_exports")
 SETTINGS_PATH = os.path.join(DATA_DIR, "settings.json")
+BH_DB_PATH = os.path.join(DATA_DIR, "buchhaltung", "buchhaltung.db")  # AP02: für Sicherung und Mandanten
+
+# AP02, Festlegung FB5: Testbetrieb. Dieselbe Software, eigenes
+# Datenverzeichnis, eigener Port – aber ohne Mailversand, ohne Push und ohne
+# die produktiven Schnittstellen. Eingeschaltet über TEST_MODUS=1.
+TEST_MODUS = os.environ.get("TEST_MODUS", "").strip() == "1"
 
 # Startdaten beim ersten Serverless-Start nach /tmp kopieren.
 for _name in ["bestellsystem.db", "settings.json"]:
@@ -138,6 +150,18 @@ MAX_IMAGE_BYTES = 6 * 1024 * 1024
 MAX_ORDER_IMAGE_BYTES = 10 * 1024 * 1024
 MAX_IMPORT_BYTES = 5 * 1024 * 1024
 MAX_ORDER_QUANTITY = 9999
+
+# AP02, Festlegung FB9: Lesen läuft ab jetzt parallel, Schreiben nicht.
+# Begründung: viele Schreibvorgänge lesen die Einstellungen, ändern sie und
+# schreiben sie zurück. Liefen zwei gleichzeitig, ginge die Änderung des
+# einen verloren. Schreibvorgänge sind kurz und selten, Leseanfragen waren
+# der Flaschenhals – deshalb werden nur die Schreibvorgänge nacheinander
+# abgearbeitet.
+SCHREIB_SPERRE = threading.RLock()
+# Diese Adressen schreiben nur in die Buchhaltungsdatenbank, nicht in die
+# Einstellungen, und können lange laufen (Belegabholung, Monatsexport).
+# Sie laufen außerhalb der Sperre, abgesichert über Transaktionen.
+SPERRE_AUSNAHMEN = ("/admin/buchhaltung/",)
 BERLIN_TZ = ZoneInfo("Europe/Berlin") if ZoneInfo else None
 COCKPIT_API_TOKEN = os.environ.get("COCKPIT_API_TOKEN", "").strip()
 PRODUCTION_SECTIONS = {
@@ -162,14 +186,30 @@ def berlin_now():
 
 
 def hash_pin(pin):
-    raw = str(pin or "").encode("utf-8")
-    digest = hashlib.sha256(b"opa-peters-pin:" + raw).hexdigest()
-    return f"sha256:{digest}"
+    """Speichert eine PIN mit PBKDF2 (AP02, Befund S4).
+
+    Vorher war es ein einfaches SHA-256 ohne Salz – aus so einem Wert ließ
+    sich eine vierstellige PIN in Sekunden zurückrechnen.
+    """
+    return sich.hashen(str(pin or ""))
 
 
 def verify_pin(pin, stored_hash):
-    stored_hash = stored_hash or hash_pin(ADMIN_PIN)
-    return hmac.compare_digest(hash_pin(pin), stored_hash)
+    """Prüft eine PIN. Versteht auch die alten Formen aus dem Bestand.
+
+    Gibt zusätzlich über ``verify_pin.veraltet`` zurück, ob der gespeicherte
+    Wert erneuert werden sollte.
+    """
+    stored_hash = stored_hash or ""
+    if not stored_hash:
+        # Noch nichts hinterlegt: der Startwert aus der Umgebung gilt.
+        stored_hash = sich.hashen(ADMIN_PIN)
+    richtig, veraltet = sich.pruefen(str(pin or ""), stored_hash)
+    verify_pin.veraltet = veraltet
+    return richtig
+
+
+verify_pin.veraltet = False
 
 
 def is_valid_hhmm(value):
@@ -234,8 +274,14 @@ def load_settings():
 
 
 def save_settings(data):
-    with open(SETTINGS_PATH, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
+    """Schreibt die Einstellungen unteilbar: erst daneben, dann umbenennen.
+
+    Vorher konnte eine zweite gleichzeitige Anfrage die Datei halb
+    beschrieben zurücklassen (AP02, Festlegung FB9).
+    """
+    dbk.datei_sicher_schreiben(
+        SETTINGS_PATH, json.dumps(data, indent=2, ensure_ascii=False)
+    )
 
 
 def parse_decimal(value, default=0.0):
@@ -523,6 +569,75 @@ def normalize_locations(raw_locations):
     return normalized
 
 
+def standort_passwoerter_hashen():
+    """Stellt Standortpasswörter einmalig auf gehashte Werte um (Befund S1).
+
+    Vorher standen sie im Klartext in settings.json und wurden im
+    Adminformular sogar angezeigt. Die Umstellung läuft beim Programmstart,
+    ändert nichts an den Passwörtern selbst und ist mehrfach ausführbar.
+
+    Gibt zurück, wie viele Standorte umgestellt wurden.
+    """
+    settings = load_settings()
+    standorte = settings.get("locations") or []
+    umgestellt = 0
+    for standort in standorte:
+        if not isinstance(standort, dict):
+            continue
+        wert = str(standort.get("password") or "")
+        if wert and not sich.ist_gehasht(wert):
+            standort["password"] = sich.hashen(wert)
+            umgestellt += 1
+    if umgestellt:
+        settings["locations"] = standorte
+        save_settings(settings)
+    return umgestellt
+
+
+def standort_passwort_uebernehmen(eingabe, bisher=""):
+    """Übernimmt ein Standort-Passwort aus einem Formular.
+
+    * Feld leer gelassen -> der bisherige Wert bleibt. Das Feld zeigt den
+      gespeicherten Wert nämlich nicht mehr an (Befund S1), leer heißt also
+      „unverändert", nicht „löschen".
+    * Etwas eingegeben -> wird gehasht gespeichert, nie im Klartext.
+    """
+    eingabe = str(eingabe or "").strip()
+    if not eingabe:
+        return str(bisher or "")
+    if sich.ist_gehasht(eingabe):
+        return eingabe
+    return sich.hashen(eingabe)
+
+
+def standort_passwort_pruefen(standort, eingabe):
+    """Prüft das Standortpasswort.
+
+    Ein Standort **ohne** gesetztes Passwort lässt niemanden mehr herein
+    (Befund S2). Vorher genügte dort eine leere Eingabe.
+    """
+    gespeichert = str((standort or {}).get("password") or "")
+    if not gespeichert:
+        return False, "Für diesen Standort ist noch kein Passwort gesetzt. Bitte in der Verwaltung hinterlegen."
+    if not str(eingabe or ""):
+        return False, "Bitte das Standort-Passwort eingeben."
+    richtig, veraltet = sich.pruefen(str(eingabe), gespeichert)
+    if not richtig:
+        return False, "Falscher Standort oder falsches Standort-Passwort."
+    if veraltet:
+        _standort_passwort_erneuern(standort.get("id"), str(eingabe))
+    return True, ""
+
+
+def _standort_passwort_erneuern(standort_id, klartext):
+    settings = load_settings()
+    for standort in settings.get("locations") or []:
+        if isinstance(standort, dict) and standort.get("id") == standort_id:
+            standort["password"] = sich.hashen(klartext)
+            save_settings(settings)
+            return
+
+
 def get_locations():
     settings = load_settings()
     locations = normalize_locations(settings.get("locations", []))
@@ -598,9 +713,8 @@ def location_labels_from_keys(keys):
 
 
 def db():
-    con = sqlite3.connect(DB_PATH, timeout=15)
-    con.row_factory = sqlite3.Row
-    return con
+    """Eine Verbindung je Anfrage, mit WAL und Wartezeit bei Sperren (AP02)."""
+    return dbk.verbinden(DB_PATH)
 
 
 def table_columns(con, table_name):
@@ -1221,30 +1335,15 @@ def parse_visible_to(value):
     return unique or location_ids()
 
 
-def make_buyer_token(key):
-    sig = hmac.new(APP_SECRET.encode("utf-8"), key.encode("utf-8"), hashlib.sha256).hexdigest()[:24]
-    return f"{key}:{sig}"
+# Auch der Standortzugang läuft seit AP02 über echte Sitzungen. Der alte
+# Token war aus dem Standortnamen und einer Unterschrift gebaut und galt
+# unbegrenzt.
 
 
-def parse_buyer_token(token):
-    if not token or ":" not in token:
-        return None
-    key, sig = token.split(":", 1)
-    if not find_location(key):
-        return None
-    expected = make_buyer_token(key).split(":", 1)[1]
-    if hmac.compare_digest(sig, expected):
-        return key
-    return None
-
-
-def make_admin_token():
-    sig = hmac.new(APP_SECRET.encode("utf-8"), b"admin", hashlib.sha256).hexdigest()[:32]
-    return f"admin:{sig}"
-
-
-def is_valid_admin_token(token):
-    return hmac.compare_digest(token or "", make_admin_token())
+# Die alten Token-Funktionen sind mit AP02 entfallen. Das Admin-Cookie war
+# ein fester Wert: immer gleich, ohne Ablauf, nach dem Abmelden weiter gültig
+# (Befund S3). Jetzt liegt jede Sitzung in der Datenbank und lässt sich
+# einzeln widerrufen – siehe sicherheit.sitzung_anlegen.
 
 
 def get_products(active_only=True, buyer_key=None, sort="name_az", category_filter=""):
@@ -2308,6 +2407,10 @@ def auto_time_export_attempted(month):
 
 def smtp_oeffnen(host, port):
     """Port 465 = SSL von Anfang an (Strato-Empfehlung), sonst STARTTLS (z. B. 587)."""
+    if TEST_MODUS:
+        # Im Testbetrieb geht keine Mail hinaus. Die aufrufenden Stellen
+        # behandeln das wie einen fehlenden Mailzugang.
+        raise RuntimeError("Testbetrieb: es werden keine echten E-Mails verschickt.")
     port = int(port or 587)
     if port == 465:
         return smtplib.SMTP_SSL(host, port, timeout=30)
@@ -2447,6 +2550,9 @@ def disable_push_subscription(endpoint):
 
 
 def send_push_notification(payload):
+    if TEST_MODUS:
+        return {"sent": 0, "failed": 0, "disabled": 0, "configured": False,
+                "hinweis": "Testbetrieb: keine Push-Nachrichten"}
     if not push_is_configured():
         return {"sent": 0, "failed": 0, "disabled": 0, "configured": False}
     try:
@@ -2533,7 +2639,21 @@ def send_push_test_notification():
     })
 
 
+_auto_export_sperre = threading.Lock()
+
+
 def maybe_run_auto_time_export():
+    # AP02: unter einer Sperre, damit zwei gleichzeitige Anfragen den
+    # Monatsexport nicht zweimal verschicken.
+    if not _auto_export_sperre.acquire(blocking=False):
+        return
+    try:
+        _auto_time_export_lauf()
+    finally:
+        _auto_export_sperre.release()
+
+
+def _auto_time_export_lauf():
     now = berlin_now()
     last_day = calendar.monthrange(now.year, now.month)[1]
     if now.day != last_day or now.hour < 23 or (now.hour == 23 and now.minute < 55):
@@ -2803,8 +2923,9 @@ ADMIN_NAV = [
     ("/admin/kalkulation", "Kalkulation", "🧮", ["/admin/kalkulation", "/admin/kalkulation/rezept", "/admin/kalkulation/preise", "/admin/rezepte", "/admin/rezepte/blatt"], True),
     ("/admin/buchhaltung", "Buchhaltung", "📒", ["/admin/buchhaltung"], True),
     ("/admin/locations", "Standorte", "📍", ["/admin/locations", "/admin/location", "/admin/visibility", "/admin/inventur"], True),
+    ("/admin/sicherung", "Sicherheit", "🔒", ["/admin/sicherung", "/admin/benutzer", "/admin/geraete", "/admin/sitzungen", "/admin/unternehmen", "/admin/protokoll", "/admin/zwei-faktor"], True),
     ("/admin/settings", "Einstellungen", "⚙️", ["/admin/settings", "/admin/mehr"], True),
-    ("/admin/mehr", "Mehr", "☰", ["/admin/mehr", "/admin/kalkulation", "/admin/kalkulation/rezept", "/admin/kalkulation/preise", "/admin/rezepte", "/admin/rezepte/blatt", "/admin/buchhaltung", "/admin/products", "/admin/edit-product", "/admin/categories", "/admin/import", "/admin/locations", "/admin/location", "/admin/inventur", "/admin/settings"], None),
+    ("/admin/mehr", "Mehr", "☰", ["/admin/mehr", "/admin/kalkulation", "/admin/kalkulation/rezept", "/admin/kalkulation/preise", "/admin/rezepte", "/admin/rezepte/blatt", "/admin/buchhaltung", "/admin/products", "/admin/edit-product", "/admin/categories", "/admin/import", "/admin/locations", "/admin/location", "/admin/inventur", "/admin/settings", "/admin/sicherung", "/admin/benutzer", "/admin/geraete", "/admin/sitzungen", "/admin/unternehmen", "/admin/protokoll"], None),
 ]
 
 
@@ -2827,6 +2948,44 @@ def admin_nav_html():
             f'<a class="nav-with-dot {css}" href="{href}" title="{esc(label)}" data-icon="{icon}" data-match="{" ".join(matches)}">{esc(label)}{dot}</a>'
         )
     return "".join(links)
+
+
+def ap02_warnungen():
+    """Kurze Warnungen für die Übersicht: Sicherung, offene Standorte, Konten."""
+    hinweise = []
+    try:
+        zustand = sic.status()
+        if zustand["warnung"]:
+            hinweise.append(
+                f'<b>Datensicherung:</b> {esc(zustand["warnung"])} '
+                '<a href="/admin/sicherung">Jetzt ansehen</a>'
+            )
+    except Exception:
+        pass
+    try:
+        ohne = [l["name"] for l in get_locations() if not l.get("password")]
+        if ohne:
+            hinweise.append(
+                "<b>Standorte ohne Passwort:</b> " + esc(", ".join(ohne))
+                + " – diese Standorte sind gesperrt, bis ein Passwort hinterlegt ist. "
+                '<a href="/admin/locations">Standorte öffnen</a>'
+            )
+    except Exception:
+        pass
+    try:
+        if sich.benutzer_anzahl() == 0:
+            hinweise.append(
+                "<b>Noch kein persönliches Konto.</b> Solange die gemeinsame "
+                "Admin-PIN genutzt wird, ist nicht nachvollziehbar, wer etwas "
+                'geändert hat. <a href="/admin/benutzer">Konto anlegen</a>'
+            )
+    except Exception:
+        pass
+    if not hinweise:
+        return ""
+    return '<div class="error box"><ul>' + "".join(
+        f"<li>{h}</li>" for h in hinweise
+    ) + "</ul></div>"
 
 
 def admin_meldungen(msg="", error=""):
@@ -2881,6 +3040,13 @@ BESTELL_REITER = [
 ]
 
 
+TEST_BAND = (
+    '<div style="background:#b3261e;color:#fff;padding:6px 12px;font-weight:600;'
+    'text-align:center;position:sticky;top:0;z-index:999">TESTBETRIEB – '
+    'nicht die echten Daten. Keine Mails, kein Push, keine Schnittstellen.</div>'
+)
+
+
 def page(title, body, admin=False, buyer_key=None):
     if admin:
         nav = admin_nav_html()
@@ -2924,6 +3090,7 @@ def page(title, body, admin=False, buyer_key=None):
 <link rel="stylesheet" href="/static/style.css?v={ASSET_VERSION}">
 </head>
 <body{body_class}>
+{TEST_BAND if TEST_MODUS else ""}
 <header class="topbar"><div class="brand"><div class="brand-mark"><img src="/static/icons/opa-peters-logo.png" alt="Opa Peters"></div><div><h1>{esc(title)}</h1>{subtitle}</div></div><nav>{nav}</nav></header>
 <main>{push_control}{body}</main>
 <button id="installApp" class="install-app" hidden>App installieren</button>
@@ -3001,6 +3168,8 @@ def _altes_admin_menu():
 # ---------------------------------------------------------------- Buchhaltung: Mail + Monatserinnerung
 def mail_senden(an, betreff, text):
     """Einfache Text-Mail über den eingerichteten SMTP-Zugang. -> (ok, fehlertext)"""
+    if TEST_MODUS:
+        return False, "Testbetrieb: es werden keine echten E-Mails verschickt."
     host, user, passwort = os.environ.get("SMTP_HOST"), os.environ.get("SMTP_USER"), os.environ.get("SMTP_PASSWORD")
     if not (host and user and passwort):
         return False, "E-Mail-Versand ist auf dem Server nicht eingerichtet."
@@ -4258,26 +4427,143 @@ def inventur_zusammenfassung(inventur):
     return ergebnis
 
 
+# AP02: Adresse -> (Funktion im Modul, nötiges Recht, Seitentitel)
+AP02_SEITEN = {
+    "/admin/sicherung": ("seite_sicherung", "sicherung.verwalten", "Datensicherung"),
+    "/admin/benutzer": ("seite_benutzer", "benutzer.verwalten", "Benutzer"),
+    "/admin/zwei-faktor": ("seite_zwei_faktor", "", "Zweiter Schritt"),
+    "/admin/geraete": ("seite_geraete", "geraete.verwalten", "Geräte"),
+    "/admin/sitzungen": ("seite_sitzungen", "", "Sitzungen"),
+    "/admin/unternehmen": ("seite_unternehmen", "", "Unternehmen"),
+    "/admin/protokoll": ("seite_protokoll", "", "Änderungsprotokoll"),
+}
+AP02_VORSILBEN = ("/admin/sicherung/", "/admin/benutzer/", "/admin/zwei-faktor/",
+                  "/admin/geraete/", "/admin/sitzungen/", "/admin/unternehmen/")
+
+
 class App(BaseHTTPRequestHandler):
-    def is_admin(self):
+    # ---------------- Sitzungen (AP02) ----------------
+    # Die Namen is_admin() und current_buyer_key() bleiben, damit die
+    # vorhandenen Seiten unverändert weiterlaufen. Dahinter liegt jetzt eine
+    # echte Sitzung in der Datenbank statt eines festen Cookie-Werts.
+
+    def cookie_wert(self, name):
         c = cookies.SimpleCookie(self.headers.get("Cookie"))
-        return c.get("admin") and is_valid_admin_token(c["admin"].value)
+        morsel = c.get(name)
+        return morsel.value if morsel else ""
+
+    def sitzung(self, art=None):
+        """Die gültige Sitzung zu dieser Anfrage, oder None.
+
+        Wird je Anfrage einmal geholt und dann gemerkt – eine Seite fragt
+        mehrfach danach.
+        """
+        if not hasattr(self, "_op_sitzungen"):
+            self._op_sitzungen = {}
+        for cookie_name, sitzungs_art in (("admin", "admin"), ("buyer", "standort")):
+            if art and sitzungs_art != art:
+                continue
+            if cookie_name in self._op_sitzungen:
+                eintrag = self._op_sitzungen[cookie_name]
+            else:
+                eintrag = sich.sitzung(self.cookie_wert(cookie_name))
+                self._op_sitzungen[cookie_name] = eintrag
+            if eintrag and eintrag.get("art") == sitzungs_art:
+                return eintrag
+        return None
+
+    def sitzungs_id(self):
+        eintrag = self.sitzung()
+        return eintrag["id"] if eintrag else ""
+
+    def is_admin(self):
+        return bool(self.sitzung(art="admin"))
 
     def current_buyer_key(self):
-        c = cookies.SimpleCookie(self.headers.get("Cookie"))
-        morsel = c.get("buyer")
-        if not morsel:
+        eintrag = self.sitzung(art="standort")
+        if not eintrag:
             return None
-        return parse_buyer_token(morsel.value)
+        schluessel = eintrag.get("standort") or ""
+        # Der Standort kann zwischenzeitlich gelöscht worden sein.
+        return schluessel if find_location(schluessel) else None
+
+    def angemeldeter_benutzer(self):
+        eintrag = self.sitzung(art="admin")
+        if not eintrag or not eintrag.get("benutzer_id"):
+            return None
+        return sich.benutzer(eintrag["benutzer_id"])
+
+    def aktuelle_rechte(self):
+        """Die Rechte der angemeldeten Person im geltenden Unternehmen.
+
+        Der Notzugang über die Admin-PIN hat alle Rechte, solange es noch
+        kein persönliches Konto gibt. Sobald eines existiert, wird die PIN
+        nur noch als Notzugang geführt.
+        """
+        person = self.angemeldeter_benutzer()
+        if person:
+            return sich.rechte_von(person, self.aktuelles_unternehmen())
+        if self.is_admin():
+            return set(sich.RECHTE_SCHLUESSEL)
+        return set()
+
+    def darf(self, recht):
+        return recht in self.aktuelle_rechte()
+
+    def aktuelles_unternehmen(self):
+        """Welches Unternehmen gilt – allein aus der Sitzung (AP02-7).
+
+        Eine Kennung aus der Adresszeile oder einem Formular wird nie
+        übernommen.
+        """
+        eintrag = self.sitzung()
+        kennung = mand.aus_sitzung(eintrag) if eintrag else None
+        return kennung or mand.STAMM_UNTERNEHMEN
+
+    def sicher(self):
+        """Läuft die Anfrage über HTTPS? Hinter einem Webserver am Kopf erkennbar."""
+        weiter = (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
+        if weiter:
+            return weiter == "https"
+        gastgeber = (self.headers.get("Host") or "").split(":")[0]
+        return gastgeber not in ("localhost", "127.0.0.1", "::1")
+
+    def setze_sitzungs_cookie(self, name, wert, loeschen=False):
+        """Setzt ein Sitzungs-Cookie mit allen Schutzmerkmalen.
+
+        ``Secure`` fehlte vorher (Befund S7). Es wird nur gesetzt, wenn die
+        Anfrage über HTTPS kam – sonst käme das Cookie im Testbetrieb auf
+        localhost nie an.
+        """
+        teile = [f"{name}={'' if loeschen else wert}", "HttpOnly", "SameSite=Lax", "Path=/"]
+        if loeschen:
+            teile.append("Max-Age=0")
+        if self.sicher():
+            teile.append("Secure")
+        self.send_header("Set-Cookie", "; ".join(teile))
 
     def base_url(self):
         host = self.headers.get("Host") or f"localhost:{PORT}"
         return f"http://{host}"
 
     def send_html(self, html_bytes, status=200):
+        # AP02: jedes POST-Formular bekommt beim Ausliefern das
+        # Sicherheitsmerkmal gegen fremde Absender (Befund S6). So sind alle
+        # vorhandenen Formulare geschützt, ohne 130 Seiten einzeln zu ändern.
+        try:
+            text = html_bytes.decode("utf-8")
+            if "<form" in text:
+                html_bytes = sich.formulare_stempeln(
+                    text, self.sitzungs_id()
+                ).encode("utf-8")
+        except UnicodeDecodeError:
+            pass
         self.send_response(status)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "SAMEORIGIN")
+        self.send_header("Referrer-Policy", "same-origin")
         self.end_headers()
         self.wfile.write(html_bytes)
 
@@ -4301,6 +4587,12 @@ class App(BaseHTTPRequestHandler):
         self.end_headers()
 
     def read_form(self):
+        # Die CSRF-Prüfung in do_POST liest den Rumpf schon. Ein zweites Lesen
+        # würde ins Leere greifen, deshalb wird das Ergebnis gemerkt.
+        gemerkt = getattr(self, "_op_form_puffer", None)
+        if gemerkt is not None:
+            self._op_form_puffer = None
+            return gemerkt
         content_type = self.headers.get("Content-Type", "")
         length = int(self.headers.get("Content-Length", 0))
         if length > MAX_FORM_BYTES:
@@ -4510,16 +4802,23 @@ class App(BaseHTTPRequestHandler):
         if path == "/login":
             return self.show_buyer_login()
         if path == "/logout":
+            sich.sitzung_widerrufen(self.cookie_wert("buyer"))
             self.send_response(303)
-            self.send_header("Set-Cookie", "buyer=; Max-Age=0; HttpOnly; SameSite=Lax; Path=/")
+            self.setze_sitzungs_cookie("buyer", "", loeschen=True)
             self.send_header("Location", "/login")
             self.end_headers()
             return
         if path == "/admin/login":
             return self.show_admin_login()
+        # ---- AP02: Unternehmen, Benutzer, Geräte, Sitzungen, Sicherung ----
+        if path in AP02_SEITEN:
+            return self.zeige_ap02_seite(path, parse_qs(parsed.query))
         if path == "/admin/logout":
+            # AP02: die Sitzung wird wirklich beendet, nicht nur das Cookie
+            # gelöscht (Befund S3).
+            sich.sitzung_widerrufen(self.cookie_wert("admin"))
             self.send_response(303)
-            self.send_header("Set-Cookie", "admin=; Max-Age=0; HttpOnly; SameSite=Lax; Path=/")
+            self.setze_sitzungs_cookie("admin", "", loeschen=True)
             self.send_header("Location", "/")
             self.end_headers()
             return
@@ -5492,14 +5791,284 @@ class App(BaseHTTPRequestHandler):
         <script src="/static/shop.js?v={ASSET_VERSION}" defer></script>"""
         self.send_html(page("Bestellen", body, buyer_key=buyer_key))
 
-    def show_admin_login(self, error=""):
-        body = f"""
+    # ---------------- AP02: Verwaltungsseiten ----------------
+
+    def zeige_ap02_seite(self, path, query):
+        if not self.is_admin():
+            return self.redirect("/admin/login")
+        recht = AP02_SEITEN[path][1]
+        if recht and not self.darf(recht):
+            return self.send_html(page(
+                "Kein Zugriff",
+                "<div class='error box narrow'><p>Für diesen Bereich fehlt die "
+                "Berechtigung. Die Geschäftsführung kann sie unter Benutzer "
+                "vergeben.</p><p><a class=\"button\" href=\"/admin\">Zurück</a></p></div>",
+                admin=True), 403)
+        bauer = getattr(vws, AP02_SEITEN[path][0])
+        return self.send_html(page(AP02_SEITEN[path][2], bauer(self, query), admin=True))
+
+    def ap02_zurueck(self, ziel, msg="", fehler=""):
+        teile = []
+        if msg:
+            teile.append("msg=" + quote_plus(msg))
+        if fehler:
+            teile.append("error=" + quote_plus(fehler))
+        return self.redirect(ziel + ("?" + "&".join(teile) if teile else ""))
+
+    def ap02_wer(self):
+        person = self.angemeldeter_benutzer()
+        return person["email"] if person else "Notzugang PIN"
+
+    def ap02_aktion(self, path):
+        if not self.is_admin():
+            return self.redirect("/admin/login")
+        form = self.read_form()
+        wer = self.ap02_wer()
+        unternehmen = self.aktuelles_unternehmen()
+
+        def pruefe(recht):
+            return self.darf(recht)
+
+        # ---------------- Datensicherung ----------------
+        if path.startswith("/admin/sicherung"):
+            if not pruefe("sicherung.verwalten"):
+                return self.ap02_zurueck("/admin/sicherung", fehler="Dafür fehlt die Berechtigung.")
+            if path == "/admin/sicherung/erzeugen":
+                eintrag = sic.erzeugen(art="manuell", durch=wer)
+                sich.protokollieren(wer, "sicherung", eintrag["id"], "Sicherung erzeugt",
+                                    nachher="erfolgreich" if eintrag["erfolg"] else eintrag["fehler"],
+                                    unternehmen_id=unternehmen)
+                if eintrag["erfolg"]:
+                    return self.ap02_zurueck("/admin/sicherung", msg="Sicherung erstellt.")
+                return self.ap02_zurueck("/admin/sicherung", fehler="Sicherung fehlgeschlagen: " + eintrag["fehler"])
+            if path == "/admin/sicherung/pruefen":
+                kennung = self.form_value(form, "id")
+                try:
+                    bericht = sic.pruefwiederherstellung(kennung)
+                except Exception as fehler:
+                    return self.ap02_zurueck("/admin/sicherung", fehler=f"Prüfung nicht möglich: {fehler}")
+                sich.protokollieren(wer, "sicherung", kennung, "Wiederherstellung geprüft",
+                                    nachher="bestanden" if bericht["erfolg"] else "nicht bestanden",
+                                    unternehmen_id=unternehmen)
+                kurz = {k: bericht[k] for k in ("erfolg", "dateien", "meldungen", "datenbanken")}
+                return self.redirect("/admin/sicherung?bericht=" + quote_plus(json.dumps(kurz, ensure_ascii=False)))
+            if path == "/admin/sicherung/download":
+                try:
+                    daten, dateiname = sic.download_bytes(
+                        self.form_value(form, "id"), self.form_value(form, "kennwort")
+                    )
+                except Exception as fehler:
+                    return self.ap02_zurueck("/admin/sicherung", fehler=str(fehler))
+                sich.protokollieren(wer, "sicherung", self.form_value(form, "id"),
+                                    "Sicherung heruntergeladen", unternehmen_id=unternehmen)
+                return self.send_bytes(daten, "application/octet-stream", dateiname, inline=False)
+            if path == "/admin/sicherung/schluessel":
+                try:
+                    daten, dateiname, gefunden = sic.schluessel_sicherung(
+                        self.form_value(form, "kennwort"),
+                        [os.path.join(DATA_DIR, "buchhaltung", "zugang.key")],
+                    )
+                except Exception as fehler:
+                    return self.ap02_zurueck("/admin/sicherung", fehler=str(fehler))
+                sich.protokollieren(wer, "sicherung", ", ".join(gefunden),
+                                    "Schlüssel getrennt gesichert", unternehmen_id=unternehmen)
+                return self.send_bytes(daten, "application/octet-stream", dateiname, inline=False)
+
+        # ---------------- Benutzer ----------------
+        if path.startswith("/admin/benutzer"):
+            if not pruefe("benutzer.verwalten"):
+                return self.ap02_zurueck("/admin/benutzer", fehler="Dafür fehlt die Berechtigung.")
+            if path == "/admin/benutzer/neu":
+                try:
+                    neue_id = sich.benutzer_anlegen(
+                        self.form_value(form, "email"), self.form_value(form, "name"),
+                        self.form_value(form, "passwort"), self.form_value(form, "rolle"),
+                        int(self.form_value(form, "unternehmen_id", "1") or 1),
+                        muss_wechseln=bool(self.form_value(form, "muss_wechseln")),
+                    )
+                except Exception as fehler:
+                    return self.ap02_zurueck("/admin/benutzer", fehler=f"Konto nicht angelegt: {fehler}")
+                sich.protokollieren(wer, "benutzer", self.form_value(form, "email"),
+                                    "Konto angelegt", nachher=self.form_value(form, "rolle"),
+                                    unternehmen_id=unternehmen)
+                return self.ap02_zurueck("/admin/benutzer", msg="Konto angelegt.")
+            if path == "/admin/benutzer/rolle":
+                try:
+                    sich.rolle_setzen(
+                        int(self.form_value(form, "benutzer_id")),
+                        int(self.form_value(form, "unternehmen_id", "1") or 1),
+                        self.form_value(form, "rolle"),
+                    )
+                except Exception as fehler:
+                    return self.ap02_zurueck("/admin/benutzer", fehler=str(fehler))
+                sich.protokollieren(wer, "benutzer", self.form_value(form, "benutzer_id"),
+                                    "Rolle gesetzt", nachher=self.form_value(form, "rolle"),
+                                    unternehmen_id=unternehmen)
+                return self.ap02_zurueck("/admin/benutzer", msg="Rolle gesetzt.")
+            if path == "/admin/benutzer/passwort":
+                passwort = self.form_value(form, "passwort")
+                if len(passwort) < 10:
+                    return self.ap02_zurueck("/admin/benutzer", fehler="Das Passwort braucht mindestens 10 Zeichen.")
+                benutzer_id = int(self.form_value(form, "benutzer_id"))
+                sich.passwort_setzen(benutzer_id, passwort, muss_wechseln=True)
+                sich.sitzungen_widerrufen(benutzer_id=benutzer_id)
+                sich.protokollieren(wer, "benutzer", str(benutzer_id),
+                                    "Passwort gesetzt, alle Sitzungen beendet",
+                                    unternehmen_id=unternehmen)
+                return self.ap02_zurueck("/admin/benutzer", msg="Passwort gesetzt. Offene Sitzungen wurden beendet.")
+            if path == "/admin/benutzer/status":
+                benutzer_id = int(self.form_value(form, "benutzer_id"))
+                aktiv = self.form_value(form, "aktiv") == "1"
+                sich.benutzer_abschalten(benutzer_id, aktiv)
+                sich.protokollieren(wer, "benutzer", str(benutzer_id),
+                                    "Konto eingeschaltet" if aktiv else "Konto abgeschaltet",
+                                    unternehmen_id=unternehmen)
+                return self.ap02_zurueck("/admin/benutzer", msg="Gespeichert.")
+
+        # ---------------- Zweiter Schritt ----------------
+        if path.startswith("/admin/zwei-faktor"):
+            person = self.angemeldeter_benutzer()
+            if not person:
+                return self.ap02_zurueck("/admin/zwei-faktor", fehler="Nur mit einem persönlichen Konto möglich.")
+            if path == "/admin/zwei-faktor/an":
+                geheim = self.form_value(form, "geheim")
+                richtig, _ = sich.pruefen(self.form_value(form, "passwort"), person["passwort"])
+                if not richtig:
+                    return self.redirect("/admin/zwei-faktor?geheim=" + quote_plus(geheim)
+                                         + "&error=" + quote_plus("Das eigene Passwort stimmt nicht."))
+                if not sich.totp_pruefen(geheim, self.form_value(form, "code")):
+                    return self.redirect("/admin/zwei-faktor?geheim=" + quote_plus(geheim)
+                                         + "&error=" + quote_plus("Der Code stimmt nicht. Bitte den aktuellen Code aus der App eingeben."))
+                con = sich.db()
+                try:
+                    with dbk.transaktion(con):
+                        con.execute("UPDATE sich_benutzer SET totp_geheim=?, totp_aktiv=1 WHERE id=?",
+                                    (geheim, person["id"]))
+                finally:
+                    con.close()
+                codes = sich.codes_neu(person["id"])
+                sich.protokollieren(wer, "sicherheit", person["email"],
+                                    "Zweiter Schritt eingeschaltet", unternehmen_id=unternehmen)
+                return self.redirect("/admin/zwei-faktor?codes=" + quote_plus(",".join(codes))
+                                     + "&msg=" + quote_plus("Zweiter Schritt ist aktiv."))
+            if path == "/admin/zwei-faktor/aus":
+                richtig, _ = sich.pruefen(self.form_value(form, "passwort"), person["passwort"])
+                if not richtig:
+                    return self.ap02_zurueck("/admin/zwei-faktor", fehler="Das eigene Passwort stimmt nicht.")
+                con = sich.db()
+                try:
+                    with dbk.transaktion(con):
+                        con.execute("UPDATE sich_benutzer SET totp_geheim='', totp_aktiv=0 WHERE id=?",
+                                    (person["id"],))
+                finally:
+                    con.close()
+                sich.protokollieren(wer, "sicherheit", person["email"],
+                                    "Zweiter Schritt abgeschaltet", unternehmen_id=unternehmen)
+                return self.ap02_zurueck("/admin/zwei-faktor", msg="Zweiter Schritt ist aus.")
+            if path == "/admin/zwei-faktor/codes":
+                codes = sich.codes_neu(person["id"])
+                sich.protokollieren(wer, "sicherheit", person["email"],
+                                    "Neue Wiederherstellungscodes", unternehmen_id=unternehmen)
+                return self.redirect("/admin/zwei-faktor?codes=" + quote_plus(",".join(codes)))
+
+        # ---------------- Geräte ----------------
+        if path.startswith("/admin/geraete"):
+            if not pruefe("geraete.verwalten"):
+                return self.ap02_zurueck("/admin/geraete", fehler="Dafür fehlt die Berechtigung.")
+            kennung = self.form_value(form, "id")
+            if path == "/admin/geraete/sperren":
+                gesperrt = self.form_value(form, "gesperrt") == "1"
+                sich.geraet_sperren(kennung, gesperrt)
+                sich.protokollieren(wer, "geraete", kennung,
+                                    "Gerät gesperrt" if gesperrt else "Gerät freigegeben",
+                                    unternehmen_id=unternehmen)
+                return self.ap02_zurueck("/admin/geraete", msg="Gespeichert.")
+            if path == "/admin/geraete/loeschen":
+                sich.geraet_loeschen(kennung)
+                sich.protokollieren(wer, "geraete", kennung, "Gerät entfernt",
+                                    unternehmen_id=unternehmen)
+                return self.ap02_zurueck("/admin/geraete", msg="Gerät entfernt.")
+
+        # ---------------- Sitzungen ----------------
+        if path.startswith("/admin/sitzungen"):
+            if path == "/admin/sitzungen/widerrufen":
+                sich.sitzung_widerrufen(self.form_value(form, "id"))
+                sich.protokollieren(wer, "sicherheit", self.form_value(form, "id"),
+                                    "Sitzung beendet", unternehmen_id=unternehmen)
+                return self.ap02_zurueck("/admin/sitzungen", msg="Sitzung beendet.")
+            if path == "/admin/sitzungen/alle":
+                eigene = self.sitzungs_id()
+                for s in sich.sitzungen(nur_offene=True):
+                    if s["id"] != eigene:
+                        sich.sitzung_widerrufen(s["id"])
+                sich.protokollieren(wer, "sicherheit", "alle",
+                                    "Alle anderen Sitzungen beendet", unternehmen_id=unternehmen)
+                return self.ap02_zurueck("/admin/sitzungen", msg="Alle anderen Sitzungen sind beendet.")
+
+        # ---------------- Unternehmen ----------------
+        if path == "/admin/unternehmen/neu":
+            if not pruefe("unternehmen.verwalten"):
+                return self.ap02_zurueck("/admin/unternehmen", fehler="Dafür fehlt die Berechtigung.")
+            try:
+                neue_id = mand.anlegen(self.form_value(form, "name"), self.form_value(form, "kurz"))
+            except Exception as fehler:
+                return self.ap02_zurueck("/admin/unternehmen", fehler=str(fehler))
+            sich.protokollieren(wer, "unternehmen", str(neue_id), "Unternehmen angelegt",
+                                nachher=self.form_value(form, "name"))
+            return self.ap02_zurueck("/admin/unternehmen", msg="Unternehmen angelegt.")
+
+        return self.send_html(page("Unbekannt", "<div class='error box narrow'>Diese Aktion gibt es nicht.</div>",
+                                   admin=True), 404)
+
+    def show_admin_login(self, error="", email="", zweiter_faktor=False):
+        """Anmeldung in der Verwaltung.
+
+        Gibt es schon persönliche Konten, steht das Konto oben und die PIN
+        darunter als Notzugang. Gibt es noch keines, bleibt nur die PIN.
+        """
+        hat_konten = sich.benutzer_anzahl() > 0
+        if zweiter_faktor:
+            body = f"""
         {f'<div class="error">{esc(error)}</div>' if error else ''}
         <form class="box narrow" method="post" action="/admin/login">
+            <h2>Zweiter Schritt</h2>
+            <p class="muted">Bitte den sechsstelligen Code aus der Authenticator-App eingeben. Ein Wiederherstellungscode geht auch.</p>
+            <input type="hidden" name="email" value="{esc(email)}">
+            <label>Passwort
+                <span class="password-wrap"><input class="password-field" type="password" name="passwort" autocomplete="current-password" required><button type="button" class="password-toggle" aria-label="Passwort anzeigen">Anzeigen</button></span>
+            </label>
+            <label>Code<input name="code" inputmode="numeric" autocomplete="one-time-code" required autofocus></label>
+            <label class="vw-haken"><input type="checkbox" name="geraet_vertrauen" value="1"> Diesem Gerät {sich.GERAET_VERTRAUEN_TAGE} Tage vertrauen</label>
+            <button class="primary" type="submit">Weiter</button>
+        </form>"""
+            return self.send_html(page("Anmelden", body, buyer_key=self.current_buyer_key()))
+
+        konto_teil = f"""
+        <form class="box narrow" method="post" action="/admin/login">
+            <h2>Anmelden</h2>
+            <label>E-Mail<input type="email" name="email" value="{esc(email)}" autocomplete="username" required></label>
+            <label>Passwort
+                <span class="password-wrap"><input class="password-field" type="password" name="passwort" autocomplete="current-password" required><button type="button" class="password-toggle" aria-label="Passwort anzeigen">Anzeigen</button></span>
+            </label>
+            <button class="primary" type="submit">Einloggen</button>
+        </form>""" if hat_konten else ""
+
+        pin_titel = "Notzugang mit der Admin-PIN" if hat_konten else "Admin-PIN"
+        pin_hinweis = (
+            '<p class="muted vw-klein">Nur wenn die Anmeldung mit dem Konto nicht geht. Jede Nutzung wird protokolliert.</p>'
+            if hat_konten else
+            '<p class="muted vw-klein">Persönliche Konten lassen sich in der Verwaltung unter Benutzer anlegen.</p>'
+        )
+        body = f"""
+        {f'<div class="error">{esc(error)}</div>' if error else ''}
+        {konto_teil}
+        <form class="box narrow" method="post" action="/admin/login">
+            <h2>{pin_titel}</h2>
+            {pin_hinweis}
             <label>Admin-PIN
                 <span class="password-wrap"><input class="numeric-pin password-field" type="password" name="pin" inputmode="numeric" required><button type="button" class="password-toggle" aria-label="Passwort anzeigen">Anzeigen</button></span>
             </label>
-            <button class="primary" type="submit">Einloggen</button>
+            <button class="{'' if hat_konten else 'primary'}" type="submit">Einloggen</button>
         </form>"""
         self.send_html(page("Admin Login", body, buyer_key=self.current_buyer_key()))
 
@@ -6187,6 +6756,7 @@ class App(BaseHTTPRequestHandler):
         produkte = get_products(False)
         body = f"""
         {admin_meldungen(self.query_text(query, 'msg'), self.query_text(query, 'error'))}
+        {ap02_warnungen()}
         {admin_kopf('Übersicht', f'{WOCHENTAGE_KURZ[heute.weekday()]}, {heute.strftime("%d.%m.%Y")} · {len(produkte)} Produkte · {len(get_locations())} Standorte')}
         <div class="vw-raster-3">{kb.karte_uebersicht()}{bestell_karte}{nachrichten_karte}{dienst_karte}</div>
         {hinweis_html}
@@ -7598,7 +8168,7 @@ class App(BaseHTTPRequestHandler):
             <form method="post" action="/admin/location/neu" class="vw-formular">
                 <label>Name *<input name="name" required placeholder="z. B. Filiale Mölln"></label>
                 <div class="vw-zwei"><label>Art<select name="role">{role_options('standard')}</select></label>
-                <label>PIN für den Zugang<input name="password" autocomplete="new-password" placeholder="leer = ohne PIN"></label></div>
+                <label>Passwort für den Zugang<input name="password" autocomplete="new-password" placeholder="ohne Passwort bleibt der Standort gesperrt"></label></div>
                 <p class="vw-klein">Der neue Standort sieht zunächst alle Produkte. Das kannst du danach unter „Sortiment“ einschränken.</p>
                 <div class="vw-dialog-fuss"><button class="primary" type="submit">Anlegen</button></div>
             </form>
@@ -7630,7 +8200,7 @@ class App(BaseHTTPRequestHandler):
                         <label>Art<select name="role">{role_options(location.get('role', 'standard'))}</select></label>
                         <label>Wer bestellt hier? (optional)<input name="contact_name" value="{esc(location.get('contact_name', ''))}" placeholder="z. B. Lisa"></label>
                     </div>
-                    <label>PIN für den Zugang<span class="password-wrap"><input class="password-field" type="password" name="password" value="{esc(location.get('password', ''))}" autocomplete="new-password" placeholder="leer = ohne PIN"><button type="button" class="password-toggle">Anzeigen</button></span></label>
+                    <label>Passwort für den Zugang<span class="password-wrap"><input class="password-field" type="password" name="password" autocomplete="new-password" placeholder="{'leer = unverändert' if location.get('password') else 'noch keines gesetzt – Standort ist gesperrt'}"><button type="button" class="password-toggle">Anzeigen</button></span><small class="vw-klein">Wird verschlüsselt gespeichert und nicht mehr angezeigt. Ohne Passwort kommt niemand in diesen Standort.</small></label>
                     <p class="vw-klein">Mit dieser PIN meldet sich der Standort im Bestellbereich an.</p>
                     <label class="vw-schalter"><input type="checkbox" name="full_assortment" value="1" {'checked' if location.get('full_assortment') else ''}><span>Sieht immer das gesamte Sortiment</span></label>
                     <p class="vw-klein">Für die Herstellung sinnvoll: Der Standort sieht alle Produkte, auch jedes neu angelegte. Der Reiter „Sortiment“ entfällt dann.</p>
@@ -7745,7 +8315,9 @@ class App(BaseHTTPRequestHandler):
             location["name"] = name
             location["role"] = self.form_value(form, "role", "standard").strip()
             location["contact_name"] = self.form_value(form, "contact_name").strip()
-            location["password"] = self.form_value(form, "password").strip()
+            location["password"] = standort_passwort_uebernehmen(
+                self.form_value(form, "password"), location.get("password")
+            )
             location["full_assortment"] = bool(self.form_value(form, "full_assortment"))
         elif tab == "mindestbestand":
             location["min_stock_enabled"] = bool(self.form_value(form, "min_stock_enabled"))
@@ -7766,7 +8338,8 @@ class App(BaseHTTPRequestHandler):
         locations = get_locations()
         locations.append({
             "id": make_location_id(name), "name": name, "role": self.form_value(form, "role", "standard").strip(),
-            "contact_name": "", "password": self.form_value(form, "password").strip(),
+            "contact_name": "",
+            "password": standort_passwort_uebernehmen(self.form_value(form, "password")),
             "time_tracking_enabled": False, "time_tracking_max_end": "", "min_stock_enabled": False, "min_stock_items": [],
             "cockpit_tasks": [], "cockpit_orders": [], "cockpit_infos": [], "production_jobs": [],
         })
@@ -11085,13 +11658,58 @@ class App(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(daten)
 
+    # Diese Adressen schützen sich selbst: die Webshop-Schnittstelle über
+    # eine Signatur, der Produktionsauftrag über ein Token. Sie kommen von
+    # einem Server, nicht aus einem Formular, und haben kein Merkmal.
+    CSRF_AUSNAHMEN = ("/api/webshop-bestellung", "/api/production-job")
+
     def do_POST(self):
         parsed = urlparse(self.path)
         path = parsed.path
         maybe_run_auto_time_export()
+        if path not in self.CSRF_AUSNAHMEN:
+            # AP02 (Befund S6): eine ändernde Anfrage muss nachweisen, dass
+            # sie von unserer eigenen Seite kommt.
+            self._op_form_puffer = None
+            formularwert = ""
+            inhalt = self.headers.get("Content-Type", "")
+            if inhalt.startswith(("application/x-www-form-urlencoded", "multipart/form-data")):
+                try:
+                    self._op_form_puffer = self.read_form()
+                    formularwert = self.form_value(self._op_form_puffer, sich.FORMULAR_FELD)
+                except RequestTooLarge as zu_gross:
+                    return self.send_html(page(
+                        "Datei zu groß",
+                        f"<div class='error box narrow'>{esc(zu_gross)}</div>",
+                        admin=self.is_admin(), buyer_key=self.current_buyer_key(),
+                    ), 413)
+            in_ordnung, grund = sich.csrf_pruefen(
+                formularwert, self.headers, self.headers.get("Host", ""), self.sitzungs_id()
+            )
+            if not in_ordnung:
+                sich.protokollieren(
+                    "unbekannt", "sicherheit", path, "Anfrage ohne Sicherheitsmerkmal",
+                    nachher=grund, quelle="csrf",
+                )
+                if inhalt.startswith("application/json"):
+                    return self.send_json({"ok": False, "fehler": grund}, status=403)
+                return self.send_html(page(
+                    "Nicht ausgeführt",
+                    f"<div class='error box narrow'><p>{esc(grund)}</p>"
+                    "<p><a class=\"button\" href=\"/\">Zur Startseite</a></p></div>",
+                    admin=self.is_admin(), buyer_key=self.current_buyer_key(),
+                ), 403)
+        if path.startswith(SPERRE_AUSNAHMEN):
+            return self._post_verteilen(parsed, path)
+        with SCHREIB_SPERRE:
+            return self._post_verteilen(parsed, path)
+
+    def _post_verteilen(self, parsed, path):
         try:
             if path == "/login":
                 return self.handle_buyer_login()
+            if path.startswith(AP02_VORSILBEN):
+                return self.ap02_aktion(path)
             if path == "/cart-draft":
                 return self.handle_cart_draft()
             if path == "/cockpit/task":
@@ -11296,17 +11914,53 @@ class App(BaseHTTPRequestHandler):
         buyer_key = self.form_value(form, "buyer_key").strip()
         pin = self.form_value(form, "pin").strip()
         location = find_location(buyer_key)
-        expected_password = (location or {}).get("password", "")
-        if location and pin == expected_password:
-            if not (location_can_order(location) or location_can_time(location)):
-                return self.show_buyer_login("Für diese Rolle ist aktuell kein Bereich freigeschaltet.")
-            target = "/cockpit"
-            self.send_response(303)
-            self.send_header("Set-Cookie", f"buyer={make_buyer_token(buyer_key)}; HttpOnly; SameSite=Lax; Path=/")
-            self.send_header("Location", target)
-            self.end_headers()
+        # AP02: Fehlversuche werden gezählt und gebremst (Befund S5)
+        warten = sich.gebremst(f"standort:{buyer_key}")
+        if warten:
+            return self.show_buyer_login(
+                f"Zu viele Fehlversuche. Bitte {warten} Sekunden warten."
+            )
+        if not location:
+            sich.versuch_merken(f"standort:{buyer_key}", "standort", False)
+            return self.show_buyer_login("Falscher Standort oder falsches Standort-Passwort.")
+        richtig, meldung = standort_passwort_pruefen(location, pin)
+        if not richtig:
+            sich.versuch_merken(f"standort:{buyer_key}", "standort", False)
+            return self.show_buyer_login(meldung)
+        if not (location_can_order(location) or location_can_time(location)):
+            return self.show_buyer_login("Für diese Rolle ist aktuell kein Bereich freigeschaltet.")
+        sich.versuch_merken(f"standort:{buyer_key}", "standort", True)
+        geraet_id = self.cookie_wert("geraet")
+        if geraet_id and not sich.geraet(geraet_id):
+            geraet_id = ""
+        if not geraet_id:
+            geraet_id = sich.geraet_anlegen(
+                f"Gerät {location_label(buyer_key)}", art="standort",
+                standort=buyer_key,
+                unternehmen_id=mand.unternehmen_von_standort(buyer_key),
+                browser=self.headers.get("User-Agent", ""),
+            )
         else:
-            self.show_buyer_login("Falscher Standort oder falsches Standort-Passwort.")
+            sich.geraet_gesehen(geraet_id, self.headers.get("User-Agent", ""))
+        sitzungs_id = sich.sitzung_anlegen(
+            "standort", standort=buyer_key,
+            unternehmen_id=mand.unternehmen_von_standort(buyer_key),
+            geraet_id=geraet_id, browser=self.headers.get("User-Agent", ""),
+        )
+        sich.protokollieren(
+            f"Standort {location_label(buyer_key)}", "anmeldung", buyer_key,
+            "Standort angemeldet", quelle="standort-login",
+            unternehmen_id=mand.unternehmen_von_standort(buyer_key),
+        )
+        self.send_response(303)
+        self.setze_sitzungs_cookie("buyer", sitzungs_id)
+        self.send_header(
+            "Set-Cookie",
+            f"geraet={geraet_id}; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000"
+            + ("; Secure" if self.sicher() else ""),
+        )
+        self.send_header("Location", "/cockpit")
+        self.end_headers()
 
     def handle_cockpit_task_state(self):
         buyer_key = self.current_buyer_key()
@@ -11458,16 +12112,90 @@ class App(BaseHTTPRequestHandler):
         return self.send_json({"ok": True, "id": job["id"], "location": target_location["name"]})
 
     def handle_admin_login(self):
+        """Anmeldung in der Verwaltung.
+
+        Zwei Wege: ein persönliches Konto mit E-Mail und Passwort (AP02), oder
+        – solange noch kein Konto angelegt ist – die bisherige Admin-PIN als
+        Notzugang. Beides zählt Fehlversuche und legt eine Sitzung an, die
+        abläuft und sich widerrufen lässt.
+        """
         form = self.read_form()
+        email = self.form_value(form, "email").strip().lower()
+        passwort = self.form_value(form, "passwort")
         pin = self.form_value(form, "pin")
-        settings = load_settings()
-        if verify_pin(pin, settings.get("admin_pin_hash")):
+        code = self.form_value(form, "code").strip()
+        browser = self.headers.get("User-Agent", "")
+
+        if email:
+            person, grund = sich.anmelden(email, passwort, browser=browser)
+            if not person:
+                return self.show_admin_login(grund)
+            geraet_id = self.cookie_wert("geraet")
+            vertraut = sich.geraet_vertraut(geraet_id, person["id"])
+            if person["totp_aktiv"] and not vertraut:
+                if not code:
+                    return self.show_admin_login(
+                        "Bitte zusätzlich den Code aus der Authenticator-App eingeben.",
+                        email=email, zweiter_faktor=True,
+                    )
+                if not (sich.totp_pruefen(person["totp_geheim"], code)
+                        or sich.code_einloesen(person["id"], code)):
+                    sich.versuch_merken("zweiter:" + email, "zweiter_faktor", False)
+                    return self.show_admin_login(
+                        "Der Code stimmt nicht.", email=email, zweiter_faktor=True,
+                    )
+                sich.versuch_merken("zweiter:" + email, "zweiter_faktor", True)
+                if self.form_value(form, "geraet_vertrauen") == "1":
+                    geraet_id = sich.geraet_anlegen(
+                        browser[:60] or "Gerät", art="vertrauenswuerdig",
+                        benutzer_id=person["id"], browser=browser,
+                        vertrauen_tage=sich.GERAET_VERTRAUEN_TAGE,
+                    )
+            unternehmen = (person["rollen"][0]["unternehmen_id"]
+                           if person["rollen"] else mand.STAMM_UNTERNEHMEN)
+            sitzungs_id = sich.sitzung_anlegen(
+                "admin", benutzer_id=person["id"], unternehmen_id=unternehmen,
+                geraet_id=geraet_id or "", browser=browser,
+                zweiter_faktor=bool(person["totp_aktiv"]),
+            )
+            sich.protokollieren(person["email"], "anmeldung", person["email"],
+                                "Verwaltung angemeldet", quelle="konto",
+                                unternehmen_id=unternehmen)
             self.send_response(303)
-            self.send_header("Set-Cookie", f"admin={make_admin_token()}; HttpOnly; SameSite=Lax; Path=/")
+            self.setze_sitzungs_cookie("admin", sitzungs_id)
+            if geraet_id:
+                self.send_header(
+                    "Set-Cookie",
+                    f"geraet={geraet_id}; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000"
+                    + ("; Secure" if self.sicher() else ""),
+                )
             self.send_header("Location", "/admin")
             self.end_headers()
-        else:
-            self.show_admin_login("Falsche PIN.")
+            return
+
+        warten = sich.gebremst("admin-pin")
+        if warten:
+            return self.show_admin_login(
+                f"Zu viele Fehlversuche. Bitte {warten} Sekunden warten."
+            )
+        settings = load_settings()
+        if not verify_pin(pin, settings.get("admin_pin_hash")):
+            sich.versuch_merken("admin-pin", "admin-pin", False)
+            return self.show_admin_login("Falsche PIN.")
+        sich.versuch_merken("admin-pin", "admin-pin", True)
+        if verify_pin.veraltet:
+            settings["admin_pin_hash"] = hash_pin(pin)
+            save_settings(settings)
+        sitzungs_id = sich.sitzung_anlegen(
+            "admin", unternehmen_id=mand.STAMM_UNTERNEHMEN, browser=browser,
+        )
+        sich.protokollieren("Notzugang PIN", "anmeldung", "admin-pin",
+                            "Verwaltung über die PIN angemeldet", quelle="pin",
+                            unternehmen_id=mand.STAMM_UNTERNEHMEN)
+        self.send_response(303)
+        self.setze_sitzungs_cookie("admin", sitzungs_id)
+        self.send_header("Location", "/admin")
+        self.end_headers()
 
     def handle_add_product(self):
         if not self.is_admin():
@@ -12056,7 +12784,10 @@ class App(BaseHTTPRequestHandler):
                     "name": name,
                     "role": self.form_value(form, f"location_role_{index}", "standard").strip(),
                     "contact_name": self.form_value(form, f"location_contact_name_{index}").strip(),
-                    "password": self.form_value(form, f"location_password_{index}").strip(),
+                    "password": standort_passwort_uebernehmen(
+                        self.form_value(form, f"location_password_{index}"),
+                        existing_location.get("password"),
+                    ),
                     "time_tracking_enabled": bool(self.form_value(form, f"location_time_tracking_{index}")),
                     "time_tracking_max_end": self.form_value(form, f"location_time_tracking_max_end_{index}").strip(),
                     "min_stock_enabled": bool(self.form_value(form, f"location_min_stock_enabled_{index}")),
@@ -12083,7 +12814,9 @@ class App(BaseHTTPRequestHandler):
                     "name": new_name,
                     "role": self.form_value(form, "new_location_role", "standard").strip(),
                     "contact_name": self.form_value(form, "new_location_contact_name").strip(),
-                    "password": self.form_value(form, "new_location_password").strip(),
+                    "password": standort_passwort_uebernehmen(
+                        self.form_value(form, "new_location_password")
+                    ),
                     "time_tracking_enabled": bool(self.form_value(form, "new_location_time_tracking")),
                     "time_tracking_max_end": self.form_value(form, "new_location_time_tracking_max_end").strip(),
                     "min_stock_enabled": bool(self.form_value(form, "new_location_min_stock_enabled")),
@@ -12702,8 +13435,12 @@ def erzeuge_kunden_produktionsauftrag(eintrag):
 
 
 def main():
+    # AP02: zuerst die Grundlagen. WAL erlaubt Lesen und Schreiben
+    # gleichzeitig; ohne WAL sperrt jeder Schreibvorgang die ganze Datei.
+    dbk.einrichten(DB_PATH)
     init_db()
     bh.init(DATA_DIR)
+    dbk.einrichten(BH_DB_PATH)
     threading_start = __import__('threading').Thread(target=bh.abgleichen, daemon=True).start()  # nach Updates offene Zahlungen neu bewerten
     bh.nachtlauf_starten(taeglich=bh_monatserinnerung)
     tagesmail_uhr_starten()
@@ -12711,10 +13448,36 @@ def main():
     inventur_init()
     seed_demo_products()
     haendler_init()
+
+    # AP02: Zugang, Unternehmen, Sicherung
+    sich.init(DB_PATH, APP_SECRET)
+    vws.init({"esc": esc, "page": page, "admin_kopf": admin_kopf})
+    mand.init(DB_PATH, BH_DB_PATH)
+    mand.standorte_uebernehmen(location_ids(), mand.STAMM_UNTERNEHMEN)
+    umgestellt = standort_passwoerter_hashen()
+    if umgestellt:
+        print(f"{umgestellt} Standort-Passwort/-Passwörter auf gehashte Speicherung umgestellt.")
+    sich.sitzungen_aufraeumen()
+    sic.init(DATA_DIR, {"bestellsystem": DB_PATH, "buchhaltung": BH_DB_PATH})
+    sic.nachtlauf_starten()
+
+    zustand = sic.status()
+    if zustand["warnung"]:
+        print(f"Datensicherung: {zustand['warnung']}")
+    offen, _ = mand.offene_abfragen()
+    if offen:
+        print(f"Mandantentrennung: {offen} Abfragen filtern noch nicht nach Unternehmen (AP03-AP11).")
+
     print(f"Internes Bestellsystem läuft auf http://localhost:{PORT}")
-    print(f"Admin-PIN: {ADMIN_PIN} (vor Onlinebetrieb ändern)")
+    if sich.benutzer_anzahl():
+        print(f"Anmeldung mit persönlichem Konto. Notzugang über die Admin-PIN bleibt möglich.")
+    else:
+        print(f"Admin-PIN: {ADMIN_PIN} (vor Onlinebetrieb ändern)")
+        print("Persönliche Konten anlegen unter Verwaltung -> Benutzer.")
     print("Standort-Zugänge werden im Adminbereich unter Standorte gepflegt.")
-    HTTPServer((HOST, PORT), App).serve_forever()
+    # Parallele Anfragen: eine langsame Abfrage hält die anderen Nutzer nicht
+    # mehr auf. Jede Anfrage bekommt ihre eigene Datenbankverbindung.
+    ThreadingHTTPServer((HOST, PORT), App).serve_forever()
 
 
 if __name__ == "__main__":

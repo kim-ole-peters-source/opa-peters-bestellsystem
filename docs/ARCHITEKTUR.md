@@ -1,6 +1,11 @@
 # Architektur – Ist und Ziel
 
-**Stand:** 8. Dezember 2026 · erhoben am Commit `e37cbbe` (07.12.2026)
+**Stand:** 8. Dezember 2026, nachgeführt nach AP02 · Ausgangserhebung am Commit `e37cbbe` (07.12.2026)
+
+> **Was AP02 geändert hat** – die folgenden Abschnitte beschreiben den
+> Ausgangszustand. Was im Branch `ap02-fundament` inzwischen anders ist, steht
+> jeweils als eingerückter Hinweis darunter und zusammengefasst in
+> Abschnitt 19.
 **Grundlage:** eigene Code- und Datenbankanalyse im Rahmen von AP01
 
 Diese Datei beschreibt zuerst das System, **wie es heute tatsächlich ist**, dann
@@ -69,6 +74,12 @@ Außerdem angebunden:
 | `migrate_warengruppen.py` | – | einmalige Umstellung der Warengruppen |
 | `mail_einrichten.sh` | – | Einrichtungshilfe für den Mailversand |
 | `requirements.txt` | – | reportlab, openpyxl, pywebpush, pypdf, cryptography, xlrd, pypdfium2 |
+| `datenbank.py` | 285 | **AP02**: Verbindungen, WAL, Transaktionen, Versionsnummer, konsistentes Kopieren |
+| `sicherheit.py` | 886 | **AP02**: Sitzungen, PBKDF2, CSRF, Fehlversuche, Zwei-Faktor, Geräte, Rollen, Protokoll |
+| `sicherung.py` | 615 | **AP02**: Datensicherung, Wiederherstellung, Historie |
+| `mandanten.py` | 376 | **AP02**: Unternehmen und Zuordnung |
+| `verwaltung_sicherheit.py` | 532 | **AP02**: die neuen Verwaltungsseiten |
+| `testumgebung.sh` | 221 | **AP02**: geschützte Testinstanz auf dem Server |
 | `vercel.json`, `pyproject.toml` | – | nur Vercel-Testbetrieb |
 
 **Gesamtumfang:** 21.908 Zeilen Programm und Gestaltung, 169 Adressen
@@ -220,23 +231,36 @@ Das Programm startet mit `HTTPServer` (`app.py:12717`), nicht mit
 `ThreadingHTTPServer`. **Anfragen werden nacheinander abgearbeitet.** Solange
 eine Anfrage läuft, warten alle anderen Nutzer.
 
-Gemessen an der Testinstanz (Testprotokoll T-2026-12-08-04):
+Das ist aus dem Code ablesbar und dokumentiertes Verhalten von Python.
 
-| Lage | Ladezeit einer einfachen Seite |
-|---|---|
-| ohne Last | 1 ms |
-| unter 40 gleichzeitigen Anfragen | 106 ms im Mittel, bis 1.031 ms |
+**Was es bedeutet und was nicht.** Schnelle Seiten leiden kaum: mit 12
+getrennten Lastprozessen gemessen, steigt eine Seitenladung im alten Stand nur
+von 1,7 ms auf 3,7 ms (T-2026-12-08-09). Der Schaden entsteht bei **langen**
+Vorgängen: die Belegabholung wartet je Postfachverbindung bis zu 40 Sekunden,
+ein Monatsexport baut ZIP-Dateien, ein Sammel-PDF rechnet. Solange so ein
+Vorgang läuft, kommt kein anderer Nutzer dran – die Kasse am Standort bleibt
+stehen.
 
-Im Alltag heißt das: Während die Belegabholung aus dem Postfach läuft, ein
-Monatsexport gebaut oder ein großes PDF erzeugt wird, bleibt die Kasse am
-Standort stehen. Für zwei Standorte plus Produktion ist das heute erträglich;
-für mehrere Unternehmen, Standort-Tablets und einen öffentlichen Shop mit
-Terminprüfung ist es das nicht.
+> **Korrektur.** Hier standen zuerst 106 ms im Mittel und 1.031 ms im
+> schlechtesten Fall. Diese Werte sind verworfen: der Messaufbau lief mit 40
+> Fäden in einem Python-Prozess und hat sich selbst ausgebremst. Siehe
+> `TESTPROTOKOLL.md`, T-2026-12-08-04 und -09.
 
 Dazu passend: Beide Datenbanken laufen im Modus `delete`, nicht `WAL`. In
 diesem Modus sperrt ein Schreibvorgang die ganze Datei; Lesen und Schreiben
 gleichzeitig ist nicht möglich. Es gibt keine `busy_timeout`-Einstellung, nur
 `timeout=15` bzw. `timeout=30` beim Verbindungsaufbau.
+
+> **Mit AP02 umgestellt.** `ThreadingHTTPServer` statt `HTTPServer`, WAL und
+> `busy_timeout` auf beiden Datenbanken, eine Verbindung je Anfrage.
+> Schreibvorgänge laufen weiterhin nacheinander, weil viele davon die
+> Einstellungsdatei lesen, ändern und zurückschreiben.
+>
+> Der Nutzen ist **noch nicht gemessen**: bei schnellen Seiten bringt die
+> Umstellung keinen Vorteil (T-2026-12-08-09), und ein langer Vorgang ließ
+> sich auf einer leeren Testinstanz nicht erzeugen. Belegt ist nur, dass die
+> blockierende Eigenschaft beseitigt ist. Die Messung mit echten Datenmengen
+> steht aus (Z5).
 
 ## 10. Migrationen heute
 
@@ -249,6 +273,11 @@ Was fehlt: eine **Versionsnummer** des Datenbankstands. Es ist nicht ablesbar,
 welcher Migrationsschritt schon gelaufen ist, und es gibt keinen Weg zurück.
 Außerdem laufen die Migrationen nicht in einer gemeinsamen Transaktion – bricht
 der Start in der Mitte ab, ist die Hälfte angelegt.
+
+> **Mit AP02 behoben.** `datenbank.version()` liest `PRAGMA user_version`,
+> `datenbank.schritt()` führt einen Strukturschritt genau einmal und in einer
+> Transaktion aus. Bricht er ab, bleibt der alte Stand – geprüft in
+> T-2026-12-08-06.
 
 ## 11. Sicherheit – Ist-Stand
 
@@ -468,4 +497,102 @@ erste Punkt, den AP02 beseitigt.
 
 ---
 
-*Wird bei jeder technischen Änderung nachgeführt. Zuletzt: 8. Dezember 2026.*
+---
+
+# TEIL 3 – WAS AP02 GEÄNDERT HAT
+
+## 19. Stand nach AP02 (Branch `ap02-fundament`)
+
+### Neue Aufteilung
+
+`app.py` bleibt der Verteiler der Adressen. Alles Neue liegt daneben:
+
+```
+app.py  (Verteiler, Seiten der Altbereiche)
+  ├── datenbank.py             Verbindungen, WAL, Transaktionen, Migrationen
+  ├── sicherheit.py            Zugang: Sitzungen, PINs, CSRF, 2FA, Geräte, Rollen, Protokoll
+  ├── mandanten.py             Unternehmen und Zuordnung
+  ├── sicherung.py             Datensicherung und Wiederherstellung
+  ├── verwaltung_sicherheit.py die neuen Verwaltungsseiten
+  ├── buchhaltung.py           unverändert
+  └── kundenbestellungen.py    unverändert
+```
+
+### Neue Tabellen in `bestellsystem.db`
+
+| Tabelle | Inhalt |
+|---|---|
+| `unternehmen` | Unternehmen mit Name, Kurzname, Design, Einstellungen |
+| `unternehmen_standorte` | welcher Standort zu welchem Unternehmen gehört |
+| `sich_benutzer` | persönliche Konten: E-Mail, Name, Passwort (PBKDF2), Zwei-Faktor |
+| `sich_benutzer_rollen` | Rolle je Benutzer und Unternehmen, mit Abweichungen |
+| `sich_sitzungen` | jede Anmeldung, mit Ablauf, Widerruf und Gerät |
+| `sich_geraete` | Standort-Tablets und vertrauenswürdige Geräte |
+| `sich_versuche` | Fehlversuche, Grundlage der Bremse |
+| `sich_codes` | Wiederherstellungscodes, gehasht |
+| `sich_protokoll` | wer hat was wann geändert, mit Vorher und Nachher |
+
+Dazu die Spalte `unternehmen_id` an 21 Tabellen in `bestellsystem.db` und 18 in
+`buchhaltung.db`, jeweils mit Index. Alles additiv.
+
+### Zugang jetzt
+
+| | vorher | nach AP02 |
+|---|---|---|
+| Admin | eine PIN für alle, SHA-256 ohne Salz | persönliche Konten mit PBKDF2, Rollen; die PIN bleibt als Notzugang und wird protokolliert |
+| Standort | Passwort im Klartext in `settings.json`, Vergleich mit `==` | PBKDF2, Umstellung beim Start; ohne Passwort ist der Standort gesperrt |
+| Sitzung | festes Cookie, kein Ablauf, kein Widerruf | Eintrag in der Datenbank, 12 Stunden, einzeln widerrufbar |
+| Zweiter Schritt | – | Authenticator-App, Wiederherstellungscodes, vertrauenswürdige Geräte (30 Tage) |
+| Fehlversuche | unbegrenzt | ab acht Versuchen zunehmende Wartezeit |
+| CSRF | – | Merkmal in jedem POST-Formular, dazu Herkunftsprüfung |
+
+### Datensicherung jetzt
+
+| | vorher | nach AP02 |
+|---|---|---|
+| Wann | nur beim Einspielen | täglich automatisch, dazu manuell |
+| Wie | `cp` auf die laufende Datei | `VACUUM INTO`, danach Integritätsprüfung |
+| Umfang | zwei Dateien | beide Datenbanken, Einstellungen, Dokumente, Bilder, Namen der Umgebungsvariablen |
+| Wo | derselbe Server | dazu ein zweiter Ort, über `SICHERUNG_EXTERN` |
+| Download | unverschlüsselt | verschlüsselt mit einem Kennwort des Betreibers |
+| Wiederherstellung | nie geprüft | Rückspielen in ein Prüfverzeichnis mit Zählvergleich, im Adminbereich auf Knopfdruck |
+| Schlüssel | lag neben den Daten | nie im Paket, getrennte Schlüsselsicherung |
+
+### Mandantentrennung: Stand und Rest
+
+Jede Datentabelle trägt ihr Unternehmen, jeder Schreibvorgang setzt es, und
+das geltende Unternehmen kommt **allein aus der Sitzung** – nie aus einer
+Adresse oder einem Formular. Die neuen Bereiche prüfen durchgehend.
+
+Offen sind **213 Abfragen** in den Altmodulen, die noch nicht nach Unternehmen
+filtern (`mandanten.offene_abfragen()`, sichtbar in der Verwaltung unter
+Unternehmen). Solange nur ein Unternehmen besteht, kann daraus nichts
+austreten. Das Anlegen eines zweiten Unternehmens ist deshalb im Programm
+gesperrt, mit genau dieser Begründung auf der Seite. Die Zahl wird in AP03 bis
+AP11 abgebaut, wenn die Module ohnehin angefasst werden.
+
+### Testbetrieb
+
+`TEST_MODUS=1` schaltet: Hinweisband in der Oberfläche, kein Mailversand (auch
+nicht mit gesetzten SMTP-Daten), kein Push. `testumgebung.sh` richtet auf dem
+Server einen zweiten Dienst mit eigenem Datenverzeichnis und eigenem Port ein,
+nur über die Loopback-Adresse erreichbar, auf Basis desselben Repositorys –
+keine zweite unabhängige Software.
+
+### Migrationsschritte M0 bis M5 erledigt
+
+| Schritt | Stand |
+|---|---|
+| M0 Versionsnummer, Transaktionen | **erledigt** |
+| M1 WAL und Wartezeit | **erledigt** |
+| M2 Tabellen für Benutzer, Rollen, Geräte, Sitzungen, Audit | **erledigt** |
+| M3 `unternehmen_id` an allen Datentabellen | **erledigt** |
+| M4 Standorte und Mitarbeiter aus `settings.json` in die Datenbank | **teilweise** – Standorte sind einem Unternehmen zugeordnet, liegen aber weiter in der Datei. Vollständig mit AP11, wenn die Mitarbeiterdaten folgen |
+| M5 Mandantenprüfung aktiv | **teilweise** – in den neuen Bereichen aktiv, in den Altmodulen offen (213 Abfragen) |
+| M6 Zuordnung der Bestandsdaten | **erledigt und bestätigt** – alles gehört OPA PETERS Eis (FB1) |
+| M7 Artikelstamm zusammenführen | AP04 |
+| M8 Datenbanken zusammenführen oder getrennt lassen | AP10 |
+
+---
+
+*Wird bei jeder technischen Änderung nachgeführt. Zuletzt: 8. Dezember 2026, nach AP02.*

@@ -1,0 +1,615 @@
+#!/usr/bin/env python3
+"""Datensicherung und Wiederherstellung für die OPA PETERS Zentrale.
+
+Was gesichert wird
+------------------
+* beide Datenbanken, konsistent über ``VACUUM INTO`` – ein einfaches Kopieren
+  einer laufenden SQLite-Datei kann einen Zwischenstand erwischen, der sich
+  später nicht öffnen lässt
+* ``settings.json`` und die übrigen Einstellungsdateien
+* Dokumente und Bilder: Uploads, Bestell-PDFs, Bestellbilder, Belegarchiv,
+  Monatsexporte, Importe
+* eine Liste der Umgebungsvariablen, die der Dienst braucht – **nur die
+  Namen, nie die Werte**, damit nach einer Wiederherstellung ablesbar ist,
+  was eingerichtet sein muss
+
+Was ausdrücklich **nicht** mitgesichert wird
+--------------------------------------------
+Der Schlüssel ``buchhaltung/zugang.key``. Er entschlüsselt die
+Portal-Zugangsdaten. Läge er im selben Paket wie die verschlüsselten Daten,
+wäre die Verschlüsselung wertlos (Befund S8 aus AP01). Für ihn gibt es eine
+eigene, getrennt aufzubewahrende Schlüsselsicherung.
+
+Verschlüsselung
+---------------
+Der Download eines Sicherungspakets ist immer verschlüsselt: der Betreiber
+gibt ein Kennwort ein, daraus wird der Schlüssel abgeleitet (scrypt), das
+Paket wird damit verschlüsselt ausgeliefert. Das Kennwort wird nirgends
+gespeichert – es liegt beim Betreiber, nicht beim Server.
+
+Die Pakete auf dem Server selbst liegen unverschlüsselt, mit Dateirechten nur
+für den Dienstbenutzer. Grund: eine Wiederherstellung muss auch dann möglich
+sein, wenn niemand ein Kennwort zur Hand hat. Wer das anders will, setzt
+``SICHERUNG_KENNWORT`` – dann werden auch die Pakete auf der Platte
+verschlüsselt.
+"""
+
+import io
+import json
+import os
+import shutil
+import tarfile
+import threading
+import time
+from datetime import datetime, timedelta
+
+import datenbank as dbk
+
+# ---------------------------------------------------------------- Einstellungen
+
+BASIS = ""
+PAKETE = ""
+PRUEFSTAND = ""
+HISTORIE_PFAD = ""
+DATEN_DIR = ""
+DATENBANKEN = {}
+
+# Aufbewahrung, konfigurierbar über Umgebungsvariablen
+BEHALTEN_TAEGLICH = int(os.environ.get("SICHERUNG_TAEGLICH", "30"))
+BEHALTEN_MONATLICH = int(os.environ.get("SICHERUNG_MONATLICH", "12"))
+# Zusätzlicher Ort außerhalb des Servers (eingebundenes Laufwerk, zweiter
+# Server). Kein kostenpflichtiger Anbieter – der ist noch nicht freigegeben.
+EXTERN = os.environ.get("SICHERUNG_EXTERN", "").strip()
+# Wenn gesetzt, liegen auch die Pakete auf der Platte verschlüsselt.
+KENNWORT_AUF_PLATTE = os.environ.get("SICHERUNG_KENNWORT", "").strip()
+# Uhrzeit des Nachtlaufs
+STUNDE = int(os.environ.get("SICHERUNG_STUNDE", "3"))
+
+# Diese Umgebungsvariablen braucht der Dienst. Gesichert werden nur die Namen.
+ERWARTETE_VARIABLEN = [
+    "DATA_DIR", "HOST", "PORT", "ADMIN_PIN", "APP_SECRET",
+    "CENTRAL_EMAIL", "PUBLIC_BASE_URL",
+    "SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM",
+    "PUSH_VAPID_PUBLIC_KEY", "PUSH_VAPID_PRIVATE_KEY", "PUSH_CONTACT_EMAIL",
+    "WEBSHOP_SECRET", "COCKPIT_API_TOKEN",
+    "BUYER_PIN_BOSS", "BUYER_PIN_FILIALISTEN_EIS",
+    "BUYER_PIN_FILIALISTEN_FEINE_KOST", "BUYER_PIN_PRODUZENTEN",
+    "SICHERUNG_EXTERN", "SICHERUNG_KENNWORT",
+]
+
+# Ordner mit Dokumenten und Bildern, relativ zum Datenverzeichnis
+DATEN_ORDNER = [
+    "uploads", "orders", "order_images", "time_exports", "importe",
+    os.path.join("buchhaltung", "archiv"),
+    os.path.join("buchhaltung", "uebersprungen"),
+]
+EINSTELLUNGS_DATEIEN = ["settings.json"]
+# Nie ins Paket: der Schlüssel gehört getrennt aufbewahrt
+NIE_MITSICHERN = {os.path.join("buchhaltung", "zugang.key")}
+
+_lauf_lock = threading.Lock()
+_historie_lock = threading.Lock()
+
+
+def init(daten_dir, datenbanken):
+    """Richtet die Sicherungsordner ein.
+
+    ``datenbanken`` ist eine Zuordnung Name -> Pfad, zum Beispiel
+    ``{"bestellsystem": "/var/lib/opa-peters/bestellsystem.db", ...}``.
+    """
+    global BASIS, PAKETE, PRUEFSTAND, HISTORIE_PFAD, DATEN_DIR, DATENBANKEN
+    DATEN_DIR = daten_dir
+    DATENBANKEN = dict(datenbanken)
+    BASIS = os.path.join(daten_dir, "sicherungen")
+    PAKETE = os.path.join(BASIS, "pakete")
+    PRUEFSTAND = os.path.join(BASIS, "pruefstand")
+    HISTORIE_PFAD = os.path.join(BASIS, "historie.json")
+    for ordner in (BASIS, PAKETE, PRUEFSTAND):
+        os.makedirs(ordner, exist_ok=True)
+        try:
+            os.chmod(ordner, 0o700)
+        except OSError:
+            pass
+
+
+# ---------------------------------------------------------------- Historie
+
+def _historie_lesen():
+    if not HISTORIE_PFAD or not os.path.exists(HISTORIE_PFAD):
+        return []
+    try:
+        with open(HISTORIE_PFAD, "r", encoding="utf-8") as f:
+            daten = json.load(f)
+        return daten if isinstance(daten, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def _historie_schreiben(eintraege):
+    dbk.datei_sicher_schreiben(
+        HISTORIE_PFAD, json.dumps(eintraege[-400:], indent=2, ensure_ascii=False)
+    )
+
+
+def _historie_ergaenzen(eintrag):
+    with _historie_lock:
+        eintraege = _historie_lesen()
+        eintraege.append(eintrag)
+        _historie_schreiben(eintraege)
+    return eintrag
+
+
+def liste(nur_erfolgreiche=False):
+    """Die Sicherungshistorie, neueste zuerst."""
+    eintraege = _historie_lesen()
+    if nur_erfolgreiche:
+        eintraege = [e for e in eintraege if e.get("erfolg")]
+    return sorted(eintraege, key=lambda e: e.get("zeit", ""), reverse=True)
+
+
+def eintrag(kennung):
+    for e in _historie_lesen():
+        if e.get("id") == kennung:
+            return e
+    return None
+
+
+def status():
+    """Kurzfassung für die Übersicht im Adminbereich."""
+    eintraege = liste()
+    erfolgreiche = [e for e in eintraege if e.get("erfolg")]
+    letzte = erfolgreiche[0] if erfolgreiche else None
+    letzter_fehler = next((e for e in eintraege if not e.get("erfolg")), None)
+    warnung = ""
+    if not letzte:
+        warnung = "Es gibt noch keine erfolgreiche Sicherung."
+    else:
+        alter = _alter_in_stunden(letzte.get("zeit", ""))
+        if alter is None:
+            warnung = "Der Zeitpunkt der letzten Sicherung ist unklar."
+        elif alter > 36:
+            warnung = f"Die letzte Sicherung ist {int(alter)} Stunden alt."
+    if letzter_fehler and (not letzte or letzter_fehler.get("zeit", "") > letzte.get("zeit", "")):
+        warnung = "Die letzte Sicherung ist fehlgeschlagen: " + str(letzter_fehler.get("fehler", ""))
+    return {
+        "letzte": letzte,
+        "letzter_fehler": letzter_fehler,
+        "anzahl": len(erfolgreiche),
+        "warnung": warnung,
+        "extern": EXTERN,
+        "extern_bereit": bool(EXTERN and os.path.isdir(EXTERN)),
+        "auf_platte_verschluesselt": bool(KENNWORT_AUF_PLATTE),
+        "behalten_taeglich": BEHALTEN_TAEGLICH,
+        "behalten_monatlich": BEHALTEN_MONATLICH,
+    }
+
+
+def _alter_in_stunden(zeit_text):
+    try:
+        zeit = datetime.fromisoformat(zeit_text)
+    except (TypeError, ValueError):
+        return None
+    return (datetime.now() - zeit).total_seconds() / 3600
+
+
+# ---------------------------------------------------------------- Verschlüsselung
+
+def _schluessel_aus_kennwort(kennwort, salz):
+    from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
+    import base64
+    roh = Scrypt(salt=salz, length=32, n=2 ** 15, r=8, p=1).derive(
+        kennwort.encode("utf-8")
+    )
+    return base64.urlsafe_b64encode(roh)
+
+
+def verschluesseln(daten, kennwort):
+    """Verschlüsselt Bytes mit einem Kennwort.
+
+    Das Ergebnis trägt vorn eine Kennung und das Salz, damit es sich ohne
+    weitere Angaben wieder entschlüsseln lässt.
+    """
+    from cryptography.fernet import Fernet
+    salz = os.urandom(16)
+    kasten = Fernet(_schluessel_aus_kennwort(kennwort, salz))
+    return b"OPSIC1\n" + salz + kasten.encrypt(daten)
+
+
+def entschluesseln(daten, kennwort):
+    from cryptography.fernet import Fernet
+    if not daten.startswith(b"OPSIC1\n"):
+        raise ValueError("Das ist keine verschlüsselte OPA-PETERS-Sicherung.")
+    salz = daten[7:23]
+    kasten = Fernet(_schluessel_aus_kennwort(kennwort, salz))
+    return kasten.decrypt(daten[23:])
+
+
+# ---------------------------------------------------------------- Erzeugen
+
+def erzeugen(art="manuell", durch=""):
+    """Erzeugt ein Sicherungspaket.
+
+    Gibt den Historieneintrag zurück. Scheitert etwas, steht der Fehler im
+    Eintrag und ``erfolg`` ist False – sichtbar im Adminbereich, nicht nur im
+    Protokoll.
+    """
+    if not BASIS:
+        raise RuntimeError("Die Sicherung ist nicht eingerichtet (init fehlt).")
+    with _lauf_lock:
+        begonnen = time.time()
+        stempel = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+        kennung = f"{stempel}_{art}"
+        arbeits_ordner = os.path.join(BASIS, f".arbeit_{kennung}")
+        paket_pfad = os.path.join(PAKETE, f"opa-peters_{kennung}.tar.gz")
+        eintrag_neu = {
+            "id": kennung,
+            "zeit": datetime.now().isoformat(timespec="seconds"),
+            "art": art,
+            "durch": durch,
+            "erfolg": False,
+            "fehler": "",
+            "datei": "",
+            "bytes": 0,
+            "zaehlstand": {},
+            "dauer_s": 0,
+            "extern": "",
+            "verschluesselt": bool(KENNWORT_AUF_PLATTE),
+        }
+        try:
+            os.makedirs(arbeits_ordner, exist_ok=True)
+            zaehlstand = _datenbanken_sichern(arbeits_ordner)
+            _dateien_sichern(arbeits_ordner)
+            _umgebung_sichern(arbeits_ordner, zaehlstand)
+            _packen(arbeits_ordner, paket_pfad)
+            if KENNWORT_AUF_PLATTE:
+                paket_pfad = _paket_verschluesseln(paket_pfad)
+            eintrag_neu["datei"] = os.path.basename(paket_pfad)
+            eintrag_neu["bytes"] = os.path.getsize(paket_pfad)
+            eintrag_neu["zaehlstand"] = zaehlstand
+            eintrag_neu["erfolg"] = True
+            if EXTERN:
+                eintrag_neu["extern"] = _extern_ablegen(paket_pfad)
+        except Exception as fehler:  # bewusst weit: eine gescheiterte Sicherung muss sichtbar werden
+            eintrag_neu["fehler"] = f"{type(fehler).__name__}: {fehler}"
+        finally:
+            shutil.rmtree(arbeits_ordner, ignore_errors=True)
+            eintrag_neu["dauer_s"] = round(time.time() - begonnen, 1)
+        _historie_ergaenzen(eintrag_neu)
+        if eintrag_neu["erfolg"]:
+            aufraeumen()
+        return eintrag_neu
+
+
+def _datenbanken_sichern(ziel_ordner):
+    """Beide Datenbanken konsistent herausschreiben und prüfen."""
+    ordner = os.path.join(ziel_ordner, "datenbanken")
+    os.makedirs(ordner, exist_ok=True)
+    zaehlstand = {}
+    for name, pfad in DATENBANKEN.items():
+        if not os.path.exists(pfad):
+            continue
+        ziel = os.path.join(ordner, f"{name}.db")
+        dbk.kopieren(pfad, ziel)
+        in_ordnung, grund = dbk.pruefen(ziel)
+        if not in_ordnung:
+            raise RuntimeError(f"Sicherung von {name} nicht brauchbar: {grund}")
+        con = dbk.verbinden(ziel)
+        try:
+            zaehlstand[name] = dbk.zaehlstand(con)
+        finally:
+            con.close()
+    if not zaehlstand:
+        raise RuntimeError("Keine Datenbank gefunden, die gesichert werden könnte.")
+    return zaehlstand
+
+
+def _dateien_sichern(ziel_ordner):
+    ordner = os.path.join(ziel_ordner, "daten")
+    os.makedirs(ordner, exist_ok=True)
+    for name in EINSTELLUNGS_DATEIEN:
+        quelle = os.path.join(DATEN_DIR, name)
+        if os.path.exists(quelle):
+            shutil.copy2(quelle, os.path.join(ordner, name))
+    for rel in DATEN_ORDNER:
+        quelle = os.path.join(DATEN_DIR, rel)
+        if not os.path.isdir(quelle):
+            continue
+        ziel = os.path.join(ordner, rel)
+        os.makedirs(os.path.dirname(ziel) or ziel, exist_ok=True)
+        shutil.copytree(quelle, ziel, dirs_exist_ok=True)
+    # Sicherheitsnetz: falls ein Schlüssel über einen der Ordner mitgekommen ist
+    for rel in NIE_MITSICHERN:
+        versehen = os.path.join(ordner, rel)
+        if os.path.exists(versehen):
+            os.remove(versehen)
+
+
+def _umgebung_sichern(ziel_ordner, zaehlstand):
+    """Nur die Namen der gesetzten Umgebungsvariablen, nie die Werte."""
+    gesetzt = sorted(n for n in ERWARTETE_VARIABLEN if os.environ.get(n))
+    fehlend = sorted(n for n in ERWARTETE_VARIABLEN if not os.environ.get(n))
+    inhalt = {
+        "erzeugt": datetime.now().isoformat(timespec="seconds"),
+        "hinweis": (
+            "Diese Datei enthält KEINE Geheimnisse, nur die Namen der "
+            "Umgebungsvariablen. Nach einer Wiederherstellung müssen die "
+            "Werte auf dem Server neu eingetragen werden."
+        ),
+        "umgebungsvariablen_gesetzt": gesetzt,
+        "umgebungsvariablen_nicht_gesetzt": fehlend,
+        "datenbanken": sorted(DATENBANKEN),
+        "zaehlstand": zaehlstand,
+        "nicht_mitgesichert": sorted(NIE_MITSICHERN),
+    }
+    with open(os.path.join(ziel_ordner, "inhalt.json"), "w", encoding="utf-8") as f:
+        json.dump(inhalt, f, indent=2, ensure_ascii=False)
+
+
+def _packen(quell_ordner, paket_pfad):
+    with tarfile.open(paket_pfad, "w:gz") as paket:
+        for name in sorted(os.listdir(quell_ordner)):
+            paket.add(os.path.join(quell_ordner, name), arcname=name)
+    try:
+        os.chmod(paket_pfad, 0o600)
+    except OSError:
+        pass
+
+
+def _paket_verschluesseln(paket_pfad):
+    with open(paket_pfad, "rb") as f:
+        daten = f.read()
+    ziel = paket_pfad + ".verschluesselt"
+    with open(ziel, "wb") as f:
+        f.write(verschluesseln(daten, KENNWORT_AUF_PLATTE))
+    try:
+        os.chmod(ziel, 0o600)
+    except OSError:
+        pass
+    os.remove(paket_pfad)
+    return ziel
+
+
+def _extern_ablegen(paket_pfad):
+    """Zweite Ablage außerhalb des Servers, wenn ein Ort eingerichtet ist."""
+    if not os.path.isdir(EXTERN):
+        raise RuntimeError(
+            f"Der externe Sicherungsort {EXTERN} ist nicht erreichbar."
+        )
+    ziel = os.path.join(EXTERN, os.path.basename(paket_pfad))
+    shutil.copy2(paket_pfad, ziel)
+    return ziel
+
+
+# ---------------------------------------------------------------- Aufräumen
+
+def aufraeumen():
+    """Alte Pakete nach den eingestellten Fristen entfernen.
+
+    Behalten werden die letzten ``BEHALTEN_TAEGLICH`` Pakete sowie je Monat
+    das jüngste, für ``BEHALTEN_MONATLICH`` Monate. Diese Fristen ersetzen
+    keine gesetzlichen Belegaufbewahrungsfristen – Belege selbst liegen
+    weiterhin im Datenverzeichnis.
+    """
+    eintraege = [e for e in liste(nur_erfolgreiche=True) if e.get("datei")]
+    behalten = set()
+    for e in eintraege[:BEHALTEN_TAEGLICH]:
+        behalten.add(e["datei"])
+    je_monat = {}
+    for e in eintraege:
+        monat = str(e.get("zeit", ""))[:7]
+        if monat and monat not in je_monat:
+            je_monat[monat] = e["datei"]
+    for monat in sorted(je_monat, reverse=True)[:BEHALTEN_MONATLICH]:
+        behalten.add(je_monat[monat])
+    entfernt = []
+    for name in os.listdir(PAKETE):
+        if name in behalten:
+            continue
+        try:
+            os.remove(os.path.join(PAKETE, name))
+            entfernt.append(name)
+        except OSError:
+            pass
+    return entfernt
+
+
+# ---------------------------------------------------------------- Download
+
+def paket_pfad(kennung):
+    e = eintrag(kennung)
+    if not e or not e.get("datei"):
+        return None
+    pfad = os.path.join(PAKETE, e["datei"])
+    return pfad if os.path.exists(pfad) else None
+
+
+def download_bytes(kennung, kennwort):
+    """Das Paket, verschlüsselt mit dem eingegebenen Kennwort.
+
+    Der Download ist immer verschlüsselt. Das Kennwort wird nicht gespeichert.
+    """
+    if not kennwort or len(kennwort) < 10:
+        raise ValueError("Bitte ein Kennwort mit mindestens 10 Zeichen vergeben.")
+    pfad = paket_pfad(kennung)
+    if not pfad:
+        raise ValueError("Diese Sicherung ist nicht mehr vorhanden.")
+    with open(pfad, "rb") as f:
+        daten = f.read()
+    if daten.startswith(b"OPSIC1\n"):
+        if not KENNWORT_AUF_PLATTE:
+            raise ValueError("Das Paket ist verschlüsselt, aber kein Kennwort eingerichtet.")
+        daten = entschluesseln(daten, KENNWORT_AUF_PLATTE)
+    return verschluesseln(daten, kennwort), f"opa-peters-sicherung_{kennung}.tar.gz.verschluesselt"
+
+
+# ---------------------------------------------------------------- Wiederherstellen
+
+def pruefwiederherstellung(kennung, kennwort=""):
+    """Spielt eine Sicherung in ein Prüfverzeichnis zurück und vergleicht.
+
+    Ändert **nichts** am laufenden Betrieb: alles landet unter
+    ``sicherungen/pruefstand``. Das ist die Prüfung, die der Masterauftrag
+    verlangt, bevor eine Migration überhaupt in Betracht kommt.
+
+    Gibt einen Bericht zurück: was ausgepackt wurde, ob beide Datenbanken
+    lesbar sind und ob die Zählstände zum Zeitpunkt der Sicherung passen.
+    """
+    e = eintrag(kennung)
+    if not e:
+        raise ValueError("Diese Sicherung steht nicht in der Historie.")
+    pfad = paket_pfad(kennung)
+    if not pfad:
+        raise ValueError("Die Paketdatei ist nicht mehr vorhanden.")
+
+    ziel = os.path.join(PRUEFSTAND, kennung)
+    shutil.rmtree(ziel, ignore_errors=True)
+    os.makedirs(ziel, exist_ok=True)
+
+    with open(pfad, "rb") as f:
+        daten = f.read()
+    if daten.startswith(b"OPSIC1\n"):
+        schluessel = kennwort or KENNWORT_AUF_PLATTE
+        if not schluessel:
+            raise ValueError("Für dieses Paket wird das Kennwort gebraucht.")
+        daten = entschluesseln(daten, schluessel)
+
+    with tarfile.open(fileobj=io.BytesIO(daten), mode="r:gz") as paket:
+        _sicher_auspacken(paket, ziel)
+
+    bericht = {
+        "id": kennung,
+        "verzeichnis": ziel,
+        "datenbanken": {},
+        "dateien": 0,
+        "abweichungen": [],
+        "erfolg": True,
+        "meldungen": [],
+    }
+
+    erwartet = e.get("zaehlstand") or {}
+    for name in sorted(DATENBANKEN):
+        db_pfad = os.path.join(ziel, "datenbanken", f"{name}.db")
+        if not os.path.exists(db_pfad):
+            bericht["erfolg"] = False
+            bericht["meldungen"].append(f"{name}: in der Sicherung nicht enthalten")
+            continue
+        in_ordnung, grund = dbk.pruefen(db_pfad)
+        if not in_ordnung:
+            bericht["erfolg"] = False
+            bericht["meldungen"].append(f"{name}: {grund}")
+            continue
+        con = dbk.verbinden(db_pfad)
+        try:
+            jetzt = dbk.zaehlstand(con)
+        finally:
+            con.close()
+        bericht["datenbanken"][name] = jetzt
+        abweichungen = dbk.zaehlstand_vergleich(erwartet.get(name, {}), jetzt)
+        if abweichungen:
+            bericht["erfolg"] = False
+            bericht["abweichungen"].extend((name,) + a for a in abweichungen)
+
+    daten_ordner = os.path.join(ziel, "daten")
+    if os.path.isdir(daten_ordner):
+        bericht["dateien"] = sum(len(dateien) for _, _, dateien in os.walk(daten_ordner))
+
+    for rel in NIE_MITSICHERN:
+        if os.path.exists(os.path.join(daten_ordner, rel)):
+            bericht["erfolg"] = False
+            bericht["meldungen"].append(
+                f"{rel} liegt im Paket – der Schlüssel gehört getrennt aufbewahrt"
+            )
+
+    if bericht["erfolg"]:
+        bericht["meldungen"].append(
+            "Beide Datenbanken sind lesbar und die Zählstände stimmen mit der "
+            "Sicherung überein."
+        )
+    return bericht
+
+
+def _sicher_auspacken(paket, ziel):
+    """Packt aus, ohne dass ein Eintrag aus dem Zielordner ausbrechen kann."""
+    ziel_echt = os.path.realpath(ziel)
+    for mitglied in paket.getmembers():
+        pfad = os.path.realpath(os.path.join(ziel, mitglied.name))
+        if not (pfad == ziel_echt or pfad.startswith(ziel_echt + os.sep)):
+            raise RuntimeError(f"Eintrag zeigt aus dem Zielordner heraus: {mitglied.name}")
+        if mitglied.issym() or mitglied.islnk():
+            continue
+    paket.extractall(ziel)
+
+
+def pruefstand_aufraeumen(kennung=None):
+    if kennung:
+        shutil.rmtree(os.path.join(PRUEFSTAND, kennung), ignore_errors=True)
+        return
+    shutil.rmtree(PRUEFSTAND, ignore_errors=True)
+    os.makedirs(PRUEFSTAND, exist_ok=True)
+
+
+# ---------------------------------------------------------------- Schlüsselsicherung
+
+def schluessel_sicherung(kennwort, schluessel_pfade):
+    """Die Schlüsseldateien, verschlüsselt, als eigenes Paket.
+
+    Getrennt von den Datensicherungen – damit ein gestohlenes Datenpaket nicht
+    gleich den Schlüssel mitbringt.
+    """
+    if not kennwort or len(kennwort) < 10:
+        raise ValueError("Bitte ein Kennwort mit mindestens 10 Zeichen vergeben.")
+    puffer = io.BytesIO()
+    gefunden = []
+    with tarfile.open(fileobj=puffer, mode="w:gz") as paket:
+        for pfad in schluessel_pfade:
+            if os.path.exists(pfad):
+                paket.add(pfad, arcname=os.path.basename(pfad))
+                gefunden.append(os.path.basename(pfad))
+    if not gefunden:
+        raise ValueError("Es gibt noch keine Schlüsseldatei zum Sichern.")
+    stempel = datetime.now().strftime("%Y-%m-%d")
+    return (
+        verschluesseln(puffer.getvalue(), kennwort),
+        f"opa-peters-schluessel_{stempel}.tar.gz.verschluesselt",
+        gefunden,
+    )
+
+
+# ---------------------------------------------------------------- Nachtlauf
+
+def nachtlauf_starten():
+    """Tägliche Sicherung im Hintergrund, einmal nachts.
+
+    Läuft im Programm selbst, damit kein Cron-Dienst eingerichtet werden muss.
+    Wird das Programm neu gestartet, wird eine versäumte Sicherung beim
+    nächsten Durchlauf nachgeholt – geprüft wird nicht die Uhrzeit allein,
+    sondern ob es heute schon eine gab.
+    """
+
+    def schleife():
+        while True:
+            try:
+                if _heute_faellig():
+                    erzeugen(art="automatisch", durch="Nachtlauf")
+            except Exception:
+                pass
+            time.sleep(600)
+
+    threading.Thread(target=schleife, name="sicherung", daemon=True).start()
+
+
+def _heute_faellig():
+    jetzt = datetime.now()
+    if jetzt.hour < STUNDE:
+        return False
+    erfolgreiche = liste(nur_erfolgreiche=True)
+    if not erfolgreiche:
+        return True
+    letzte = erfolgreiche[0].get("zeit", "")
+    return str(letzte)[:10] < jetzt.strftime("%Y-%m-%d")
+
+
+def naechster_lauf():
+    jetzt = datetime.now()
+    heute = jetzt.replace(hour=STUNDE, minute=0, second=0, microsecond=0)
+    return heute if jetzt < heute else heute + timedelta(days=1)

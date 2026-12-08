@@ -386,10 +386,36 @@ Weiterhin fachlich maßgeblich: `README_KUNDENBESTELLUNGEN.md` (Webshop-Schnitts
 Quellen, Nummernkreise, Löschlogik) und `README_AENDERUNGEN_MEHRFACHBEARBEITUNG.md`
 (siehe A4). `README_SCHRITT_FUER_SCHRITT.md` ist überholt und nicht zu befolgen.
 
-## 8. Offene Punkte
+## 8. Festlegungen des Betreibers
+
+Verbindliche Ergänzungen aus der Freigabe von AP01 und dem Arbeitsauftrag für
+AP02 vom 08.12.2026. Sie gelten wie der Masterauftrag.
+
+| Nr. | Festlegung |
+|---|---|
+| FB1 | **Sämtliche vorhandenen Daten gehören ausschließlich zu OPA PETERS Eis.** Zugehörige Standorte: Schwarzenbek und Büchen. Die fachliche Zuordnung ist damit bestätigt; bestehende Standortzuordnungen bleiben erhalten. |
+| FB2 | Zunächst wird **nur OPA PETERS Eis** als Unternehmen angelegt. Das System muss dennoch vollständig mandantenfähig sein. |
+| FB3 | Weitere Unternehmen müssen später **selbstständig im Adminbereich** angelegt werden können, ohne erneute Programmierung. |
+| FB4 | Die **produktive Datenbankmigration** braucht weiterhin eine gesonderte Freigabe. Keine irreversible Migration ohne nachweislich funktionierende Wiederherstellung. |
+| FB5 | Einer separaten, geschützten **Testinstanz auf dem bestehenden Server** ist grundsätzlich zugestimmt: eigenes Datenverzeichnis, separate Testdatenbanken, eigener Port, kein öffentlicher Zugriff, keine echten E-Mails, keine produktiven Bestellungen, keine Zugriffe auf produktive Schnittstellen, keine Beeinträchtigung des laufenden Betriebs. Es darf **keine zweite unabhängige Software** entstehen. Die notwendigen Schritte auf dem Server sind vorab mitzuteilen. |
+| FB6 | **Datensicherung mit höchster Priorität.** Beide Datenbanken, sämtliche Einstellungen, Dokumente, Bilder und notwendige Zugangskonfigurationen. Ein einfacher Kopiervorgang laufender SQLite-Datenbanken ist nicht ausreichend. Die vollständige Wiederherstellung ist in einer sicheren Testumgebung zu testen. |
+| FB7 | **Sämtliche in AP01 festgestellten Sicherheitslücken beheben**, priorisiert: Standortzugänge ohne Passwort, dauerhaft gültige Admin-Cookies, sichere Sitzungsverwaltung, CSRF-Schutz, Schutz vertraulicher Zugangsdaten, Begrenzung von Anmeldeversuchen, sichere Passwort- und PIN-Speicherung, Zwei-Faktor-Authentifizierung, vertrauenswürdige Geräte, Geräteverwaltung, Rollen und individuelle Benutzerrechte, vollständige Mandantentrennung. |
+| FB8 | Prüfen, ob bisherige Zugangsdaten oder Schlüssel durch die bestehende Umsetzung gefährdet gewesen sein könnten, und gegebenenfalls einen sicheren Austausch vorschlagen. |
+| FB9 | **Mehrbenutzerbetrieb verbessern**, mit Prüfung von gleichzeitigen Datenbankzugriffen, Transaktionen, SQLite-Sperren, konkurrierenden Änderungen, doppelten Bestellungen und lang laufenden Hintergrundprozessen. Eine einfache Umstellung auf parallele Anfragen ohne Prüfung der Datenbankzugriffe ist nicht ausreichend. |
+| FB10 | **Zentrale Terminberechnung für AP06 und AP08 ist freigegeben.** Ebenso werden Dokumentenablage, E-Mail-Anbindung, Einheitenumrechnung und Änderungsprotokollierung zentral entwickelt und wiederverwendet, jeweils im vorgesehenen Arbeitspaket. |
+| FB11 | **Reine Dokumentationsänderungen** dürfen direkt auf `main`. **Programmänderungen** erfolgen grundsätzlich in Entwicklungsbranches. |
+| FB12 | **Ressourcenschonend arbeiten**: vorhandene Bestandsaufnahme nutzen, keine wiederholten vollständigen Repository-Analysen, gezielt lesen, keine unnötigen Neuentwicklungen, keine unnötig ausführlichen Zwischenberichte. Die Einsparung darf nicht zulasten von Sicherheit oder Qualität gehen. |
+| FB13 | Sind Teilaufgaben wegen fehlender Serverzugänge blockiert, werden **zuerst alle unabhängigen Aufgaben** bearbeitet und die verbleibenden Blocker dokumentiert. |
+| FB14 | Keine kostenpflichtigen Dienste, keine produktive Veröffentlichung, keine irreversible Datenänderung und keine produktive Migration ohne ausdrückliche Freigabe. AP03 beginnt erst nach Freigabe. |
+
+## 9. Offene Punkte
 
 Gesammelt in `docs/AP01_BESTANDSAUFNAHME.md`:
 Abschnitt 8 (fehlende Zugänge und Voraussetzungen) und Abschnitt 9 (Widersprüche).
+
+Mit FB1, FB2 und FB5 sind die Blocker B-1 und B-2 aus `docs/FORTSCHRITT.md`
+fachlich geklärt. Offen bleiben B-3 (WordPress-Zugang) und B-4 (Mailzugänge)
+sowie die Einrichtung der Testinstanz auf dem Server.
 
 ---
 
