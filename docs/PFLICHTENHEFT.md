@@ -457,3 +457,7 @@ Qualitätssicherung". Die Abnahme von AP02 hängt an diesen Punkten.
 ## AP03 – Umsetzungsstand Oberfläche
 
 Seitenmenü, Unternehmens- und Standortanzeige, Glocke, Profil, einheitliche Tabellen/Knöpfe/Formulare, Standortbereich (Tagesübersicht, Abholungen, Tagesaufgaben, Zeiten, interne Bestellungen, Bestellsuche): umgesetzt. Globale Suche und Benachrichtigungslogik: AP12. Calder-Schrift: offen (Z7).
+
+## AP03 – Ergänzungen der bedingten Abnahme
+
+AP03-12: Calder bleibt Wunschschrift, Barlow Condensed nur Ersatz. · AP03-13: Aufgabenerledigung per persönlicher PIN, Speicherung von Mitarbeiter, Standort und Zeitpunkt, monatliche Aufgabenstatistik je Mitarbeiter → **AP11**. · AP03-14: Standort-Bestellsuche mit allen relevanten Kundenbestellungen (auch andere Tage) → **spätestens AP07**. · AP03-15: Standortpersonal sieht nie Einkaufspreise, Gehälter oder Verwaltungsdaten (in jedem Paket getestet).

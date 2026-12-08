@@ -18,7 +18,7 @@ als Nächstes kommt.
 | **Aktuelles Arbeitspaket** | AP02 – Unternehmen, Benutzerrechte, Sicherheit, Datensicherung |
 | **Status** | **zur Abnahme** |
 | **Branch** | `ap02-fundament` |
-| **Nächster Schritt** | Abnahme AP03; AP04 erst nach ausdrücklicher Freigabe |
+| **Nächster Schritt** | AP04 (freigegeben, Branch `ap04-stammdaten`) fertigstellen, Abnahme abwarten; AP05 nur nach ausdrücklicher Freigabe |
 | **Produktivdaten verändert** | nein |
 | **Geschäftsabläufe verändert** | nein |
 | **Programmcode verändert** | ja, im Branch `ap02-fundament` – nicht eingespielt |
@@ -72,6 +72,19 @@ anonymisierte Produktivkopie (`testumgebung.sh daten`) nur, wenn es fachlich
 nötig ist und nur auf dem Server.
 
 ---
+
+## AP03 – Ergänzungen der bedingten Abnahme (verbindlich)
+
+Abnahme AP03: bedingt, Designprüfung auf den Geräten des Betreibers später in der Testumgebung. Alle früheren Sicherheitsanforderungen bleiben bestehen.
+
+| Nr | Vorgabe | Stand im Programm (geprüft am 08.12.2026) | Zuordnung |
+|---|---|---|---|
+| E-1 | **Calder** bleibt die gewünschte Schrift; Barlow Condensed ist nur vorläufiger Ersatz | Ersatzschrift aktiv, Calder-Datei fehlt (Z7) | offen bis Schriftdatei und Lizenz vorliegen; dann nur `design.css` ändern |
+| E-2 | Tagesaufgabe abschließen nur mit **persönlicher PIN** | **fehlt.** Heute wählt man einen Namen aus einer Liste (`handle_cockpit_task_state`); persönliche PINs gibt es noch nicht, nur die Standort-PIN | **AP11** (Mitarbeiter mit PIN, gehasht) – die Aufgabenerledigung wird dort umgestellt |
+| E-3 | Mitarbeiter, Standort, Zeitpunkt der Erledigung speichern | **teilweise:** Name, Standort und Zeit stehen in `cockpit_item_states` (`completed_by`, `location_id`, `updated_at`); die Zeit ist Text in Anzeigeform, der Name nicht an eine Person gebunden | **AP11** (feste Personen-Kennung, Zeitpunkt maschinenlesbar in `Europe/Berlin`) |
+| E-4 | Monatliche Aufgabenstatistik je Mitarbeiter | **fehlt** | **AP11** (nach E-2/E-3), Anzeige im Admin |
+| E-5 | Standort-Bestellsuche berücksichtigt **spätestens mit AP07** alle relevanten Kundenbestellungen auch außerhalb des aktuellen Tages | heute nur eigene interne Bestellungen und Tagesabholungen | **AP07** (verbindlich) |
+| E-6 | Standortpersonal sieht keine Einkaufspreise, Gehälter, Verwaltungsdaten | in AP03 geprüft: kein Zugriff auf Verwaltungsseiten, Bestellsuche ohne Händler und Preise. In AP04 zusätzlich: Einkaufspreise nur für berechtigte Verwaltungsbenutzer | dauerhaft; Test in jedem Paket |
 
 ## Blocker
 
