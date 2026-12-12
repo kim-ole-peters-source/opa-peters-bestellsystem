@@ -734,3 +734,19 @@ Alle Tests mit vollständig künstlichen Daten, eigene Instanz, eigener Port, ke
 - Bild-Upload ohne Pillow (Programmzweig nur auf Meldung geprüft).
 - Online-Zahlung (nicht gebaut; Zahlungs-Plugins in WordPress sind deaktiviert).
 
+## T-2026-12-12-AP07 – Kunden- und Auftragsverwaltung
+
+Alle Tests mit künstlichen Daten und simuliertem Postfach (`TEST_MODUS`, keine echte Verbindung).
+
+| Test | Ergebnis |
+|---|---|
+| `werkzeuge/auftragstest.py` (Logik: Übersicht, Filter, PIN, Änderungswünsche, Stornierung, Mails, Mandanten) | 68 von 68 bestanden |
+| `werkzeuge/auftragstest_web.py` (Seiten, Rechte R5, Standortbereich ohne Preise/E-Mail, Tagesaufgabe mit PIN, fremdes Unternehmen) | 76 von 76 bestanden (inkl. Browser-Bildschirmfotos) |
+| Regression: `shoptest.py` | 122 von 122 |
+| Regression: `shoptest_web.py` | 71 von 71 |
+| Regression: `bestelltest.py --ohne-volumen` | 108 von 108 |
+| Regression: `sicherheitstest.py` / `sicherungstest.py` | 31 von 31 / 24 von 24 |
+| Syntax: py_compile, node --check, bash -n | bestanden |
+
+**Nicht ausgeführt:** echte IMAP/SMTP-Verbindung zu STRATO (Ablage in „Gesendet“ unbekannt, Schalter `smtp_legt_ab` in der Konfiguration); WordPress-Plugin; `lasttest`, `oberflaechentest`, `stammdatentest` (Altstand-Vergleich) in diesem Durchlauf nicht wiederholt.
+

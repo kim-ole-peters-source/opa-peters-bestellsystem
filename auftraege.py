@@ -1,0 +1,639 @@
+#!/usr/bin/env python3
+"""AP07 – Kunden- und Auftragsverwaltung: die Logik (ohne Seiten).
+
+Es gibt KEINE zweite Auftragsverwaltung: der verbindliche Auftrag bleibt ``kb_bestellungen`` (Modul
+``kundenbestellungen``). Dieses Modul ergänzt ihn additiv um
+
+* Standort, Rückgabe, Produktart, Herkunft, Stornierung und Schutz vor Überschreiben,
+* Abholung / Zahlung / Rechnungswunsch mit persönlicher PIN (Kennung aus ``mitarbeiter.py``),
+* Änderungswünsche der Standorte mit Genehmigung und lückenlosem Verlauf,
+* offene Aufgaben für die Verwaltung (Dashboard).
+
+Alle Schreibvorgänge laufen in ``datenbank.transaktion``. Das Änderungsprotokoll (``sicherheit.protokollieren``)
+wird nie innerhalb einer offenen Transaktion geschrieben.
+Standorte sehen nur Aufträge ihres Standorts und nie Einkaufspreise (hier kommen keine vor).
+"""
+import json
+import re
+import uuid
+from datetime import date, datetime
+
+import datenbank as dbk
+from zoneinfo import ZoneInfo
+
+DB_PFAD = None
+KB = None
+H = {}
+BERLIN = ZoneInfo("Europe/Berlin")
+
+# Felder, die ein Standort als „strukturierte Änderung“ vorschlagen darf
+AENDERBARE_FELDER = [
+    ("abholdatum", "Abholdatum"),
+    ("abholzeit", "Abholzeit"),
+    ("kunde_name", "Name der Kundschaft"),
+    ("kunde_telefon", "Telefon"),
+    ("kunde_email", "E-Mail"),
+    ("kundennotiz", "Sonderwunsch / Hinweis"),
+]
+AENDERBARE_NAMEN = dict(AENDERBARE_FELDER)
+
+HERKUENFTE = [("wordpress", "WordPress-Seite"), ("neuer_shop", "Neuer Shop"), ("vitrine", "Vitrine"),
+              ("tonne", "Eistonne"), ("manuell", "Manuell erfasst")]
+PRODUKTARTEN = [("torte", "Torte"), ("praline", "Eispralinen"), ("vitrine", "Vitrine (Miete)"),
+                ("tonne", "Eistonne"), ("sonstiges", "Sonstiges")]
+AUFGABEN_ARTEN = {
+    "neue_bestellung": "Neuer Kundenauftrag",
+    "aenderung": "Änderungswunsch von einem Standort",
+    "rechnung": "Rechnung erstellen",
+    "mail_unklar": "E-Mail ohne sichere Zuordnung",
+    "uebergabe": "Shop-Bestellung nicht übergeben",
+}
+
+# Schnittstelle für AP08 (automatische Produktionsaufträge): Funktionen, die nach jeder GENEHMIGTEN Änderung
+# mit {"bestell_id", "bestellnummer", "vorher", "nachher", "wer"} aufgerufen werden.
+AENDERUNGS_HAKEN = []
+
+
+class Fehler(Exception):
+    pass
+
+
+def jetzt():
+    return datetime.now(BERLIN).replace(tzinfo=None)
+
+
+def zeitstempel():
+    return jetzt().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def heute():
+    return jetzt().date().isoformat()
+
+
+def uid():
+    try:
+        return int(H["unternehmen"]())
+    except Exception:
+        return 1
+
+
+def _con():
+    return dbk.verbinden(DB_PFAD)
+
+
+def init(db_pfad, kb_modul, helfer=None):
+    global DB_PFAD, KB
+    DB_PFAD, KB = db_pfad, kb_modul
+    H.update(helfer or {})
+    con = _con()
+    try:
+        with dbk.transaktion(con):
+            struktur(con)
+    finally:
+        con.close()
+    KB.UNTERNEHMEN = uid
+    KB.SCHUTZ_PRUEFEN = _schutz
+    KB.NACH_SPEICHERN = _nach_speichern
+
+
+def struktur(con):
+    """Additiv und beliebig oft ausführbar."""
+    neue = [
+        ("standort", "TEXT"), ("rueckgabe", "TEXT"), ("unternehmen_id", "INTEGER NOT NULL DEFAULT 1"),
+        ("produktart", "TEXT"), ("abholstatus", "TEXT NOT NULL DEFAULT 'offen'"), ("abgeholt_am", "TEXT"),
+        ("abgeholt_von_id", "TEXT"), ("abgeholt_von", "TEXT"), ("abgeholt_standort", "TEXT"),
+        ("zahl_bestaetigt", "TEXT NOT NULL DEFAULT 'offen'"), ("zahl_am", "TEXT"), ("zahl_von_id", "TEXT"),
+        ("rechnung_noetig", "INTEGER NOT NULL DEFAULT 0"), ("rechnung_erledigt_am", "TEXT"),
+        ("produktionsstatus", "TEXT NOT NULL DEFAULT 'offen'"), ("storniert", "INTEGER NOT NULL DEFAULT 0"),
+        ("sync_geschuetzt", "INTEGER NOT NULL DEFAULT 0"),
+    ]
+    for name, definition in neue:
+        dbk.spalte_ergaenzen(con, "kb_bestellungen", name, definition)
+    dbk.spalte_ergaenzen(con, "kb_posten", "produktart", "TEXT")
+    dbk.spalte_ergaenzen(con, "kb_geloescht", "unternehmen_id", "INTEGER NOT NULL DEFAULT 1")
+    con.execute("""CREATE TABLE IF NOT EXISTS kb_verlauf (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, bestellung_id INTEGER NOT NULL, zeit TEXT NOT NULL,
+        art TEXT NOT NULL, wer_id TEXT, wer TEXT, standort TEXT, vorher TEXT, nachher TEXT, bemerkung TEXT)""")
+    con.execute("CREATE INDEX IF NOT EXISTS kb_verlauf_best ON kb_verlauf(bestellung_id)")
+    con.execute("""CREATE TABLE IF NOT EXISTS kb_aenderungswuensche (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, bestellung_id INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'offen',
+        original TEXT NOT NULL, wunsch_text TEXT, wunsch TEXT, mitarbeiter_id TEXT, mitarbeiter TEXT, standort TEXT,
+        erfasst_am TEXT NOT NULL, bemerkung TEXT, entschieden_am TEXT, entschieden_von TEXT, kommentar TEXT, angewendet TEXT)""")
+    con.execute("CREATE INDEX IF NOT EXISTS kb_wuensche_status ON kb_aenderungswuensche(status)")
+    con.execute("""CREATE TABLE IF NOT EXISTS auf_aufgaben (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, unternehmen_id INTEGER NOT NULL DEFAULT 1, art TEXT NOT NULL,
+        bezug_id INTEGER NOT NULL, titel TEXT, erstellt_am TEXT NOT NULL, erledigt_am TEXT, erledigt_von TEXT,
+        UNIQUE(art, bezug_id))""")
+    con.execute("CREATE INDEX IF NOT EXISTS auf_aufgaben_offen ON auf_aufgaben(erledigt_am)")
+
+
+# ------------------------------------------------------------------ Hilfen
+
+def herkunft_von(zeile):
+    nr = (zeile.get("bestellnummer") or "")
+    quelle = zeile.get("quelle") or ""
+    if quelle == "manuell":
+        return "manuell"
+    if quelle == "reservierung":
+        return "neuer_shop" if nr.startswith("OPS-") else "vitrine"
+    if quelle == "eistonne":
+        return "tonne"
+    return "neuer_shop" if nr.startswith("OPS-") else "wordpress"
+
+
+def herkunft_name(zeile):
+    return dict(HERKUENFTE).get(herkunft_von(zeile), "")
+
+
+def art_raten(posten, quelle):
+    """Produktart eines Auftrags aus den Posten oder der Quelle."""
+    if quelle == "reservierung":
+        return "vitrine"
+    if quelle == "eistonne":
+        return "tonne"
+    arten = {(p.get("produktart") or "").strip() for p in (posten or []) if (p.get("produktart") or "").strip()}
+    if len(arten) == 1:
+        return arten.pop()
+    if len(arten) > 1:
+        return "gemischt"
+    text = " ".join((p.get("produkt") or "").lower() for p in (posten or []))
+    for schluessel, wort in (("torte", "torte"), ("praline", "praline"), ("tonne", "tonne"), ("vitrine", "vitrine")):
+        if wort in text:
+            return schluessel
+    return "sonstiges"
+
+
+def standort_passt(zeile, standort_id, standort_name=""):
+    """Gehört der Auftrag zu diesem Standort? Ohne hinterlegten Standort: nein (nur die Verwaltung sieht ihn)."""
+    s = (zeile.get("standort") or "").strip().lower()
+    if not s:
+        return False
+    return s in {str(standort_id or "").strip().lower(), str(standort_name or "").strip().lower()} - {""}
+
+
+def _standort_ids(name_oder_id):
+    """Wandelt einen Standortnamen in die Kennung (wenn bekannt) – damit Namen und Kennungen gleich behandelt werden."""
+    try:
+        for l in H["get_locations"]():
+            if name_oder_id and name_oder_id.strip().lower() in {str(l.get("id", "")).lower(), str(l.get("name", "")).lower()}:
+                return l.get("id") or name_oder_id, l.get("name") or name_oder_id
+    except Exception:
+        pass
+    return name_oder_id, name_oder_id
+
+
+# ------------------------------------------------------------------ Haken im Kundenauftrag
+
+def _schutz(cur, bestell_id):
+    z = cur.execute("SELECT sync_geschuetzt FROM kb_bestellungen WHERE id=?", (bestell_id,)).fetchone()
+    return bool(z and z["sync_geschuetzt"])
+
+
+def _nach_speichern(cur, bestell_id, daten, neu):
+    posten = daten.get("posten") or []
+    quelle = (daten.get("quelle") or "webshop")
+    art = art_raten([p for p in posten if isinstance(p, dict)], quelle)
+    sid, sname = _standort_ids(str(daten.get("standort") or "").strip())
+    cur.execute("UPDATE kb_bestellungen SET standort=?, rueckgabe=?, unternehmen_id=?, produktart=? WHERE id=?",
+                (sname or "", str(daten.get("rueckgabe") or ""), int(daten.get("unternehmen_id") or uid()), art, bestell_id))
+    for p, z in zip([p for p in posten if isinstance(p, dict)],
+                    cur.execute("SELECT id FROM kb_posten WHERE bestellung_id=? ORDER BY id", (bestell_id,)).fetchall()):
+        if p.get("produktart"):
+            cur.execute("UPDATE kb_posten SET produktart=? WHERE id=?", (str(p["produktart"]), z["id"]))
+    if neu:
+        cur.execute("INSERT OR IGNORE INTO auf_aufgaben (unternehmen_id, art, bezug_id, titel, erstellt_am) VALUES (?,?,?,?,?)",
+                    (int(daten.get("unternehmen_id") or uid()), "neue_bestellung", bestell_id,
+                     f"{daten.get('bestellnummer') or daten.get('fremd_id')} – {daten.get('kunde_name') or ''}", zeitstempel()))
+
+
+def manuell_anlegen(daten, wer, wer_id=""):
+    """Von Hand erfasster Auftrag (Telefon, Laden). -> (ok, Meldung, id)"""
+    if not str(daten.get("kunde_name") or "").strip():
+        return False, "Bitte den Namen der Kundschaft eintragen.", None
+    nummer = "M-" + uuid.uuid4().hex[:8].upper()
+    d = dict(daten)
+    d.update({"quelle": "manuell", "fremd_id": nummer, "bestellnummer": nummer, "bestellt_am": zeitstempel()})
+    d.setdefault("posten", [])
+    ok, meldung, bid = KB.aufnehmen(d)
+    if ok and bid:
+        verlauf_schreiben(bid, "angelegt", wer, wer_id, nachher={"quelle": "manuell"}, bemerkung="Von Hand erfasst")
+    return ok, meldung, bid
+
+
+# ------------------------------------------------------------------ Verlauf
+
+def verlauf_schreiben(bestell_id, art, wer="", wer_id="", standort="", vorher=None, nachher=None, bemerkung="", con=None):
+    eigene = con is None
+    con = con or _con()
+    try:
+        con.execute("INSERT INTO kb_verlauf (bestellung_id, zeit, art, wer_id, wer, standort, vorher, nachher, bemerkung) VALUES (?,?,?,?,?,?,?,?,?)",
+                    (bestell_id, zeitstempel(), art, wer_id or "", wer or "", standort or "",
+                     json.dumps(vorher, ensure_ascii=False) if vorher is not None else None,
+                     json.dumps(nachher, ensure_ascii=False) if nachher is not None else None, bemerkung or ""))
+        if eigene:
+            con.commit()
+    finally:
+        if eigene:
+            con.close()
+
+
+def verlauf(bestell_id):
+    con = _con()
+    try:
+        return [dict(z) for z in con.execute("SELECT * FROM kb_verlauf WHERE bestellung_id=? ORDER BY id DESC", (bestell_id,)).fetchall()]
+    finally:
+        con.close()
+
+
+# ------------------------------------------------------------------ Übersicht und Suche
+
+def _zeile(con, z):
+    d = dict(z)
+    d["posten"] = [dict(p) for p in con.execute("SELECT * FROM kb_posten WHERE bestellung_id=? ORDER BY id", (d["id"],)).fetchall()]
+    d["herkunft"] = herkunft_von(d)
+    return d
+
+
+def status_von(z):
+    if z.get("storniert"):
+        return "storniert"
+    if z.get("abholstatus") == "abgeholt":
+        return "abgeholt"
+    return "erledigt" if z.get("status") == "erledigt" else "offen"
+
+
+STATUS_NAMEN = {"offen": "Offen", "abgeholt": "Abgeholt", "erledigt": "Erledigt", "storniert": "Storniert"}
+ZAHL_NAMEN = {"offen": "Zahlung offen", "bezahlt": "Bei Abholung bezahlt", "bereits_bezahlt": "Bereits bezahlt"}
+
+
+def uebersicht(filter=None, standort=None, mit_kontakt=True, grenze=500):
+    """Alle Kundenaufträge des Unternehmens, gefiltert.
+
+    ``standort``: None = Verwaltung (alle), sonst (id, name) – dann nur Aufträge dieses Standorts.
+    ``mit_kontakt``: False -> E-Mail und Telefon werden weder durchsucht noch geliefert.
+    """
+    f = filter or {}
+    bed, arg = ["unternehmen_id=?"], [uid()]
+    if f.get("bestellt_von"):
+        bed.append("substr(COALESCE(bestellt_am, eingegangen_am),1,10) >= ?"); arg.append(f["bestellt_von"])
+    if f.get("bestellt_bis"):
+        bed.append("substr(COALESCE(bestellt_am, eingegangen_am),1,10) <= ?"); arg.append(f["bestellt_bis"])
+    if f.get("abhol_von"):
+        bed.append("abholdatum >= ?"); arg.append(f["abhol_von"])
+    if f.get("abhol_bis"):
+        bed.append("abholdatum <= ?"); arg.append(f["abhol_bis"])
+    if f.get("produktart"):
+        bed.append("produktart=?"); arg.append(f["produktart"])
+    if f.get("zahlung"):
+        bed.append("zahl_bestaetigt=?"); arg.append(f["zahlung"])
+    if f.get("standort_filter"):
+        bed.append("lower(standort)=?"); arg.append(f["standort_filter"].strip().lower())
+    status = f.get("status")
+    if status == "storniert":
+        bed.append("storniert=1")
+    elif status == "abgeholt":
+        bed.append("storniert=0 AND abholstatus='abgeholt'")
+    elif status == "offen":
+        bed.append("storniert=0 AND abholstatus!='abgeholt' AND status='offen'")
+    elif status == "erledigt":
+        bed.append("storniert=0 AND (status='erledigt' OR abholstatus='abgeholt')")
+    suche = (f.get("suche") or "").strip()
+    if suche:
+        felder = ["kunde_name", "bestellnummer"] + (["kunde_telefon", "kunde_email"] if mit_kontakt else [])
+        bed.append("(" + " OR ".join(f"{x} LIKE ?" for x in felder) + ")")
+        arg += [f"%{suche}%"] * len(felder)
+    if standort is not None:
+        sid, sname = standort
+        bed.append("lower(standort) IN (?,?) AND standort!=''")
+        arg += [str(sid or "").lower(), str(sname or "").lower()]
+    con = _con()
+    try:
+        zeilen = con.execute(f"SELECT * FROM kb_bestellungen WHERE {' AND '.join(bed)} ORDER BY abholdatum DESC, abholzeit, id DESC LIMIT ?",
+                             arg + [grenze]).fetchall()
+        ergebnis = [_zeile(con, z) for z in zeilen]
+    finally:
+        con.close()
+    if f.get("herkunft"):
+        ergebnis = [e for e in ergebnis if e["herkunft"] == f["herkunft"]]
+    if not mit_kontakt:
+        for e in ergebnis:
+            for k in ("kunde_email", "kunde_adresse", "rohdaten", "interne_notiz"):
+                e[k] = ""
+    return ergebnis
+
+
+def heutige_abholungen(standort, tag=None):
+    """Abholungen eines Standorts für einen Tag, nach Uhrzeit sortiert (ohne Uhrzeit zuletzt)."""
+    tag = tag or heute()
+    liste = [e for e in uebersicht({"abhol_von": tag, "abhol_bis": tag}, standort=standort, mit_kontakt=False)
+             if not e["storniert"]]
+    liste.sort(key=lambda e: (not e.get("abholzeit"), e.get("abholzeit") or "99:99", e["id"]))
+    return liste
+
+
+def laden(bestell_id, standort=None, mit_kontakt=True):
+    """Ein Auftrag mit Posten und Dokumenten. Standort gesetzt -> nur eigener Standort, sonst None."""
+    d = KB.details(bestell_id)
+    if not d or int(d.get("unternehmen_id") or 1) != uid():
+        return None
+    if standort is not None and not standort_passt(d, *standort):
+        return None
+    d["herkunft"] = herkunft_von(d)
+    if not mit_kontakt:
+        for k in ("kunde_email", "kunde_adresse", "rohdaten", "interne_notiz"):
+            d[k] = ""
+    return d
+
+
+# ------------------------------------------------------------------ Abholung / Zahlung / Rechnung
+
+def _person(pin, standort_id):
+    person, fehler, _ = H["pin_zuordnen"](pin, standort_id)
+    if not person:
+        raise Fehler(fehler or "Die PIN stimmt nicht.")
+    return person
+
+
+def abholung_bestaetigen(bestell_id, standort, pin, abgeholt=True, zahlung="offen", rechnung=False):
+    """Der ausführende Mitarbeiter bestätigt mit PIN: abgeholt, Zahlung, Rechnungswunsch (drei getrennte Angaben).
+
+    ``standort``: (id, name) des angemeldeten Standorts. -> Meldung. Wirft ``Fehler``.
+    """
+    if zahlung not in ZAHL_NAMEN:
+        raise Fehler("Unbekannter Zahlungsstatus.")
+    e = laden(bestell_id, standort=standort, mit_kontakt=False)
+    if not e:
+        raise Fehler("Diesen Auftrag gibt es an Ihrem Standort nicht.")
+    if e["storniert"]:
+        raise Fehler("Dieser Auftrag ist storniert.")
+    person = _person(pin, standort[0])                 # erst nach der Auftragsprüfung: falsche Aufträge zählen nicht als PIN-Versuch
+    jetzt_ = zeitstempel()
+    con = _con()
+    try:
+        with dbk.transaktion(con):
+            alt = con.execute("SELECT abholstatus, zahl_bestaetigt, rechnung_noetig FROM kb_bestellungen WHERE id=?", (bestell_id,)).fetchone()
+            if abgeholt and alt["abholstatus"] == "abgeholt":
+                raise Fehler("Dieser Auftrag wurde bereits als abgeholt gemeldet.")
+            if not abgeholt and zahlung == "offen" and not rechnung:
+                raise Fehler("Es gibt nichts zu bestätigen.")
+            sets, arg = [], []
+            if abgeholt:
+                sets += ["abholstatus='abgeholt'", "abgeholt_am=?", "abgeholt_von_id=?", "abgeholt_von=?", "abgeholt_standort=?", "status='erledigt'"]
+                arg += [jetzt_, person["id"], person["name"], standort[1]]
+            if zahlung != "offen":
+                sets += ["zahl_bestaetigt=?", "zahl_am=?", "zahl_von_id=?"]
+                arg += [zahlung, jetzt_, person["id"]]
+            if rechnung and not alt["rechnung_noetig"]:
+                sets.append("rechnung_noetig=1")
+                con.execute("INSERT OR IGNORE INTO auf_aufgaben (unternehmen_id, art, bezug_id, titel, erstellt_am) VALUES (?,?,?,?,?)",
+                            (uid(), "rechnung", bestell_id, f"{e['bestellnummer']} – {e['kunde_name'] or ''}", jetzt_))
+            sets.append("geaendert_am=?")
+            arg += [jetzt_, bestell_id]
+            con.execute(f"UPDATE kb_bestellungen SET {', '.join(sets)} WHERE id=?", arg)
+            verlauf_schreiben(bestell_id, "abholung", person["name"], person["id"], standort[1],
+                              vorher={"abholstatus": alt["abholstatus"], "zahlung": alt["zahl_bestaetigt"], "rechnung": bool(alt["rechnung_noetig"])},
+                              nachher={"abgeholt": bool(abgeholt), "zahlung": zahlung, "rechnung": bool(rechnung)}, con=con)
+    finally:
+        con.close()
+    teile = []
+    if abgeholt:
+        teile.append("als abgeholt")
+    if zahlung != "offen":
+        teile.append(ZAHL_NAMEN[zahlung].lower())
+    if rechnung:
+        teile.append("Rechnung gewünscht")
+    return f"Gespeichert von {person['name']}: " + ", ".join(teile) + "."
+
+
+def rechnung_erledigt(bestell_id, wer):
+    con = _con()
+    try:
+        with dbk.transaktion(con):
+            con.execute("UPDATE kb_bestellungen SET rechnung_erledigt_am=? WHERE id=? AND rechnung_noetig=1", (zeitstempel(), bestell_id))
+            con.execute("UPDATE auf_aufgaben SET erledigt_am=?, erledigt_von=? WHERE art='rechnung' AND bezug_id=? AND erledigt_am IS NULL",
+                        (zeitstempel(), wer, bestell_id))
+            verlauf_schreiben(bestell_id, "rechnung_erledigt", wer, con=con)
+    finally:
+        con.close()
+
+
+# ------------------------------------------------------------------ Änderungswünsche
+
+def aenderung_erfassen(bestell_id, standort, pin, text, felder=None, bemerkung=""):
+    """Ein Standort erfasst einen Änderungswunsch. Der Auftrag selbst bleibt unverändert. -> Wunsch-Id."""
+    text = (text or "").strip()
+    felder = {k: str(v).strip() for k, v in (felder or {}).items() if k in AENDERBARE_NAMEN and str(v).strip() != ""}
+    if not text and not felder:
+        raise Fehler("Bitte beschreiben, was geändert werden soll.")
+    e = laden(bestell_id, standort=standort, mit_kontakt=True)
+    if not e:
+        raise Fehler("Diesen Auftrag gibt es an Ihrem Standort nicht.")
+    if e["storniert"]:
+        raise Fehler("Dieser Auftrag ist storniert.")
+    person = _person(pin, standort[0])
+    original = {k: e.get(k) or "" for k, _ in AENDERBARE_FELDER}
+    felder = {k: v for k, v in felder.items() if v != original.get(k, "")}
+    if "abholdatum" in felder and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", felder["abholdatum"]):
+        raise Fehler("Das Datum bitte als Jahr-Monat-Tag eingeben (2026-12-24).")
+    if not text and not felder:
+        raise Fehler("Es wurde nichts Neues angegeben.")
+    con = _con()
+    try:
+        with dbk.transaktion(con):
+            cur = con.execute("INSERT INTO kb_aenderungswuensche (bestellung_id, original, wunsch_text, wunsch, mitarbeiter_id, mitarbeiter, standort, erfasst_am, bemerkung) VALUES (?,?,?,?,?,?,?,?,?)",
+                              (bestell_id, json.dumps(original, ensure_ascii=False), text, json.dumps(felder, ensure_ascii=False),
+                               person["id"], person["name"], standort[1], zeitstempel(), (bemerkung or "").strip()))
+            wid = cur.lastrowid
+            con.execute("INSERT OR IGNORE INTO auf_aufgaben (unternehmen_id, art, bezug_id, titel, erstellt_am) VALUES (?,?,?,?,?)",
+                        (uid(), "aenderung", wid, f"{e['bestellnummer']} – {standort[1]}", zeitstempel()))
+            verlauf_schreiben(bestell_id, "aenderungswunsch", person["name"], person["id"], standort[1], nachher={"text": text, "felder": felder}, con=con)
+    finally:
+        con.close()
+    return wid
+
+
+def wuensche(status=None, bestell_id=None):
+    bed, arg = ["k.unternehmen_id=?"], [uid()]
+    if status:
+        bed.append("w.status=?"); arg.append(status)
+    if bestell_id:
+        bed.append("w.bestellung_id=?"); arg.append(bestell_id)
+    con = _con()
+    try:
+        liste = []
+        for z in con.execute(f"SELECT w.*, k.bestellnummer, k.kunde_name FROM kb_aenderungswuensche w JOIN kb_bestellungen k ON k.id=w.bestellung_id WHERE {' AND '.join(bed)} ORDER BY w.id DESC", arg).fetchall():
+            d = dict(z)
+            d["original"] = json.loads(d["original"] or "{}")
+            d["wunsch"] = json.loads(d["wunsch"] or "{}")
+            liste.append(d)
+        return liste
+    finally:
+        con.close()
+
+
+def aenderung_entscheiden(wunsch_id, entscheidung, wer, kommentar="", bearbeitet=None):
+    """Genehmigen (optional mit Bearbeitung) oder ablehnen. Nur Genehmigtes ändert den Auftrag; das Original bleibt im Verlauf.
+
+    Bei Mietgeräten wird die Verfügbarkeit neu geprüft; ist der neue Termin nicht möglich, bleibt alles unverändert.
+    Es wird KEINE E-Mail an die Kundschaft verschickt. -> Meldung. Wirft ``Fehler``.
+    """
+    if entscheidung not in ("genehmigt", "abgelehnt"):
+        raise Fehler("Unbekannte Entscheidung.")
+    con = _con()
+    try:
+        w = con.execute("SELECT w.*, k.bestellnummer, k.quelle, k.unternehmen_id FROM kb_aenderungswuensche w JOIN kb_bestellungen k ON k.id=w.bestellung_id WHERE w.id=?", (wunsch_id,)).fetchone()
+    finally:
+        con.close()
+    if not w or int(w["unternehmen_id"] or 1) != uid():
+        raise Fehler("Diesen Änderungswunsch gibt es nicht.")
+    if w["status"] != "offen":
+        raise Fehler("Dieser Änderungswunsch wurde schon entschieden.")
+    bid = w["bestellung_id"]
+    if entscheidung == "abgelehnt":
+        con = _con()
+        try:
+            with dbk.transaktion(con):
+                con.execute("UPDATE kb_aenderungswuensche SET status='abgelehnt', entschieden_am=?, entschieden_von=?, kommentar=? WHERE id=?",
+                            (zeitstempel(), wer, kommentar, wunsch_id))
+                con.execute("UPDATE auf_aufgaben SET erledigt_am=?, erledigt_von=? WHERE art='aenderung' AND bezug_id=?", (zeitstempel(), wer, wunsch_id))
+                verlauf_schreiben(bid, "aenderung_abgelehnt", wer, bemerkung=kommentar, con=con)
+        finally:
+            con.close()
+        return "Änderungswunsch abgelehnt. Der Auftrag bleibt unverändert."
+
+    felder = dict(json.loads(w["wunsch"] or "{}"))
+    if bearbeitet is not None:
+        felder = {k: str(v).strip() for k, v in bearbeitet.items() if k in AENDERBARE_NAMEN and str(v).strip() != ""}
+    e = KB.details(bid)
+    vorher = {k: (e.get(k) or "") for k in felder}
+    felder = {k: v for k, v in felder.items() if v != vorher[k]}
+    vorher = {k: vorher[k] for k in felder}
+    if "abholdatum" in felder and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", felder["abholdatum"]):
+        raise Fehler("Das Datum bitte als Jahr-Monat-Tag eingeben (2026-12-24).")
+
+    # Mietgeräte: Termin zuerst neu prüfen und umbuchen (eigene Transaktion im Shop-Modul)
+    umgebucht_von = None
+    if "abholdatum" in felder and e.get("rueckgabe") and (e.get("bestellnummer") or "").startswith("OPS-"):
+        ops = H.get("onlineshop")
+        if ops is None:
+            raise Fehler("Der Shop ist nicht erreichbar – Terminänderung für Mietgeräte nicht möglich.")
+        ok, meldung, rueck = ops.reservierung_umbuchen(e["bestellnummer"], felder["abholdatum"])
+        if not ok:
+            raise Fehler(f"Der neue Termin ist nicht möglich: {meldung}")
+        umgebucht_von = e.get("abholdatum")
+        felder_extra = {"rueckgabe": rueck}
+    else:
+        felder_extra = {}
+
+    con = _con()
+    try:
+        with dbk.transaktion(con):
+            sets = [f"{k}=?" for k in list(felder) + list(felder_extra)] + ["sync_geschuetzt=1", "geaendert_am=?"]
+            arg = list(felder.values()) + list(felder_extra.values()) + [zeitstempel(), bid]
+            con.execute(f"UPDATE kb_bestellungen SET {', '.join(sets)} WHERE id=?", arg)
+            if con.execute("SELECT name FROM sqlite_master WHERE name='shop_bestellungen'").fetchone():
+                for k in ("abholdatum", "abholzeit"):
+                    if k in felder:
+                        con.execute(f"UPDATE shop_bestellungen SET {k}=? WHERE bestellnummer=?", (felder[k], w["bestellnummer"]))
+            con.execute("UPDATE kb_aenderungswuensche SET status='genehmigt', entschieden_am=?, entschieden_von=?, kommentar=?, angewendet=? WHERE id=?",
+                        (zeitstempel(), wer, kommentar, json.dumps(felder, ensure_ascii=False), wunsch_id))
+            con.execute("UPDATE auf_aufgaben SET erledigt_am=?, erledigt_von=? WHERE art='aenderung' AND bezug_id=?", (zeitstempel(), wer, wunsch_id))
+            verlauf_schreiben(bid, "aenderung_genehmigt", wer, vorher=vorher, nachher=felder, bemerkung=kommentar, con=con)
+    except Exception:
+        if umgebucht_von and H.get("onlineshop"):          # Termin im Shop wieder zurück, nichts bleibt halb
+            H["onlineshop"].reservierung_umbuchen(e["bestellnummer"], umgebucht_von)
+        raise
+    finally:
+        con.close()
+    for haken in list(AENDERUNGS_HAKEN):
+        try:
+            haken({"bestell_id": bid, "bestellnummer": w["bestellnummer"], "vorher": vorher, "nachher": felder, "wer": wer})
+        except Exception as fehler:        # ein Fehler in AP08 darf die Genehmigung nicht rückgängig machen
+            print("Änderungshaken fehlgeschlagen:", fehler, flush=True)
+    return "Änderung übernommen." if felder else "Gespeichert (keine Datenänderung nötig)."
+
+
+# ------------------------------------------------------------------ Stornierung
+
+def stornieren(bestell_id, wer, grund=""):
+    e = laden(bestell_id)
+    if not e:
+        raise Fehler("Diesen Auftrag gibt es nicht.")
+    if e["storniert"]:
+        raise Fehler("Schon storniert.")
+    con = _con()
+    try:
+        with dbk.transaktion(con):
+            con.execute("UPDATE kb_bestellungen SET storniert=1, sync_geschuetzt=1, geaendert_am=? WHERE id=?", (zeitstempel(), bestell_id))
+            verlauf_schreiben(bestell_id, "storniert", wer, bemerkung=grund, con=con)
+    finally:
+        con.close()
+    freigegeben = 0
+    if H.get("onlineshop") and (e.get("bestellnummer") or "").startswith("OPS-"):
+        freigegeben = H["onlineshop"].geraete_freigeben(e["bestellnummer"])
+    return f"Auftrag storniert.{' Geräte wieder frei: ' + str(freigegeben) + '.' if freigegeben else ''}"
+
+
+def wiederherstellen(bestell_id, wer):
+    e = laden(bestell_id)
+    if not e or not e["storniert"]:
+        raise Fehler("Dieser Auftrag ist nicht storniert.")
+    if H.get("onlineshop") and (e.get("bestellnummer") or "").startswith("OPS-"):
+        ok, meldung = H["onlineshop"].geraete_wieder_reservieren(e["bestellnummer"])
+        if not ok:
+            raise Fehler(f"Zurücknehmen nicht möglich: {meldung}")
+    con = _con()
+    try:
+        with dbk.transaktion(con):
+            con.execute("UPDATE kb_bestellungen SET storniert=0, geaendert_am=? WHERE id=?", (zeitstempel(), bestell_id))
+            verlauf_schreiben(bestell_id, "wiederhergestellt", wer, con=con)
+    finally:
+        con.close()
+    return "Stornierung zurückgenommen."
+
+
+def standort_setzen(bestell_id, standort_name, wer):
+    sid, sname = _standort_ids(standort_name)
+    con = _con()
+    try:
+        with dbk.transaktion(con):
+            alt = con.execute("SELECT standort FROM kb_bestellungen WHERE id=?", (bestell_id,)).fetchone()
+            con.execute("UPDATE kb_bestellungen SET standort=?, sync_geschuetzt=1 WHERE id=?", (sname or "", bestell_id))
+            verlauf_schreiben(bestell_id, "standort", wer, vorher=alt["standort"] if alt else "", nachher=sname, con=con)
+    finally:
+        con.close()
+
+
+# ------------------------------------------------------------------ Aufgaben (Dashboard)
+
+def aufgaben_offen():
+    """Alle offenen Punkte der Verwaltung. Bleiben sichtbar, bis sie wirklich erledigt sind (unabhängig vom Lesen)."""
+    con = _con()
+    try:
+        liste = []
+        for z in con.execute("SELECT a.* FROM auf_aufgaben a WHERE a.unternehmen_id=? AND a.erledigt_am IS NULL ORDER BY a.id", (uid(),)).fetchall():
+            ziel = {"neue_bestellung": f"/admin/auftrag?id={z['bezug_id']}", "rechnung": f"/admin/auftrag?id={z['bezug_id']}"}.get(z["art"])
+            if z["art"] == "aenderung":
+                w = con.execute("SELECT bestellung_id FROM kb_aenderungswuensche WHERE id=?", (z["bezug_id"],)).fetchone()
+                ziel = f"/admin/auftrag?id={w['bestellung_id']}#aenderungen" if w else "/admin/auftraege"
+            liste.append({"art": z["art"], "name": AUFGABEN_ARTEN.get(z["art"], z["art"]), "titel": z["titel"] or "", "seit": z["erstellt_am"], "ziel": ziel or "/admin/auftraege"})
+        if con.execute("SELECT name FROM sqlite_master WHERE name='mail_nachrichten'").fetchone():
+            for z in con.execute("SELECT id, betreff, datum FROM mail_nachrichten WHERE bereich='auftrag' AND bestellung_id IS NULL AND richtung='ein' AND zuordnung_status!='ignoriert' AND unternehmen_id=? ORDER BY id", (uid(),)).fetchall():
+                liste.append({"art": "mail_unklar", "name": AUFGABEN_ARTEN["mail_unklar"], "titel": z["betreff"] or "(ohne Betreff)", "seit": z["datum"] or "", "ziel": f"/admin/auftraege/mails#m{z['id']}"})
+        if con.execute("SELECT name FROM sqlite_master WHERE name='shop_bestellungen'").fetchone():
+            for z in con.execute("SELECT bestellnummer, erstellt_am FROM shop_bestellungen WHERE unternehmen_id=? AND uebergabe!='uebergeben' ORDER BY id", (uid(),)).fetchall():
+                liste.append({"art": "uebergabe", "name": AUFGABEN_ARTEN["uebergabe"], "titel": z["bestellnummer"], "seit": z["erstellt_am"] or "", "ziel": "/admin/shop/bestellungen"})
+        return liste
+    finally:
+        con.close()
+
+
+def neue_bestellung_erledigen(bestell_id, wer):
+    con = _con()
+    try:
+        with dbk.transaktion(con):
+            con.execute("UPDATE auf_aufgaben SET erledigt_am=?, erledigt_von=? WHERE art='neue_bestellung' AND bezug_id=? AND erledigt_am IS NULL",
+                        (zeitstempel(), wer, bestell_id))
+            verlauf_schreiben(bestell_id, "uebernommen", wer, con=con)
+    finally:
+        con.close()

@@ -61,6 +61,8 @@ def main():
     db = os.path.join(ordner, "t.db")
     dbk.einrichten(db)
     kb.init(db)
+    import auftraege as au_
+    au_.init(db, kb, {"unternehmen": lambda: 1})
     op.init(db, "testgeheimnis", ordner, kb)
     con = dbk.verbinden(db)
 

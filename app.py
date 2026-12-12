@@ -34,6 +34,9 @@ import bestellwesen as bw  # AP05: PIN, Tagesmarkierung, Doppelschutz, Einkaufsl
 import verwaltung_bestellungen as vbw  # AP05: Seiten der internen Bestellungen
 import onlineshop as ops  # AP06: Produkte, Preise, Termine, Reservierung, Bestellung des öffentlichen Shops
 import verwaltung_onlineshop as vos  # AP06: Verwaltungsseiten des Shops
+import auftraege as aut  # AP07: Kundenauftragsverwaltung (Logik)
+import mailbasis as mab  # AP07: E-Mail- und Dokumentgrundlage
+import verwaltung_auftraege as vau  # AP07: Seiten der Auftragsverwaltung
 import shop_oeffentlich as sho  # AP06: öffentliche Seiten und Schnittstellen des Shops
 import mitarbeiter as mit  # AP05-Nachbesserung: dauerhafte Personenkennung (Grundlage für AP07/AP11)
 from difflib import SequenceMatcher
@@ -210,7 +213,7 @@ DEFAULT_SETTINGS = {
 APP_NAME = "Opa Peters Bestellung"
 APP_SHORT_NAME = "OP Bestellung"
 THEME_COLOR = "#1e3a8a"
-ASSET_VERSION = "2026-12-12-ap05-nachbesserung"
+ASSET_VERSION = "2026-12-13-ap07"
 BACKGROUND_COLOR = "#f6f7fb"
 MAX_FORM_BYTES = 12 * 1024 * 1024
 MAX_CART_DRAFT_BYTES = 220 * 1024
@@ -1119,6 +1122,8 @@ def init_db():
     add_column_if_missing(con, "order_items", "completed_at", "TEXT")
     add_column_if_missing(con, "order_items", "deleted_at", "TEXT")
     add_column_if_missing(con, "cockpit_item_states", "completed_by", "TEXT")
+    add_column_if_missing(con, "cockpit_item_states", "mitarbeiter_id", "TEXT")     # AP07 §12: dauerhafte Personenkennung
+    add_column_if_missing(con, "cockpit_item_states", "erledigt_iso", "TEXT")
     # AP05-Nachbesserung: Warenkorb-Zwischenspeicher eindeutig je Unternehmen UND Standort (+ Versionszähler).
     # Die alte Tabelle bleibt unverändert bestehen (Rückrollen); ihre Einträge werden einmalig übernommen.
     con.execute("""CREATE TABLE IF NOT EXISTS cart_drafts_v2 (
@@ -2157,7 +2162,7 @@ def cockpit_state_is_from_today(state_info):
         return False
 
 
-def set_cockpit_state(location_id, item_type, item_id, state, completed_by=""):
+def set_cockpit_state(location_id, item_type, item_id, state, completed_by="", person_id=""):
     if not location_id or item_type not in ["task", "order", "production_job"] or not item_id:
         return False
     state = str(state or "").strip()
@@ -2177,12 +2182,14 @@ def set_cockpit_state(location_id, item_type, item_id, state, completed_by=""):
     else:
         con.execute(
             """
-            INSERT INTO cockpit_item_states (location_id, item_type, item_id, state, completed_by, updated_at, unternehmen_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(location_id, item_type, item_id) DO UPDATE SET state=excluded.state, completed_by=excluded.completed_by, updated_at=excluded.updated_at
+            INSERT INTO cockpit_item_states (location_id, item_type, item_id, state, completed_by, updated_at, unternehmen_id, mitarbeiter_id, erledigt_iso)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(location_id, item_type, item_id) DO UPDATE SET state=excluded.state, completed_by=excluded.completed_by, updated_at=excluded.updated_at,
+                mitarbeiter_id=excluded.mitarbeiter_id, erledigt_iso=excluded.erledigt_iso
             WHERE cockpit_item_states.unternehmen_id=excluded.unternehmen_id
             """,
-            (location_id, item_type, item_id, state, completed_by, berlin_now().strftime("%d.%m.%Y %H:%M"), unternehmen_jetzt()),
+            (location_id, item_type, item_id, state, completed_by, berlin_now().strftime("%d.%m.%Y %H:%M"), unternehmen_jetzt(),
+             person_id or None, berlin_now().strftime("%Y-%m-%d %H:%M:%S")),
         )
     con.commit()
     con.close()
@@ -3181,7 +3188,7 @@ ADMIN_NAV = [
     # (Adresse, Name, Symbol, zugehörige Seiten, nur am PC)
     ("/admin", "Übersicht", "🏠", ["/admin"], False),
     ("/admin/orders", "Interne Bestellungen", "🧾", ["/admin/orders", "/admin/einkauf", "/admin/bestellungen", "/admin/bestellungen/standortliste", "/admin/bestellungen/pins"], False),
-    ("/admin/kundenbestellungen", "Kundenaufträge", "🛒", ["/admin/kundenbestellungen", "/admin/kundenbestellung", "/admin/kundenbestellungen/kalender"], False),
+    ("/admin/kundenbestellungen", "Kundenaufträge", "🛒", ["/admin/kundenbestellungen", "/admin/kundenbestellung", "/admin/kundenbestellungen/kalender", "/admin/auftraege", "/admin/auftrag", "/admin/offene-punkte", "/admin/auftraege/mails", "/admin/auftraege/vorlagen"], False),
     ("/admin/shop", "Onlineshop", "🛍️", ["/admin/shop", "/admin/shop/produkt", "/admin/shop/regeln", "/admin/shop/geraete", "/admin/shop/bestellungen"], False),
     ("/admin/messages", "Nachrichten", "✉️", ["/admin/messages"], False),
     ("/admin/products", "Sortiment", "📦", ["/admin/products", "/admin/edit-product", "/admin/categories", "/admin/import", "/admin/preisliste", "/admin/artikel", "/admin/artikel/detail", "/admin/lieferanten", "/admin/lieferanten/detail", "/admin/stammdaten/pruefliste"], True),
@@ -5325,6 +5332,12 @@ class App(BaseHTTPRequestHandler):
             return
         if path == "/admin":
             return self.show_admin_overview(query=parse_qs(parsed.query))
+        if path.startswith("/admin/kundenbestellung") and self.is_admin() and not self.darf("kundenauftraege.verwalten"):
+            return self.send_html(page(
+                "Kein Zugriff",
+                "<div class='error box narrow'><p>Für diesen Bereich fehlt die Berechtigung „Kundenaufträge verwalten“.</p>"
+                "<p><a class=\"button\" href=\"/admin\">Zurück</a></p></div>",
+                admin=True), 403)
         if path == "/admin/kundenbestellungen":
             return self.show_kundenbestellungen(query=parse_qs(parsed.query))
         if path == "/admin/kundenbestellungen/kalender":
@@ -5377,6 +5390,20 @@ class App(BaseHTTPRequestHandler):
             if not self.is_admin():
                 return self.redirect("/admin/login")
             return self.send_html(page(vbw.TITEL.get(path, "Bestellungen"), vbw.SEITEN[path](self, parse_qs(parsed.query)), admin=True))
+        if path == "/admin/auftrag/anhang":      # AP07: Anhang nur mit Recht, nur Auftragsbereich, immer als Download
+            if not self.is_admin():
+                return self.redirect("/admin/login")
+            try:
+                daten, name = vau.anhang_antwort(self, parse_qs(parsed.query))
+            except (mab.Fehler, ValueError, OSError):
+                return self.send_html(page("Kein Zugriff", "<div class='error box narrow'><p>Dieser Anhang ist nicht verfügbar.</p></div>", admin=True), 403)
+            return self.send_bytes(daten, "application/octet-stream", name, inline=False)
+        if path in vau.SEITEN:      # AP07
+            if not self.is_admin():
+                return self.redirect("/admin/login")
+            return self.send_html(page(vau.TITEL.get(path, "Aufträge"), vau.SEITEN[path](self, parse_qs(parsed.query)), admin=True))
+        if path in ("/standort/auftraege", "/standort/auftrag"):      # AP07: nur angemeldete Standorte, nur eigene Aufträge
+            return self.ap07_standort_seite(path, parse_qs(parsed.query))
         if path in vos.SEITEN:      # AP06
             if not self.is_admin():
                 return self.redirect("/admin/login")
@@ -5652,6 +5679,7 @@ class App(BaseHTTPRequestHandler):
             <div class="choice-actions">
                 {order_button}
                 {time_button}
+                <a class="button primary" href="/standort/auftraege">Kundenaufträge</a>
             </div>
             {'' if order_button or time_button else '<p class="error">Für diese Rolle ist aktuell kein Bereich freigeschaltet.</p>'}
         </section>
@@ -5716,6 +5744,7 @@ class App(BaseHTTPRequestHandler):
                     <input type="hidden" name="task_id" value="{esc(task['id'])}">
                     <input type="hidden" name="state" value="{'open' if done else 'done'}">
                     <input type="hidden" name="completed_by" value="">
+                    <input type="hidden" name="pin" value="">
                     <button type="submit" class="cockpit-check" aria-label="Aufgabe abhaken">{'✓' if done else ''}</button>
                     <div>{image}<strong>{esc(task['title'])}</strong>{f'<span>erledigt von {esc(completed_by)}</span>' if done and completed_by else ('<span>erledigt</span>' if done else '<span>offen</span>')}</div>
                 </form>
@@ -5938,6 +5967,7 @@ class App(BaseHTTPRequestHandler):
             <div class="task-complete-card">
                 <h2>Wer hat die Aufgabe erledigt?</h2>
                 <label>Personal<select id="taskCompletePerson" size="6">{employee_options}</select></label>
+                <label>Persönliche PIN<input id="taskCompletePin" type="password" inputmode="numeric" autocomplete="off" placeholder="{'Pflicht' if bw.pflicht_aktiv() else 'sobald vergeben'}"></label>
                 <div class="table-actions">
                     <button class="button" type="button" id="taskCompleteCancel">Abbrechen</button>
                     <button class="primary" type="button" id="taskCompleteConfirm">Speichern</button>
@@ -6149,8 +6179,10 @@ class App(BaseHTTPRequestHandler):
         self.send_html(page("Zeiterfassung", body, buyer_key=buyer_key))
 
     def ap05_recht_fuer(self, path):
-        if path == "/admin/shop/bestellungen":
+        if path == "/admin/shop/bestellungen" or path in vau.SEITEN or path in vau.AKTIONEN or path == "/admin/auftrag/anhang":
             return "kundenauftraege.verwalten"
+        if path.startswith("/admin/kundenbestellung"):
+            return "kundenauftraege.verwalten"       # AP07 (R5): Altseiten der Kundenaufträge
         if path == "/admin/shop/aktion":
             return ""           # die Aktion prüft je nach Art selbst (Neu-Übergabe: Kundenaufträge, sonst Sortiment)
         if path == "/admin/shop" or path.startswith("/admin/shop/"):
@@ -6470,6 +6502,25 @@ class App(BaseHTTPRequestHandler):
             return self.redirect("/admin?error=" + quote_plus("Für Artikel und Lieferanten fehlt die Berechtigung."))
         form = self.read_form()
         ziel, msg, fehler = vst.aktion(self, path, form, self.ap02_wer())
+        return self.ap02_zurueck(ziel, msg, fehler)
+
+    def ap07_standort(self):
+        schluessel = self.current_buyer_key()
+        ort = find_location(schluessel) if schluessel else None
+        return (schluessel, ort["name"]) if ort else None
+
+    def ap07_standort_seite(self, path, query):
+        ort = self.ap07_standort()
+        if not ort:
+            return self.redirect("/login")
+        koerper = vau.standort_start(ort, query) if path == "/standort/auftraege" else vau.standort_detail(ort, query)
+        return self.send_html(page("Kundenaufträge", koerper, buyer_key=ort[0]))
+
+    def ap07_standort_aktion(self, path):
+        ort = self.ap07_standort()
+        if not ort:
+            return self.redirect("/login")
+        ziel, msg, fehler = vau.standort_aktion(ort, path, self.read_form())
         return self.ap02_zurueck(ziel, msg, fehler)
 
     def ap02_zurueck(self, ziel, msg="", fehler=""):
@@ -7549,7 +7600,7 @@ class App(BaseHTTPRequestHandler):
         {ap02_warnungen()}
         {admin_kopf('Übersicht', f'{WOCHENTAGE_KURZ[heute.weekday()]}, {heute.strftime("%d.%m.%Y")} · {len(produkte)} Produkte · {len(get_locations())} Standorte{esc(filter_text)}')}
         {kennzahlen_html}
-        <div class="vw-raster-3">{kb.karte_uebersicht()}{bestell_karte}{nachrichten_karte}{dienst_karte}</div>
+        <div class="vw-raster-3">{vau.karte_aufgaben()}{kb.karte_uebersicht()}{bestell_karte}{nachrichten_karte}{dienst_karte}</div>
         {hinweis_html}
         """
         self.admin_seite("Verwaltung", kb.STIL + body)
@@ -12512,6 +12563,13 @@ class App(BaseHTTPRequestHandler):
                 return self.ap05_aktion(path)
             if path.startswith("/api/shop/"):        # AP06: öffentlich, durch Herkunftsprüfung, Marke und Ratenbegrenzung geschützt
                 return sho.api_post(self, path)
+            if path in vau.AKTIONEN:                 # AP07
+                if not self.is_admin():
+                    return self.redirect("/admin/login")
+                ziel, msg, fehler = vau.aktion(self, path, self.read_form(), self.ap02_wer())
+                return self.ap02_zurueck(ziel, msg, fehler)
+            if path in ("/standort/auftrag/abholung", "/standort/auftrag/aenderung"):
+                return self.ap07_standort_aktion(path)
             if path in vos.AKTIONEN:                 # AP06
                 if not self.is_admin():
                     return self.redirect("/admin/login")
@@ -12787,9 +12845,19 @@ class App(BaseHTTPRequestHandler):
         valid_ids = {task["id"] for task in normalize_cockpit_tasks((location or {}).get("cockpit_tasks", []))}
         if task_id not in valid_ids:
             return self.redirect("/cockpit?msg=" + quote_plus("Aufgabe wurde nicht gefunden."))
-        if state == "done" and completed_by not in get_time_employee_names(True):
+        person_id = ""
+        pin = self.form_value(form, "pin").strip()
+        if state == "done" and (pin or bw.pflicht_aktiv()):
+            # AP07 §12: Erledigen mit persönlicher PIN – gespeichert wird die dauerhafte Personenkennung
+            person, fehler, _ = bw.pin_zuordnen(pin, buyer_key)
+            if not person:
+                return self.redirect("/cockpit?msg=" + quote_plus(fehler or "Die PIN stimmt nicht."))
+            completed_by, person_id = person["name"], person["id"]
+        elif state == "done" and completed_by not in get_time_employee_names(True):
             return self.redirect("/cockpit?msg=" + quote_plus("Bitte auswählen, wer die Aufgabe erledigt hat."))
-        set_cockpit_state(buyer_key, "task", task_id, state, completed_by if state == "done" else "")
+        elif state == "done":
+            person_id = mit.id_zu_name(completed_by) or ""
+        set_cockpit_state(buyer_key, "task", task_id, state, completed_by if state == "done" else "", person_id)
         return self.redirect("/cockpit")
 
     def handle_cockpit_order_state(self):
@@ -14523,6 +14591,10 @@ def main():
     ops.init(DB_PATH, APP_SECRET, UPLOAD_DIR, kb)      # AP06: Tabellen des öffentlichen Shops (additiv)
     vos.init({"esc": esc, "admin_kopf": admin_kopf, "admin_meldungen": admin_meldungen, "db": db, "unternehmen": unternehmen_jetzt,
               "get_locations": get_locations, "ASSET_VERSION": ASSET_VERSION, "sich": sich})
+    aut.init(DB_PATH, kb, {"unternehmen": unternehmen_jetzt, "get_locations": get_locations, "pin_zuordnen": bw.pin_zuordnen, "onlineshop": ops})
+    mab.init(DB_PATH, os.path.join(DATA_DIR, "ablage"), {"unternehmen": unternehmen_jetzt})
+    vau.init({"esc": esc, "admin_kopf": admin_kopf, "admin_meldungen": admin_meldungen, "get_locations": get_locations,
+              "postfach": vau.postfach_aus_konfiguration})
     sho.init({"esc": esc, "unternehmen": unternehmen_jetzt, "get_locations": get_locations, "ASSET_VERSION": ASSET_VERSION,
               "log": lambda text: print(text, flush=True)})
     ops.wiederholer_starten()                           # AP06: Aufträge, die noch nicht übergeben sind, werden automatisch erneut versucht

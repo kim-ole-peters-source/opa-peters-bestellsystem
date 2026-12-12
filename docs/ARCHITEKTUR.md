@@ -681,3 +681,11 @@ jeweils letzten Eintrags. Der Verlust ist damit vor der Entscheidung bekannt.
 - **Öffentlicher Katalog:** zwischengespeichert, wird bei jeder Verwaltungsänderung geleert; ohne interne Felder.
 - **Offen:** Mandantentrennung von `kb_*` (keine Unternehmensspalte); Abgleich mit dem WordPress-Reservierungs-Plugin.
 
+## AP07 – Kunden- und Auftragsverwaltung
+
+- `auftraege.py` erweitert die bestehenden `kb_*`-Tabellen (kein zweites System). `kundenbestellungen.py` filtert alle Abfragen nach `unternehmen_id` (Hook `UNTERNEHMEN`).
+- `mailbasis.py` ist die gemeinsame Mailgrundlage (Bereiche `auftrag`/`buchhaltung` getrennt; AP09/AP10 nutzen sie). Anschlüsse: `SimuliertesPostfach` (Tests), `ImapSmtpPostfach` (nicht in der Praxis getestet).
+- Schnittstelle für AP08: `auftraege.AENDERUNGS_HAKEN` (Liste von Funktionen, nach jeder genehmigten Änderung aufgerufen).
+- AP11-Vorbereitung: `cockpit_item_states.mitarbeiter_id`, `erledigt_iso`.
+- `verwaltung_auftraege.py`: Verwaltungs- und Standortseiten; Standort sieht nur eigene Aufträge, ohne Preise und E-Mail.
+

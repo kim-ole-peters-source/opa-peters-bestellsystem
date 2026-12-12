@@ -20,6 +20,11 @@ from datetime import datetime, date, timedelta
 
 DB_PATH = None
 
+# AP07: Haken, die auftraege.py setzt (kein zweiter Auftragsbestand, nur Erweiterung dieses Moduls)
+UNTERNEHMEN = lambda: 1    # AP07: wird von auftraege.init auf das Unternehmen der Anfrage gesetzt (Mandantentrennung)
+SCHUTZ_PRUEFEN = None      # (cursor, bestell_id) -> True, wenn der Auftrag in der Verwaltung geändert wurde und nicht überschrieben werden darf
+NACH_SPEICHERN = None      # (cursor, bestell_id, daten, neu) – ergänzt Standort, Rückgabe usw. in derselben Transaktion
+
 # Eine Bestellung ist entweder offen oder erledigt. Mehr braucht es nicht.
 STATUS_FOLGE = [
     ("offen", "Offen"),
@@ -46,6 +51,13 @@ QUELLEN = [
 ]
 QUELLEN_NAMEN = {schluessel: kurz for schluessel, kurz, _ in QUELLEN}
 QUELLEN_ART = {schluessel: art for schluessel, _, art in QUELLEN}
+
+
+def _u():
+    try:
+        return int(UNTERNEHMEN())
+    except Exception:
+        return 1
 
 
 def quelle_name(quelle):
@@ -214,7 +226,7 @@ def aufnehmen(daten):
     # Wurde der Vorgang hier bewusst geloescht, kommt er nicht wieder.
     con = _db()
     weg = con.execute(
-        "SELECT geloescht_am FROM kb_geloescht WHERE quelle=? AND fremd_id=?", (quelle, fremd_id)
+        "SELECT geloescht_am FROM kb_geloescht WHERE quelle=? AND fremd_id=? AND unternehmen_id=?", (quelle, fremd_id, _u())
     ).fetchone()
     con.close()
     if weg:
@@ -243,8 +255,12 @@ def aufnehmen(daten):
     con = _db()
     cur = con.cursor()
     vorhanden = cur.execute(
-        "SELECT id FROM kb_bestellungen WHERE quelle=? AND fremd_id=?", (quelle, fremd_id)
+        "SELECT id FROM kb_bestellungen WHERE quelle=? AND fremd_id=? AND unternehmen_id=?", (quelle, fremd_id, _u())
     ).fetchone()
+
+    if vorhanden and SCHUTZ_PRUEFEN and SCHUTZ_PRUEFEN(cur, vorhanden["id"]):
+        con.close()
+        return True, "Auftrag wurde in der Verwaltung geändert und bleibt unverändert.", vorhanden["id"]
 
     if vorhanden:
         bestell_id = vorhanden["id"]
@@ -285,6 +301,8 @@ def aufnehmen(daten):
             ),
         )
 
+    if NACH_SPEICHERN:
+        NACH_SPEICHERN(cur, bestell_id, daten, meldung.startswith("Bestellung aufgenommen"))
     con.commit()
     con.close()
     return True, meldung, bestell_id
@@ -294,7 +312,7 @@ def finde(quelle, fremd_id):
     """Id eines vorhandenen Auftrags oder None (für die sichere Wiederholung der Übergabe)."""
     con = _db()
     try:
-        z = con.execute("SELECT id FROM kb_bestellungen WHERE quelle=? AND fremd_id=?", (quelle, fremd_id)).fetchone()
+        z = con.execute("SELECT id FROM kb_bestellungen WHERE quelle=? AND fremd_id=? AND unternehmen_id=?", (quelle, fremd_id, _u())).fetchone()
         return z["id"] if z else None
     finally:
         con.close()
@@ -302,8 +320,8 @@ def finde(quelle, fremd_id):
 
 def liste(status=None, von=None, bis=None, suche=None, grenze=300, quelle=None):
     """Bestellungen, neueste zuerst."""
-    bedingungen = []
-    argumente = []
+    bedingungen = ["unternehmen_id=?"]
+    argumente = [_u()]
     if quelle and quelle != "alle":
         bedingungen.append("quelle=?")
         argumente.append(quelle)
@@ -335,7 +353,7 @@ def liste(status=None, von=None, bis=None, suche=None, grenze=300, quelle=None):
         eintrag["posten"] = [
             dict(p)
             for p in con.execute(
-                "SELECT * FROM kb_posten WHERE bestellung_id=? ORDER BY id", (eintrag["id"],)
+                "SELECT p.* FROM kb_posten p JOIN kb_bestellungen b ON b.id=p.bestellung_id WHERE p.bestellung_id=? AND b.unternehmen_id=? ORDER BY p.id", (eintrag["id"], _u())
             ).fetchall()
         ]
     con.close()
@@ -344,7 +362,7 @@ def liste(status=None, von=None, bis=None, suche=None, grenze=300, quelle=None):
 
 def details(bestell_id):
     con = _db()
-    zeile = con.execute("SELECT * FROM kb_bestellungen WHERE id=?", (bestell_id,)).fetchone()
+    zeile = con.execute("SELECT * FROM kb_bestellungen WHERE id=? AND unternehmen_id=?", (bestell_id, _u())).fetchone()
     if not zeile:
         con.close()
         return None
@@ -352,13 +370,13 @@ def details(bestell_id):
     eintrag["posten"] = [
         dict(p)
         for p in con.execute(
-            "SELECT * FROM kb_posten WHERE bestellung_id=? ORDER BY id", (bestell_id,)
+            "SELECT p.* FROM kb_posten p JOIN kb_bestellungen b ON b.id=p.bestellung_id WHERE p.bestellung_id=? AND b.unternehmen_id=? ORDER BY p.id", (bestell_id, _u())
         ).fetchall()
     ]
     eintrag["dokumente"] = [
         dict(d)
         for d in con.execute(
-            "SELECT * FROM kb_dokumente WHERE bestellung_id=? ORDER BY id", (bestell_id,)
+            "SELECT d.* FROM kb_dokumente d JOIN kb_bestellungen b ON b.id=d.bestellung_id WHERE d.bestellung_id=? AND b.unternehmen_id=? ORDER BY d.id", (bestell_id, _u())
         ).fetchall()
     ]
     con.close()
@@ -370,8 +388,8 @@ def status_setzen(bestell_id, neuer_status):
         return False
     con = _db()
     con.execute(
-        "UPDATE kb_bestellungen SET status=?, geaendert_am=? WHERE id=?",
-        (neuer_status, datetime.now().strftime("%Y-%m-%d %H:%M:%S"), bestell_id),
+        "UPDATE kb_bestellungen SET status=?, geaendert_am=? WHERE id=? AND unternehmen_id=?",
+        (neuer_status, datetime.now().strftime("%Y-%m-%d %H:%M:%S"), bestell_id, _u()),
     )
     con.commit()
     con.close()
@@ -389,8 +407,8 @@ def loeschen(bestell_id):
     """
     con = _db()
     eintrag = con.execute(
-        "SELECT quelle, fremd_id, bestellnummer, kunde_name FROM kb_bestellungen WHERE id=?",
-        (bestell_id,),
+        "SELECT quelle, fremd_id, bestellnummer, kunde_name FROM kb_bestellungen WHERE id=? AND unternehmen_id=?",
+        (bestell_id, _u()),
     ).fetchone()
     if not eintrag:
         con.close()
@@ -403,8 +421,8 @@ def loeschen(bestell_id):
     con.execute(
         """
         INSERT OR REPLACE INTO kb_geloescht
-            (quelle, fremd_id, bestellnummer, kunde_name, geloescht_am)
-        VALUES (?, ?, ?, ?, ?)
+            (quelle, fremd_id, bestellnummer, kunde_name, geloescht_am, unternehmen_id)
+        VALUES (?, ?, ?, ?, ?, ?)
         """,
         (
             eintrag["quelle"],
@@ -412,8 +430,15 @@ def loeschen(bestell_id):
             eintrag["bestellnummer"],
             eintrag["kunde_name"],
             datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            _u(),
         ),
     )
+    try:      # AP07: offene Aufgaben zu diesem Auftrag schließen (sonst blieben sie für immer offen)
+        con.execute("UPDATE auf_aufgaben SET erledigt_am=?, erledigt_von='Löschung' WHERE erledigt_am IS NULL AND ((art IN ('neue_bestellung','rechnung') AND bezug_id=?) OR (art='aenderung' AND bezug_id IN (SELECT id FROM kb_aenderungswuensche WHERE bestellung_id=?)))",
+                    (datetime.now().strftime("%Y-%m-%d %H:%M:%S"), bestell_id, bestell_id))
+        con.execute("UPDATE kb_aenderungswuensche SET status='abgelehnt', kommentar='Auftrag gelöscht' WHERE bestellung_id=? AND status='offen'", (bestell_id,))
+    except Exception:
+        pass
     con.execute("DELETE FROM kb_posten WHERE bestellung_id=?", (bestell_id,))
     con.execute("DELETE FROM kb_dokumente WHERE bestellung_id=?", (bestell_id,))
     con.execute("DELETE FROM kb_bestellungen WHERE id=?", (bestell_id,))
@@ -425,8 +450,8 @@ def loeschen(bestell_id):
 def notiz_setzen(bestell_id, notiz):
     con = _db()
     con.execute(
-        "UPDATE kb_bestellungen SET interne_notiz=?, geaendert_am=? WHERE id=?",
-        (notiz, datetime.now().strftime("%Y-%m-%d %H:%M:%S"), bestell_id),
+        "UPDATE kb_bestellungen SET interne_notiz=?, geaendert_am=? WHERE id=? AND unternehmen_id=?",
+        (notiz, datetime.now().strftime("%Y-%m-%d %H:%M:%S"), bestell_id, _u()),
     )
     con.commit()
     con.close()
@@ -436,6 +461,9 @@ def notiz_setzen(bestell_id, notiz):
 def dokument_merken(bestell_id, art, titel, dateiname):
     """Haelt fest, welche Datei zu welcher Bestellung gehoert."""
     con = _db()
+    if not con.execute("SELECT 1 FROM kb_bestellungen WHERE id=? AND unternehmen_id=?", (bestell_id, _u())).fetchone():
+        con.close()
+        return
     con.execute("DELETE FROM kb_dokumente WHERE bestellung_id=? AND art=?", (bestell_id, art))
     con.execute(
         "INSERT INTO kb_dokumente (bestellung_id, art, titel, dateiname, erstellt_am) VALUES (?, ?, ?, ?, ?)",
@@ -454,10 +482,10 @@ def kalender(jahr, monat):
         """
         SELECT id, bestellnummer, kunde_name, abholdatum, abholzeit, status, summe, quelle
         FROM kb_bestellungen
-        WHERE abholdatum >= ? AND abholdatum <= ? 
+        WHERE abholdatum >= ? AND abholdatum <= ? AND unternehmen_id=?
         ORDER BY abholdatum, abholzeit, id
         """,
-        (erster.isoformat(), letzter.isoformat()),
+        (erster.isoformat(), letzter.isoformat(), _u()),
     ).fetchall()
     con.close()
 
@@ -475,9 +503,10 @@ def ohne_termin():
         """
         SELECT id, bestellnummer, kunde_name, status, summe, eingegangen_am
         FROM kb_bestellungen
-        WHERE (abholdatum IS NULL OR abholdatum = '') AND status != 'erledigt'
+        WHERE (abholdatum IS NULL OR abholdatum = '') AND status != 'erledigt' AND unternehmen_id=?
         ORDER BY eingegangen_am DESC
-        """
+        """,
+        (_u(),),
     ).fetchall()
     con.close()
     return [dict(z) for z in zeilen]
@@ -488,34 +517,35 @@ def kennzahlen():
     con = _db()
     heute = date.today()
     wochenende = (heute + timedelta(days=6)).isoformat()
+    u = _u()
     eins = lambda sql, args=(): con.execute(sql, args).fetchone()[0] or 0
     werte = {
-        "offen": eins("SELECT COUNT(*) FROM kb_bestellungen WHERE status='offen'"),
+        "offen": eins("SELECT COUNT(*) FROM kb_bestellungen WHERE unternehmen_id=? AND status='offen'", (u,)),
         "heute": eins(
-            "SELECT COUNT(*) FROM kb_bestellungen WHERE abholdatum=? AND status='offen'",
-            (heute.isoformat(),),
+            "SELECT COUNT(*) FROM kb_bestellungen WHERE unternehmen_id=? AND abholdatum=? AND status='offen'",
+            (u, heute.isoformat()),
         ),
         "morgen": eins(
-            "SELECT COUNT(*) FROM kb_bestellungen WHERE abholdatum=? AND status='offen'",
-            ((heute + timedelta(days=1)).isoformat(),),
+            "SELECT COUNT(*) FROM kb_bestellungen WHERE unternehmen_id=? AND abholdatum=? AND status='offen'",
+            (u, (heute + timedelta(days=1)).isoformat()),
         ),
         "woche": eins(
-            "SELECT COUNT(*) FROM kb_bestellungen WHERE abholdatum >= ? AND abholdatum <= ? AND status='offen'",
-            (heute.isoformat(), wochenende),
+            "SELECT COUNT(*) FROM kb_bestellungen WHERE unternehmen_id=? AND abholdatum >= ? AND abholdatum <= ? AND status='offen'",
+            (u, heute.isoformat(), wochenende),
         ),
-        "wert_offen": eins("SELECT SUM(summe) FROM kb_bestellungen WHERE status='offen'"),
+        "wert_offen": eins("SELECT SUM(summe) FROM kb_bestellungen WHERE unternehmen_id=? AND status='offen'", (u,)),
         "ueberfaellig": eins(
-            "SELECT COUNT(*) FROM kb_bestellungen WHERE abholdatum != '' AND abholdatum < ? AND status='offen'",
-            (heute.isoformat(),),
+            "SELECT COUNT(*) FROM kb_bestellungen WHERE unternehmen_id=? AND abholdatum != '' AND abholdatum < ? AND status='offen'",
+            (u, heute.isoformat()),
         ),
         "ohne_termin": eins(
-            "SELECT COUNT(*) FROM kb_bestellungen WHERE (abholdatum IS NULL OR abholdatum='') AND status='offen'"
+            "SELECT COUNT(*) FROM kb_bestellungen WHERE unternehmen_id=? AND (abholdatum IS NULL OR abholdatum='') AND status='offen'", (u,)
         ),
     }
     werte["quellen"] = {
         zeile[0]: zeile[1]
         for zeile in con.execute(
-            "SELECT quelle, COUNT(*) FROM kb_bestellungen WHERE status='offen' GROUP BY quelle"
+            "SELECT quelle, COUNT(*) FROM kb_bestellungen WHERE unternehmen_id=? AND status='offen' GROUP BY quelle", (_u(),)
         ).fetchall()
     }
     con.close()
@@ -529,11 +559,11 @@ def naechste_abholungen(anzahl=6):
         """
         SELECT id, bestellnummer, kunde_name, abholdatum, abholzeit, summe, quelle
         FROM kb_bestellungen
-        WHERE status='offen' AND abholdatum != ''
+        WHERE status='offen' AND abholdatum != '' AND unternehmen_id=?
         ORDER BY abholdatum, abholzeit, id
         LIMIT ?
         """,
-        (anzahl,),
+        (_u(), anzahl),
     ).fetchall()
     con.close()
     return [dict(z) for z in zeilen]

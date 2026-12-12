@@ -362,3 +362,7 @@ Umgesetzt auf `ap06-onlineshop`: zentrale Produktverwaltung, öffentlicher Shop 
 
 **Nächster Schritt:** Abnahme AP06. AP07 erst nach ausdrücklicher Freigabe.
 
+## AP07 – Kunden- und Auftragsverwaltung (12.12.2026)
+
+Umgesetzt auf Zweig `ap07-kundenverwaltung`, zur Abnahme. Tests siehe TESTPROTOKOLL (T-2026-12-12-AP07). Offen: echte STRATO-Anbindung (Zugangsdatei nach `docs/ZUGANGSDATEN.md` Z4 einrichten, dann Test), Mail-Konten, Beobachtung außerhalb des Pakets: `lasttest`/`oberflaechentest` wiederholen. AP08 nicht begonnen – wartet auf Freigabe.
+

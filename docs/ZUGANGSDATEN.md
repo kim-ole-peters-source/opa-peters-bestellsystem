@@ -234,3 +234,6 @@ Der öffentliche Shop braucht **keine neuen Geheimnisse**: Formularmarken werden
 ### Offener Zugang Z3 – WordPress (nicht vorhanden)
 Gelesen werden konnte nur über den WordPress.com-Lesezugang: Website, Plugin-Liste, Beitragsarten, Produkt- und Gerätetitel. **Nicht lesbar und deshalb nicht übernommen:** Preise und WooCommerce-Einstellungen, Plugin-Code des Reservierungssystems (Regeln, Bestände, Kapazitäten), Gerätebelegung, Zahlungseinstellungen. Benötigt vom Betreiber: (a) Export der Produkte mit Preisen (CSV), (b) Plugin-Ordner „OPA PETERS Bestell- & Reservierungssystem" oder dessen Regeln, (c) Entscheidung über Einbettung (Link/Rahmen) und Zeitpunkt der Umschaltung. Es wurde nichts an der Live-Seite geändert.
 
+## Z4 – Postfach für Kundenaufträge (AP07)
+Pfad in der Umgebungsvariable `OP_MAIL_KONTEN_DATEI`; Datei im JSON-Format mit `imap_host`, `imap_port`, `smtp_host`, `smtp_port`, `benutzer`, `passwort`, `absender`, optional `gesendet_ordner`, `smtp_legt_ab`. Dateirechte **600** (sonst verweigert das Programm das Lesen). Niemals im Repository, im Chat oder in Berichten. Ohne Datei bleibt der Mailabruf aus; unter `TEST_MODUS=1` gibt es nie eine echte Verbindung.
+

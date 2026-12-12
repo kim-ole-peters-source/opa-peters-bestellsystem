@@ -16,7 +16,7 @@ das Ausblenden im Menü. Jedes Paket testet das mit einem Benutzer ohne Recht (S
 | R2 | Interne Bestellungen: `/admin/orders*`, `/admin/order-items*`, `/admin/einkauf*`, Bestelllisten | `bestellungen.verwalten`; Kosten zusätzlich `einkaufspreise.sehen` | AP05 | siehe Abschnitt „Fortschreibung AP05“ unten |
 | R3 | Alte Sortimentsformulare: `/admin/products`, `add-product`, `edit-product`, `delete-product`, `bulk-products`, `categories`, `add-/delete-/rename-category`, `import*` | `sortiment.verwalten` | AP05 (gleiche Artikel wie die Bestellung) | siehe unten |
 | R4 | Nachrichten an Standorte: `/admin/messages*` | `bestellungen.verwalten` | AP12 | offen |
-| R5 | Kundenaufträge: `/admin/kundenbestellung*`, `/admin/kundenbestellungen*` | `kundenauftraege.verwalten` | AP07 | offen |
+| R5 | Kundenaufträge: `/admin/kundenbestellung*`, `/admin/kundenbestellungen*` | `kundenauftraege.verwalten` | AP07 | erledigt |
 | R6 | Rezepte und Kalkulation: `/admin/kalkulation*` (außer Preise), `/admin/rezepte*` | `kalkulation.verwalten` | AP09 | offen |
 | R7 | Inventur: `/admin/inventur*` | `inventur.verwalten` | AP09 | offen |
 | R8 | Buchhaltung: `/admin/buchhaltung*` | `buchhaltung.verwalten` | AP10 | offen |

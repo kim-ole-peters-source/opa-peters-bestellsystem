@@ -1162,9 +1162,13 @@
   });
   if (taskConfirm) {
     taskConfirm.addEventListener('click', function () {
-      if (!pendingTaskForm || !taskPersonSelect || !taskPersonSelect.value) return;
+      var pinVorab = document.getElementById('taskCompletePin');
+      if (!pendingTaskForm || !taskPersonSelect || (!taskPersonSelect.value && !(pinVorab && pinVorab.value))) return;
       var input = pendingTaskForm.querySelector('input[name="completed_by"]');
       if (input) input.value = taskPersonSelect.value;
+      var pinFeld = document.getElementById('taskCompletePin');
+      var pinInput = pendingTaskForm.querySelector('input[name="pin"]');
+      if (pinInput && pinFeld) { pinInput.value = pinFeld.value; pinFeld.value = ''; }
       taskModal.hidden = true;
       pendingTaskForm.submit();
       pendingTaskForm = null;

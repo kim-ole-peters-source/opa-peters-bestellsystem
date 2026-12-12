@@ -134,7 +134,10 @@ iPad und Standort-Tablets.
 | `onlineshop.py` | AP06: Shop-Produkte, Preise, Rabatte, Mietgeräte, Bestellannahme, Bot-Schutz |
 | `verwaltung_onlineshop.py` | AP06: Verwaltungsseiten `/admin/shop*` |
 | `shop_oeffentlich.py` | AP06: öffentlicher Shop `/shop*` und `/api/shop/*` |
-| `buchhaltung.py`, `kundenbestellungen.py` | unverändert |
+| `auftraege.py` | AP07: Auftragsübersicht, Abholung/Zahlung/Rechnung mit PIN, Änderungswünsche, Aufgaben |
+| `mailbasis.py` | AP07: gemeinsame Mailgrundlage (auch AP09/AP10) |
+| `verwaltung_auftraege.py` | AP07: Seiten `/admin/auftraege*`, `/standort/auftraege` |
+| `buchhaltung.py`, `kundenbestellungen.py` | Kundenbestellungen jetzt mandantengetrennt, sonst unverändert |
 
 Neues wächst in eigenen Dateien, nicht in `app.py`. Eine Datenbankverbindung
 immer über `datenbank.verbinden`, ein mehrstufiger Schreibvorgang immer in
@@ -185,6 +188,7 @@ python -m py_compile app.py buchhaltung.py kundenbestellungen.py \
   datenbank.py sicherheit.py sicherung.py mandanten.py verwaltung_sicherheit.py geheimnisse.py \
   stammdaten.py verwaltung_stammdaten.py bestellwesen.py verwaltung_bestellungen.py mitarbeiter.py \
   termine.py onlineshop.py verwaltung_onlineshop.py shop_oeffentlich.py \
+  auftraege.py mailbasis.py verwaltung_auftraege.py \
   werkzeuge/*.py
 bash -n update.sh
 bash -n testumgebung.sh
@@ -262,4 +266,4 @@ Code werden **markiert, nicht stillschweigend überschrieben**. Sie stehen in
 
 ---
 
-*Stand: 12.12.2026 · AP01 abgenommen, AP02–AP06 bedingt abgenommen, AP07 in Arbeit. AP08 erst nach Freigabe.*
+*Stand: 12.12.2026 · AP01 abgenommen, AP02–AP06 bedingt abgenommen, AP07 zur Abnahme. AP08 erst nach Freigabe.*

@@ -14,6 +14,25 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 12.12.2026 – AP07: Kunden- und Auftragsverwaltung (zur Abnahme)
+
+**Branch:** `ap07-kundenverwaltung` (aus `ap06-onlineshop`) · **Datenbank:** nur additiv, idempotent.
+
+**Neu** (aufbauend auf der vorhandenen Kundenbestellungs-Verwaltung `kundenbestellungen.py`, kein paralleles System)
+- `auftraege.py`: zentrale Übersicht aller Kundenaufträge (Herkunft, Standort, Produktart, Abholung, Zahlung, Rechnung), Suche und Filter, Detailseite mit Verlauf, manuelles Anlegen, Stornieren/Wiederherstellen (gibt Mietgeräte frei bzw. reserviert neu), Abholung/Zahlung/Rechnungswunsch getrennt mit persönlicher PIN (dauerhafte Personenkennung aus AP05), Änderungswünsche (Standort erfasst, Verwaltung genehmigt/ändert/lehnt ab; Original bleibt im Verlauf; Mietänderungen prüfen Verfügbarkeit neu; keine automatische Kunden-E-Mail), Schnittstelle `AENDERUNGS_HAKEN` für AP08, offene Aufgaben.
+- `mailbasis.py`: gemeinsame Mailgrundlage für AP07/AP09/AP10 (getrennte Bereiche, keine Doppelspeicherung, Prüfsummen-Ablage, Zuordnung nach Auftragsnummer/Verweisen mit Vorschlag statt unkontrollierter Zuordnung, keine Doppelimporte, Antwort aus dem Auftrag, Vorlagen). Zugangsdaten nur aus geschützter Datei (`OP_MAIL_KONTEN_DATEI`, Rechte 600). KI-Entwurf: aus (keine Kosten).
+- `verwaltung_auftraege.py`: Seiten `/admin/auftraege`, `/admin/auftrag`, `/admin/offene-punkte`, `/admin/auftraege/mails`, `/admin/auftraege/vorlagen`; Standortbereich `/standort/auftraege` (heutige Abholungen nach Uhrzeit, nur eigener Standort, keine Einkaufspreise, keine E-Mail-Adresse).
+- Tagesaufgaben der Standorte werden mit PIN abgeschlossen; gespeichert werden Person (dauerhafte Kennung), Standort und Zeit (`cockpit_item_states.mitarbeiter_id`, `erledigt_iso`) – Vorbereitung der Monatsauswertung (AP11).
+- Dashboard-Karte „Offene Aufgaben“: neue Aufträge, Änderungswünsche, Rechnungswünsche, nicht zugeordnete Mails, fehlgeschlagene Übergaben.
+
+**Geändert**
+- `kundenbestellungen.py`: alle Abfragen nach Unternehmen getrennt (19 Abfragen, siehe `docs/MANDANTEN_ABFRAGEN.md` – AP07 jetzt 0 offen); Löschen schließt zugehörige offene Aufgaben; Hooks `SCHUTZ_PRUEFEN`/`NACH_SPEICHERN`; ein in der Verwaltung geänderter Auftrag wird von der WordPress-Schnittstelle nicht mehr überschrieben.
+- `app.py`: Anbindung, Rechteprüfung (R5): alle Altseiten `/admin/kundenbestellung*` verlangen jetzt „Kundenaufträge bearbeiten“; Löschen eines Mietauftrags gibt die Geräte frei.
+- Neue Spalten in `kb_bestellungen`, `kb_posten`, `kb_geloescht`, `cockpit_item_states`; neue Tabellen `kb_verlauf`, `kb_aenderungswuensche`, `auf_aufgaben`, `mail_nachrichten`, `mail_anhaenge`, `mail_vorlagen`, `doc_ablage`.
+- Cache-Kennung `v90-ap07`.
+
+**Rückrollen:** `./update.sh zurueck`; neue Spalten/Tabellen bleiben unbenutzt stehen. **Nicht erfolgt:** produktive Veröffentlichung, Migration, echte Mails, Änderungen an der Live-Seite.
+
 ### 12.12.2026 – AP06-Nachbesserung (bedingte Abnahme)
 
 - **Neu:** Abholzeiten je Standort/Produktart/Produkt/Wochentag (Tabelle `shop_abholzeiten`, additiv); Auswahl im Warenkorb; die gewählte Uhrzeit geht verbindlich in den Kundenauftrag. Vitrinen: feste Abholung 12:00.

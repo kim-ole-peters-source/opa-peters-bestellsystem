@@ -309,3 +309,10 @@ tr.heute-bestellt td { background: #e8f4ec; }
   .vw-reiter, .vw-kopf-aktionen, .vw-werkzeug, nav, header.top, .no-print { display: none !important; }
   body { background: #fff !important; }
 }
+
+/* AP07: Filterleiste der Auftragsübersicht und Karten */
+.vw-filter{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;align-items:end;margin:0 0 16px}
+.vw-filter label{display:flex;flex-direction:column;gap:4px;font-weight:600;font-size:13px}
+.vw-box{background:#fff;border:1px solid #e5dccd;border-radius:12px;padding:12px 14px;margin:10px 0}
+.vw-box label{display:flex;flex-direction:column;gap:4px;margin:8px 0}
+.vw-zahl{display:inline-block;min-width:24px;padding:0 8px;border-radius:999px;background:#a8423c;color:#fff;font-size:13px;text-align:center}
