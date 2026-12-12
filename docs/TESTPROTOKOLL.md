@@ -660,3 +660,9 @@ Alles mit vollständig künstlichen Daten, eigener Instanz; Altbestand mit dem S
 **Abgedeckt:** Übernahme (Zählstände, Bestellungen/Inventuren/Rezepte bit-genau unverändert, Schreibvarianten eines Lieferanten vereint, Ähnliches nur Vorschlag, geratene Gebinde und Dubletten auf der Prüfliste, zweiter Start ohne Doppelungen); Einheiten und Dezimalrechnung; Artikel anlegen/ändern; mehrere Lieferanten mit unterschiedlichen Gebinden und Preiswechsel; Preisverlauf; fehlende und widersprüchliche Daten; Gebinde bestätigen; Zusammenführen nur bei Identität; verwendete Artikel nur deaktiviert; Rechte (Service, Produktion, Standort, Preise in der Seite); Standortzuordnung; Mandantentrennung (Lesen und Schreiben über fremde Zeilen); Gleichzeitigkeit (parallele Preispflege, 8 Schreiber auf eine Zeile – genau einer gewinnt, 6 gleichzeitige Neuanlagen – genau ein Artikel); 5000 zusätzliche Artikel laden unter 3 s.
 
 **Nicht ausgeführt:** Test mit echten Produktivdaten (nur in der geschützten Testumgebung nach Freigabe); Einspielen auf dem STRATO-Server; Bedienung durch Mitarbeiter; echte Geräte; Wirkung auf die Kalkulation in allen Rezeptvarianten (nur Stichprobe); Preislisten-Import mit echten Händlerdateien; Oberflächentest AP03 nach der Filteränderung ist nachzuholen (siehe unten, falls ausgeführt).
+
+
+## T-2026-12-12-01 – AP04: Nachbesserungen
+
+`werkzeuge/stammdatentest.py --alt <AP03-Stand>`: **85 von 85** bestanden (neu: K1–K6d). Geprüft: Standard bevorzugte Quelle (günstigere Quelle ändert die Kalkulation nicht), Methodenwechsel, manueller Preis, Ablehnung ungültiger Wahl, Altbestand 9,99 € unverändert mit Prüflisteneintrag, fremde Lieferantennummer wird nicht umgehängt, Zusammenführen erhält B-100 und B-ALT, fehlende Preise (Preis geleert, Warnung, Rezept gekennzeichnet, Verlauf erhalten, Wiederherstellung bei Reaktivierung).
+**Nicht ausgeführt:** Wirkung auf alle Kalkulationsansichten mit echten Rezepten.

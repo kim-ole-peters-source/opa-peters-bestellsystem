@@ -284,7 +284,7 @@ def seite_artikel_detail(handler, query):
                 geprueft = _marke("geprüft", "gruen") if z["gebinde_geprueft"] else _marke("ungeprüft", "honig")
                 reihen.append(f"""
                 <tr class="{'' if z['aktiv'] else 'vw-leise'}">
-                  <td><b>{esc(z['haendler'])}</b><small class="vw-klein-block">Art.-Nr. {esc(z['artikelnummer'] or '–')}</small></td>
+                  <td><b>{esc(z['haendler'])}</b>{' ' + _marke('★ bevorzugt', 'gruen') if z['id'] == p['bevorzugt_bezug_id'] else ''}<small class="vw-klein-block">Art.-Nr. {esc(z['artikelnummer'] or '–')}</small></td>
                   <td>{_inhalt_text(z)}{'<small class="vw-klein-block">Bestelleinheit: ' + esc(stam.einheit_text(z['bestelleinheit'])) + '</small>' if z['bestelleinheit'] else ''}</td>
                   <td class="zahl">{_zahl(z['einkaufspreis']) + ' €' if z['einkaufspreis'] is not None else '–'}<small class="vw-klein-block">je Gebinde</small></td>
                   <td class="zahl">{_je_text(z, basis, p['dichte'])}<small class="vw-klein-block">je Kalkulationseinheit</small></td>
@@ -325,8 +325,7 @@ def seite_artikel_detail(handler, query):
               </form></details>"""
             einkauf = f"""
             <h3>Lieferanten und Einkaufspreise</h3>
-            <p class="vw-klein">Gerechnet wird mit dem günstigsten vergleichbaren Preis je {esc(stam.einheit_text(basis))}.
-            Jede Änderung wird im Preisverlauf festgehalten.</p>
+            <p class="vw-klein">Jede Änderung wird im Preisverlauf festgehalten. Welcher Preis kalkuliert wird, steht im Kasten „Kalkulationspreis“.</p>
             <div class="vw-tabelle-wrap"><table class="vw-tabelle">
               <thead><tr><th>Lieferant</th><th>Gebinde</th><th class="zahl">Gebindepreis</th><th class="zahl">Preis je Einheit</th><th>Stand</th><th>Gebinde</th><th></th></tr></thead>
               <tbody>{''.join(reihen)}</tbody></table></div>{neu}"""
@@ -348,6 +347,37 @@ def seite_artikel_detail(handler, query):
             einkauf = f"<h3>Lieferanten</h3><p>{namen}</p><p class='vw-klein'>Einkaufspreise sind nur für Benutzer mit dem Recht „Einkaufspreise sehen“ sichtbar.</p>"
             verlauf = ""
 
+        kalkulation = ""
+        if sehen:
+            alt = stam.alternativen(p, zs)
+            methode = p["kalk_methode"] or "bevorzugt"
+            if p["kalk_status"] == "fehlt":
+                aktuell = (f"<p><b>⛔ Kein gültiger Kalkulationspreis.</b> {esc(p['kalk_grund'] or '')} "
+                           "Rezepte mit diesem Artikel sind als unvollständig gekennzeichnet.</p>")
+            elif p["einkaufspreis"] is not None:
+                aktuell = (f"<p><b>Verwendet wird: {_je_text(p, basis, p['dichte'])}</b></p>"
+                           f"<p class='vw-klein'>Warum: {esc(p['kalk_grund'] or stam.KALK_METHODEN.get(methode, ''))}</p>")
+            else:
+                aktuell = "<p><b>Noch kein Kalkulationspreis.</b></p>"
+            if alt:
+                namen = ", ".join(f"{esc(n)} ({_zahl(w)} € je {esc(stam.einheit_text(b))})" for n, w, b in alt)
+                aktuell += (f"<p class='vw-klein'>💡 Günstiger wäre: {namen}. Das ändert die Kalkulation nicht von selbst – "
+                            "Methode unten bewusst wählen.</p>")
+            bez_opt = "".join(f'<option value="{z["id"]}" {"selected" if z["id"] == p["bevorzugt_bezug_id"] else ""}>'
+                              f'{esc(z["haendler"])} · {esc(z["artikelnummer"] or "ohne Nr.")} · {_inhalt_text(z)}</option>'
+                              for z in zs if z["aktiv"])
+            meth_opt = "".join(f'<option value="{k}" {"selected" if k == methode else ""}>{t}</option>'
+                               for k, t in stam.KALK_METHODEN.items() if k != "uebernommen")
+            kalkulation = f"""
+            <h3>Kalkulationspreis</h3>
+            <div class="box narrow">{aktuell}</div>
+            <form method="post" action="/admin/artikel/kalkulation" class="vw-formular">
+              <input type="hidden" name="product_id" value="{p['id']}">
+              <label>Methode<select name="methode">{meth_opt}</select></label>
+              <label>Bevorzugte Bezugsquelle<select name="bezug_id"><option value="">– keine –</option>{bez_opt}</select></label>
+              <label>Manueller Preis je {esc(stam.einheit_text(basis))} (nur bei „manuell“)<input name="manuell" inputmode="decimal" value="{esc(_eingabe(stam.dezimal(p['kalk_preis_manuell'])) if p['kalk_preis_manuell'] else '')}"></label>
+              <button class="primary" type="submit">Kalkulationsmethode speichern</button>
+            </form>"""
         kalk_info = (p["kalk_einheit"] or "").lower()
         einstellungen = f"""
         <h3>Einheiten</h3>
@@ -382,7 +412,7 @@ def seite_artikel_detail(handler, query):
             status = _marke("gelöscht" + (f" (zusammengeführt in Nr. {p['zusammengefuehrt_in']})" if p["zusammengefuehrt_in"] else ""), "rot")
         return (kopf(p["name"], f"{esc(p['package_size'])} · {status}",
                      '<a class="button" href="/admin/artikel">‹ Zurück zur Liste</a>', "artikel")
-                + meldungen(query) + warnbox + einkauf + einstellungen + stamm + verlauf)
+                + meldungen(query) + warnbox + einkauf + kalkulation + einstellungen + stamm + verlauf)
     finally:
         con.close()
 
@@ -490,7 +520,7 @@ def seite_pruefliste(handler, query):
             "SELECT * FROM products WHERE unternehmen_id=?", (unternehmen,))}
     finally:
         con.close()
-    gruppen = {"gebinde_geraten": [], "artikel_dublette": [], "lieferant_aehnlich": []}
+    gruppen = {"gebinde_geraten": [], "artikel_dublette": [], "lieferant_aehnlich": [], "kalk_quelle": []}
     for v in offen:
         gruppen.setdefault(v["art"], []).append(v)
 
@@ -528,6 +558,8 @@ def seite_pruefliste(handler, query):
         d.append(f"<li>{esc(v['text'])} <a href='/admin/artikel/detail?id={a['id']}'>Nr. {a['id']}</a> · "
                  f"<a href='/admin/artikel/detail?id={b['id']}'>Nr. {b['id']}</a>{knopf}"
                  f"{_ablehnen(v['id'], 'Kein Duplikat / ignorieren')}</li>")
+    k = [f"<li>{esc(v['text'])} <a class='button' href='/admin/artikel/detail?id={v['product_id']}'>Artikel öffnen</a></li>"
+         for v in gruppen["kalk_quelle"]]
     s = [f"<li>{esc(v['text'])}{_ablehnen(v['id'], 'Verschiedene Lieferanten – ignorieren')}</li>"
          for v in gruppen["lieferant_aehnlich"]]
 
@@ -539,6 +571,7 @@ def seite_pruefliste(handler, query):
     {kopf('Prüfliste Stammdaten', 'Hier steht, was das System nicht allein entscheiden darf.', '', 'pruefliste')}{meldungen(query)}
     {block('Gebindegrößen prüfen', 'Früher wurde der Inhalt aus dem Gebindetext geraten („EI 13 KG“). Bitte den echten Inhalt je Gebinde bestätigen oder korrigieren – erst dann gilt der Preis je Einheit als verlässlich.', g)}
     {block('Mögliche doppelte Artikel', 'Nur Artikel mit gleichem Namen, Gebinde und Warengruppe lassen sich per Klick zusammenführen. Bei Abweichungen bitte von Hand prüfen.', d)}
+    {block('Kalkulationspreis ohne klare Quelle', 'Der bisherige Preis wurde unverändert übernommen und nicht überschrieben. Sobald dort die bevorzugte Bezugsquelle gewählt ist, verschwindet der Eintrag.', k)}
     {block('Ähnliche Lieferantennamen', 'Wurden nicht automatisch zusammengelegt. Ist es derselbe Lieferant, benennt man einen um und ordnet die Artikel zu.', s)}"""
 
 
@@ -585,6 +618,18 @@ def aktion(handler, path, form, wer):
                         gebinde_bestaetigt=(wert("bestaetigt") == "1") if zeile_id else False,
                         lieferant_id=int(wert("lieferant_id") or 0) or None, neue_zeile=not zeile_id)
                 return zurueck_artikel(pid, "Gespeichert." if geaendert else "Keine Änderung.")
+            except ValueError as fehler:
+                return zurueck_artikel(pid, "", str(fehler))
+        if path == "/admin/artikel/kalkulation":
+            if not handler.darf("einkaufspreise.sehen"):
+                return ("/admin/artikel", "", "Für Einkaufspreise fehlt die Berechtigung.")
+            pid = int(wert("product_id") or 0)
+            try:
+                with dbk.transaktion(con):
+                    stam.kalk_einstellen(con, unternehmen, pid, wert("methode"),
+                                         bezug_id=int(wert("bezug_id") or 0) or None,
+                                         manuell=wert("manuell") or None, benutzer=wer)
+                return zurueck_artikel(pid, "Kalkulationsmethode gespeichert.")
             except ValueError as fehler:
                 return zurueck_artikel(pid, "", str(fehler))
         if path == "/admin/artikel/einstellungen":

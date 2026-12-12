@@ -419,35 +419,168 @@ def _kalk_basis(con, unternehmen_id, produkt, zeilen):
     return "st"
 
 
-def wirksamen_preis_neu(con, unternehmen_id, product_id):
-    """Setzt den günstigsten *vergleichbaren* Preis als wirksamen Preis am Artikel.
+KALK_METHODEN = {
+    "bevorzugt": "Preis der bevorzugten Bezugsquelle",
+    "guenstigster": "Günstigster vergleichbarer Preis",
+    "manuell": "Manuell festgelegter Kalkulationspreis",
+    "uebernommen": "Bisheriger Preis übernommen (noch nicht geprüft)",
+}
 
-    Verglichen wird je kg, l oder Stück der Kalkulation – nie kg gegen l ohne
-    Dichte. Inaktive Händlerzeilen zählen nicht. Verkaufspreise bleiben
-    unberührt.
+
+def _kalk_setzen(con, unternehmen_id, product_id, zeile, status, grund, preis=None, menge=None, einheit=None, stand=None):
+    """Schreibt den Kalkulationspreis am Artikel. ``zeile=None`` und kein Preis: Preis wird geleert (nie stillschweigend weiterverwendet)."""
+    if zeile is not None:
+        preis, menge, einheit, stand = zeile["einkaufspreis"], zeile["inhalt_menge"], zeile["inhalt_einheit"], zeile["preis_stand"]
+    if preis is None:
+        con.execute("UPDATE products SET einkaufspreis=NULL, preis_stand=NULL, kalk_status=?, kalk_grund=? "
+                    "WHERE id=? AND unternehmen_id=?", (status, grund, product_id, unternehmen_id))
+    else:
+        con.execute("UPDATE products SET einkaufspreis=?, inhalt_menge=?, inhalt_einheit=?, preis_stand=?, "
+                    "kalk_status=?, kalk_grund=? WHERE id=? AND unternehmen_id=?",
+                    (preis, menge, einheit, stand, status, grund, product_id, unternehmen_id))
+
+
+def wirksamen_preis_neu(con, unternehmen_id, product_id):
+    """Bestimmt den Kalkulationspreis des Artikels nach der gewählten Methode.
+
+    * ``bevorzugt`` (Standard): Preis der bevorzugten Bezugsquelle. Eine günstigere
+      Quelle wird nur angezeigt, ändert die Kalkulation aber nicht.
+    * ``guenstigster``: günstigster *vergleichbarer* Preis je kg, l oder Stück.
+    * ``manuell``: ein bewusst festgelegter Preis je Kalkulationseinheit.
+    * ``uebernommen``: der Preis aus dem Altbestand bleibt unangetastet, bis jemand wählt.
+
+    Gibt es keinen gültigen Preis (keine aktive Quelle, Preis oder Gebindegröße fehlt),
+    wird der Kalkulationspreis **geleert** und mit einer Begründung gekennzeichnet –
+    ein früherer Preis wird nicht als aktuell weiterverwendet. Der Preisverlauf bleibt
+    unberührt. Verkaufspreise werden nie angefasst.
     """
     produkt = con.execute("SELECT * FROM products WHERE id=? AND unternehmen_id=?",
                           (product_id, unternehmen_id)).fetchone()
     if not produkt:
         return None
-    zeilen = con.execute(
-        "SELECT * FROM produkt_haendler WHERE product_id=? AND unternehmen_id=? AND aktiv=1 AND einkaufspreis IS NOT NULL",
-        (product_id, unternehmen_id)).fetchall()
-    basis = _kalk_basis(con, unternehmen_id, produkt, zeilen)
-    dichte = produkt["dichte"] if "dichte" in produkt.keys() else None
-    bester, bester_wert = None, None
-    for z in zeilen:
-        wert, _ = _basis_preis(z, basis, dichte)
-        if wert is not None and (bester_wert is None or wert < bester_wert):
-            bester, bester_wert = z, wert
-    if bester is None:
+    methode = produkt["kalk_methode"] or "bevorzugt"
+    if not produkt["kalk_methode"]:
+        con.execute("UPDATE products SET kalk_methode='bevorzugt' WHERE id=?", (product_id,))
+    if methode == "uebernommen":
         return None
-    con.execute(
-        "UPDATE products SET einkaufspreis=?, inhalt_menge=?, inhalt_einheit=?, preis_stand=? "
-        "WHERE id=? AND unternehmen_id=?",
-        (bester["einkaufspreis"], bester["inhalt_menge"], bester["inhalt_einheit"], bester["preis_stand"],
-         product_id, unternehmen_id))
-    return bester
+    alle = con.execute("SELECT * FROM produkt_haendler WHERE product_id=? AND unternehmen_id=? ORDER BY id",
+                       (product_id, unternehmen_id)).fetchall()
+    aktive = [z for z in alle if z["aktiv"]]
+    basis = _kalk_basis(con, unternehmen_id, produkt, aktive)
+    dichte = produkt["dichte"] if "dichte" in produkt.keys() else None
+
+    if methode == "manuell":
+        try:
+            wert = dezimal(produkt["kalk_preis_manuell"])
+            if wert <= 0:
+                raise ValueError
+        except (ValueError, TypeError):
+            _kalk_setzen(con, unternehmen_id, product_id, None, "fehlt",
+                         "Der manuell festgelegte Kalkulationspreis fehlt oder ist ungültig.")
+            return None
+        _kalk_setzen(con, unternehmen_id, product_id, None, "ok",
+                     f"Manuell festgelegt: {als_kommazahl(wert)} € je {einheit_text(basis)}.",
+                     preis=float(wert), menge=1.0, einheit=basis, stand=datetime.now(BERLIN).date().isoformat())
+        return None
+
+    if methode == "guenstigster":
+        bester, bester_wert = None, None
+        for z in aktive:
+            if z["einkaufspreis"] is None:
+                continue
+            wert, _ = _basis_preis(z, basis, dichte)
+            if wert is not None and (bester_wert is None or wert < bester_wert):
+                bester, bester_wert = z, wert
+        if bester is None:
+            _kalk_setzen(con, unternehmen_id, product_id, None, "fehlt",
+                         "Keine aktive Bezugsquelle mit gültigem Preis und eindeutiger Gebindegröße. "
+                         "Der letzte bekannte Preis steht im Preisverlauf, wird aber nicht mehr verwendet.")
+            return None
+        _kalk_setzen(con, unternehmen_id, product_id, bester, "ok",
+                     f"Günstigster vergleichbarer Preis: {bester['haendler']} mit "
+                     f"{als_kommazahl(bester_wert)} € je {einheit_text(basis)}.")
+        return bester
+
+    # bevorzugt
+    bevorzugt = next((z for z in alle if z["id"] == produkt["bevorzugt_bezug_id"]), None)
+    if bevorzugt is None:
+        gueltige = [z for z in aktive if z["einkaufspreis"] is not None]
+        if len(aktive) == 1:
+            bevorzugt = aktive[0]
+            con.execute("UPDATE products SET bevorzugt_bezug_id=? WHERE id=?", (bevorzugt["id"], product_id))
+        elif len(gueltige) == 0 and not aktive:
+            _kalk_setzen(con, unternehmen_id, product_id, None, "fehlt",
+                         "Keine aktive Bezugsquelle vorhanden. Der letzte bekannte Preis steht im Preisverlauf, "
+                         "wird aber nicht mehr verwendet.")
+            return None
+        else:
+            _kalk_setzen(con, unternehmen_id, product_id, None, "fehlt",
+                         "Es ist keine bevorzugte Bezugsquelle gewählt – bitte eine auswählen.")
+            return None
+    if not bevorzugt["aktiv"]:
+        _kalk_setzen(con, unternehmen_id, product_id, None, "fehlt",
+                     f"Die bevorzugte Bezugsquelle „{bevorzugt['haendler']}“ ist nicht mehr aktiv. "
+                     "Bitte eine andere bevorzugte Quelle wählen; ein früherer Preis wird nicht weiterverwendet.")
+        return None
+    wert, grund = _basis_preis(bevorzugt, basis, dichte)
+    if wert is None:
+        _kalk_setzen(con, unternehmen_id, product_id, None, "fehlt",
+                     f"Die bevorzugte Bezugsquelle „{bevorzugt['haendler']}“ hat keinen verwendbaren Preis ({grund}).")
+        return None
+    _kalk_setzen(con, unternehmen_id, product_id, bevorzugt, "ok",
+                 f"Bevorzugte Bezugsquelle „{bevorzugt['haendler']}“: {als_kommazahl(wert)} € je {einheit_text(basis)}.")
+    return bevorzugt
+
+
+def alternativen(produkt, zeilen):
+    """Aktive Bezugsquellen, die je Kalkulationseinheit günstiger sind als der verwendete Preis.
+
+    -> Liste (Name, Preis je Einheit als Decimal, Einheit). Nur zur Anzeige.
+    """
+    aktive = [z for z in zeilen if z["aktiv"] and z["einkaufspreis"] is not None]
+    basis = _kalk_basis(None, None, produkt, aktive)
+    dichte = produkt["dichte"] if "dichte" in produkt.keys() else None
+    if produkt["einkaufspreis"] is None or not produkt["inhalt_menge"]:
+        return []
+    try:
+        aktuell = preis_je(produkt["einkaufspreis"], produkt["inhalt_menge"], produkt["inhalt_einheit"], basis, dichte=dichte)
+    except (EinheitenFehler, ValueError):
+        return []
+    ergebnis = []
+    for z in aktive:
+        if z["id"] == produkt["bevorzugt_bezug_id"]:
+            continue
+        wert, _ = _basis_preis(z, basis, dichte)
+        if wert is not None and wert < aktuell:
+            ergebnis.append((z["haendler"], wert, basis))
+    return sorted(ergebnis, key=lambda x: x[1])
+
+
+def kalk_einstellen(con, unternehmen_id, product_id, methode, bezug_id=None, manuell=None, benutzer=""):
+    """Wählt Kalkulationsmethode, bevorzugte Quelle und ggf. manuellen Preis. Fehler als ValueError."""
+    if methode not in KALK_METHODEN or methode == "uebernommen":
+        raise ValueError("Unbekannte Kalkulationsmethode.")
+    if not con.execute("SELECT 1 FROM products WHERE id=? AND unternehmen_id=?", (product_id, unternehmen_id)).fetchone():
+        raise ValueError("Der Artikel wurde nicht gefunden.")
+    if bezug_id:
+        if not con.execute("SELECT 1 FROM produkt_haendler WHERE id=? AND product_id=? AND unternehmen_id=?",
+                           (bezug_id, product_id, unternehmen_id)).fetchone():
+            raise ValueError("Die gewählte Bezugsquelle gehört nicht zu diesem Artikel.")
+    if methode == "bevorzugt" and not bezug_id:
+        raise ValueError("Bitte eine bevorzugte Bezugsquelle auswählen.")
+    manuell_text = None
+    if methode == "manuell":
+        wert = dezimal(manuell)
+        if wert <= 0:
+            raise ValueError("Der manuelle Kalkulationspreis muss größer als null sein.")
+        manuell_text = format(wert.normalize(), "f")
+    con.execute("UPDATE products SET kalk_methode=?, bevorzugt_bezug_id=COALESCE(?, bevorzugt_bezug_id), "
+                "kalk_preis_manuell=COALESCE(?, kalk_preis_manuell) WHERE id=? AND unternehmen_id=?",
+                (methode, bezug_id or None, manuell_text, product_id, unternehmen_id))
+    wirksamen_preis_neu(con, unternehmen_id, product_id)
+    con.execute("UPDATE stamm_vorschlaege SET status='erledigt', entschieden_von=?, entschieden_am=? "
+                "WHERE unternehmen_id=? AND art='kalk_quelle' AND product_id=? AND status='offen'",
+                (benutzer, jetzt(), unternehmen_id, product_id))
 
 
 def historie_schreiben(con, unternehmen_id, product_id, zeile, alter_preis, benutzer, herkunft,
@@ -522,10 +655,21 @@ def bezugszeile_speichern(con, unternehmen_id, product_id, lieferant_name, artik
                             (zeile_id, unternehmen_id, product_id)).fetchone()
         if not zeile:
             raise ValueError("Die Bezugszeile wurde nicht gefunden.")
+    if nummer:
+        fremd = con.execute(
+            "SELECT ph.product_id, p.name FROM produkt_haendler ph JOIN products p ON p.id=ph.product_id "
+            "WHERE ph.unternehmen_id=? AND ph.lieferant_id=? AND ph.artikelnummer=? AND ph.product_id<>? "
+            "AND p.deleted_at IS NULL AND (? IS NULL OR ph.id<>?)",
+            (unternehmen_id, lief["id"], nummer, product_id, zeile["id"] if zeile else None, zeile["id"] if zeile else None)).fetchone()
+        if fremd:
+            raise ValueError(
+                f"Die Lieferantenartikelnummer {nummer} von {lief['name']} gehört schon zum Artikel „{fremd['name']}“ "
+                f"(Nr. {fremd['product_id']}). Sie wurde nicht umgehängt – bitte bewusst prüfen, ob es derselbe Artikel ist "
+                "(dann zusammenführen) oder die Nummer falsch ist.")
     if not zeile and nummer:
         zeile = con.execute(
-            "SELECT * FROM produkt_haendler WHERE unternehmen_id=? AND lieferant_id=? AND artikelnummer=?",
-            (unternehmen_id, lief["id"], nummer)).fetchone()
+            "SELECT * FROM produkt_haendler WHERE unternehmen_id=? AND lieferant_id=? AND artikelnummer=? AND product_id=?",
+            (unternehmen_id, lief["id"], nummer, product_id)).fetchone()
     if not zeile and neue_zeile:
         vorhanden = con.execute(
             "SELECT 1 FROM produkt_haendler WHERE unternehmen_id=? AND product_id=? AND lieferant_id=? "
@@ -550,12 +694,12 @@ def bezugszeile_speichern(con, unternehmen_id, product_id, lieferant_name, artik
         neu_menge = float(menge_d) if menge_d is not None else alt_menge
         neu_einh = inhalt_einheit or alt_einh
         con.execute(
-            "UPDATE produkt_haendler SET product_id=?, lieferant_id=?, haendler=?, "
+            "UPDATE produkt_haendler SET lieferant_id=?, haendler=?, "
             "artikelnummer=COALESCE(?, artikelnummer), einkaufspreis=?, inhalt_menge=?, inhalt_einheit=?, "
             "bestelleinheit=COALESCE(?, bestelleinheit), preis_stand=?, "
             "aktiv=COALESCE(?, aktiv), gebinde_geprueft=COALESCE(?, gebinde_geprueft), geaendert=?, revision=revision+1 "
             "WHERE id=? AND unternehmen_id=?",
-            (product_id, lief["id"], lief["name"], nummer, neu_preis, neu_menge, neu_einh, be,
+            (lief["id"], lief["name"], nummer, neu_preis, neu_menge, neu_einh, be,
              stand if neu_preis != alt_preis else zeile["preis_stand"],
              None if aktiv is None else int(bool(aktiv)),
              None if gebinde_bestaetigt is None else int(bool(gebinde_bestaetigt)),
@@ -576,6 +720,12 @@ def bezugszeile_speichern(con, unternehmen_id, product_id, lieferant_name, artik
         neu = con.execute("SELECT * FROM produkt_haendler WHERE id=?", (cur.lastrowid,)).fetchone()
         geaendert = True
         historie_schreiben(con, unternehmen_id, product_id, neu, None, benutzer, herkunft, bemerkung)
+    prod = con.execute("SELECT bevorzugt_bezug_id FROM products WHERE id=?", (product_id,)).fetchone()
+    if prod and not con.execute("SELECT 1 FROM produkt_haendler WHERE id=? AND product_id=? AND aktiv=1",
+                                (prod["bevorzugt_bezug_id"], product_id)).fetchone() \
+            and con.execute("SELECT COUNT(*) FROM produkt_haendler WHERE product_id=? AND aktiv=1 AND unternehmen_id=?",
+                            (product_id, unternehmen_id)).fetchone()[0] == 1 and neu["aktiv"]:
+        con.execute("UPDATE products SET bevorzugt_bezug_id=? WHERE id=?", (neu["id"], product_id))
     wirksamen_preis_neu(con, unternehmen_id, product_id)
     return neu, geaendert
 
@@ -644,6 +794,11 @@ def warnungen(produkt, zeilen):
         ergebnis.append(("warnung", "Die Preise der Lieferanten liegen sehr weit auseinander – bitte Gebindegrößen prüfen."))
     if not gesetzt and aktive:
         pass  # die Kalkulationseinheit folgt dann dem Gebinde; kein Fehler
+    if "kalk_status" in produkt.keys():
+        if produkt["kalk_status"] == "fehlt":
+            ergebnis.append(("fehler", "Kein gültiger Kalkulationspreis: " + (produkt["kalk_grund"] or "")))
+        elif produkt["kalk_methode"] == "uebernommen":
+            ergebnis.append(("warnung", "Der Kalkulationspreis stammt unverändert aus dem Altbestand – bitte bevorzugte Bezugsquelle wählen."))
     if not (produkt["category"] or "").strip():
         ergebnis.append(("warnung", "Keine Kategorie gewählt."))
     return ergebnis
@@ -683,14 +838,16 @@ def artikel_zusammenfuehren(con, unternehmen_id, behalten_id, entfernen_id, benu
     with dbk.transaktion(con):
         for z in con.execute("SELECT * FROM produkt_haendler WHERE product_id=? AND unternehmen_id=?",
                              (entfernen_id, unternehmen_id)).fetchall():
+            # Nur eine wirklich gleiche Zeile (gleicher Lieferant, gleiche Lieferantennummer, gleiches Gebinde)
+            # wird als Doppel stillgelegt. Andere Gebinde oder Nummern desselben Lieferanten bleiben aktiv.
             gleich = con.execute(
-                "SELECT id FROM produkt_haendler WHERE product_id=? AND unternehmen_id=? AND lieferant_id IS ?",
-                (behalten_id, unternehmen_id, z["lieferant_id"])).fetchone()
+                "SELECT id FROM produkt_haendler WHERE product_id=? AND unternehmen_id=? AND lieferant_id IS ? "
+                "AND COALESCE(artikelnummer,'')=? AND inhalt_menge IS ? AND inhalt_einheit IS ?",
+                (behalten_id, unternehmen_id, z["lieferant_id"], z["artikelnummer"] or "",
+                 z["inhalt_menge"], z["inhalt_einheit"])).fetchone()
             if gleich:
-                con.execute("UPDATE produkt_haendler SET aktiv=0, geaendert=? WHERE id=?", (jetzt(), z["id"]))
-                con.execute("UPDATE produkt_haendler SET product_id=? WHERE id=?", (behalten_id, z["id"]))
-            else:
-                con.execute("UPDATE produkt_haendler SET product_id=? WHERE id=?", (behalten_id, z["id"]))
+                con.execute("UPDATE produkt_haendler SET aktiv=0, geaendert=?, revision=revision+1 WHERE id=?", (jetzt(), z["id"]))
+            con.execute("UPDATE produkt_haendler SET product_id=?, revision=revision+1 WHERE id=?", (behalten_id, z["id"]))
         con.execute("UPDATE einkaufspreis_historie SET product_id=? WHERE product_id=? AND unternehmen_id=?",
                     (behalten_id, entfernen_id, unternehmen_id))
         con.execute("UPDATE rezept_zutaten SET product_id=? WHERE product_id=? AND unternehmen_id=?",
@@ -752,6 +909,11 @@ def _spalten(con):
         ("products", "bestelleinheit", "TEXT"),
         ("products", "dichte", "TEXT"),
         ("products", "zusammengefuehrt_in", "INTEGER"),
+        ("products", "kalk_methode", "TEXT"),          # bevorzugt | guenstigster | manuell | uebernommen
+        ("products", "bevorzugt_bezug_id", "INTEGER"),  # bevorzugte Bezugsquelle (produkt_haendler.id)
+        ("products", "kalk_preis_manuell", "TEXT"),     # manueller Kalkulationspreis je Kalkulationseinheit
+        ("products", "kalk_status", "TEXT"),            # ok | fehlt | pruefen
+        ("products", "kalk_grund", "TEXT"),             # verständliche Begründung des Kalkulationspreises
     ):
         dbk.spalte_ergaenzen(con, tabelle, spalte, definition)
 
@@ -791,6 +953,7 @@ def uebernehmen(con):
             _lieferanten_uebernehmen(con, unternehmen, angelegt)
             _historie_beginnen(con, unternehmen, angelegt)
             _pruefliste_fuellen(con, unternehmen, angelegt)
+            _kalk_uebernehmen(con, unternehmen, angelegt)
         nachher = dbk.zaehlstand(con, nur=set(_ZAEHLER))
         if vorher != nachher:
             raise RuntimeError(f"Übernahme abgebrochen: Zählstände weichen ab ({vorher} gegen {nachher}).")
@@ -850,6 +1013,40 @@ def _historie_beginnen(con, unternehmen, angelegt):
             con.execute("UPDATE einkaufspreis_historie SET zeitpunkt=? WHERE id=last_insert_rowid()",
                         (str(stand)[:10] + "T00:00:00",))
         angelegt["historie"] += 1
+
+
+def _kalk_uebernehmen(con, unternehmen, angelegt):
+    """Kalkulationsmethode für den Altbestand festlegen, **ohne einen Preis zu ändern**.
+
+    Passt der bisherige Kalkulationspreis genau zu einer Bezugsquelle, wird diese als bevorzugte
+    Quelle eingetragen (der Preis bleibt dadurch gleich). Passt er zu keiner oder zu mehreren
+    unterschiedlichen, bleibt der Preis unverändert stehen (Methode „übernommen“) und der Artikel
+    kommt mit einem Vorschlag in die Prüfliste.
+    """
+    for p in con.execute("SELECT * FROM products WHERE unternehmen_id=? AND kalk_methode IS NULL", (unternehmen,)).fetchall():
+        zeilen = con.execute("SELECT * FROM produkt_haendler WHERE product_id=? AND unternehmen_id=? AND aktiv=1 "
+                             "ORDER BY id", (p["id"], unternehmen)).fetchall()
+        if p["einkaufspreis"] is None:
+            wahl = zeilen[0]["id"] if len(zeilen) == 1 else None
+            con.execute("UPDATE products SET kalk_methode='bevorzugt', bevorzugt_bezug_id=?, kalk_status=NULL WHERE id=?",
+                        (wahl, p["id"]))
+            continue
+        passend = [z for z in zeilen if z["einkaufspreis"] == p["einkaufspreis"]
+                   and z["inhalt_menge"] == p["inhalt_menge"] and z["inhalt_einheit"] == p["inhalt_einheit"]]
+        if len(passend) == 1:
+            con.execute("UPDATE products SET kalk_methode='bevorzugt', bevorzugt_bezug_id=?, kalk_status='ok', "
+                        "kalk_grund=? WHERE id=?",
+                        (passend[0]["id"], f"Aus dem Altbestand übernommen: der bisherige Preis stammt von „{passend[0]['haendler']}“.",
+                         p["id"]))
+        else:
+            con.execute("UPDATE products SET kalk_methode='uebernommen', kalk_status='pruefen', kalk_grund=? WHERE id=?",
+                        ("Der bisherige Kalkulationspreis wurde unverändert übernommen. Er lässt sich keiner Bezugsquelle "
+                         "eindeutig zuordnen – bitte bevorzugte Quelle wählen.", p["id"]))
+            if p["deleted_at"] is None:
+                angelegt["vorschlaege"] += vorschlag_anlegen(
+                    con, unternehmen, "kalk_quelle", p["id"], 0,
+                    f"„{p['name']}“: Der bisherige Kalkulationspreis passt zu keiner einzelnen Bezugsquelle. "
+                    "Er bleibt unverändert, bis die bevorzugte Quelle gewählt ist.")
 
 
 def _pruefliste_fuellen(con, unternehmen, angelegt):

@@ -3823,7 +3823,7 @@ def rezept_laden(rezept_id):
         return None, []
     zutaten = con.execute(
         """SELECT z.*, p.name AS produkt_name, p.package_size, p.source,
-                  p.einkaufspreis, p.inhalt_menge, p.inhalt_einheit
+                  p.einkaufspreis, p.inhalt_menge, p.inhalt_einheit, p.kalk_status, p.kalk_grund
            FROM rezept_zutaten z LEFT JOIN products p ON p.id = z.product_id
            WHERE z.rezept_id=? ORDER BY z.id""",
         (rezept_id,),
@@ -3847,7 +3847,8 @@ def rezept_rechnen(rezept, zutaten, standardfaktor=None):
         if not z["product_id"]:
             zeile["hinweis"] = "Produkt fehlt"
         elif z["einkaufspreis"] is None:
-            zeile["hinweis"] = "kein Einkaufspreis hinterlegt"
+            zeile["hinweis"] = ("Einkaufspreis fehlt: keine gültige Bezugsquelle mehr (letzter bekannter Preis nur im Preisverlauf)"
+                                if z["kalk_status"] == "fehlt" else "kein Einkaufspreis hinterlegt")
         elif not (z["inhalt_menge"] or 0) > 0 or not z["inhalt_einheit"]:
             zeile["hinweis"] = "Inhalt je Gebinde fehlt"
         elif not basis_zutat:

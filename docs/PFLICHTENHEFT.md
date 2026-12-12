@@ -144,6 +144,10 @@ gilt der Masterauftrag.
 | AP04-9 | Historische Artikel- und Preisbezüge erhalten. |
 | AP04-10 | Verwendete Artikel nicht versehentlich löschen; deaktivieren statt historische Referenzen zu zerstören. |
 | AP04-11 | Keine unternehmensübergreifende Synchronisierung. |
+| AP04-12 | Bevorzugte Bezugsquelle je Artikel; Kalkulationsmethoden bevorzugt (Standard), günstigster vergleichbarer, manuell; Anzeige, welcher Preis warum gilt; günstigere Alternativen nur als Hinweis; Altbestand nicht ungeprüft überschreiben. |
+| AP04-13 | Lieferantenartikelnummern nie unbemerkt einem anderen Artikel zuordnen; beim Zusammenführen unterschiedliche Gebinde und Nummern erhalten. |
+| AP04-14 | Ohne gültige aktive Bezugsquelle kein weiterverwendeter alter Preis; Warnung, Kennzeichnung der Kalkulationen, Verlauf bleibt. |
+| AP04-15 | Warengruppennamen je Unternehmen eindeutig machen (nicht-additiv, Freigabe nötig) – vor Freischaltung weiterer Unternehmen. |
 
 ### AP05 – Interne Warenbestellungen
 

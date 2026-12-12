@@ -228,6 +228,15 @@ Neue Beobachtungen (nicht nebenbei geändert):
 - Die Buchhaltungstabelle `lieferanten` ist nur eine Zuordnung und noch nicht mit den Stammlieferanten verbunden (AP10).
 - Doppelabsenden von Bestellungen weiter ungeschützt (AP05-5).
 
+## AP04 – Nachbesserungen zur bedingten Abnahme (12.12.2026)
+
+| Nr. | Punkt | Stand |
+|---|---|---|
+| N-1 | Bevorzugte Bezugsquelle je Artikel; Methoden bevorzugt (Standard) / günstigster vergleichbarer / manuell; Anzeige „was und warum“; Alternativen nur als Hinweis; Altbestand wird nicht überschrieben (Methode „übernommen“ mit Prüflisteneintrag) | erledigt, getestet (K1–K3c) |
+| N-2 | Eindeutige Artikelzuordnung: Lieferantennummer eines anderen Artikels wird nicht mehr umgehängt (Fehler mit Hinweis); Zusammenführen behält unterschiedliche Gebinde/Nummern desselben Lieferanten | erledigt, getestet (K4, K5) |
+| N-3 | Fehlende Preise: ohne gültige aktive Quelle wird der Kalkulationspreis geleert und begründet, Rezepte werden gekennzeichnet, Verlauf bleibt | erledigt, getestet (K6–K6d) |
+| N-4 | Warengruppen systemweit eindeutig und ältere Seiten ohne Einzelrecht: verbindliche Übersicht mit Zuständigkeiten | `docs/RECHTEPRUEFUNG.md` |
+
 ## Offene Beobachtungen
 
 Auffälligkeiten außerhalb des aktuellen Pakets. Werden nicht nebenbei geändert,

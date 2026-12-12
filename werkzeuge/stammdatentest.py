@@ -119,6 +119,10 @@ def altbestand_anlegen(alt_ordner):
     haendler(p11, "Metro", "M-1100", 5.0, 1, "kg")
     p12 = produkt("Nur Büchen", "1 KG", "Zutaten", "Metro", sichtbar="buechen")
     haendler(p12, "Metro", "M-1200", 6.0, 1, "kg")
+    p13 = produkt("Mehlmischung", "SK 1 KG", "Zutaten", "Metro")
+    haendler(p13, "Metro", "M-1300", 8.0, 1, "kg")
+    haendler(p13, "Transgourmet", "T-1300", 12.0, 1, "kg")
+    con.execute("UPDATE products SET einkaufspreis=9.99, inhalt_menge=1, inhalt_einheit='kg' WHERE id=?", (p13,))  # passt zu keiner Zeile
     # Bestellungen, Rezepte, Inventur (historisch)
     for i, pids in enumerate(([p1, p2], [p5, p3]), 1):
         con.execute("INSERT INTO orders (order_number, location, ordered_by, note, pdf_filename, created_at) VALUES (?,?,?,?,?,?)",
@@ -151,7 +155,7 @@ def altbestand_anlegen(alt_ordner):
          "time_tracking_enabled": True, "full_assortment": False}]
     einst["time_employees"] = [{"name": "Testperson 1", "active": True, "hourly_wage": 0}]
     json.dump(einst, open(pfad, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
-    return dict(p1=p1, p2=p2, p3=p3, p4=p4, p5=p5, p6=p6, p7=p7, p8=p8, p9=p9, p10=p10, p11=p11, p12=p12)
+    return dict(p1=p1, p2=p2, p3=p3, p4=p4, p5=p5, p6=p6, p7=p7, p8=p8, p9=p9, p10=p10, p11=p11, p12=p12, p13=p13)
 
 
 def stam_hash(pw):
@@ -349,8 +353,33 @@ def main():
         melde("F6", "Zwei Lieferanten je Artikel mit eigener Nummer, Preis, Gebinde und Bestelleinheit",
               len(zs) == 2 and {z["haendler"] for z in zs} == {"Backring", "Transgourmet"}
               and any(z["bestelleinheit"] == "eimer" and z["artikelnummer"] == "T-VAN" for z in zs))
-        melde("F6b", "Wirksamer Preis = günstigster je kg: Backring 52/13 = 4,00 gegen Transgourmet 17,50/5 = 3,50 → 3,50",
-              abs(p["einkaufspreis"] - 17.5) < 1e-9 and p["inhalt_menge"] == 5)
+        melde("K1", "Standard = bevorzugte Quelle: günstigere Transgourmet-Zeile (3,50 €/kg) ändert die Kalkulation nicht (bleibt Backring 4,00)",
+              abs(p["einkaufspreis"] - 52.0) < 1e-9 and p["inhalt_menge"] == 13)
+        _, t_alt, _ = lt.ruf(f"/admin/artikel/detail?id={pid}", cookie=admin)
+        melde("K1b", "Die Artikelseite zeigt, was verwendet wird, warum – und die günstigere Alternative nur als Hinweis",
+              "Bevorzugte Bezugsquelle" in t_alt and "Günstiger wäre" in t_alt and "Transgourmet (3,50" in t_alt)
+        senden(admin, "/admin/artikel/kalkulation", {"product_id": pid, "methode": "guenstigster"}, f"/admin/artikel/detail?id={pid}")
+        con.close()
+        con = verbinden()
+        p = con.execute("SELECT * FROM products WHERE id=?", (pid,)).fetchone()
+        melde("F6b", "Methode „günstigster vergleichbarer Preis“ bewusst gewählt: Backring 52/13 = 4,00 gegen Transgourmet 17,50/5 = 3,50 → 3,50",
+              abs(p["einkaufspreis"] - 17.5) < 1e-9 and p["inhalt_menge"] == 5 and "Günstigster" in p["kalk_grund"])
+        senden(admin, "/admin/artikel/kalkulation", {"product_id": pid, "methode": "manuell", "manuell": "3,33"}, f"/admin/artikel/detail?id={pid}")
+        con.close()
+        con = verbinden()
+        p = con.execute("SELECT * FROM products WHERE id=?", (pid,)).fetchone()
+        melde("K2", "Manueller Kalkulationspreis: 3,33 € je kg wird verwendet, Begründung nennt „Manuell“, Bezugszeilen bleiben unberührt",
+              abs(p["einkaufspreis"] - 3.33) < 1e-9 and "Manuell" in p["kalk_grund"]
+              and con.execute("SELECT COUNT(*) FROM produkt_haendler WHERE product_id=? AND einkaufspreis IN (52.0, 17.5)", (pid,)).fetchone()[0] == 2)
+        bez = con.execute("SELECT id FROM produkt_haendler WHERE product_id=? AND haendler='Backring'", (pid,)).fetchone()[0]
+        senden(admin, "/admin/artikel/kalkulation", {"product_id": pid, "methode": "manuell", "manuell": "0"}, f"/admin/artikel/detail?id={pid}")
+        senden(admin, "/admin/artikel/kalkulation", {"product_id": pid, "methode": "bevorzugt", "bezug_id": "99999"}, f"/admin/artikel/detail?id={pid}")
+        senden(admin, "/admin/artikel/kalkulation", {"product_id": pid, "methode": "guenstigster"}, f"/admin/artikel/detail?id={pid}")
+        con.close()
+        con = verbinden()
+        p = con.execute("SELECT * FROM products WHERE id=?", (pid,)).fetchone()
+        melde("K2b", "Ungültige Wahl (Preis 0, fremde Bezugsquelle) wird abgewiesen; danach wieder günstigster Preis",
+              abs(p["einkaufspreis"] - 17.5) < 1e-9)
         trans = [z for z in zs if z["haendler"] == "Transgourmet"][0]
         senden(admin, "/admin/artikel/bezug", {"product_id": pid, "zeile_id": trans["id"], "stand": trans["revision"],
                                                "lieferant_id": tg, "artikelnummer": "T-VAN", "preis": "22,50",
@@ -389,6 +418,7 @@ def main():
         con = verbinden()
         melde("F11", "Widerspruch: Zeile in kg bei Artikel in Litern ohne Dichte → Fehlerhinweis, Zeile fließt nicht in den Preis ein",
               "Dichte" in t_m2 and abs(con.execute("SELECT einkaufspreis FROM products WHERE id=?", (pm,)).fetchone()[0] - 7.5) < 1e-9)
+        senden(admin, "/admin/artikel/kalkulation", {"product_id": pm, "methode": "guenstigster"}, f"/admin/artikel/detail?id={pm}")
         senden(admin, "/admin/artikel/einstellungen", {"product_id": pm, "kalk_einheit": "l", "dichte": "1,03"}, f"/admin/artikel/detail?id={pm}")
         con.close()
         con = verbinden()
@@ -422,7 +452,39 @@ def main():
               and con.execute("SELECT COUNT(*) FROM einkaufspreis_historie WHERE haendler_zeile_id=? AND herkunft='gebinde_bestaetigt'", (zeile2,)).fetchone()[0] == 1
               and con.execute("SELECT COUNT(*) FROM stamm_vorschlaege WHERE art='gebinde_geraten' AND bezug_id=? AND status='offen'", (zeile2,)).fetchone()[0] == 0)
 
+        # Kalkulation: Altbestand nicht überschrieben
+        pm13 = con.execute("SELECT * FROM products WHERE id=?", (ids["p13"],)).fetchone()
+        pm1 = con.execute("SELECT kalk_methode FROM products WHERE id=?", (ids["p4"],)).fetchone()
+        melde("K3", "Altbestand: bisheriger Kalkulationspreis 9,99 € (passt zu keiner Zeile) bleibt unverändert, Methode „übernommen“, Eintrag in der Prüfliste",
+              abs(pm13["einkaufspreis"] - 9.99) < 1e-9 and pm13["kalk_methode"] == "uebernommen" and pm13["kalk_status"] == "pruefen"
+              and con.execute("SELECT COUNT(*) FROM stamm_vorschlaege WHERE art='kalk_quelle' AND product_id=? AND status='offen'", (ids["p13"],)).fetchone()[0] == 1)
+        _, t_p13, _ = lt.ruf(f"/admin/artikel/detail?id={ids['p13']}", cookie=admin)
+        melde("K3b", "Die Artikelseite warnt: Kalkulationspreis stammt aus dem Altbestand", "aus dem Altbestand" in t_p13)
+        senden(admin, "/admin/artikel/kalkulation", {"product_id": ids["p13"], "methode": "bevorzugt",
+                                                      "bezug_id": con.execute("SELECT id FROM produkt_haendler WHERE product_id=? AND haendler='Metro'", (ids["p13"],)).fetchone()[0]},
+               f"/admin/artikel/detail?id={ids['p13']}")
+        con.close()
+        con = verbinden()
+        melde("K3c", "Nach bewusster Wahl der bevorzugten Quelle: Preis 8,00, Prüflisten-Eintrag erledigt",
+              abs(con.execute("SELECT einkaufspreis FROM products WHERE id=?", (ids["p13"],)).fetchone()[0] - 8.0) < 1e-9
+              and con.execute("SELECT COUNT(*) FROM stamm_vorschlaege WHERE art='kalk_quelle' AND product_id=? AND status='offen'", (ids["p13"],)).fetchone()[0] == 0)
+
+        # Eindeutige Artikelzuordnung
+        waffel = ids["p4"]
+        tg_id = lief["Transgourmet"]["id"]
+        senden(admin, "/admin/artikel/bezug", {"product_id": waffel, "lieferant_id": tg_id, "artikelnummer": "T-300", "preis": "1,00",
+                                               "inhalt_menge": "1", "inhalt_einheit": "kg"}, f"/admin/artikel/detail?id={waffel}")
+        con.close()
+        con = verbinden()
+        becher_zeile = con.execute("SELECT * FROM produkt_haendler WHERE artikelnummer='T-300'").fetchall()
+        melde("K4", "Eine Lieferantennummer, die schon zu einem anderen Artikel gehört, wird nicht umgehängt (Fehler mit Hinweis, nichts geändert)",
+              len(becher_zeile) == 1 and becher_zeile[0]["product_id"] == ids["p3"] and becher_zeile[0]["einkaufspreis"] == 45.5
+              and con.execute("SELECT COUNT(*) FROM produkt_haendler WHERE product_id=?", (waffel,)).fetchone()[0] == 1)
+        _, t_k4, _ = lt.ruf(f"/admin/artikel/detail?id={waffel}", cookie=admin)
+
         # Zusammenführen
+        senden(admin, "/admin/artikel/bezug", {"product_id": ids["p5"], "lieferant_id": lief["Backring"]["id"], "artikelnummer": "B-ALT",
+                                               "preis": "20,00", "inhalt_menge": "5", "inhalt_einheit": "kg"}, f"/admin/artikel/detail?id={ids['p5']}")
         vorher_ph_p5 = con.execute("SELECT COUNT(*) FROM rezept_zutaten WHERE product_id=?", (ids["p5"],)).fetchone()[0]
         st, ziel = senden(admin, "/admin/stammdaten/zusammenfuehren", {"vorschlag_id": "0", "behalten": ids["p6"], "entfernen": ids["p7"]}, "/admin/stammdaten/pruefliste")
         melde("F17", "Widersprüchliche Dubletten (Sahne 12 x 1 L / 10 x 1 L) lassen sich nicht zusammenführen", "error=" in ziel
@@ -435,6 +497,9 @@ def main():
               alt5["zusammengefuehrt_in"] == ids["p1"] and alt5["active"] == 0 and alt5["deleted_at"]
               and con.execute("SELECT COUNT(*) FROM rezept_zutaten WHERE product_id=?", (ids["p5"],)).fetchone()[0] == 0
               and con.execute("SELECT COUNT(*) FROM rezept_zutaten WHERE product_id=?", (ids["p1"],)).fetchone()[0] == 2, ziel[:100])
+        bz = con.execute("SELECT artikelnummer, aktiv, inhalt_menge FROM produkt_haendler WHERE product_id=? AND haendler='Backring' ORDER BY artikelnummer", (ids["p1"],)).fetchall()
+        melde("K5", "Zusammenführen: zwei Gebinde/Nummern desselben Lieferanten (B-100 mit 13 kg, B-ALT mit 5 kg) bleiben beide aktiv erhalten",
+              [(z["artikelnummer"], z["aktiv"], z["inhalt_menge"]) for z in bz] == [("B-100", 1, 13.0), ("B-ALT", 1, 5.0)], str([tuple(z) for z in bz]))
         melde("F18b", "Zusammenführen ändert alte Bestellungen und Inventuren nicht",
               pruefsumme("orders") == vorher_hash["orders"] and pruefsumme("order_items") == vorher_hash["order_items"]
               and pruefsumme("inventuren") == vorher_hash["inventuren"] and pruefsumme("inventur_posten") == vorher_hash["inventur_posten"])
@@ -454,6 +519,38 @@ def main():
         ZUSAMMENGEFUEHRT = [t for t in HISTORISCH if t != "rezept_zutaten"]   # Zutaten wandern beim Zusammenführen bewusst
         melde("F20b", "Nach Löschen und Deaktivieren: Bestellungen, Posten, Inventuren, Rezepte unverändert (Zutaten nur wie beim Zusammenführen gewollt)",
               all(pruefsumme(t) == vorher_hash[t] for t in ZUSAMMENGEFUEHRT))
+
+        # Fehlende Einkaufspreise (kein stilles Weiterverwenden)
+        pist = con.execute("SELECT id FROM products WHERE name='Pistazienpaste'").fetchone()[0]
+        con.execute("INSERT INTO rezept_zutaten (rezept_id, product_id, menge, einheit, unternehmen_id) VALUES (1, ?, 0.5, 'kg', 1)", (pist,))
+        con.commit()
+        zl = con.execute("SELECT * FROM produkt_haendler WHERE product_id=?", (pist,)).fetchone()
+        hist_vorher = con.execute("SELECT COUNT(*) FROM einkaufspreis_historie WHERE product_id=?", (pist,)).fetchone()[0]
+        p_vorher = con.execute("SELECT einkaufspreis FROM products WHERE id=?", (pist,)).fetchone()[0]
+        _, t_r1, _ = lt.ruf("/admin/kalkulation/rezept?id=1", cookie=admin)
+        senden(admin, "/admin/artikel/bezug", {"product_id": pist, "zeile_id": zl["id"], "stand": zl["revision"], "lieferant_id": zl["lieferant_id"],
+                                               "artikelnummer": zl["artikelnummer"] or "", "preis": "40", "inhalt_menge": "2", "inhalt_einheit": "kg"},
+               f"/admin/artikel/detail?id={pist}")      # Zeile bleibt aktiv? -> aktiv fehlt im Formular = Zeile wird stillgelegt
+        con.close()
+        con = verbinden()
+        pn = con.execute("SELECT * FROM products WHERE id=?", (pist,)).fetchone()
+        _, t_pn, _ = lt.ruf(f"/admin/artikel/detail?id={pist}", cookie=admin)
+        _, t_r2, _ = lt.ruf("/admin/kalkulation/rezept?id=1", cookie=admin)
+        melde("K6", "Keine aktive Bezugsquelle mehr: Kalkulationspreis wird geleert (nicht als gültig weiterverwendet), Status „fehlt“, Begründung vorhanden",
+              p_vorher is not None and pn["einkaufspreis"] is None and pn["kalk_status"] == "fehlt" and pn["kalk_grund"], str(dict(pn)["kalk_grund"])[:80])
+        melde("K6b", "Warnung auf der Artikelseite und Kennzeichnung im Rezept („Einkaufspreis fehlt“)",
+              "Kein gültiger Kalkulationspreis" in t_pn and "Einkaufspreis fehlt" in t_r2 and "Einkaufspreis fehlt" not in t_r1)
+        melde("K6c", "Historische Preise bleiben erhalten (Preisverlauf nicht verkürzt, Bezugszeile mit Preis noch da)",
+              con.execute("SELECT COUNT(*) FROM einkaufspreis_historie WHERE product_id=?", (pist,)).fetchone()[0] >= hist_vorher
+              and con.execute("SELECT einkaufspreis FROM produkt_haendler WHERE id=?", (zl["id"],)).fetchone()[0] == 40.0)
+        zl2 = con.execute("SELECT * FROM produkt_haendler WHERE id=?", (zl["id"],)).fetchone()
+        senden(admin, "/admin/artikel/bezug", {"product_id": pist, "zeile_id": zl["id"], "stand": zl2["revision"], "lieferant_id": zl["lieferant_id"],
+                                               "artikelnummer": zl["artikelnummer"] or "", "preis": "40", "inhalt_menge": "2", "inhalt_einheit": "kg", "aktiv": "1"},
+               f"/admin/artikel/detail?id={pist}")
+        con.close()
+        con = verbinden()
+        pn = con.execute("SELECT * FROM products WHERE id=?", (pist,)).fetchone()
+        melde("K6d", "Wird die Bezugsquelle wieder aktiv, gilt wieder der Preis (40 € je 2 kg)", pn["einkaufspreis"] == 40.0 and pn["kalk_status"] == "ok")
 
         # Lieferantenseite
         _, t_l, _ = lt.ruf("/admin/lieferanten", cookie=admin)

@@ -14,6 +14,16 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 12.12.2026 – AP04: Nachbesserungen zur bedingten Abnahme
+
+**Branch:** `ap04-stammdaten` · **Datenbank:** nur additiv – neue Spalten an `products`: `kalk_methode`, `bevorzugt_bezug_id`, `kalk_preis_manuell`, `kalk_status`, `kalk_grund`. Die Übernahme setzt sie beim Start einmalig (wiederholbar) **ohne einen vorhandenen Kalkulationspreis zu ändern**. **Rückrollen:** wie AP04.
+
+**Geändert**
+- Kalkulationspreis folgt der bevorzugten Bezugsquelle (Standard); „günstigster vergleichbarer Preis“ und „manuell“ sind bewusst wählbar. Die Artikelseite zeigt, was gilt und warum, und weist auf günstigere Quellen hin.
+- Eine Lieferantennummer, die schon zu einem anderen Artikel gehört, wird nicht mehr stillschweigend umgehängt.
+- Beim Zusammenführen bleiben unterschiedliche Gebinde und Nummern desselben Lieferanten aktiv.
+- Ohne gültige Bezugsquelle wird der Kalkulationspreis geleert und begründet; Rezepte zeigen „Einkaufspreis fehlt“.
+
 ### 08.12.2026 – AP04: Artikel- und Lieferantenstammdaten
 
 **Branch:** `ap04-stammdaten` (baut auf `ap03-design`) · **nicht eingespielt, nicht veröffentlicht**
