@@ -14,6 +14,20 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 12.12.2026 – AP05: Nachbesserungen zur bedingten Abnahme
+
+**Branch:** `ap05-bestellungen` · **Datenbank:** nur additiv. Neue Spalte `mitarbeiter_id` an `orders` und `time_entries` (wird beim Start aus den Namen nachgetragen), neue Tabellen `cart_drafts_v2` (Schlüssel: Unternehmen + Standort, mit Versionszähler) und `ap05_marken`. Die alte Tabelle `cart_drafts` bleibt unverändert bestehen. Einstellungen: Personen bekommen `id` und `unternehmen_id`; PINs liegen unter der Personenkennung. **Rückrollen:** alter Stand ignoriert die neuen Felder; der alte Stand liest dann wieder `cart_drafts` und die PINs müssten (nach Namen) neu vergeben werden.
+
+**Neu**
+- `mitarbeiter.py`: dauerhafte Personenkennung je Unternehmen (eine gemeinsame Grundlage für AP07, AP11 und spätere personenbezogene Aktionen, keine zweite Mitarbeiterverwaltung). Umbenennung ändert weder PIN noch Verlauf; Arbeitszeiten und Aufgabenstatistik ziehen den neuen Namen nach.
+- PIN-Pflicht: Der Namens-Übergangsmodus gilt nur bis zur ausdrücklichen Aktivierung der PIN-Pflicht (Seite Bestell-PINs). Danach ist der Weg über den Namen geschlossen.
+- Wechsel von APP_SECRET wird erkannt: PINs gelten dann nicht mehr, die Seite weist darauf hin, „Alte PINs verwerfen“ erlaubt die Neuvergabe.
+- Lieferanten-PDF mit Netto-Preisen, Kosten je Artikel, Teilmengen je Standort, Lieferantensumme und Hinweisen bei fehlenden Preisen – nur mit Recht `einkaufspreise.sehen`, wird nicht abgelegt.
+- Packliste: ein Abhakfeld je Artikel, Spaltenkopf „Gepackt“ ohne Umbruch, „Inhalt je Einheit“, „Seite n von N“, Logo auf jeder Seite.
+- Warenkorb-Zwischenspeicher getrennt nach Unternehmen und Standort; Geräte senden nur ihre Änderungen (Artikel → Menge), die in einer Transaktion zusammengeführt werden.
+
+**Geändert:** Altes Formular `/admin/einkauf/pdf` leitet auf das neue Lieferanten-PDF um (kein ungeschütztes PDF mehr ohne Preisrecht).
+
 ### 12.12.2026 – AP05: Internes Warenbestellsystem
 
 **Branch:** `ap05-bestellungen` (aus `ap04-stammdaten`) · **Datenbank:** nur additiv, beim Start wiederholbar. `orders`: `vorgang_id`, `tag`, `bestellt_am`, `inhalt_pruefsumme`, `bewusst_wiederholt`. `order_items`: `lieferant_id`, `bezug_id`, `inhalt_menge`, `inhalt_einheit`, `quelle_urspruenglich`, `quelle_geaendert_am`, `quelle_geaendert_von`. Neue Indizes (u. a. eindeutig je Unternehmen und Vorgangsnummer). Bestehende Bestellungen bekommen ihren Berliner Kalendertag aus dem alten Zeitstempel nachgetragen. **Rückrollen:** alten Stand einspielen (`./update.sh zurueck`); die zusätzlichen Spalten stören den alten Stand nicht. Persönliche PINs liegen als Prüfwerte (nicht im Klartext) in den Einstellungen unter `mitarbeiter_pins`; der alte Stand ignoriert sie.

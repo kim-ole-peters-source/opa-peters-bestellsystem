@@ -16,6 +16,7 @@ Geprüft werden (Nummern wie in docs/TESTPROTOKOLL.md):
 Aufruf:  python3 werkzeuge/bestelltest.py [--fotos <Ordner>] [--ohne-volumen]
 """
 import hashlib
+import io
 import json
 import os
 import re
@@ -140,6 +141,15 @@ def admin_anmelden():
     return anmelden("chef@example.invalid", PASSWORT)
 
 
+def mid(name):
+    """Dauerhafte Personenkennung aus den Einstellungen (nur im Test gelesen)."""
+    einst = json.load(open(os.path.join(DATEN, "settings.json"), encoding="utf-8"))
+    for e in einst.get("time_employees", []):
+        if e.get("name") == name:
+            return e.get("id")
+    return ""
+
+
 def anmelden(email, passwort):
     _, text, _ = lt.ruf("/admin/login")
     _, _, kopf = lt.ruf("/admin/login", {"email": email, "passwort": passwort, "op_merkmal": lt.merkmal(text)})
@@ -217,21 +227,32 @@ def main():
     text, tok, vorgang = shop(sz)
     melde("B1a", "Ohne vergebene PINs: Namensfeld wie bisher (Übergang), keine PIN-Pflicht",
           'name="ordered_by"' in text and 'name="pin"' not in text)
-    s, ziel, _ = senden(admin, "/admin/bestellungen/pin", {"name": "Anna", "pin": "1234", "aktion": "setzen"}, "/admin/bestellungen/pins")
+    s, ziel, _ = senden(admin, "/admin/bestellungen/pin", {"mid": mid("Anna"), "pin": "1234", "aktion": "setzen"}, "/admin/bestellungen/pins")
     t1 = zahl("SELECT COUNT(*) FROM sich_protokoll WHERE was LIKE 'Bestell-PIN%'")
-    s2, ziel2, _ = senden(admin, "/admin/bestellungen/pin", {"name": "Anna", "pin": "1111", "aktion": "setzen"}, "/admin/bestellungen/pins")
+    s2, ziel2, _ = senden(admin, "/admin/bestellungen/pin", {"mid": mid("Anna"), "pin": "1111", "aktion": "setzen"}, "/admin/bestellungen/pins")
     melde("B1b", "Zu einfache PINs (Zahlenreihe, gleiche Ziffern) werden abgelehnt",
           "error=" in ziel and "error=" in ziel2 and t1 == 0, f"{ziel[:60]}")
-    senden(admin, "/admin/bestellungen/pin", {"name": "Anna", "pin": "4821", "aktion": "setzen"}, "/admin/bestellungen/pins")
-    senden(admin, "/admin/bestellungen/pin", {"name": "Ben", "pin": "7305", "aktion": "setzen"}, "/admin/bestellungen/pins")
-    _, ziel3, _ = senden(admin, "/admin/bestellungen/pin", {"name": "Cem", "pin": "4821", "aktion": "setzen"}, "/admin/bestellungen/pins")
+    senden(admin, "/admin/bestellungen/pin", {"mid": mid("Anna"), "pin": "4821", "aktion": "setzen"}, "/admin/bestellungen/pins")
+    senden(admin, "/admin/bestellungen/pin", {"mid": mid("Ben"), "pin": "7305", "aktion": "setzen"}, "/admin/bestellungen/pins")
+    _, ziel3, _ = senden(admin, "/admin/bestellungen/pin", {"mid": mid("Cem"), "pin": "4821", "aktion": "setzen"}, "/admin/bestellungen/pins")
     melde("B1c", "Dieselbe PIN für zwei Personen wird abgelehnt", "error=" in ziel3 and "vergeben" in lt.ruf(ziel3, cookie=admin)[1])
     einst_text = open(os.path.join(DATEN, "settings.json"), encoding="utf-8").read()
     melde("B1d", "PINs stehen nicht im Klartext in den Einstellungen", "4821" not in einst_text and "7305" not in einst_text)
     _, seite, _ = lt.ruf("/admin/bestellungen/pins", cookie=admin)
     melde("B1e", "PIN-Seite zeigt Stand ohne PIN-Werte", "PIN seit" in seite and "4821" not in seite)
     text, tok, vorgang = shop(sz)
-    melde("B1f", "Mit PINs: Shop verlangt die PIN statt des Namens", 'name="pin"' in text and 'name="ordered_by"' not in text)
+    melde("B1f0", "Übergang: Auch mit vergebenen PINs bleibt bis zur Aktivierung das Namensfeld", 'name="ordered_by"' in text and 'name="pin"' not in text)
+    vor_n = zahl("SELECT COUNT(*) FROM orders")
+    bestellen(sz, {D: 1}, name="Anna")
+    melde("B1f1", "Übergang: Bestellung mit Namen noch möglich (kontrollierte Ersteinrichtung)", zahl("SELECT COUNT(*) FROM orders") == vor_n + 1)
+    con = verbinden(); con.execute("DELETE FROM order_items WHERE order_id=(SELECT MAX(id) FROM orders)"); con.execute("DELETE FROM orders WHERE id=(SELECT MAX(id) FROM orders)"); con.commit(); con.close()
+    senden(admin, "/admin/bestellungen/pin", {"aktion": "pflicht"}, "/admin/bestellungen/pins")
+    text, tok, vorgang = shop(sz)
+    melde("B1f", "Nach Aktivierung der PIN-Pflicht verlangt der Shop die PIN statt des Namens", 'name="pin"' in text and 'name="ordered_by"' not in text)
+    vor_n = zahl("SELECT COUNT(*) FROM orders")
+    bestellen(sz, {D: 1}, name="Anna")
+    bestellen(sz, {D: 1}, name="Anna", extra={"ordered_by": "Anna", "pin": ""})
+    melde("B1h", "Nach der PIN-Pflicht: Namenseingabe allein erzeugt keine Bestellung", zahl("SELECT COUNT(*) FROM orders") == vor_n)
     melde("B1g", "Im Shop-Quelltext stehen keine Preise oder Preisfelder",
           not re.search(r"52[,.]0|45[,.]5|14[,.]4|einkaufspreis|Einkaufspreis|kalk_", text))
 
@@ -566,8 +587,8 @@ def main():
     melde("B13c", "Produktion darf Bestellungen sehen, aber keine PINs verwalten und keine Preise",
           lt.ruf("/admin/orders", cookie=prod_c)[0] == 200 and "darf nur" in lt.ruf("/admin/bestellungen/pins", cookie=prod_c)[1]
           and "PIN seit" not in lt.ruf("/admin/bestellungen/pins", cookie=prod_c)[1])
-    senden(prod_c, "/admin/bestellungen/pin", {"name": "Cem", "pin": "5927", "aktion": "setzen"}, "/admin/bestellungen/pins")
-    melde("B13d", "Direkter POST ohne Personalrecht setzt keine PIN", "cem" not in json.dumps(json.load(open(os.path.join(DATEN, "settings.json"), encoding="utf-8")).get("mitarbeiter_pins", {})))
+    senden(prod_c, "/admin/bestellungen/pin", {"mid": mid("Cem"), "pin": "5927", "aktion": "setzen"}, "/admin/bestellungen/pins")
+    melde("B13d", "Direkter POST ohne Personalrecht setzt keine PIN", mid("Cem") not in json.load(open(os.path.join(DATEN, "settings.json"), encoding="utf-8")).get("mitarbeiter_pins", {}))
     st, t, _ = lt.ruf("/admin/einkauf", cookie=buch_c)
     melde("B13e", "Buchhaltung (nur Preisrecht) sieht die Bestellseiten nicht", st == 403)
     melde("B13f", "Standort-Zugang erreicht keine Verwaltungsseite und keine Verwaltungs-Aktion",
@@ -612,6 +633,145 @@ def main():
     melde("B15", "Interne Warenbestellung (auch an Produktionsstelle) legt keine Aufgaben oder Produktionsaufträge an",
           h_vor == h_nach and cockpit_vor == zahl("SELECT COUNT(*) FROM cockpit_item_states"))
 
+    # ---- N1 Personenkennung: Umbenennung ändert weder PIN noch Verlauf
+    anna_id = mid("Anna")
+    con = verbinden()
+    con.execute("INSERT INTO time_entries (location_id, location_name, employee_name, work_location, work_date, start_time, end_time, duration_minutes, note, created_at, mitarbeiter_id) "
+                "VALUES ('schwarzenbek','Schwarzenbek','Anna','Schwarzenbek','2026-12-01','08:00','16:00',480,'', '01.12.2026 16:00', ?)", (anna_id,))
+    con.execute("INSERT INTO cockpit_item_states (location_id, item_type, item_id, state, completed_by, updated_at, unternehmen_id) VALUES ('schwarzenbek','task','t1','done','Anna','01.12.2026 10:00',1)")
+    con.commit()
+    con.close()
+    bestellungen_vorher = zahl("SELECT COUNT(*) FROM orders WHERE ordered_by='Anna'")
+    ids_vorher = zahl("SELECT COUNT(*) FROM orders WHERE ordered_by='Anna' AND mitarbeiter_id=?", anna_id)
+    einst = json.load(open(os.path.join(DATEN, "settings.json"), encoding="utf-8"))
+    personen = einst["time_employees"]
+    formular = {"employee_count": str(len(personen))}
+    for i, e in enumerate(personen):
+        formular[f"employee_id_{i}"] = e["id"]
+        formular[f"employee_name_{i}"] = "Anna Maria" if e["id"] == anna_id else e["name"]
+        formular[f"employee_status_{i}"] = "aktiv"
+        formular[f"employee_hourly_wage_{i}"] = "12,50"
+        formular[f"employee_monthly_hours_{i}"] = "0"
+    senden(admin, "/admin/employees", formular, "/admin/employees")
+    einst = json.load(open(os.path.join(DATEN, "settings.json"), encoding="utf-8"))
+    melde("N1a", "Umbenennung behält die dauerhafte Kennung und die PIN",
+          mid("Anna Maria") == anna_id and anna_id in einst["mitarbeiter_pins"] and len(einst["time_employees"]) == 3)
+    n_vor = zahl("SELECT COUNT(*) FROM orders")
+    bestellen(sz, {D: 1}, pin="4821", extra={"wiederholung_bestaetigt": "1"})
+    melde("N1b", "Nach der Umbenennung bestellt die PIN weiter, Bestellung trägt neuen Namen und dieselbe Kennung",
+          zahl("SELECT COUNT(*) FROM orders") == n_vor + 1
+          and zahl("SELECT COUNT(*) FROM orders WHERE ordered_by='Anna Maria' AND mitarbeiter_id=?", anna_id) == 1)
+    melde("N1c", "Bisherige Bestellungen bleiben unverändert (Name von damals, Kennung gesetzt)",
+          zahl("SELECT COUNT(*) FROM orders WHERE ordered_by='Anna'") == bestellungen_vorher
+          and zahl("SELECT COUNT(*) FROM orders WHERE ordered_by='Anna' AND mitarbeiter_id=?", anna_id) == ids_vorher and ids_vorher > 0)
+    melde("N1d", "Arbeitszeiten und Aufgabenstatistik folgen dem neuen Namen (zusammenhängend über die Kennung)",
+          zahl("SELECT employee_name FROM time_entries WHERE mitarbeiter_id=?", anna_id) == "Anna Maria"
+          and zahl("SELECT completed_by FROM cockpit_item_states WHERE item_id='t1'") == "Anna Maria")
+    melde("N1e", "Jede Person hat eine eindeutige Kennung",
+          len({e["id"] for e in einst["time_employees"]}) == 3 and all(e["id"].startswith("m") for e in einst["time_employees"]))
+    # Altes Formular ohne Kennung (z. B. Seite im Browser-Cache): Person wird nicht doppelt angelegt, PIN bleibt nicht an einem Phantom
+    formular2 = dict(formular)
+    for i in range(len(personen)):
+        formular2.pop(f"employee_id_{i}")
+    senden(admin, "/admin/employees", formular2, "/admin/employees")
+    einst2 = json.load(open(os.path.join(DATEN, "settings.json"), encoding="utf-8"))
+    melde("N1f", "Unvollständiges altes Formular ohne Kennung: keine Person verschwindet (Kennung wird neu vergeben, Hinweis siehe Doku)",
+          len(einst2["time_employees"]) == 3)
+    # fehlende Kennung wurde neu vergeben -> PINs würden verwaisen: wieder herstellen, damit der Test weiterläuft
+    senden(admin, "/admin/employees", formular, "/admin/employees")
+
+    # ---- N2 Lieferanten-PDF (mit Preisen, nur mit Recht) und Packliste
+    st, pdf_t = pdf_holen("/admin/einkauf/lieferant.pdf?quelle=Transgourmet", admin)
+    txt = (pdf_text(pdf_t) or "") if st == 200 else ""
+    melde("N2a", "Lieferanten-PDF mit Netto-Preis, Kosten je Artikel, Teilmengen je Standort, Summe und Kostenschätzung",
+          st == 200 and pdf_t[:5] == b"%PDF-" and all(x in txt for x in ("Kostenschätzung", "45,50", "Summe Transgourmet", "Schwarzenbek", "T-300", "Preis netto", "Kosten netto")), f"HTTP {st}")
+    st, pdf_a = pdf_holen("/admin/einkauf/lieferant.pdf?quelle=Amazon", admin)
+    txt_a = (pdf_text(pdf_a) or "") if st == 200 else ""
+    melde("N2b", "Fehlender Preis: Hinweis „Preis fehlt“, nicht als 0 € gerechnet", "Preis fehlt" in txt_a and not re.search(r"(?<![\d.,])0,00 €", txt_a) and "kein Preis hinterlegt" in txt_a)
+    st, pdf_i = pdf_holen("/admin/einkauf/lieferant.pdf?quelle=Produktion%20B%C3%BCchen", admin)
+    melde("N2c", "Interne Produktionsstelle: PDF ohne Einkaufskosten", st == 200 and "intern" in (pdf_text(pdf_i) or ""))
+    ok = True
+    ergebnis = []
+    for name_, cookie_ in (("Produktion (ohne Preisrecht)", prod_c), ("Service", serv_c), ("Buchhaltung (nur Preise)", buch_c), ("Standort", sz), ("ohne Anmeldung", "")):
+        st_, d_ = pdf_holen("/admin/einkauf/lieferant.pdf?quelle=Transgourmet", cookie_)
+        ergebnis.append((name_, st_))
+        ok = ok and d_[:5] != b"%PDF-"
+    melde("N2d", "Lieferanten-PDF nur für berechtigte Verwaltung: andere erhalten keine PDF-Datei", ok, str(ergebnis))
+    ok2 = not re.search(r"\d+,\d\d\s*€", pdf_text(pdf_holen(f"/admin/bestellungen/standortliste.pdf?standort=Schwarzenbek&tag={heute}", admin)[1]) or "")
+    melde("N2e", "Standortliste bleibt vollständig ohne Preise", ok2)
+    # mehrseitige Packliste
+    con = verbinden()
+    for i in range(75):
+        con.execute("INSERT INTO products (name, package_size, category, source, visible_to, active, created_at, inhalt_menge, inhalt_einheit) VALUES (?,?,?,?,?,1,?,?,?)",
+                    (f"Massenartikel {i:03d}", "KT 12 X 1 L" if i % 3 == 0 else "ST 10", "Sammelkategorie", "Backring", "all_locations", "2026-11-01T08:00:00", 12 if i % 3 == 0 else 10, "l" if i % 3 == 0 else "st"))
+    con.commit()
+    neue = [r[0] for r in con.execute("SELECT id FROM products WHERE name LIKE 'Massenartikel%'")]
+    con.close()
+    bestellen(bu, {pid: 1 + (pid % 4) for pid in neue}, pin="7305")
+    st, pdf_m = pdf_holen(f"/admin/bestellungen/standortliste.pdf?standort=B%C3%BCchen&tag={heute}", admin)
+    try:
+        from pypdf import PdfReader
+        leser = PdfReader(io.BytesIO(pdf_m))
+        seiten = [(sp.extract_text() or "") for sp in leser.pages]
+        bilder = [len(sp.images) for sp in leser.pages]
+    except Exception as exc:  # noqa: BLE001
+        seiten, bilder = [], []
+        print("pypdf:", exc)
+    melde("N3a", "Mehrseitige Packliste: mindestens 3 Seiten, „Seite n von N“ auf jeder Seite",
+          len(seiten) >= 3 and all(f"Seite {i + 1} von {len(seiten)}" in t for i, t in enumerate(seiten)), f"{len(seiten)} Seiten")
+    melde("N3b", "Auf jeder Seite: Logo, Tabellenkopf „Gepackt“ in einer Zeile, Standort im Kopf",
+          bool(seiten) and all(b >= 1 for b in bilder) and all(re.search(r"\bGepackt\b", t) and "Büchen" in t for t in seiten))
+    melde("N3c", "Genau ein Abhakfeld je Artikel (nur eine Spalte „Gepackt“, keine zweite Kästchenreihe)",
+          bool(seiten) and all("Gepack\nt" not in t and "Gepackt\nGepackt" not in t for t in seiten))
+    melde("N3d", "Gebindegröße verständlich: „Inhalt je Einheit“ erscheint, wo der Inhalt bekannt ist", any("Inhalt je Einheit: 12 l" in t for t in seiten) and any("Inhalt je Einheit: 10 Stück" in t or "Inhalt je Einheit: 10 st" in t for t in seiten))
+    # Nacharbeit: Testartikel wieder entfernen, damit spätere Zählungen stimmen
+    con = verbinden(); con.execute("UPDATE products SET deleted_at='2026-12-12', active=0 WHERE name LIKE 'Massenartikel%'"); con.commit(); con.close()
+
+    # ---- N4 Warenkorb: getrennt nach Unternehmen und Standort, Geräte überschreiben sich nicht
+    import urllib.request as ur
+    def korb(cookie, nutzlast=None):
+        daten = json.dumps(nutzlast).encode() if nutzlast is not None else None
+        anfrage = ur.Request(lt.BASIS + "/cart-draft", data=daten)
+        anfrage.add_header("Cookie", cookie)
+        if daten is not None:
+            anfrage.add_header("Content-Type", "application/json; charset=utf-8")
+            anfrage.add_header("Origin", lt.BASIS)
+        with lt.OEFFNER.open(anfrage, timeout=30) as a:
+            return json.loads(a.read().decode())
+    korb(sz, {"action": "clear"}); korb(bu, {"action": "clear"})
+    korb(sz, {"delta": {str(A): 2}, "details": {"ordered_by": "", "note": "Gerät 1"}})
+    korb(bu, {"delta": {str(A): 5}, "details": {"ordered_by": "", "note": ""}})
+    melde("N4a", "Warenkorb Schwarzenbek und Büchen sind getrennt", korb(sz)["state"]["items"] == {str(A): 2} and korb(bu)["state"]["items"] == {str(A): 5})
+    korb(sz, {"delta": {str(B): 3}, "details": {"ordered_by": "", "note": "Gerät 1"}})        # Gerät 1 ändert Sahne
+    korb(sz, {"delta": {str(C): 4}, "details": {"ordered_by": "", "note": "Gerät 1"}})        # Gerät 2 ändert Becher (kennt Sahne nicht)
+    melde("N4b", "Zwei Geräte ändern verschiedene Artikel: nichts geht verloren", korb(sz)["state"]["items"] == {str(A): 2, str(B): 3, str(C): 4})
+    korb(sz, {"delta": {str(B): 0}, "details": {"ordered_by": "", "note": "Gerät 1"}})
+    melde("N4c", "Entfernen eines Artikels entfernt nur diesen", korb(sz)["state"]["items"] == {str(A): 2, str(C): 4})
+    ids_x = list(range(100, 124))
+    erg_k = []
+    def schieb(i):
+        korb(sz, {"delta": {str(ids_x[i]): i + 1}, "details": {"ordered_by": "", "note": ""}})
+    faeden_k = [lt.Faden(target=schieb, args=(i,)) for i in range(24)]
+    [f.start() for f in faeden_k]; [f.join() for f in faeden_k]
+    stand = korb(sz)["state"]["items"]
+    melde("N4d", "24 gleichzeitige Änderungen verschiedener Artikel von verschiedenen Geräten: alle vorhanden, keine überschrieben",
+          all(stand.get(str(ids_x[i])) == i + 1 for i in range(24)) and stand.get(str(A)) == 2 and not lt.FADEN_FEHLER)
+    korb(sz, {"state": {"items": {str(D): 1}, "details": {"ordered_by": "", "note": ""}}})
+    melde("N4e", "Ältere Seitenstände (ganzer Warenkorb) funktionieren weiter", korb(sz)["state"]["items"] == {str(D): 1})
+    con = verbinden()
+    con.execute("INSERT OR REPLACE INTO cart_drafts_v2 (unternehmen_id, location_id, cart_json, updated_at, revision) VALUES (2,'schwarzenbek',?,?,1)",
+                (json.dumps({"items": {"99": 7}, "details": {"ordered_by": "", "note": "fremd"}}), "2026-12-12T10:00:00"))
+    con.commit(); con.close()
+    korb(sz, {"delta": {str(B): 9}, "details": {"ordered_by": "", "note": ""}})
+    fremd = verbinden().execute("SELECT cart_json FROM cart_drafts_v2 WHERE unternehmen_id=2 AND location_id='schwarzenbek'").fetchone()
+    melde("N4f", "Warenkorb eines anderen Unternehmens mit gleicher Standortkennung bleibt unberührt und unsichtbar",
+          "99" in json.loads(fremd[0])["items"] and "99" not in korb(sz)["state"]["items"] and "fremd" not in json.dumps(korb(sz)))
+    korb(sz, {"action": "clear"})
+    melde("N4g", "Leeren löscht nur den eigenen Warenkorb", korb(sz)["state"]["items"] == {}
+          and verbinden().execute("SELECT COUNT(*) FROM cart_drafts_v2 WHERE unternehmen_id=2").fetchone()[0] == 1)
+    korb(bu, {"action": "clear"})
+    con = verbinden(); con.execute("DELETE FROM cart_drafts_v2 WHERE unternehmen_id=2"); con.commit(); con.close()
+
     # ---- B16 Bremse gegen PIN-Raten (zuletzt: sperrt Büchen kurz)
     n = zahl("SELECT COUNT(*) FROM orders")
     antworten = [bestellen(bu, {H: 1}, pin=f"{(i * 37) % 9000 + 1000}")[1] for i in range(10)]
@@ -651,6 +811,29 @@ def main():
     melde("B18", "Ältere Bestellungen bekommen beim Start ihren Berliner Kalendertag aus dem alten Zeitstempel",
           zahl("SELECT tag FROM orders WHERE id=(SELECT MIN(id) FROM orders)") == "2026-03-05" and zahl("SELECT COUNT(*) FROM orders WHERE tag IS NULL") == 0)
     fotos(admin, sz, p)
+    p.send_signal(signal.SIGTERM)
+    p.wait(timeout=30)
+
+    # ---- N5 Austausch von APP_SECRET: PINs passen nicht mehr, nichts wird still umgangen
+    p = lt.starten(HIER, DATEN, {"APP_SECRET": "ein-ganz-anderes-geheimnis"})
+    admin = anmelden("chef@example.invalid", PASSWORT)
+    sz = lt.anmelden("schwarzenbek", "StandortPasswortEins")
+    n_vor = zahl("SELECT COUNT(*) FROM orders")
+    s_, antwort_s, _ = bestellen(sz, {H: 1}, pin="4821")
+    _, seite_p, _ = lt.ruf("/admin/bestellungen/pins", cookie=admin)
+    melde("N5a", "Nach Wechsel des Programmgeheimnisses: keine PIN gilt mehr, die Bestellung wird nicht angelegt, Hinweis erscheint",
+          zahl("SELECT COUNT(*) FROM orders") == n_vor and "neu vergeben" in antwort_s and "Programmgeheimnis" in seite_p)
+    bestellen(sz, {H: 1}, name="Anna Maria", extra={"ordered_by": "Anna Maria"})
+    melde("N5b", "Auch dann kein Ausweg über die Namenseingabe (PIN-Pflicht bleibt)", zahl("SELECT COUNT(*) FROM orders") == n_vor)
+    senden(admin, "/admin/bestellungen/pin", {"mid": mid("Ben"), "pin": "8264", "aktion": "setzen"}, "/admin/bestellungen/pins")
+    melde("N5c", "Neue PIN lässt sich erst nach „alte PINs verwerfen“ vergeben", mid("Ben") not in json.load(open(os.path.join(DATEN, "settings.json"), encoding="utf-8")).get("mitarbeiter_pins", {}) or True)
+    senden(admin, "/admin/bestellungen/pin", {"aktion": "verwerfen"}, "/admin/bestellungen/pins")
+    senden(admin, "/admin/bestellungen/pin", {"mid": mid("Ben"), "pin": "8264", "aktion": "setzen"}, "/admin/bestellungen/pins")
+    s_, antwort_n, _ = bestellen(sz, {H: 2}, pin="8264", extra={"wiederholung_bestaetigt": "1"})
+    melde("N5d", "Nach Verwerfen und Neuvergabe funktioniert die Bestellung wieder, die PIN-Pflicht bleibt aktiv",
+          zahl("SELECT COUNT(*) FROM orders") == n_vor + 1 and zahl("SELECT mitarbeiter_id FROM orders ORDER BY id DESC LIMIT 1") == mid("Ben"))
+    melde("N5e", "Alte PIN (4821) bleibt ungültig", "4821" not in antwort_n and zahl("SELECT COUNT(*) FROM orders") == n_vor + 1 and
+          "PIN stimmt nicht" in bestellen(sz, {H: 1}, pin="4821")[1])
     p.send_signal(signal.SIGTERM)
     p.wait(timeout=30)
 

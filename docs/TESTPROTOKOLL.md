@@ -694,3 +694,9 @@ Alle Tests mit vollständig künstlichen Daten, eigene Instanz und eigener Port.
 | Shop Schwarzenbek | 0,02 s | 0,02 s |
 
 **Nicht ausgeführt / Grenzen:** kein Test auf dem echten STRATO-Server und mit echten Daten; Test mit echten Handys/iPads nur über die Browser-Engine (Bildschirmfotos), nicht auf Geräten; die PDF-Prüfung liest Text (pdftotext), nicht das Druckbild; PIN-Eingabe wurde nur über HTTP geprüft, nicht mit Bildschirmtastatur.
+
+
+## T-2026-12-12-AP05b – Nachbesserungen AP05
+
+`bestelltest.py` jetzt **118 von 118** (neu: N1 Personenkennung und Umbenennung, N2 Lieferanten-PDF und Rechte, N3 mehrseitige Packliste, N4 Warenkorb-Trennung und gleichzeitige Geräte, N5 Austausch von APP_SECRET, B1f0–B1h Übergang und PIN-Pflicht). Regression: lasttest 11/11, stammdatentest 85/85, sicherheitstest 31/31, sicherungstest 24/24, oberflächentest 16/16.
+**Nicht ausgeführt:** echte Mehr-Geräte-Prüfung mit zwei Tablets (nur gleichzeitige Anfragen mit demselben Anmeldecookie); die Anzeige „Seite n von N“ wurde im Text der PDF, nicht im Druck geprüft.

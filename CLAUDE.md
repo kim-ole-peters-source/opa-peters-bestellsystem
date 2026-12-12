@@ -127,6 +127,7 @@ iPad und Standort-Tablets.
 | `geheimnisse.py` | Stärkeprüfung für Notfallzugang und Sicherungskennwörter |
 | `verwaltung_sicherheit.py` | die Verwaltungsseiten aus AP02 |
 | `static/design.css` | das gesamte Firmendesign (nach `style.css` geladen) |
+| `mitarbeiter.py` | dauerhafte Personenkennung je Unternehmen – Grundlage für alle personenbezogenen Funktionen |
 | `bestellwesen.py` | AP05: PIN, Tagesmarkierung, Doppelschutz, Quellen, Einkaufslisten |
 | `verwaltung_bestellungen.py` | AP05: Übersicht & Quellen, Einkaufslisten, Standortlisten, PIN-Seite |
 | `buchhaltung.py`, `kundenbestellungen.py` | unverändert |
@@ -178,7 +179,7 @@ Rückrollen noch funktioniert. Ein Rückrollen darf niemanden aussperren.
 ```bash
 python -m py_compile app.py buchhaltung.py kundenbestellungen.py \
   datenbank.py sicherheit.py sicherung.py mandanten.py verwaltung_sicherheit.py geheimnisse.py \
-  stammdaten.py verwaltung_stammdaten.py bestellwesen.py verwaltung_bestellungen.py \
+  stammdaten.py verwaltung_stammdaten.py bestellwesen.py verwaltung_bestellungen.py mitarbeiter.py \
   werkzeuge/*.py
 bash -n update.sh
 bash -n testumgebung.sh

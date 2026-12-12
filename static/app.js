@@ -532,13 +532,36 @@
     } catch (error) {}
   }
 
+  // AP05-Nachbesserung: Zum Server gehen nur die Änderungen DIESES Geräts (Artikel -> neue Menge, 0 = entfernt),
+  // nicht der ganze Warenkorb. So überschreiben sich zwei Geräte desselben Standorts nicht gegenseitig.
+  var lastSyncedItems = {};
+
+  function cartDelta(items) {
+    var delta = {}, changed = false;
+    Object.keys(items).forEach(function (id) {
+      if (lastSyncedItems[id] !== items[id]) { delta[id] = items[id]; changed = true; }
+    });
+    Object.keys(lastSyncedItems).forEach(function (id) {
+      if (!(id in items)) { delta[id] = 0; changed = true; }
+    });
+    return changed ? delta : null;
+  }
+
   function sendCartToServer(state, synchronous) {
     if (!orderForm || orderWasSubmitted) return;
     try {
+      state = normalizeCartState(state);
+      var delta = cartDelta(state.items);
+      var gesendet = {};
+      Object.keys(state.items).forEach(function (id) { gesendet[id] = state.items[id]; });
       var xhr = new XMLHttpRequest();
       xhr.open('POST', '/cart-draft', !synchronous);
       xhr.setRequestHeader('Content-Type', 'application/json; charset=utf-8');
-      xhr.send(JSON.stringify({ state: normalizeCartState(state) }));
+      xhr.onreadystatechange = function () {
+        if (xhr.readyState === 4 && xhr.status === 200) lastSyncedItems = gesendet;
+      };
+      xhr.send(JSON.stringify({ delta: delta || {}, details: state.details }));
+      if (synchronous && xhr.status === 200) lastSyncedItems = gesendet;
     } catch (error) {}
   }
 
@@ -565,6 +588,7 @@
       window.localStorage.removeItem(cartStorageKey);
       window.localStorage.removeItem(cartStorageBackupKey);
     } catch (error) {}
+    lastSyncedItems = {};
     try {
       var xhr = new XMLHttpRequest();
       xhr.open('POST', '/cart-draft', false);
@@ -610,6 +634,8 @@
           } else if (cartStateHasContent(serverState)) {
             applyCartState(serverState);
             persistCartLocally(serverState);
+            lastSyncedItems = {};
+            Object.keys(serverState.items).forEach(function (id) { lastSyncedItems[id] = serverState.items[id]; });
           } else if (cartStateHasContent(localState)) {
             sendCartToServer(localState, false);
           }

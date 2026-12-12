@@ -222,3 +222,7 @@ Wenn Sie mir etwas zeigen müssen, schwärzen Sie den Wert und schreiben nur,
 * **`PUBLIC_BASE_URL`** – die öffentliche Adresse, zum Beispiel `https://bestellung.opapeters.de`, als Umgebungsvariable des Dienstes. Sie ist kein Geheimnis. Mit ihr vergleicht die Anwendung die Herkunft von Formularen (Schutz vor fremden Seiten). Ohne sie gilt allein das Sicherheitsmerkmal im Formular; die Verwaltung weist dann darauf hin. Regulär anmelden kann man in beiden Fällen.
 * **Dateirechte:** `settings.json`, beide Datenbanken, der Sicherungsordner und alle Pakete sind nur für den Dienstbenutzer lesbar (0600/0700). Das schützt vor anderen Benutzern des Servers, **nicht** vor einem Zugriff über den Dienst selbst und ersetzt keine Verschlüsselung. Pakete sind deshalb zusätzlich verschlüsselt.
 * Heute noch **nicht** verschlüsselt, nur durch Rechte geschützt: die Kopien von `update.sh` (S14) und die Sicherheitskopie des Buchhaltungsmoduls beim Leeren (S13) – siehe `AP01_BESTANDSAUFNAHME.md` Abschnitt 10.
+
+
+## Bestell-PINs und APP_SECRET (AP05)
+Die Bestell-PINs der Mitarbeiter werden mit einem aus `APP_SECRET` abgeleiteten Schlüssel geprüft. **Wird `APP_SECRET` ausgetauscht, gelten alle Bestell-PINs nicht mehr.** Danach: Verwaltung › Bestellungen › Bestell-PINs › „Alte PINs verwerfen“, dann jeder Person eine neue PIN geben. Bis dahin kann an den Standorten nicht bestellt werden (kein Ausweg über den Namen). Vor dem Austausch also einen ruhigen Zeitpunkt wählen.

@@ -270,6 +270,8 @@ def seite_einkauf(h, query):
             else:
                 betrag = f'<b>{stam.als_kommazahl(q["summe"], 2)} €</b> netto'
             summe = f'<p class="vw-gross">Summe {esc(q["quelle"])}: {betrag}{unvoll}</p>'
+        pdf_knopf = (f'<a class="button" target="_blank" rel="noopener" href="/admin/einkauf/lieferant.pdf?quelle={_q(q["quelle"])}'
+                     f'{"&von=" + von if von else ""}{"&bis=" + bis if bis else ""}">PDF mit Preisen für {esc(q["quelle"])}</a>' if mit_preisen else "")
         art = " · interne Produktionsstelle" if q["art"] == stam.ART_PRODUKTION else ""
         bloecke.append(f"""
         <details class="vw-haendler" open>
@@ -278,7 +280,7 @@ def seite_einkauf(h, query):
             <th class="zahl">Gesamt</th><th>Je Standort</th><th>Einkaufsmenge</th>{spalten_preis}<th class="no-print"></th></tr>{"".join(zeilen_html)}</table></div>
             {summe}
             <div class="vw-knopfreihe no-print">
-                <form method="post" action="/admin/einkauf/pdf"><input type="hidden" name="source" value="{esc(q["quelle"])}"><button class="button" type="submit">PDF für {esc(q["quelle"])}</button></form>
+                {pdf_knopf}
                 <form method="post" action="/admin/einkauf/erledigt" data-vw-confirm="Alle offenen Positionen von {esc(q["quelle"])} als bestellt abhaken?"><input type="hidden" name="source" value="{esc(q["quelle"])}"><button class="primary" type="submit">✓ Alles von {esc(q["quelle"])} abhaken</button></form>
             </div>
         </details>""")
@@ -345,43 +347,41 @@ def seite_standortliste(h, query):
             + leer + "".join(teile) + f'<script src="/static/verwaltung.js?v={H["ASSET_VERSION"]}" defer></script>')
 
 
-def pdf_standortliste(h, query):
-    """Packliste als A4-PDF im OPA-PETERS-Design. Enthält nie Preise."""
+def _pdf_bauen(titel, untertitel, fusszeile, dateititel, inhalt_fn, querformat=False):
+    """Gemeinsamer Rahmen aller PDFs: Farbstreifen, OPA-PETERS-Logo, Titel, Fußzeile, „Seite n von N“."""
     from reportlab.lib import colors
-    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.pagesizes import A4, landscape
     from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
     from reportlab.lib.units import mm
-    from reportlab.platypus import Flowable, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    from reportlab.pdfgen import canvas as rl_canvas
+    from reportlab.platypus import SimpleDocTemplate
 
-    standort, tag, gruppen, anzahl = _standortdaten(query)
-    if gruppen is None:
-        raise Fehler("Bitte zuerst einen Standort wählen.")
+    seite = landscape(A4) if querformat else A4
     anthrazit, grau, linie = colors.HexColor("#1F1C1A"), colors.HexColor("#645D54"), colors.HexColor("#E4DDD3")
-    stile = getSampleStyleSheet()
-    normal = ParagraphStyle("t", parent=stile["BodyText"], fontName="Helvetica", fontSize=10, leading=12.5, textColor=anthrazit)
-    fett = ParagraphStyle("tb", parent=normal, fontName="Helvetica-Bold")
-    kopf_stil = ParagraphStyle("k", parent=normal, fontName="Helvetica-Bold", fontSize=9, textColor=grau)
-    kat_stil = ParagraphStyle("kat", parent=normal, fontName="Helvetica-Bold", fontSize=12, leading=15, spaceBefore=10, spaceAfter=4)
-    warn_stil = ParagraphStyle("w", parent=normal, fontSize=8, textColor=colors.HexColor("#9a3b00"))
-
-    class Kaestchen(Flowable):
-        """Ein leeres Kästchen zum Abhaken von Hand."""
-        def __init__(self, seite=5 * mm):
-            super().__init__()
-            self.seite = seite
-            self.width = self.height = seite
-
-        def draw(self):
-            self.canv.setStrokeColor(anthrazit)
-            self.canv.setLineWidth(0.9)
-            self.canv.rect(0, 0, self.seite, self.seite, stroke=1, fill=0)
-
     logo = os.path.join(H["STATIC_DIR"], "icons", "opa-peters-logo.png")
-    datum = bw.tag_text(tag)
+
+    class NummerierteSeiten(rl_canvas.Canvas):
+        def __init__(self, *a, **k):
+            super().__init__(*a, **k)
+            self._seiten = []
+
+        def showPage(self):
+            self._seiten.append(dict(self.__dict__))
+            self._startPage()
+
+        def save(self):
+            gesamt = len(self._seiten)
+            for zustand in self._seiten:
+                self.__dict__.update(zustand)
+                self.setFont("Helvetica", 8)
+                self.setFillColor(grau)
+                self.drawRightString(seite[0] - 14 * mm, 8 * mm, f"Seite {self._pageNumber} von {gesamt}")
+                super().showPage()
+            super().save()
 
     def rahmen(canvas, doc):
         canvas.saveState()
-        breite, hoehe = A4
+        breite, hoehe = seite
         for i, farbe in enumerate(LOGO_FARBEN):
             canvas.setFillColor(colors.HexColor(farbe))
             canvas.rect(i * breite / 5, hoehe - 5 * mm, breite / 5, 5 * mm, stroke=0, fill=1)
@@ -392,46 +392,175 @@ def pdf_standortliste(h, query):
                 pass
         canvas.setFillColor(anthrazit)
         canvas.setFont("Helvetica-Bold", 20)
-        canvas.drawRightString(breite - 14 * mm, hoehe - 17 * mm, "Packliste")
+        canvas.drawRightString(breite - 14 * mm, hoehe - 17 * mm, titel)
         canvas.setFont("Helvetica", 10)
         canvas.setFillColor(grau)
-        canvas.drawRightString(breite - 14 * mm, hoehe - 23 * mm, f"{standort} · {datum}")
+        canvas.drawRightString(breite - 14 * mm, hoehe - 23 * mm, untertitel)
         canvas.setStrokeColor(linie)
         canvas.line(14 * mm, 12 * mm, breite - 14 * mm, 12 * mm)
         canvas.setFont("Helvetica", 8)
-        canvas.drawString(14 * mm, 8 * mm, "OPA PETERS · interne Bestellung · ohne Preise")
-        canvas.drawRightString(breite - 14 * mm, 8 * mm, f"Seite {doc.page}")
+        canvas.drawString(14 * mm, 8 * mm, fusszeile)
         canvas.restoreState()
 
+    stile = getSampleStyleSheet()
+    normal = ParagraphStyle("t", parent=stile["BodyText"], fontName="Helvetica", fontSize=10, leading=12.5, textColor=anthrazit)
     puffer = io.BytesIO()
-    doc = SimpleDocTemplate(puffer, pagesize=A4, leftMargin=14 * mm, rightMargin=14 * mm, topMargin=34 * mm, bottomMargin=18 * mm,
-                            title=f"Packliste {standort} {datum}", author="OPA PETERS")
-    story = [Paragraph(f"{anzahl} Bestellung(en) · {len(gruppen)} Artikel · erstellt {datetime.now().strftime('%d.%m.%Y %H:%M')}", kopf_stil), Spacer(1, 3 * mm)]
-    if not gruppen:
-        story.append(Paragraph("An diesem Tag gibt es für diesen Standort keine Bestellungen.", normal))
-    je_kat = {}
-    for g in gruppen:
-        je_kat.setdefault(g["kategorie"] or "Ohne Warengruppe", []).append(g)
-    for kat in sorted(je_kat, key=str.lower):
-        story.append(Paragraph(kat, kat_stil))
-        daten = [[Paragraph("", normal), Paragraph("Artikel", kopf_stil), Paragraph("Menge", kopf_stil), Paragraph("Bestelleinheit", kopf_stil), Paragraph("Gepackt", kopf_stil)]]
-        for g in je_kat[kat]:
-            name = [Paragraph(esc(g["name"]), fett)]
-            if g["warnung"]:
-                name.append(Paragraph("Achtung: verschiedene Gebindegrößen – nicht zusammengezählt", warn_stil))
-            daten.append([Kaestchen(), name, Paragraph(f"<b>{g['summe']}</b>", normal), Paragraph(esc(g["einheit"]), normal), Kaestchen()])
-        tabelle = Table(daten, colWidths=[9 * mm, 90 * mm, 18 * mm, 49 * mm, 16 * mm], repeatRows=1)
-        tabelle.setStyle(TableStyle([
-            ("LINEBELOW", (0, 0), (-1, -1), 0.4, linie), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-            ("LINEBELOW", (0, 0), (-1, 0), 0.8, anthrazit), ("ALIGN", (2, 0), (2, -1), "RIGHT")]))
-        story.append(tabelle)
-    story += [Spacer(1, 10 * mm), Table([[Paragraph("Gepackt von:", kopf_stil), "", Paragraph("Kontrolliert von:", kopf_stil), ""]],
-                                         colWidths=[28 * mm, 60 * mm, 32 * mm, 60 * mm],
-                                         style=TableStyle([("LINEBELOW", (1, 0), (1, 0), 0.6, anthrazit), ("LINEBELOW", (3, 0), (3, 0), 0.6, anthrazit)]))]
-    doc.build(story, onFirstPage=rahmen, onLaterPages=rahmen)
+    doc = SimpleDocTemplate(puffer, pagesize=seite, leftMargin=14 * mm, rightMargin=14 * mm, topMargin=34 * mm, bottomMargin=18 * mm,
+                            title=dateititel, author="OPA PETERS")
+    story = inhalt_fn(normal, anthrazit, grau, linie, seite[0] - 28 * mm)
+    doc.build(story, onFirstPage=rahmen, onLaterPages=rahmen, canvasmaker=NummerierteSeiten)
+    return puffer.getvalue()
+
+
+def pdf_standortliste(h, query):
+    """Packliste als A4-PDF im OPA-PETERS-Design. Enthält nie Preise."""
+    from reportlab.lib import colors
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.lib.units import mm
+    from reportlab.platypus import Flowable, KeepTogether, Paragraph, Spacer, Table, TableStyle
+
+    standort, tag, gruppen, anzahl = _standortdaten(query)
+    if gruppen is None:
+        raise Fehler("Bitte zuerst einen Standort wählen.")
+    datum = bw.tag_text(tag)
+
+    def inhalt(normal, anthrazit, grau, linie, breite):
+        fett = ParagraphStyle("tb", parent=normal, fontName="Helvetica-Bold")
+        kopf_stil = ParagraphStyle("k", parent=normal, fontName="Helvetica-Bold", fontSize=9, leading=11, textColor=grau)
+        klein = ParagraphStyle("kl", parent=normal, fontSize=8, leading=10, textColor=grau)
+        kat_stil = ParagraphStyle("kat", parent=normal, fontName="Helvetica-Bold", fontSize=12, leading=15, spaceBefore=10, spaceAfter=4, keepWithNext=1)
+        warn_stil = ParagraphStyle("w", parent=normal, fontSize=8, textColor=colors.HexColor("#9a3b00"))
+
+        class Kaestchen(Flowable):
+            """Ein leeres Kästchen zum Abhaken von Hand."""
+            def __init__(self, seite=5.5 * mm):
+                super().__init__()
+                self.seite = seite
+                self.width = self.height = seite
+
+            def draw(self):
+                self.canv.setStrokeColor(anthrazit)
+                self.canv.setLineWidth(0.9)
+                self.canv.rect(0, 0, self.seite, self.seite, stroke=1, fill=0)
+
+        story = [Paragraph(f"{anzahl} Bestellung(en) · {len(gruppen)} Artikel · erstellt {datetime.now().strftime('%d.%m.%Y %H:%M')}", kopf_stil), Spacer(1, 3 * mm)]
+        if not gruppen:
+            story.append(Paragraph("An diesem Tag gibt es für diesen Standort keine Bestellungen.", normal))
+        je_kat = {}
+        for g in gruppen:
+            je_kat.setdefault(g["kategorie"] or "Ohne Warengruppe", []).append(g)
+        spalten = [21 * mm, breite - 21 * mm - 20 * mm - 55 * mm, 20 * mm, 55 * mm]
+        for kat in sorted(je_kat, key=str.lower):
+            daten = [[Paragraph("Gepackt", kopf_stil), Paragraph("Artikel", kopf_stil), Paragraph("Menge", kopf_stil), Paragraph("Bestelleinheit", kopf_stil)]]
+            for g in je_kat[kat]:
+                name = [Paragraph(esc(g["name"]), fett)]
+                if g["warnung"]:
+                    name.append(Paragraph("Achtung: verschiedene Gebindegrößen – nicht zusammengezählt", warn_stil))
+                einheit = [Paragraph(esc(g["einheit"]), normal)]
+                if g.get("inhalt_je"):
+                    teil = f"Inhalt je Einheit: {esc(g['inhalt_je'])}"
+                    if g.get("inhalt_gesamt"):
+                        teil += f" · zusammen {esc(g['inhalt_gesamt'])}"
+                    einheit.append(Paragraph(teil, klein))
+                daten.append([Kaestchen(), name, Paragraph(f"<b>{g['summe']}</b>", normal), einheit])
+            tabelle = Table(daten, colWidths=spalten, repeatRows=1)
+            tabelle.setStyle(TableStyle([
+                ("LINEBELOW", (0, 0), (-1, -1), 0.4, linie), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+                ("LINEBELOW", (0, 0), (-1, 0), 0.8, anthrazit), ("ALIGN", (2, 0), (2, -1), "RIGHT"), ("ALIGN", (0, 0), (0, -1), "CENTER")]))
+            story.append(Paragraph(esc(kat), kat_stil))
+            story.append(tabelle)
+        story += [Spacer(1, 10 * mm), KeepTogether(Table([[Paragraph("Gepackt von:", kopf_stil), "", Paragraph("Kontrolliert von:", kopf_stil), ""]],
+                                                         colWidths=[28 * mm, 60 * mm, 32 * mm, 60 * mm],
+                                                         style=TableStyle([("LINEBELOW", (1, 0), (1, 0), 0.6, anthrazit), ("LINEBELOW", (3, 0), (3, 0), 0.6, anthrazit)])))]
+        return story
+
+    daten = _pdf_bauen("Packliste", f"{standort} · {datum}", "OPA PETERS · interne Bestellung · ohne Preise",
+                       f"Packliste {standort} {datum}", inhalt)
     name = re.sub(r"[^A-Za-z0-9_-]+", "-", f"Packliste-{standort}-{tag}").strip("-")
-    return puffer.getvalue(), name + ".pdf"
+    return daten, name + ".pdf"
+
+
+def pdf_lieferant(h, query):
+    """Einkaufsliste eines Lieferanten als A4-PDF MIT Nettopreisen und erwarteten Kosten.
+
+    Nur für Verwaltungsbenutzer mit dem Recht ``einkaufspreise.sehen``. Wird bei jedem Abruf neu berechnet und nirgends
+    abgelegt. Es ist eine Kostenschätzung mit den aktuellen Preisen; fehlende Preise stehen nicht als 0 €.
+    """
+    from reportlab.lib import colors
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.lib.units import mm
+    from reportlab.platypus import Paragraph, Spacer, Table, TableStyle
+
+    if not h.darf("einkaufspreise.sehen"):
+        raise Fehler("Für Lieferanten-PDFs mit Preisen fehlt die Berechtigung „Einkaufspreise“.")
+    quelle = _p(query, "quelle")
+    von = _p(query, "von")
+    bis = _p(query, "bis")
+    von = von if re.fullmatch(r"\d{4}-\d{2}-\d{2}", von) else None
+    bis = bis if re.fullmatch(r"\d{4}-\d{2}-\d{2}", bis) else None
+    con = _db()
+    try:
+        zeilen = bw.positionen_laden(con, _uid(), von=von, bis=bis, quelle=quelle, nur_offene=True, limit=MAX_POSITIONEN)
+        daten = bw.einkaufslisten(con, _uid(), zeilen, mit_preisen=True)
+    finally:
+        con.close()
+    q = next((x for x in daten["quellen"] if x["quelle"] == quelle), None)
+    if q is None:
+        raise Fehler("Für diese Quelle ist nichts offen.")
+    jetzt = datetime.now().strftime("%d.%m.%Y %H:%M")
+
+    def inhalt(normal, anthrazit, grau, linie, breite):
+        fett = ParagraphStyle("b", parent=normal, fontName="Helvetica-Bold", fontSize=9, leading=11)
+        zelle = ParagraphStyle("z", parent=normal, fontSize=9, leading=11)
+        klein = ParagraphStyle("kl", parent=normal, fontSize=7.5, leading=9, textColor=grau)
+        warn = ParagraphStyle("w", parent=klein, textColor=colors.HexColor("#9a3b00"))
+        kopf_stil = ParagraphStyle("k", parent=normal, fontName="Helvetica-Bold", fontSize=8.5, leading=10, textColor=grau)
+        rechts = ParagraphStyle("r", parent=zelle, alignment=2)
+        rechts_fett = ParagraphStyle("rb", parent=rechts, fontName="Helvetica-Bold")
+        intern = q["art"] == stam.ART_PRODUKTION
+        story = [Paragraph(f"<b>Kostenschätzung</b> mit den aktuellen Netto-Einkaufspreisen vom {jetzt}. Bereits gespeicherte Bestellungen ändern sich dadurch nicht. "
+                           "Artikel ohne hinterlegten Preis sind markiert und stehen <b>nicht</b> als 0 € in der Summe.", klein), Spacer(1, 3 * mm)]
+        kopf = [Paragraph(t, kopf_stil) for t in ("Art.-Nr.", "Artikel", "Bestellt", "Je Standort", "Einkaufsmenge", "Preis netto", "Kosten netto")]
+        reihen = [kopf]
+        for e in q["eintraege"]:
+            standorte = Paragraph("<br/>".join(f"{esc(o)}: {m}" for o, m in sorted(e["je_standort"].items())), zelle)
+            name = [Paragraph(esc(e["name"]), fett)]
+            for t in e["hinweise"]:
+                if "Interne Produktionsstelle" not in t:
+                    name.append(Paragraph("Hinweis: " + esc(t), warn))
+            kauf = "" if e["einkauf_menge"] is None else f"{e['einkauf_menge']} × {esc(e['einkauf_einheit'])}"
+            kauf_p = [Paragraph(kauf, zelle)]
+            if e.get("ueberschuss"):
+                kauf_p.append(Paragraph(f"benötigt {esc(e.get('benoetigt', ''))} · Überschuss {esc(e['ueberschuss'])}", klein))
+            if e.get("kosten") is not None:
+                preis_p, kosten_p = Paragraph(stam.als_kommazahl(e["preis"], 2) + " €", rechts), Paragraph(stam.als_kommazahl(e["kosten"], 2) + " €", rechts_fett)
+            elif intern:
+                preis_p, kosten_p = Paragraph("–", rechts), Paragraph("intern", rechts)
+            else:
+                preis_p, kosten_p = Paragraph("Preis fehlt", ParagraphStyle("f", parent=rechts, textColor=colors.HexColor("#9a3b00"))), Paragraph("–", rechts)
+            reihen.append([Paragraph(esc(e["artikelnummer"]), zelle), name, Paragraph(f"{e['summe']} × {esc(e['einheit'])}", zelle), standorte, kauf_p, preis_p, kosten_p])
+        spalten = [22 * mm, 55 * mm, 28 * mm, 27 * mm, 32 * mm, 23 * mm, 25 * mm]
+        skala = breite / sum(spalten)
+        tabelle = Table(reihen, colWidths=[w * skala for w in spalten], repeatRows=1)
+        tabelle.setStyle(TableStyle([
+            ("LINEBELOW", (0, 0), (-1, -1), 0.4, linie), ("LINEBELOW", (0, 0), (-1, 0), 0.8, anthrazit), ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 4)]))
+        story.append(tabelle)
+        story.append(Spacer(1, 5 * mm))
+        if intern:
+            story.append(Paragraph("Interne Produktionsstelle – keine Einkaufskosten.", fett))
+        elif q["fehlt"] and q["fehlt"] == len(q["eintraege"]):
+            story.append(Paragraph(f"Summe {esc(quelle)}: – (kein Preis hinterlegt)", fett))
+        else:
+            zusatz = f" – unvollständig: {q['fehlt']} Artikel ohne Preis" if q["fehlt"] else ""
+            story.append(Paragraph(f"Summe {esc(quelle)}: {stam.als_kommazahl(q['summe'], 2)} € netto (Schätzung){zusatz}", ParagraphStyle("s", parent=fett, fontSize=11, leading=14)))
+        return story
+
+    pdf = _pdf_bauen("Einkaufsliste", f"{quelle} · Stand {jetzt}", "OPA PETERS · interne Kostenschätzung · nur für die Verwaltung",
+                     f"Einkaufsliste {quelle}", inhalt, querformat=True)
+    name = re.sub(r"[^A-Za-z0-9_-]+", "-", f"Einkaufsliste-{quelle}-{datetime.now().strftime('%Y-%m-%d')}").strip("-")
+    return pdf, name + ".pdf"
 
 
 # ------------------------------------------------------------------------ PINs
@@ -440,31 +569,40 @@ def seite_pins(h, query):
     kopf = _kopf("Bestell-PINs", "Jede Person bestellt mit ihrer eigenen PIN. So steht in jeder Bestellung, wer sie aufgegeben hat.", "pins")
     if not h.darf("personal.verwalten"):
         return kopf + '<div class="vw-meldung fehler">PINs vergeben darf nur, wer Mitarbeiter verwalten darf.</div>'
-    personen = H["get_time_employees"](active_only=True)
+    personen = H["mitarbeiter"].personen(nur_aktive=True)
     status = bw.pin_status()
-    mit = sum(1 for p in personen if H["normalize_text_key"](p["name"]) in status)
+    mit = sum(1 for p in personen if p["id"] in status)
     zeilen = []
     for p in personen:
-        gesetzt = status.get(H["normalize_text_key"](p["name"]))
+        gesetzt = status.get(p["id"])
         text = f'<span class="vw-marke gruen">PIN seit {esc(bw.tag_text(gesetzt))}</span>' if gesetzt else '<span class="vw-marke grau">keine PIN</span>'
         loeschen = (f'<button class="danger" type="submit" name="aktion" value="loeschen" data-vw-confirm="PIN von {esc(p["name"])} löschen? Die Person kann dann nicht mehr bestellen.">löschen</button>' if gesetzt else "")
         zeilen.append(
             f'<tr><td><b>{esc(p["name"])}</b></td><td>{text}</td><td><form method="post" action="/admin/bestellungen/pin" class="vw-knopfreihe vw-klein-knopfe">'
-            f'<input type="hidden" name="name" value="{esc(p["name"])}">'
+            f'<input type="hidden" name="mid" value="{esc(p["id"])}">'
             f'<input name="pin" type="password" inputmode="numeric" pattern="[0-9]*" minlength="{bw.PIN_MIN}" maxlength="{bw.PIN_MAX}" autocomplete="new-password" placeholder="neue PIN" aria-label="Neue PIN für {esc(p["name"])}">'
             f'<button class="primary" type="submit" name="aktion" value="setzen">{"ändern" if gesetzt else "setzen"}</button>{loeschen}</form></td></tr>')
-    uebergang = ""
-    if not status:
-        uebergang = ('<div class="vw-schaetzung"><b>Übergangsphase:</b> Solange noch niemand eine PIN hat, tragen die Standorte wie bisher ihren Namen ein. '
-                     'Sobald die erste PIN vergeben ist, braucht <b>jede</b> Bestellung eine PIN – bitte erst allen Personen eine PIN geben, die bestellen.</div>')
+    hinweise = ""
+    if not bw.schluessel_stimmt():
+        hinweise += ('<div class="vw-meldung fehler"><b>Das Programmgeheimnis (APP_SECRET) wurde geändert.</b> Alle gespeicherten PINs passen deshalb nicht mehr; '
+                     'bestellt werden kann erst wieder nach neuer Vergabe. '
+                     '<form method="post" action="/admin/bestellungen/pin" class="vw-knopfreihe"><button class="danger" type="submit" name="aktion" value="verwerfen" '
+                     'data-vw-confirm="Alle alten PINs verwerfen? Danach muss jede Person eine neue PIN bekommen.">Alte PINs verwerfen und neu beginnen</button></form></div>')
+    if bw.pflicht_aktiv():
+        hinweise += '<div class="vw-schaetzung"><b>PIN-Pflicht ist aktiv.</b> Bestellt werden kann nur noch mit einer gültigen PIN – ein Name allein genügt nicht.</div>'
     else:
-        uebergang = f'<div class="vw-schaetzung">{mit} von {len(personen)} aktiven Personen haben eine PIN. Wer keine hat, kann nicht bestellen.</div>'
-    return (_meldungen(query) + kopf + uebergang
+        knopf = ('<form method="post" action="/admin/bestellungen/pin" class="vw-knopfreihe"><button class="primary" type="submit" name="aktion" value="pflicht" '
+                 'data-vw-confirm="PIN-Pflicht jetzt einschalten? Danach kann niemand mehr nur mit seinem Namen bestellen. Das lässt sich hier nicht mehr zurücknehmen.">PIN-Pflicht einschalten</button></form>'
+                 if status and bw.schluessel_stimmt() else "")
+        hinweise += ('<div class="vw-schaetzung"><b>Übergangsphase (nur für die Ersteinrichtung):</b> Noch tragen die Standorte ihren Namen ein. '
+                     f'{mit} von {len(personen)} aktiven Personen haben eine PIN. Sobald alle, die bestellen, eine PIN haben, die PIN-Pflicht einschalten – '
+                     'danach ist der Weg über den Namen geschlossen.' + knopf + '</div>')
+    return (_meldungen(query) + kopf + hinweise
             + '<div class="vw-tabelle-wrap"><table class="vw-tabelle"><tr><th>Person</th><th>Stand</th><th>PIN vergeben</th></tr>'
             + ("".join(zeilen) or '<tr><td colspan="3">Es gibt noch keine Personen. Unter Team › Personen anlegen.</td></tr>') + '</table></div>'
             + f'<p class="vw-klein">Die PIN hat {bw.PIN_MIN} bis {bw.PIN_MAX} Ziffern, darf nicht zu einfach sein und nicht doppelt vergeben werden. '
               'Gespeichert wird nur ein Prüfwert, nicht die PIN selbst – sie lässt sich also nicht nachlesen, nur neu vergeben. '
-              'Wird eine Person unter „Personen“ umbenannt, muss ihre PIN neu vergeben werden.</p>'
+              'Die PIN hängt an der dauerhaften Personenkennung: Eine Umbenennung unter „Personen“ ändert weder PIN noch Verlauf.</p>'
             + f'<script src="/static/verwaltung.js?v={H["ASSET_VERSION"]}" defer></script>')
 
 
@@ -516,16 +654,29 @@ def aktion(h, path, form, wer):
         ziel = "/admin/bestellungen/pins"
         if not h.darf("personal.verwalten"):
             return (ziel, "", "Für PINs fehlt die Berechtigung „Mitarbeiter und Arbeitszeiten“.")
-        name = wert("name")
-        if wert("aktion") == "loeschen":
-            if bw.pin_loeschen(name):
-                H["sich"].protokollieren(wer, "Bestellungen", name, "Bestell-PIN gelöscht", unternehmen_id=_uid(), quelle="AP05")
+        aktion = wert("aktion")
+        if aktion == "pflicht":
+            fehler = bw.pflicht_aktivieren(wer)
+            return (ziel, "" if fehler else "Die PIN-Pflicht ist eingeschaltet. Bestellt wird nur noch mit PIN.", fehler)
+        if aktion == "verwerfen":
+            if bw.schluessel_stimmt():
+                return (ziel, "", "Die PINs sind in Ordnung – es muss nichts verworfen werden.")
+            n = bw.pins_verwerfen(wer)
+            return (ziel, f"{n} alte PIN(s) verworfen. Bitte jetzt neue PINs vergeben.", "")
+        mid = wert("mid")
+        person = H["mitarbeiter"].nach_id(mid)
+        name = person["name"] if person else ""
+        if not person:
+            return (ziel, "", "Diese Person gibt es nicht.")
+        if aktion == "loeschen":
+            if bw.pin_loeschen(mid):
+                H["sich"].protokollieren(wer, "Bestellungen", mid, "Bestell-PIN gelöscht", unternehmen_id=_uid(), quelle="AP05")
                 return (ziel, f"Die PIN von {name} wurde gelöscht.", "")
             return (ziel, "", "Für diese Person gibt es keine PIN.")
-        fehler = bw.pin_setzen(name, wert("pin"))
+        fehler = bw.pin_setzen(mid, wert("pin"))
         if fehler:
             return (ziel, "", fehler)
-        H["sich"].protokollieren(wer, "Bestellungen", name, "Bestell-PIN gesetzt", unternehmen_id=_uid(), quelle="AP05")
+        H["sich"].protokollieren(wer, "Bestellungen", mid, "Bestell-PIN gesetzt", unternehmen_id=_uid(), quelle="AP05")
         return (ziel, f"Die PIN von {name} wurde gespeichert.", "")
     return ("/admin/bestellungen", "", "Unbekannte Aktion.")
 
@@ -536,7 +687,7 @@ SEITEN = {
     "/admin/bestellungen/standortliste": seite_standortliste,
     "/admin/bestellungen/pins": seite_pins,
 }
-PDF_SEITEN = {"/admin/bestellungen/standortliste.pdf": pdf_standortliste}
+PDF_SEITEN = {"/admin/bestellungen/standortliste.pdf": pdf_standortliste, "/admin/einkauf/lieferant.pdf": pdf_lieferant}
 TITEL = {
     "/admin/bestellungen": "Bestellungen – Übersicht",
     "/admin/einkauf": "Einkaufslisten",

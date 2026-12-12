@@ -32,6 +32,7 @@ import stammdaten as stam  # AP04: Einheiten, Lieferanten, Einkaufspreise
 import verwaltung_stammdaten as vst  # AP04: Artikel- und Lieferantenseiten
 import bestellwesen as bw  # AP05: PIN, Tagesmarkierung, Doppelschutz, Einkaufslisten
 import verwaltung_bestellungen as vbw  # AP05: Seiten der internen Bestellungen
+import mitarbeiter as mit  # AP05-Nachbesserung: dauerhafte Personenkennung (Grundlage für AP07/AP11)
 from difflib import SequenceMatcher
 from email.parser import BytesParser
 from email.policy import default as email_policy
@@ -206,7 +207,7 @@ DEFAULT_SETTINGS = {
 APP_NAME = "Opa Peters Bestellung"
 APP_SHORT_NAME = "OP Bestellung"
 THEME_COLOR = "#1e3a8a"
-ASSET_VERSION = "2026-12-12-ap05-bestellungen"
+ASSET_VERSION = "2026-12-12-ap05-nachbesserung"
 BACKGROUND_COLOR = "#f6f7fb"
 MAX_FORM_BYTES = 12 * 1024 * 1024
 MAX_CART_DRAFT_BYTES = 220 * 1024
@@ -491,12 +492,20 @@ def normalize_time_employees(raw_employees):
         active = bool(item.get("active", True)) if isinstance(item, dict) else True
         hourly_wage = parse_decimal(item.get("hourly_wage", 0) if isinstance(item, dict) else 0)
         monthly_hours = parse_decimal(item.get("monthly_hours", 0) if isinstance(item, dict) else 0)
-        normalized.append({
+        eintrag = {
             "name": name,
             "active": active,
             "hourly_wage": hourly_wage,
             "monthly_hours": monthly_hours,
-        })
+        }
+        if isinstance(item, dict):
+            # Dauerhafte Kennung und Unternehmen bleiben erhalten, auch wenn die Seite die Liste neu aufbaut.
+            eintrag["id"] = str(item.get("id") or "").strip() or mit.neue_id()
+            eintrag["unternehmen_id"] = int(item.get("unternehmen_id") or 1)
+        else:
+            eintrag["id"] = mit.neue_id()
+            eintrag["unternehmen_id"] = 1
+        normalized.append(eintrag)
     return normalized
 
 
@@ -1107,6 +1116,12 @@ def init_db():
     add_column_if_missing(con, "order_items", "completed_at", "TEXT")
     add_column_if_missing(con, "order_items", "deleted_at", "TEXT")
     add_column_if_missing(con, "cockpit_item_states", "completed_by", "TEXT")
+    # AP05-Nachbesserung: Warenkorb-Zwischenspeicher eindeutig je Unternehmen UND Standort (+ Versionszähler).
+    # Die alte Tabelle bleibt unverändert bestehen (Rückrollen); ihre Einträge werden einmalig übernommen.
+    con.execute("""CREATE TABLE IF NOT EXISTS cart_drafts_v2 (
+        unternehmen_id INTEGER NOT NULL, location_id TEXT NOT NULL, cart_json TEXT NOT NULL,
+        updated_at TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1,
+        PRIMARY KEY (unternehmen_id, location_id))""")
     add_column_if_missing(con, "time_entries", "updated_at", "TEXT")
     add_column_if_missing(con, "time_entries", "edited", "INTEGER NOT NULL DEFAULT 0")
     add_column_if_missing(con, "cockpit_messages", "read_by_admin_at", "TEXT")
@@ -1990,47 +2005,104 @@ def cart_state_has_content(state):
 
 def get_cart_draft(location_id):
     if not location_id:
-        return empty_cart_state(), ""
+        return empty_cart_state(), "", 0
     con = db()
-    row = con.execute("SELECT cart_json, updated_at FROM cart_drafts WHERE location_id=? AND unternehmen_id=?", (location_id, unternehmen_jetzt())).fetchone()
+    row = con.execute("SELECT cart_json, updated_at, revision FROM cart_drafts_v2 WHERE location_id=? AND unternehmen_id=?",
+                      (location_id, unternehmen_jetzt())).fetchone()
     con.close()
     if not row:
-        return empty_cart_state(), ""
+        return empty_cart_state(), "", 0
     try:
         state = sanitize_cart_state(json.loads(row["cart_json"] or "{}"))
     except Exception:
         state = empty_cart_state()
-    return state, row["updated_at"] or ""
+    return state, row["updated_at"] or "", row["revision"] or 0
 
 
 def save_cart_draft(location_id, state):
+    """Ersetzt den ganzen Zwischenspeicher (nur für ältere Seitenstände im Browser-Cache)."""
     if not location_id:
         return
     state = sanitize_cart_state(state)
+    uid = unternehmen_jetzt()
     con = db()
-    if cart_state_has_content(state):
-        updated_at = berlin_now().isoformat(timespec="seconds")
-        con.execute(
-            """
-            INSERT INTO cart_drafts (location_id, cart_json, updated_at, unternehmen_id)
-            VALUES (?, ?, ?, ?)
-            ON CONFLICT(location_id) DO UPDATE SET cart_json=excluded.cart_json, updated_at=excluded.updated_at
-            """,
-            (location_id, json.dumps(state, ensure_ascii=False), updated_at, unternehmen_jetzt()),
-        )
-    else:
-        con.execute("DELETE FROM cart_drafts WHERE location_id=? AND unternehmen_id=?", (location_id, unternehmen_jetzt()))
-    con.commit()
-    con.close()
+    try:
+        with dbk.transaktion(con):
+            if cart_state_has_content(state):
+                con.execute(
+                    """
+                    INSERT INTO cart_drafts_v2 (unternehmen_id, location_id, cart_json, updated_at, revision)
+                    VALUES (?, ?, ?, ?, 1)
+                    ON CONFLICT(unternehmen_id, location_id) DO UPDATE SET cart_json=excluded.cart_json,
+                        updated_at=excluded.updated_at, revision=cart_drafts_v2.revision+1
+                    """,
+                    (uid, location_id, json.dumps(state, ensure_ascii=False), berlin_now().isoformat(timespec="seconds")),
+                )
+            else:
+                con.execute("DELETE FROM cart_drafts_v2 WHERE location_id=? AND unternehmen_id=?", (location_id, uid))
+    finally:
+        con.close()
+
+
+def merge_cart_draft(location_id, delta, details):
+    """Wendet NUR die Änderungen eines Geräts an (Artikel -> neue Menge, 0 = entfernt).
+
+    Zwei Geräte desselben Standorts, die verschiedene Artikel ändern, überschreiben sich so nicht gegenseitig;
+    bei demselben Artikel gilt die letzte Änderung. Lesen, Verrechnen und Schreiben passieren in EINER
+    Datenbanktransaktion. ``details`` (Name, Notiz) ersetzt die bisherigen nur, wenn angegeben. -> neuer Gesamtstand
+    """
+    uid = unternehmen_jetzt()
+    aenderungen = {}
+    for pid, menge in (delta.items() if isinstance(delta, dict) else []):
+        pid = str(pid or "").strip()
+        if not pid.isdigit():
+            continue
+        try:
+            aenderungen[pid] = max(0, min(int(menge), MAX_ORDER_QUANTITY))
+        except (TypeError, ValueError):
+            continue
+    con = db()
+    try:
+        with dbk.transaktion(con):
+            row = con.execute("SELECT cart_json FROM cart_drafts_v2 WHERE location_id=? AND unternehmen_id=?",
+                              (location_id, uid)).fetchone()
+            try:
+                aktuell = sanitize_cart_state(json.loads(row["cart_json"] or "{}")) if row else empty_cart_state()
+            except Exception:
+                aktuell = empty_cart_state()
+            items = dict(aktuell["items"])
+            for pid, menge in aenderungen.items():
+                if menge > 0:
+                    items[pid] = menge
+                else:
+                    items.pop(pid, None)
+            neu = sanitize_cart_state({"items": items, "details": details if isinstance(details, dict) else aktuell["details"]})
+            if cart_state_has_content(neu):
+                con.execute(
+                    """
+                    INSERT INTO cart_drafts_v2 (unternehmen_id, location_id, cart_json, updated_at, revision)
+                    VALUES (?, ?, ?, ?, 1)
+                    ON CONFLICT(unternehmen_id, location_id) DO UPDATE SET cart_json=excluded.cart_json,
+                        updated_at=excluded.updated_at, revision=cart_drafts_v2.revision+1
+                    """,
+                    (uid, location_id, json.dumps(neu, ensure_ascii=False), berlin_now().isoformat(timespec="seconds")),
+                )
+            else:
+                con.execute("DELETE FROM cart_drafts_v2 WHERE location_id=? AND unternehmen_id=?", (location_id, uid))
+            return neu
+    finally:
+        con.close()
 
 
 def delete_cart_draft(location_id):
     if not location_id:
         return
     con = db()
-    con.execute("DELETE FROM cart_drafts WHERE location_id=? AND unternehmen_id=?", (location_id, unternehmen_jetzt()))
-    con.commit()
-    con.close()
+    try:
+        with dbk.transaktion(con):
+            con.execute("DELETE FROM cart_drafts_v2 WHERE location_id=? AND unternehmen_id=?", (location_id, unternehmen_jetzt()))
+    finally:
+        con.close()
 
 
 # Das Unternehmen der gerade bearbeiteten Anfrage. Es wird zu Beginn jeder
@@ -5057,8 +5129,8 @@ class App(BaseHTTPRequestHandler):
         location = find_location(buyer_key)
         if not buyer_key or not location_can_order(location):
             return self.send_json({"ok": False, "error": "Nicht angemeldet."}, 401)
-        state, updated_at = get_cart_draft(buyer_key)
-        return self.send_json({"ok": True, "state": state, "updated_at": updated_at})
+        state, updated_at, revision = get_cart_draft(buyer_key)
+        return self.send_json({"ok": True, "state": state, "updated_at": updated_at, "revision": revision})
 
     def handle_cart_draft(self):
         buyer_key = self.current_buyer_key()
@@ -5069,6 +5141,10 @@ class App(BaseHTTPRequestHandler):
         if payload.get("action") == "clear":
             delete_cart_draft(buyer_key)
             return self.send_json({"ok": True, "cleared": True})
+        if isinstance(payload.get("delta"), dict):
+            # Neuer Weg: nur die Änderungen dieses Geräts (siehe merge_cart_draft)
+            neu = merge_cart_draft(buyer_key, payload["delta"], payload.get("details") if isinstance(payload.get("details"), dict) else None)
+            return self.send_json({"ok": True, "state": neu})
         state = sanitize_cart_state(payload.get("state") if isinstance(payload.get("state"), dict) else payload)
         save_cart_draft(buyer_key, state)
         return self.send_json({"ok": True})
@@ -6155,7 +6231,7 @@ class App(BaseHTTPRequestHandler):
         heute_bestellt = bw.heute_bestellt(_con, unternehmen_jetzt(), location_name)
         _con.close()
         vorgang_id = bw.neue_vorgang_id()
-        pin_modus = bool(bw.pins_lesen())
+        pin_modus = bw.pflicht_aktiv()
         contact_name = (location_data or {}).get("contact_name", "").strip()
         role_text = role_label((location_data or {}).get("role"))
         greeting = f"Moin Moin, {esc(contact_name)}" if contact_name else "Moin Moin"
@@ -8154,19 +8230,12 @@ class App(BaseHTTPRequestHandler):
 
     # Die Einkaufslisten zeigt seit AP05 verwaltung_bestellungen.seite_einkauf (mit Kostenschätzung).
     def handle_einkauf_pdf(self):
+        """Altes Formular: Das Lieferanten-PDF gibt es nur noch mit Preisen und nur für Berechtigte (AP05-Nachbesserung)."""
         if not self.is_admin():
             return self.redirect("/admin/login")
         form = self.read_form()
         quelle = self.form_value(form, "source").strip()
-        eintraege = list(einkaufsliste_offen().get(quelle, {}).values())
-        if not eintraege:
-            return self.redirect("/admin/einkauf?error=" + quote_plus("Für diesen Händler ist nichts offen."))
-        try:
-            pdf = create_supplier_pdf(quelle, eintraege)
-        except Exception as exc:
-            print(f"Einkaufs-PDF fehlgeschlagen: {exc}")
-            return self.redirect("/admin/einkauf?error=" + quote_plus("Das PDF konnte nicht erstellt werden."))
-        self.redirect("/admin/einkauf?pdf=" + quote_plus(pdf))
+        self.redirect("/admin/einkauf/lieferant.pdf?quelle=" + quote_plus(quelle))
 
     def handle_einkauf_erledigt(self):
         if not self.is_admin():
@@ -8408,7 +8477,7 @@ class App(BaseHTTPRequestHandler):
         personen = get_time_employees(active_only=False)
         zeilen = "".join(f"""
             <tr class="{'' if p.get('active', True) else 'ist-aus'}">
-                <td><input form="personenForm" name="employee_name_{i}" value="{esc(p['name'])}" aria-label="Name"></td>
+                <td><input type="hidden" form="personenForm" name="employee_id_{i}" value="{esc(p.get('id', ''))}"><input form="personenForm" name="employee_name_{i}" value="{esc(p['name'])}" aria-label="Name"></td>
                 <td><input form="personenForm" name="employee_hourly_wage_{i}" value="{esc(format_decimal(p.get('hourly_wage', 0)))}" inputmode="decimal" aria-label="Stundenlohn"></td>
                 <td><input form="personenForm" name="employee_monthly_hours_{i}" value="{esc(format_decimal(p.get('monthly_hours', 0)))}" inputmode="decimal" aria-label="Soll-Stunden im Monat"></td>
                 <td><select form="personenForm" name="employee_status_{i}" aria-label="Status">
@@ -13343,6 +13412,7 @@ class App(BaseHTTPRequestHandler):
             if not name:
                 continue
             employees.append({
+                "id": self.form_value(form, f"employee_id_{index}").strip(),
                 "name": name,
                 "active": (status == "aktiv") if status else bool(self.form_value(form, f"employee_active_{index}")),
                 "hourly_wage": parse_decimal(self.form_value(form, f"employee_hourly_wage_{index}")),
@@ -13356,8 +13426,10 @@ class App(BaseHTTPRequestHandler):
                 "hourly_wage": parse_decimal(self.form_value(form, "new_employee_hourly_wage")),
                 "monthly_hours": parse_decimal(self.form_value(form, "new_employee_monthly_hours")),
             })
+        vorher_liste = get_time_employees(active_only=False)
         employees = normalize_time_employees(employees)
         save_time_employees(employees)
+        mit.umbenennungen_nachziehen(DB_PATH, vorher_liste, employees, wer=self.ap02_wer())
         active_count = sum(1 for employee in employees if employee.get("active"))
         self.redirect("/admin/employees?msg=" + quote_plus(f"Personen gespeichert. {active_count} aktive Person(en) verfügbar."))
 
@@ -13681,10 +13753,10 @@ class App(BaseHTTPRequestHandler):
         con = db()
         con.execute(
             """
-            INSERT INTO time_entries (location_id, location_name, employee_name, work_location, work_date, start_time, end_time, duration_minutes, note, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO time_entries (location_id, location_name, employee_name, work_location, work_date, start_time, end_time, duration_minutes, note, created_at, mitarbeiter_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (buyer_key, location["name"], employee_name, work_location, today_iso(), start_time, end_time, duration, note, now),
+            (buyer_key, location["name"], employee_name, work_location, today_iso(), start_time, end_time, duration, note, now, mit.id_zu_name(employee_name)),
         )
         con.commit()
         con.close()
@@ -13761,10 +13833,10 @@ class App(BaseHTTPRequestHandler):
         for work_date, start_time, end_time, duration, note in shift_rows:
             con.execute(
                 """
-                INSERT INTO time_entries (location_id, location_name, employee_name, work_location, work_date, start_time, end_time, duration_minutes, note, created_at, updated_at, edited)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+                INSERT INTO time_entries (location_id, location_name, employee_name, work_location, work_date, start_time, end_time, duration_minutes, note, created_at, updated_at, edited, mitarbeiter_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
                 """,
-                (location_id, location["name"], employee_name, work_location, work_date, start_time, end_time, duration, note, now, now),
+                (location_id, location["name"], employee_name, work_location, work_date, start_time, end_time, duration, note, now, now, mit.id_zu_name(employee_name)),
             )
         con.commit()
         con.close()
@@ -13888,14 +13960,18 @@ class App(BaseHTTPRequestHandler):
             return self.bestellung_bestaetigung(buyer_key, vorhanden["id"], doppelt=True)
 
         # 2. Wer bestellt?
-        if bw.pins_lesen():
-            ordered_by, fehler, _ = bw.pin_zuordnen(self.form_value(form, "pin"), buyer_key)
-            if not ordered_by:
+        mitarbeiter_id = None
+        if bw.pflicht_aktiv() or (bw.pins_lesen() and self.form_value(form, "pin").strip()):
+            # Nach Aktivierung der PIN-Pflicht gibt es keinen Weg über eine Namenseingabe (ordered_by wird ignoriert).
+            person, fehler, _ = bw.pin_zuordnen(self.form_value(form, "pin"), buyer_key)
+            if not person:
                 return self.show_order_form(fehler)
+            ordered_by, mitarbeiter_id = person["name"], person["id"]
         else:
             ordered_by = self.form_value(form, "ordered_by").strip()
             if not ordered_by:
                 return self.show_order_form("Bitte Standort und Namen des Bestellers ausfüllen.")
+            mitarbeiter_id = mit.id_zu_name(ordered_by)
 
         # 3. Positionen
         products = get_products(True, buyer_key=buyer_key)
@@ -13982,7 +14058,7 @@ class App(BaseHTTPRequestHandler):
                 "order_number": order_number, "location": location, "ordered_by": ordered_by,
                 "buyer_group": location, "note": note, "pdf_filename": pdf_filename, "pdf_data": pdf_data,
                 "order_image_filename": order_image_filename, "vorgang_id": vorgang_id,
-                "bewusst_wiederholt": bestaetigt,
+                "bewusst_wiederholt": bestaetigt, "mitarbeiter_id": mitarbeiter_id,
             }, items)
         except sqlite3.IntegrityError:
             con.close()
@@ -14072,7 +14148,7 @@ class App(BaseHTTPRequestHandler):
                 with open(os.path.join(ORDER_IMAGE_DIR, bild_vorab), "wb") as f:
                     f.write(uploaded_image.content)
                 break
-        if bw.pins_lesen():
+        if bw.pflicht_aktiv():
             wer_feld = ('<label>Deine PIN zur Bestätigung *<input name="pin" type="password" inputmode="numeric" pattern="[0-9]*" '
                         'minlength="4" maxlength="6" autocomplete="off" required class="pin-eingabe"></label>')
         else:
@@ -14398,12 +14474,15 @@ def main():
               "ALL_LOCATIONS_KEY": ALL_LOCATIONS_KEY, "NO_LOCATIONS_KEY": NO_LOCATIONS_KEY})
     bw.init({"geheimnis": APP_SECRET, "normalize_text_key": normalize_text_key, "load_settings": load_settings,
              "save_settings": save_settings, "get_time_employee_names": get_time_employee_names,
-             "sich": sich, "unternehmen": unternehmen_jetzt})
+             "sich": sich, "unternehmen": unternehmen_jetzt, "mitarbeiter": mit})
+    mit.init({"load_settings": load_settings, "save_settings": save_settings, "normalize_text_key": normalize_text_key,
+              "unternehmen": unternehmen_jetzt, "sich": sich})
+    mit.ids_vergeben(DB_PATH)          # AP05-Nachbesserung: dauerhafte Personenkennung, PINs hängen an der Kennung
     bw.starten(DB_PATH)                # AP05: Spalten und Indizes der internen Bestellungen, Kalendertag für Altbestellungen
     vbw.init({"esc": esc, "page": page, "admin_kopf": admin_kopf, "db": db, "unternehmen": unternehmen_jetzt,
               "get_locations": get_locations, "admin_meldungen": admin_meldungen, "ASSET_VERSION": ASSET_VERSION,
               "STATIC_DIR": STATIC_DIR, "get_time_employees": get_time_employees,
-              "normalize_text_key": normalize_text_key, "BESTELL_REITER": BESTELL_REITER, "sich": sich})
+              "normalize_text_key": normalize_text_key, "BESTELL_REITER": BESTELL_REITER, "sich": sich, "mitarbeiter": mit})
     umgestellt = standort_passwoerter_hashen()
     if umgestellt:
         print(f"{umgestellt} Standort-Passwort/-Passwörter auf gehashte Speicherung umgestellt.")

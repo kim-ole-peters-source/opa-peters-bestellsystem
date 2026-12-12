@@ -334,3 +334,7 @@ Umgesetzt auf `ap05-bestellungen`: PIN-Bestellung, Tagesmarkierung, bewusste Wie
 - Der PDF-Download je Lieferant enthält keine Kosten (die Kosten stehen nur in der Verwaltungsansicht mit Preisrecht).
 
 **Beobachtungen außerhalb des Pakets (nicht geändert):** Die Einkaufsliste lädt etwas mehr Daten (507 statt 405 KB), weil mehr Angaben je Artikel dazukamen. Alle offenen AP02-Punkte (STRATO-Testumgebung, praktischer 2FA-Test, externe Sicherung, vollständige Wiederherstellung, Tausch alter Zugangsdaten, vollständige Mandantentrennung, geschützte Personaldaten) bleiben bestehen.
+
+
+## AP05-Nachbesserungen – 12.12.2026
+Umgesetzt (siehe CHANGELOG und TESTPROTOKOLL T-2026-12-12-AP05b): Personenkennung, PIN-Pflicht, APP_SECRET-Erkennung, Lieferanten-PDF mit Kosten, Packliste, Warenkorb nach Unternehmen/Standort. **Wichtig für den Betrieb:** Ein Wechsel von APP_SECRET macht alle Bestell-PINs ungültig (die PIN-Seite zeigt das an, Neuvergabe nötig). Dasselbe gilt für Sicherungskennwörter nicht – diese sind unabhängig.

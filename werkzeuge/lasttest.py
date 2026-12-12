@@ -197,7 +197,7 @@ def groesse(verzeichnis):
     return summe / (1024 * 1024)
 
 
-def starten(code_verzeichnis, verzeichnis):
+def starten(code_verzeichnis, verzeichnis, zusatz_umgebung=None):
     umgebung = dict(os.environ)
     umgebung.update({
         "DATA_DIR": verzeichnis, "HOST": "127.0.0.1", "PORT": str(PORT),
@@ -205,6 +205,7 @@ def starten(code_verzeichnis, verzeichnis):
         "SICHERUNG_KENNWORT": "Sorbet-Waffel-7Q!Kugelzeit", "PUBLIC_BASE_URL": BASIS,
         "APP_SECRET": "lasttest-geheimnis", "TEST_MODUS": "1",
     })
+    umgebung.update(zusatz_umgebung or {})
     prozess = subprocess.Popen(
         [sys.executable, "-u", os.path.join(code_verzeichnis, "app.py")],
         cwd=code_verzeichnis, env=umgebung,

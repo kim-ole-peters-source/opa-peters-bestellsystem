@@ -110,6 +110,14 @@ def struktur(con):
         ("order_items", "quelle_geaendert_von", "TEXT"),
     ):
         dbk.spalte_ergaenzen(con, tabelle, spalte, definition)
+    # Warenkorb-Zwischenspeicher: einmalige Übernahme aus der alten Tabelle (die bleibt für das Rückrollen bestehen)
+    con.execute("CREATE TABLE IF NOT EXISTS ap05_marken (name TEXT PRIMARY KEY, gesetzt TEXT)")
+    if (not con.execute("SELECT 1 FROM ap05_marken WHERE name='cart_drafts_uebernommen'").fetchone()
+            and any(r[1] == "unternehmen_id" for r in con.execute("PRAGMA table_info(cart_drafts)"))):
+        # nur ein einziges Mal (sonst würde ein geleerter Warenkorb nach einem Neustart wieder auftauchen)
+        con.execute("INSERT OR IGNORE INTO cart_drafts_v2 (unternehmen_id, location_id, cart_json, updated_at, revision) "
+                    "SELECT COALESCE(unternehmen_id, 1), location_id, cart_json, updated_at, 1 FROM cart_drafts")
+        con.execute("INSERT OR IGNORE INTO ap05_marken (name, gesetzt) VALUES ('cart_drafts_uebernommen', ?)", (jetzt().isoformat(timespec="seconds"),))
     # Eine Vorgangsnummer gehört genau zu einer Bestellung (je Unternehmen).
     con.execute(
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_vorgang ON orders(unternehmen_id, vorgang_id) "
@@ -159,8 +167,9 @@ def _hash(pin):
     return hmac.new(schluessel, str(pin).encode("utf-8"), hashlib.sha256).hexdigest()
 
 
-def _name_key(name):
-    return H["normalize_text_key"](name)
+def _pruefwert():
+    """Kontrollwert des aktuellen Programmgeheimnisses (APP_SECRET). Verrät weder Geheimnis noch PINs."""
+    return _hash("__pruefung__")
 
 
 def pin_regel(pin):
@@ -176,39 +185,84 @@ def pin_regel(pin):
 
 
 def pins_lesen():
+    """{Personenkennung: {hash, gesetzt}} – die PINs hängen an der dauerhaften Kennung, nicht am Namen."""
     return dict(H["load_settings"]().get("mitarbeiter_pins") or {})
 
 
 def pin_status():
-    """{normalisierter Name: Datum der Vergabe} – ohne die Hashes."""
+    """{Personenkennung: Datum der Vergabe} – ohne die Hashes."""
     return {k: (v.get("gesetzt") or "") for k, v in pins_lesen().items() if isinstance(v, dict)}
 
 
-def pin_setzen(name, pin):
-    """Setzt die PIN einer aktiven Person. -> Fehlertext oder ''."""
-    name = str(name or "").strip()
-    aktive = {_name_key(n): n for n in H["get_time_employee_names"](True)}
-    if _name_key(name) not in aktive:
+def schluessel_stimmt():
+    """False, wenn APP_SECRET seit der Vergabe der PINs gewechselt wurde: dann passt keine gespeicherte PIN mehr.
+    Ohne PINs oder ohne Kontrollwert (noch nie vergeben) gibt es nichts zu prüfen."""
+    einst = H["load_settings"]()
+    if not einst.get("mitarbeiter_pins"):
+        return True
+    gespeichert = einst.get("mitarbeiter_pin_pruefwert")
+    return (not gespeichert) or hmac.compare_digest(str(gespeichert), _pruefwert())
+
+
+def pins_verwerfen(wer="System"):
+    """Nach einem Wechsel von APP_SECRET: alle PINs löschen und den Kontrollwert erneuern. -> Anzahl gelöschter PINs."""
+    einst = H["load_settings"]()
+    anzahl = len(einst.get("mitarbeiter_pins") or {})
+    einst["mitarbeiter_pins"] = {}
+    einst["mitarbeiter_pin_pruefwert"] = _pruefwert()
+    H["save_settings"](einst)
+    H["sich"].protokollieren(wer, "Bestellungen", "PIN", f"{anzahl} Bestell-PINs verworfen (Programmgeheimnis geändert)",
+                             unternehmen_id=H["unternehmen"](), quelle="AP05")
+    return anzahl
+
+
+def pflicht_aktiv():
+    return bool(H["load_settings"]().get("bestell_pin_pflicht"))
+
+
+def pflicht_aktivieren(wer="System"):
+    """Beendet den Übergangsmodus endgültig (über die Oberfläche nicht umkehrbar). -> Fehlertext oder ''."""
+    einst = H["load_settings"]()
+    if einst.get("bestell_pin_pflicht"):
+        return ""
+    if not einst.get("mitarbeiter_pins"):
+        return "Zuerst mindestens einer Person eine PIN geben."
+    if not schluessel_stimmt():
+        return "Die vorhandenen PINs passen nicht mehr zum Programmgeheimnis. Bitte zuerst neu vergeben."
+    einst["bestell_pin_pflicht"] = jetzt().strftime("%Y-%m-%d")
+    H["save_settings"](einst)
+    H["sich"].protokollieren(wer, "Bestellungen", "PIN-Pflicht", "PIN-Pflicht aktiviert – Bestellen nur noch mit PIN",
+                             unternehmen_id=H["unternehmen"](), quelle="AP05")
+    return ""
+
+
+def pin_setzen(mitarbeiter_id, pin):
+    """Setzt die PIN einer aktiven Person (nach Kennung). -> Fehlertext oder ''."""
+    person = H["mitarbeiter"].nach_id(mitarbeiter_id)
+    if not person or not person.get("active", True):
         return "Diese Person gibt es nicht oder sie ist ausgeschieden."
     problem = pin_regel(pin)
     if problem:
         return problem
+    if not schluessel_stimmt():
+        return "Das Programmgeheimnis wurde geändert. Bitte erst alle alten PINs verwerfen, dann neu vergeben."
     einstellungen = H["load_settings"]()
     pins = dict(einstellungen.get("mitarbeiter_pins") or {})
     neu = _hash(pin)
     for schluessel, eintrag in pins.items():
-        if schluessel != _name_key(name) and isinstance(eintrag, dict) and hmac.compare_digest(eintrag.get("hash", ""), neu):
+        if schluessel != mitarbeiter_id and isinstance(eintrag, dict) and hmac.compare_digest(eintrag.get("hash", ""), neu):
             return "Diese PIN ist schon vergeben. Bitte eine andere wählen."
-    pins[_name_key(name)] = {"hash": neu, "gesetzt": jetzt().strftime("%Y-%m-%d")}
+    pins[mitarbeiter_id] = {"hash": neu, "gesetzt": jetzt().strftime("%Y-%m-%d")}
     einstellungen["mitarbeiter_pins"] = pins
+    einstellungen["mitarbeiter_pin_pruefwert"] = _pruefwert()
     H["save_settings"](einstellungen)
     return ""
 
 
-def pin_loeschen(name):
+def pin_loeschen(mitarbeiter_id):
     einstellungen = H["load_settings"]()
     pins = dict(einstellungen.get("mitarbeiter_pins") or {})
-    if pins.pop(_name_key(name), None) is not None:
+    if pins.pop(mitarbeiter_id, None) is not None:
         einstellungen["mitarbeiter_pins"] = pins
         H["save_settings"](einstellungen)
         return True
@@ -216,9 +270,9 @@ def pin_loeschen(name):
 
 
 def pin_zuordnen(pin, standort_kennung):
-    """Wer gehört zu dieser PIN? -> (Name oder None, Fehlertext, Wartezeit in Sekunden).
+    """Wer gehört zu dieser PIN? -> (Person {"id","name"} oder None, Fehlertext, Wartezeit in Sekunden).
 
-    * Nur aktive Personen.
+    * Nur aktive Personen; die Zuordnung läuft über die dauerhafte Kennung, nie über den Namen.
     * Nach mehreren Fehlversuchen am selben Standort wird gebremst (wie bei der Anmeldung).
     * Die PIN selbst wird nirgends gespeichert oder protokolliert.
     """
@@ -226,14 +280,16 @@ def pin_zuordnen(pin, standort_kennung):
     wartezeit = H["sich"].gebremst(kennung)
     if wartezeit:
         return None, f"Zu viele falsche PINs. Bitte in {wartezeit} Sekunden noch einmal versuchen.", wartezeit
+    if not schluessel_stimmt():
+        return None, "Die PINs müssen neu vergeben werden. Bitte die Verwaltung informieren.", 0
     pin = str(pin or "").strip()
     gefunden = None
     if pin.isdigit() and PIN_MIN <= len(pin) <= PIN_MAX:
         gesucht = _hash(pin)
-        aktive = {_name_key(n): n for n in H["get_time_employee_names"](True)}
-        for schluessel, eintrag in pins_lesen().items():
-            if isinstance(eintrag, dict) and hmac.compare_digest(eintrag.get("hash", ""), gesucht):
-                gefunden = aktive.get(schluessel)
+        aktive = {p["id"]: p for p in H["mitarbeiter"].personen(nur_aktive=True)}
+        for mid, eintrag in pins_lesen().items():
+            if isinstance(eintrag, dict) and hmac.compare_digest(eintrag.get("hash", ""), gesucht) and mid in aktive:
+                gefunden = {"id": mid, "name": aktive[mid]["name"]}
     H["sich"].versuch_merken(kennung, "mitarbeiter-pin", bool(gefunden))
     if not gefunden:
         return None, "Die PIN stimmt nicht. Bitte noch einmal eingeben.", 0
@@ -392,13 +448,13 @@ def bestellung_anlegen(con, unternehmen_id, kopf, positionen):
         cur = con.execute(
             "INSERT INTO orders (order_number, location, ordered_by, buyer_group, note, pdf_filename, pdf_data, "
             "order_image_filename, created_at, unternehmen_id, vorgang_id, tag, bestellt_am, inhalt_pruefsumme, "
-            "bewusst_wiederholt) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "bewusst_wiederholt, mitarbeiter_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (kopf["order_number"], kopf["location"], kopf["ordered_by"], kopf.get("buyer_group"), kopf.get("note", ""),
              kopf["pdf_filename"], kopf.get("pdf_data"), kopf.get("order_image_filename"),
              lokal.strftime("%d.%m.%Y %H:%M"), unternehmen_id,
              kopf["vorgang_id"] if vorgang_gueltig(kopf.get("vorgang_id")) else None,
              berliner_tag(zeit), lokal.isoformat(timespec="seconds"), pruefsumme,
-             1 if kopf.get("bewusst_wiederholt") else 0))
+             1 if kopf.get("bewusst_wiederholt") else 0, kopf.get("mitarbeiter_id")))
         order_id = cur.lastrowid
         for p in positionen:
             con.execute(
@@ -495,7 +551,7 @@ def zusammenfassen(zeilen):
                 "artikel": artikel, "product_id": z["product_id"], "name": z["product_name"],
                 "kategorie": z["category"] or "", "einheit": z["package_size"] or "", "summe": 0,
                 "je_standort": {}, "quellen": set(), "ids": [], "warnung": "", "inhalt_gesamt": "",
-                "_inhalt": Decimal(0), "_inhalt_einheit": None, "_inhalt_ok": True,
+                "_inhalt": Decimal(0), "_inhalt_einheit": None, "_inhalt_ok": True, "inhalt_je": "", "_je": None,
             }
             je_artikel.setdefault(artikel, []).append(g)
         menge = int(z["quantity"] or 0)
@@ -504,6 +560,11 @@ def zusammenfassen(zeilen):
         g["quellen"].add(z["source"] or "Ohne Bezugsquelle")
         g["ids"].append(z["id"])
         im, ie = _inhalt(z)
+        if im is not None:
+            if g["_je"] is None:
+                g["_je"] = (im, ie)
+            elif g["_je"] != (im, ie):
+                g["_je"] = False                      # uneinheitlich: nicht anzeigen
         if im is None:
             g["_inhalt_ok"] = False
         elif g["_inhalt_einheit"] is None:
@@ -522,8 +583,10 @@ def zusammenfassen(zeilen):
                 g["warnung"] = ("Derselbe Artikel wurde mit verschiedenen Gebindegrößen bestellt. "
                                 "Die Mengen werden nicht zusammengezählt.")
             if g["_inhalt_ok"] and g["_inhalt_einheit"]:
-                g["inhalt_gesamt"] = f"{stam.als_kommazahl(g['_inhalt'], 2)} {stam.einheit_text(g['_inhalt_einheit'])}"
-            for k in ("_inhalt", "_inhalt_einheit", "_inhalt_ok"):
+                g["inhalt_gesamt"] = f"{stam.als_kommazahl(g['_inhalt'], 2)} {stam.einheit_text(g['_inhalt_einheit'])}".replace(",00 ", " ")
+            if g["_je"]:
+                g["inhalt_je"] = f"{stam.als_kommazahl(g['_je'][0], 3).rstrip('0').rstrip(',')} {stam.einheit_text(g['_je'][1])}"
+            for k in ("_inhalt", "_inhalt_einheit", "_inhalt_ok", "_je"):
                 g.pop(k)
             g["quellen"] = sorted(g["quellen"])
             ergebnis.append(g)
