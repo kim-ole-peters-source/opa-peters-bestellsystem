@@ -67,7 +67,8 @@ def csv_bytes(zeilen, kopf="Buchungstag;Valuta;Name Zahlungsbeteiligter;Verwendu
 
 
 def beleg(lieferant, nr, datum, cent, art="ER", pdf=False):
-    inhalt = f"%PDF-1.4 künstlicher Beleg {lieferant} {nr} {datum} {cent} {art}".encode("utf-8")
+    import rechnungsdateien as _rd
+    inhalt = _rd.test_beleg_pdf(lieferant, nr, datum, cent, art)
     sha = hashlib.sha256(inhalt).hexdigest()
     doc_id, _n = mab.dokument_ablegen("buchhaltung", inhalt, f"{nr}.pdf", "application/pdf")
     con = bh.db()
@@ -470,6 +471,80 @@ def main():
     # alte Zuordnungen bekommen Teilbeträge nachgetragen
     rest = sql("SELECT COUNT(*) AS n FROM zuordnung WHERE betrag IS NULL")[0]["n"]
     pruefe("I4", "jede Zuordnung hat einen Teilbetrag", rest == 0, rest)
+
+    # ---------------------------------------------------------- N: AP10-Nachbesserungen
+    import subprocess, tempfile
+    # N1: Vorgänge ohne Beleg – Übersicht mit Benutzer, Zeitpunkt, Begründung
+    bga.kontoauszug_importieren(csv_bytes(["03.12.2026;03.12.2026;Bank AG;Kontoführung Dezember;-12,50;EUR;N1", "04.12.2026;04.12.2026;Inhaber;Privatentnahme;-300,00;EUR;N2"]), "n_ohne.csv", "Sparkasse")
+    for zweck, grund in (("Kontoführung Dezember", "Bankgebühr, keine Rechnung"), ("Privatentnahme", "Privatentnahme laut Absprache")):
+        bu_ = sql("SELECT id FROM buchungen WHERE zweck=?", (zweck,))[0]
+        bga.ohne_beleg(bu_["id"], grund, benutzer="chef@opa-peters.test")
+    dz, nm, inf = bga.steuerberater_paket("2026-12", "test@opa-peters.test", "Testfirma")
+    zf = zipfile.ZipFile(io.BytesIO(dz))
+    namen_ = zf.namelist()
+    csv_o = [n for n in namen_ if n.endswith("06_Vorgaenge_ohne_Beleg/Vorgaenge_ohne_Beleg_2026-12.csv")]
+    pruefe("N1", "Paket enthält die Übersicht der Vorgänge ohne Beleg (CSV und PDF)", bool(csv_o) and any(n.endswith("Vorgaenge_ohne_Beleg_2026-12.pdf") for n in namen_))
+    inh = zf.read(csv_o[0]).decode("utf-8-sig") if csv_o else ""
+    pruefe("N2", "Zeile enthält Datum, Partner, Betrag, Zweck, Begründung, Benutzer und Zeitpunkt", all(x in inh for x in ("03.12.2026", "Bank AG", "-12,50", "Kontoführung Dezember", "Bankgebühr, keine Rechnung", "chef@opa-peters.test", "Privatentnahme laut Absprache")) and "2026-12-" in inh, inh[:300])
+    lies = zf.read([n for n in namen_ if n.endswith("LIES_MICH.txt")][0]).decode()
+    pruefe("N3", "LIES_MICH trennt organisatorische von steuerrechtlicher Vollständigkeit und nennt die Zahl der Vorgänge ohne Beleg", "NICHT gleichbedeutend" in lies and "Vorgänge ohne separaten Beleg in diesem Monat: 2" in lies)
+    # Regel-Entscheidung wird protokolliert
+    bga.kontoauszug_importieren(csv_bytes(["05.12.2026;05.12.2026;Regelpartner GmbH;Abbuchung;-9,99;EUR;N3"]), "n_regel.csv", "Sparkasse")
+    sql_w("INSERT INTO regeln (name, muster, erstellt) VALUES ('Regelpartner', 'Regelpartner', '2026-12-01')")
+    bga.abgleichen()
+    lg = sql("SELECT benutzer, grund FROM abgleich_log WHERE aktion='ohne_beleg' AND buchung_id=(SELECT id FROM buchungen WHERE gegenpartei='Regelpartner GmbH')")
+    pruefe("N4", "automatisch durch Regel als „ohne Beleg“ geführt: mit Regel und Zeit protokolliert, nicht einem Benutzer zugeschrieben", len(lg) == 1 and "Regel" in lg[0]["benutzer"] and "Regelpartner" in lg[0]["grund"], lg and dict(lg[0]))
+    # N5: Verrechnung Gutschrift/Skonto – Zahlung = Rechnungen − Gutschriften + Rest
+    b_n_er = beleg("Nord Handel", "NH-2026-0100", "2026-12-02", 20000)
+    b_n_gs = beleg("Nord Handel", "NH-GS-0100", "2026-12-03", 4000, art="GS")
+    bga.kontoauszug_importieren(csv_bytes(["10.12.2026;10.12.2026;Nord Handel;NH-2026-0100 abzgl. Gutschrift NH-GS-0100;-160,00;EUR;N5"]), "n_gs.csv", "Sparkasse")
+    ng = sql("SELECT id FROM buchungen WHERE gegenpartei='Nord Handel'")[0]
+    bga.zuordnen(ng["id"], [b_n_er, b_n_gs], benutzer="chef@opa-peters.test")
+    b_n_sk = beleg("Skonto KG", "SK-2026-0200", "2026-12-04", 10000)
+    bga.kontoauszug_importieren(csv_bytes(["11.12.2026;11.12.2026;Skonto KG;SK-2026-0200 Skonto 2%;-98,00;EUR;N6"]), "n_sk.csv", "Sparkasse")
+    nsk = sql("SELECT id FROM buchungen WHERE gegenpartei='Skonto KG'")[0]
+    bga.zuordnen(nsk["id"], [b_n_sk], erlass={b_n_sk: 200}, grund="2 % Skonto", benutzer="chef@opa-peters.test")
+    # Teilzahlung über zwei Monate: Rechnung 500 €, 300 € im November, 200 € im Dezember
+    b_n_tz = beleg("Teil Lieferant", "TL-2026-0300", "2026-11-20", 50000)
+    bga.kontoauszug_importieren(csv_bytes(["25.11.2026;25.11.2026;Teil Lieferant;Anzahlung TL-2026-0300;-300,00;EUR;N7", "12.12.2026;12.12.2026;Teil Lieferant;Rest TL-2026-0300;-200,00;EUR;N8"]), "n_tz.csv", "Sparkasse")
+    for bu_ in sql("SELECT id, betrag FROM buchungen WHERE gegenpartei='Teil Lieferant' ORDER BY datum"):
+        bga.zuordnen(bu_["id"], [b_n_tz], art="hand", betraege={b_n_tz: abs(bu_["betrag"])}, benutzer="chef@opa-peters.test")
+    dz, nm, inf = bga.steuerberater_paket("2026-12", "test@opa-peters.test", "Testfirma")
+    zf = zipfile.ZipFile(io.BytesIO(dz))
+    namen_ = zf.namelist()
+    verr = zf.read([n for n in namen_ if n.endswith("04_Zuordnungsuebersicht/Verrechnung_2026-12.csv")][0]).decode("utf-8-sig").splitlines()
+    zeile_gs = [z for z in verr if "Nord Handel" in z][0].split(";")
+    pruefe("N5", "Gutschrift: Zahlung 160,00 = Rechnung 200,00 − Gutschrift 40,00, Rest 0,00, „ja“", zeile_gs[3] == "160,00" and zeile_gs[4] == "200,00" and zeile_gs[5] == "40,00" and zeile_gs[9] == "0,00" and zeile_gs[10] == "ja" and "NH-GS-0100" in zeile_gs[6], zeile_gs)
+    zeile_sk = [z for z in verr if "Skonto KG" in z][0].split(";")
+    pruefe("N6", "Skonto: Zahlung 98,00, angerechnet 98,00, Skonto 2,00 getrennt ausgewiesen, Rechnung geht auf", zeile_sk[3] == "98,00" and zeile_sk[4] == "98,00" and zeile_sk[7] == "2,00" and zeile_sk[10] == "ja", zeile_sk)
+    verl = zf.read([n for n in namen_ if n.endswith("Belegverlauf_Teilzahlungen_2026-12.csv")][0]).decode("utf-8-sig")
+    pruefe("N7", "Teilzahlung über zwei Monate: beide Zahlungen sichtbar, die Novemberzahlung als „anderer Monat“, danach 0,00 offen",
+           "TL-2026-0300" in verl and "anderer Monat" in verl and "2026-11" in verl and "2026-12" in verl and verl.strip().splitlines()[-1].endswith(";0,00"), verl[-400:])
+    def pdf_text(daten):
+        with tempfile.NamedTemporaryFile(suffix=".pdf") as t:
+            t.write(daten); t.flush()
+            return subprocess.run(["pdftotext", "-layout", t.name, "-"], capture_output=True, text=True).stdout
+    pt = pdf_text(zf.read([n for n in namen_ if n.endswith("04_Zuordnungsuebersicht/Verrechnung_2026-12.pdf")][0]))
+    pruefe("N8", "PDF der Verrechnung ist lesbar und zeigt Gutschrift und Skonto", "Nord Handel" in pt and "40,00" in pt and "2,00" in pt, pt[:200])
+    pt2 = pdf_text(zf.read([n for n in namen_ if n.endswith("06_Vorgaenge_ohne_Beleg/Vorgaenge_ohne_Beleg_2026-12.pdf")][0]))
+    pt2 = pt2.replace("\n", " ")
+    pruefe("N9", "PDF der Vorgänge ohne Beleg ist lesbar und nennt den Entscheider", "chef@opa-peters" in pt2 and "Bankgeb" in pt2, pt2[:600])
+    # N10: Exportdateien entsprechen den gespeicherten Originalen
+    abw = []
+    anzahl = 0
+    for b_id in inf["belege_ids"]:
+        b = sql("SELECT * FROM belege WHERE id=?", (b_id,))[0]
+        original = open(bh.beleg_pfad(b), "rb").read()
+        passende = [n for n in namen_ if "03_Zugeordnete_Belege/" in n and f"BELEG-{b_id:05d}_" in n and n.lower().endswith(".pdf")]
+        anzahl += 1
+        if not passende or zf.read(passende[0]) != original or hashlib.sha256(original).hexdigest() != b["sha256"]:
+            abw.append(b_id)
+    pruefe("N10", "jeder Beleg im Paket ist byte-gleich mit dem gespeicherten Original (und seiner gespeicherten Prüfsumme)", anzahl >= 4 and not abw, (anzahl, abw))
+    pdfs_ok = all(zf.read(n)[:5] == b"%PDF-" and "TESTDOKUMENT" in pdf_text(zf.read(n)) for n in namen_ if "03_Zugeordnete_Belege/" in n and n.endswith(".pdf"))
+    pruefe("N11", "alle Belege im Paket sind gültige, lesbare PDFs und als TESTDOKUMENT gekennzeichnet", pdfs_ok)
+    ps = zf.read([n for n in namen_ if n.endswith("Pruefsummen.txt")][0]).decode()
+    falsch = [l for l in ps.splitlines() if l and hashlib.sha256(zf.read([n for n in namen_ if n.endswith(l.split("  ")[1])][0])).hexdigest() != l.split("  ")[0]]
+    pruefe("N12", "alle Prüfsummen im Paket stimmen", not falsch and len(ps.splitlines()) >= 10, falsch[:2])
 
     ok, gesamt = sum(ERG), len(ERG)
     print(f"\n{ok}/{gesamt} Prüfungen bestanden")

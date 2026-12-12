@@ -57,6 +57,15 @@ def rechnung_pdf(lieferant, nummer, datum, zeilen, netto="", gutschrift=False, z
     return puffer.getvalue()
 
 
+def test_beleg_pdf(lieferant, nummer, datum, cent, art="ER"):
+    """Gültige, lesbare, vollständig künstliche Rechnung bzw. Gutschrift – auf jeder Seite als TESTDOKUMENT gekennzeichnet."""
+    betrag = f"{cent / 100:.2f}".replace(".", ",")
+    pdf = rechnung_pdf(lieferant, nummer, datum, [("1", "T-001", "Testposition (künstlich)", "1", "Stk", betrag, "", betrag)], netto=betrag,
+                       gutschrift=(art == "GS"), zusatz="*** TESTDOKUMENT – vollständig künstlich, keine echte Rechnung ***",
+                       kopf_titel=("TESTDOKUMENT – Gutschrift" if art == "GS" else "TESTDOKUMENT – Rechnung"))
+    return pdf
+
+
 def leere_pdf():
     """Eine PDF ohne Text (wie ein Scan ohne Texterkennung)."""
     puffer = io.BytesIO()

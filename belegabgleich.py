@@ -629,6 +629,10 @@ def abgleichen(nur_buchung=None):
             if regel:
                 con.execute("UPDATE buchungen SET status='kein_beleg', regel_id=?, vorschlag_id=NULL, vorschlag_ids='', klasse='ohne_beleg', "
                             "ohne_beleg_grund=COALESCE(NULLIF(ohne_beleg_grund,''),'Regel: keine Belege für diesen Partner') WHERE id=?", (regel, bu["id"]))
+                rg_ = con.execute("SELECT name FROM regeln WHERE id=?", (regel,)).fetchone()
+                con.execute("INSERT INTO abgleich_log (unternehmen_id, zeit, benutzer, aktion, buchung_id, vorher, nachher, grund) VALUES (?,?,?,?,?,?,?,?)",
+                            (mandant(con), jetzt(), "automatisch (Regel)", "ohne_beleg", bu["id"], bu["status"], "kein_beleg",
+                             f"Regel „{rg_['name'] if rg_ else regel}“: für diesen Zahlungspartner werden keine Einzelbelege verlangt"))
                 continue
             text = bh.schluessel_text(bu["gegenpartei"] + " " + bu["zweck"])
             treffer = next((b for b in dauer if bh.schluessel_text(b["dauer_muster"]) and bh.schluessel_text(b["dauer_muster"]) in text), None)
@@ -730,7 +734,12 @@ def zuordnen(buchung_id, beleg_ids, art="hand", betraege=None, erlass=None, grun
                 raise AbgleichFehler("Ein ausgewählter Beleg existiert nicht.")
             belege.append(b)
         belege.sort(key=lambda b: 0 if _vorzeichen(bu["betrag"], b["art"]) < 0 else 1)
-        bereits = buchung_rest(con, bu) if con.execute("SELECT 1 FROM zuordnung WHERE buchung_id=?", (buchung_id,)).fetchone() else abs(bu["betrag"])
+        # was die Zahlung schon für ANDERE Belege deckt (Zuordnungen zu den hier angegebenen Belegen werden ersetzt, zählen also nicht)
+        ids_neu = {int(x["id"]) for x in belege}
+        belegt_andere = sum(_vorzeichen(bu["betrag"], z["art"]) * (z["betrag"] or 0)
+                            for z in con.execute("SELECT z.beleg_id, z.betrag, b.art FROM zuordnung z JOIN belege b ON b.id=z.beleg_id WHERE z.buchung_id=?", (buchung_id,))
+                            if z["beleg_id"] not in ids_neu)
+        bereits = abs(bu["betrag"] or 0) - belegt_andere
         rest = bereits
         teile = []
         for b in belege:
@@ -1299,6 +1308,57 @@ def steuerberater_paket(monat, benutzer=None, firma=""):
                     fehlend.append((rest, [nr, datum_de(bu["datum"]), konto["name"] if konto else "", _zahl_de(bu["betrag"]), bu["gegenpartei"], bu["zweck"][:200],
                                            _zahl_de(rest), "teilweise belegt" if zustand == "unvollstaendig" else "kein Beleg", bu["notiz"] or ""]))
             fehlend.sort(key=lambda x: -x[0])
+
+            # 06 Vorgänge ohne separaten Beleg: wer hat wann mit welcher Begründung entschieden
+            ohne_zeilen = []
+            for nr, bu in enumerate(buchungen, 1):
+                if bu["status"] != "kein_beleg":
+                    continue
+                lg = con.execute("SELECT * FROM abgleich_log WHERE buchung_id=? AND aktion='ohne_beleg' ORDER BY id DESC LIMIT 1", (bu["id"],)).fetchone()
+                konto = konten.get(bu["konto_id"])
+                ohne_zeilen.append([nr, konto["name"] if konto else "", datum_de(bu["datum"]), bu["gegenpartei"], _zahl_de(bu["betrag"]), bu["waehrung"] or "EUR", bu["zweck"][:200],
+                                    bu["ohne_beleg_grund"] or (lg["grund"] if lg else "") or "(keine Begründung gespeichert)",
+                                    lg["benutzer"] if lg and lg["benutzer"] else "(nicht protokolliert)", lg["zeit"] if lg else "(nicht protokolliert)",
+                                    "Regel" if bu["regel_id"] else "von Hand"])
+            kopf_o = ["Bewegung Nr.", "Konto", "Buchungsdatum", "Zahlungspartner", "Betrag", "Währung", "Verwendungszweck", "Begründung (kein separater Beleg)",
+                      "Entschieden von", "Entscheidungszeitpunkt", "Art der Entscheidung"]
+            schreibe(f"06_Vorgaenge_ohne_Beleg/Vorgaenge_ohne_Beleg_{monat}.csv", _csv(kopf_o, ohne_zeilen))
+
+            # 04 Verrechnung je Zahlung: Zahlbetrag = Rechnungen − Gutschriften (angerechnet) + offener Rest; Skonto/Differenz getrennt
+            verr_zeilen = []
+            for nr, bu in enumerate(buchungen, 1):
+                lst = zuordnungen.get(bu["id"], [])
+                if not lst or bu["status"] == "kein_beleg":
+                    continue
+                zahl = abs(bu["betrag"] or 0)
+                rechn = sum((zu["betrag"] or 0) for zu in lst if zu["belegart"] != "GS")
+                gut = sum((zu["betrag"] or 0) for zu in lst if zu["belegart"] == "GS")
+                erl = sum((zu["erlass"] or 0) for zu in lst)
+                rest = zahl - (rechn - gut)
+                gs_belege = ", ".join(f"{zu['rechnungsnr'] or zu['bid']} ({_zahl_de(zu['betrag'])})" for zu in lst if zu["belegart"] == "GS")
+                stimmt = "ja" if rest >= 0 and rest == buchung_rest(con, bu) and (rechn - gut + rest) == zahl else "NEIN"
+                verr_zeilen.append([nr, datum_de(bu["datum"]), bu["gegenpartei"], _zahl_de(zahl), _zahl_de(rechn), _zahl_de(gut), gs_belege, _zahl_de(erl),
+                                    _zahl_de(rechn - gut), _zahl_de(rest), stimmt,
+                                    "Rechnungen − Gutschriften = angerechnete Zahlung; Skonto/Differenz mindert nur den Rechnungsbetrag, nicht die Zahlung"])
+            kopf_v = ["Bewegung Nr.", "Datum", "Zahlungspartner", "Zahlungsbetrag", "Angerechnet auf Rechnungen", "Verrechnete Gutschriften (abgezogen)", "Gutschrift(en)",
+                      "Bestätigte Differenz/Skonto (zusätzlich zum Rechnungsbetrag)", "Zuordnung gesamt (Rechnungen − Gutschriften)", "Offener Rest der Zahlung", "Rechnung stimmt (Zahlung = Zuordnung + Rest)", "Erläuterung"]
+            schreibe(f"04_Zuordnungsuebersicht/Verrechnung_{monat}.csv", _csv(kopf_v, verr_zeilen))
+
+            # 04 Belegverlauf: Teilzahlungen eines Belegs über alle Monate
+            verlauf = []
+            for bid in gebraucht:
+                b = con.execute("SELECT * FROM belege WHERE id=?", (bid,)).fetchone()
+                alle = con.execute("SELECT z.*, bu.datum AS bdatum, bu.gegenpartei AS bpartner FROM zuordnung z JOIN buchungen bu ON bu.id=z.buchung_id WHERE z.beleg_id=? ORDER BY bu.datum, bu.id", (bid,)).fetchall()
+                if len(alle) < 2 and not any(a["erlass"] for a in alle):
+                    continue
+                summe = 0
+                for a in alle:
+                    summe += (a["betrag"] or 0) + (a["erlass"] or 0)
+                    verlauf.append([bid, b["lieferant"], b["rechnungsnr"], "Gutschrift" if b["art"] == "GS" else "Rechnung", _zahl_de(abs(b["betrag"])) if b["betrag"] is not None else "",
+                                    datum_de(a["bdatum"]), a["bdatum"][:7], "ja" if a["bdatum"][:7] == monat else "anderer Monat", a["bpartner"], _zahl_de(a["betrag"]), _zahl_de(a["erlass"]),
+                                    _zahl_de(abs(b["betrag"]) - summe) if b["betrag"] is not None else ""])
+            kopf_l = ["Beleg-ID", "Lieferant/Kunde", "Rechnungsnr.", "Art", "Belegbetrag", "Zahlungsdatum", "Zahlungsmonat", "In diesem Monat", "Zahlungspartner", "Angerechnet", "Differenz/Skonto", "Beleg danach noch offen"]
+            schreibe(f"04_Zuordnungsuebersicht/Belegverlauf_Teilzahlungen_{monat}.csv", _csv(kopf_l, verlauf))
             kopf_b = ["Nr.", "Konto", "Buchungsdatum", "Wertstellung", "Betrag", "Währung", "Zahlungspartner", "Verwendungszweck", "Rechnungsnr. (erkannt)", "Bankreferenz", "Status", "Beleg-Datei(en)", "Offener Betrag", "Hinweis"]
             schreibe(f"02_Bankbewegungen/Bankbewegungen_{monat}.csv", _csv(kopf_b, bewegung_zeilen))
             kopf_u = ["Bewegung Nr.", "Buchungsdatum", "Betrag Zahlung", "Zahlungspartner", "Beleg-ID", "Beleg-Datei im Paket", "Lieferant/Kunde", "Rechnungsnr.", "Rechnungsdatum", "Rechnungsbetrag",
@@ -1315,6 +1375,20 @@ def steuerberater_paket(monat, benutzer=None, firma=""):
                                      ["Nr.", "Datum", "Betrag", "Partner", "Beleg", "Rechnungsnr.", "Zugeordnet", "Art", "Hinweis"],
                                      [[u[0], u[1], u[2], u[3], u[5], u[7], u[10], u[11], u[13]] for u in uebersicht], [10, 20, 22, 45, 55, 28, 22, 24, 60])
                 schreibe(f"04_Zuordnungsuebersicht/Zuordnungsuebersicht_{monat}.pdf", pdf2)
+                pdf3 = bh._pdf_liste(f"Vorgänge ohne separaten Beleg {monat}",
+                                     f"{len(ohne_zeilen)} Bankbewegung(en) bewusst ohne eigenen Beleg · Stand {erstellt.strftime('%d.%m.%Y %H:%M')} · bitte stichprobenartig prüfen",
+                                     ["Nr.", "Datum", "Partner", "Betrag", "Verwendungszweck", "Begründung", "Entschieden von", "Zeitpunkt"],
+                                     [[o[0], o[2], o[3], o[4], o[6], o[7], o[8], o[9]] for o in ohne_zeilen], [10, 20, 40, 20, 65, 55, 32, 32])
+                schreibe(f"06_Vorgaenge_ohne_Beleg/Vorgaenge_ohne_Beleg_{monat}.pdf", pdf3)
+                pdf4 = bh._pdf_liste(f"Verrechnung der Zahlungen {monat}",
+                                     "Zahlung = Rechnungen − Gutschriften + offener Rest · Skonto/Differenz getrennt ausgewiesen",
+                                     ["Nr.", "Datum", "Partner", "Zahlung", "Rechnungen", "Gutschriften", "Skonto/Diff.", "Zuordnung ges.", "Rest", "stimmt"],
+                                     [[v[0], v[1], v[2], v[3], v[4], v[5], v[7], v[8], v[9], v[10]] for v in verr_zeilen], [10, 20, 55, 22, 24, 24, 22, 28, 20, 14])
+                schreibe(f"04_Zuordnungsuebersicht/Verrechnung_{monat}.pdf", pdf4)
+                pdf5 = bh._pdf_liste(f"Belegverlauf – Teilzahlungen {monat}", "Alle Zahlungen eines Belegs, auch aus anderen Monaten",
+                                     ["Beleg", "Lieferant", "Rechnungsnr.", "Art", "Belegbetrag", "Zahlung am", "Monat", "Angerechnet", "Skonto", "danach offen"],
+                                     [[v[0], v[1], v[2], v[3], v[4], v[5], v[7], v[9], v[10], v[11]] for v in verlauf], [12, 45, 30, 20, 24, 22, 24, 24, 20, 24])
+                schreibe(f"04_Zuordnungsuebersicht/Belegverlauf_Teilzahlungen_{monat}.pdf", pdf5)
             except Exception:
                 pass            # ohne PDF-Werkzeug bleibt es bei den CSV-Dateien
             status = "VOLLSTÄNDIG vorbereitet" if vollstaendig else f"UNVOLLSTÄNDIG – {zahlen['fehlend']} Zahlung(en) ohne vollständigen Beleg" if zahlen["gesamt"] else "KEINE Bankbewegungen in diesem Monat"
@@ -1328,9 +1402,14 @@ def steuerberater_paket(monat, benutzer=None, firma=""):
                     "  03_Zugeordnete_Belege   die zugeordneten Originalbelege (jedes Dokument nur einmal)",
                     "  04_Zuordnungsuebersicht welche Zahlung zu welchem Beleg gehört (mit Teilzahlungen, Differenzen, Sammelzahlungen)",
                     "  05_Fehlende_Belege      Zahlungen ohne oder mit unvollständigem Beleg",
+                    "  06_Vorgaenge_ohne_Beleg Zahlungen, die bewusst ohne separaten Beleg geführt werden – mit Begründung, Benutzer und Zeitpunkt (bitte prüfen)",
+                    "  04 – Verrechnung_*      je Zahlung: Rechnungen − Gutschriften + offener Rest = Zahlungsbetrag; Skonto/Differenz getrennt",
+                    "  04 – Belegverlauf_*     Teilzahlungen eines Belegs über mehrere Monate",
                     "  Pruefsummen.txt         SHA-256 jeder Datei im Paket", "",
                     "Hinweise:", "  Das ist eine Vorbereitung der Belege, keine Buchführung. Eine Kontierung oder Steuerberechnung ist nicht enthalten.",
-                    "  Es wird keine Konformität mit DATEV oder GoBD behauptet; die steuerliche Prüfung liegt beim Steuerberater."]
+                    "  Es wird keine Konformität mit DATEV oder GoBD behauptet; die steuerliche Prüfung liegt beim Steuerberater.",
+                    "  „Vollständig vorbereitet“ heißt nur: zu jeder Zahlung ist ein Beleg zugeordnet oder bewusst keiner verlangt. Das ist NICHT gleichbedeutend mit steuerrechtlicher Vollständigkeit.",
+                    f"  Vorgänge ohne separaten Beleg in diesem Monat: {len(ohne_zeilen)} (siehe 06_Vorgaenge_ohne_Beleg) – diese Entscheidungen hat der Betrieb getroffen, nicht das Programm; bitte prüfen."]
             if fehlende_dateien:
                 lies.append(f"  ACHTUNG: Für {len(fehlende_dateien)} zugeordnete(n) Beleg(e) war die Datei nicht lesbar (Beleg-ID {', '.join(map(str, fehlende_dateien[:10]))}).")
             if not vollstaendig:

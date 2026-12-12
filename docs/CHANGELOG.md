@@ -14,6 +14,16 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 12.12.2026 – AP10-Nachbesserungen (bedingte Abnahme AP10)
+
+**Datenbank:** keine neuen Strukturen. **Rückrollen:** `./update.sh zurueck`.
+
+- **Neu:** Steuerberaterpaket mit Ordner `06_Vorgaenge_ohne_Beleg` (CSV und PDF: Datum, Partner, Betrag, Zweck, Begründung, entscheidender Benutzer, Zeitpunkt; Regel-Entscheidungen werden jetzt mit Zeit protokolliert und als „automatisch (Regel)“ ausgewiesen, nie einem Benutzer zugeschrieben). `LIES_MICH` trennt „organisatorisch vollständig vorbereitet“ ausdrücklich von steuerrechtlicher Vollständigkeit.
+- **Neu:** `Verrechnung_*.csv/.pdf` (Zahlung = Rechnungen − Gutschriften + Rest; Skonto/Differenz getrennt, mit Gegenprobe gegen die Programmrechnung) und `Belegverlauf_Teilzahlungen_*.csv/.pdf` (alle Zahlungen eines Belegs über mehrere Monate).
+- **Behoben:** Wurde eine bereits zugeordnete Zahlung erneut denselben Belegen zugeordnet (ohne Beträge), rechnete das Programm mit dem falschen Rest und setzte zu kleine Beträge. Jetzt zählen nur Zuordnungen zu anderen Belegen.
+- **Test:** Beispielbelege sind jetzt gültige, lesbare, als TESTDOKUMENT gekennzeichnete PDFs; Test, dass jede Datei im Paket byte-gleich mit dem gespeicherten Original ist.
+- **Dokumentiert:** Mandantentrennung der Buchhaltung = verbindlicher Freigabeblocker B-6, keine erledigte Trennung.
+
 ### 12.12.2026 – AP10: Buchhaltungsassistent und Steuerberaterexport
 
 **Branch:** `ap10-buchhaltungsassistent` (aufbauend auf `ap09-kalkulation-inventur`) · **Datenbank:** nur additiv und mehrfach ausführbar, in der Buchhaltungsdatenbank (`buchhaltung/buchhaltung.db`): neue Tabellen `bank_dateien`, `abgleich_log`, `abgleich_abgelehnt`, `export_staende`; neue Spalten u. a. `zuordnung.betrag/erlass`, `buchungen.klasse/auto_gesperrt`, `belege.doc_id`, `monate.markiert/geaendert_seit`, `unternehmen_id` an den Alt-Tabellen; Einstellung `mandant_id`. Bestehende Zuordnungen werden einmalig mit Betrag nachgetragen (Einstellung `ap10_betrag_v1`). Keine Tabelle und keine Zeile wird gelöscht. **Rückrollen:** `./update.sh zurueck` – das alte Programm ignoriert die neuen Spalten und Tabellen; Belege liegen weiter in der Dokumentenablage.

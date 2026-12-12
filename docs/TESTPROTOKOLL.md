@@ -862,3 +862,8 @@ Beim Testen gefunden und behoben: Überzuordnung eines bereits ausgeglichenen Be
 **Nicht ausgeführt:** echte IMAP/SMTP-Verbindung zu STRATO und Gesendet-Ordner; Lieferantenportal (Backring) mit echten Zugängen; Abruf echter Postfächer; PDF-Kontoauszüge (bewusst nicht unterstützt); echte Kontoauszüge verschiedener Banken (nur künstliche CSV/CAMT); WordPress-Plugin; Prüfung auf echten Geräten; praktische Prüfung mit Echtdaten auf dem Server; Lastprobe `stammdatentest --gross` (unverändert seit AP09).
 
 **Bekannte Grenze:** Mandantentrennung der Buchhaltung ist eine zentrale Sperre (eine Buchhaltung = ein Unternehmen), kein Zeilenfilter je Abfrage.
+
+
+## T-2026-12-12-AP10-NB – AP10-Nachbesserungen
+
+Künstliche Daten. `ap10test.py`: **114 von 114** (neu: Gruppe N – Übersicht der Vorgänge ohne Beleg mit Benutzer und Zeitpunkt, Regel-Entscheidung protokolliert, Gutschrift/Skonto-Verrechnung in CSV und PDF, Teilzahlung über zwei Monate, PDFs lesbar, jeder Beleg im Paket byte-gleich mit dem gespeicherten Original und seiner Prüfsumme, alle Belege gültige TESTDOKUMENT-PDFs, alle Prüfsummen der Paketdatei stimmen). `ap10test_web.py`: **90 von 90** (mit echten Test-PDFs). Stichprobe Regression: `ap09test_web` 119, `sicherungstest` 46. Gefunden und behoben: erneutes Zuordnen einer bereits zugeordneten Zahlung zu denselben Belegen rechnete mit falschem Rest. Die vollständige Regression folgt am Ende von AP11 (siehe T-2026-12-12-AP11).

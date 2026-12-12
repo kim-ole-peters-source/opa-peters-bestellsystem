@@ -164,7 +164,8 @@ def main():
         bh.DB_PFAD = BHDB
 
         def beleg(lieferant, nr, datum, cent, art="ER"):
-            inhalt = f"%PDF-1.4 künstlicher Beleg {lieferant} {nr}".encode()
+            import rechnungsdateien as _rd
+            inhalt = _rd.test_beleg_pdf(lieferant, nr, datum, cent, art)
             doc_id, _n = mab.dokument_ablegen("buchhaltung", inhalt, f"{nr}.pdf", "application/pdf")
             con = sqlite3.connect(BHDB, timeout=30)
             c = con.execute("INSERT INTO belege (sha256, art, lieferant, rechnungsnr, datum, betrag, status, erstellt, doc_id, datei, original_name) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
@@ -204,11 +205,11 @@ def main():
         st, t, _ = lt.ruf("/admin/buchhaltung/bank")
         melde("R5", "ohne Anmeldung kein Zugriff", "Bankbewegungen" not in t)
         sz_t = lt.ruf("/admin/buchhaltung/datei?id=%d" % b_metro, cookie=sz)
-        melde("R6", "Standort kann Belegdatei nicht laden", sz_t[0] != 200 or b"k" not in sz_t[1][:0] and "künstlicher Beleg" not in sz_t[1])
+        melde("R6", "Standort kann Belegdatei nicht laden", sz_t[0] != 200 or b"k" not in sz_t[1][:0] and "TESTDOKUMENT" not in sz_t[1])
         st, daten, _ = roh(ck["verwaltung"], f"/admin/buchhaltung/datei?id={b_metro}")
-        melde("R7", "verwaltung kann Belegdatei NICHT laden", "künstlicher Beleg".encode() not in daten)
+        melde("R7", "verwaltung kann Belegdatei NICHT laden", "TESTDOKUMENT".encode() not in daten)
         st, daten, _ = roh(ck["buchhaltung"], f"/admin/buchhaltung/datei?id={b_metro}")
-        melde("R8", "Buchhaltung kann Belegdatei laden (aus der gemeinsamen Ablage)", st == 200 and "künstlicher Beleg".encode() in daten, st)
+        melde("R8", "Buchhaltung kann Belegdatei laden (aus der gemeinsamen Ablage)", st == 200 and "TESTDOKUMENT".encode() in daten, st)
 
         # ---- Rechte: Aktionen ohne Recht ändern nichts
         vorher = (len(sql("SELECT 1 FROM buchungen")), len(sql("SELECT 1 FROM zuordnung")), len(sql("SELECT 1 FROM abgleich_log")))
@@ -236,7 +237,7 @@ def main():
                 zeug.append(p)
         melde("T1", "Benutzer mit Buchhaltungsrecht in einem ANDEREN Unternehmen sieht nichts", fremd and not zeug, zeug[:3])
         st, daten, _ = roh(fremd, f"/admin/buchhaltung/datei?id={b_metro}")
-        melde("T2", "…und kann keine Belegdatei laden", "künstlicher Beleg".encode() not in daten)
+        melde("T2", "…und kann keine Belegdatei laden", "TESTDOKUMENT".encode() not in daten)
         st, ort, _ = senden(fremd, "/admin/buchhaltung/buchung/kein-beleg", {"buchung_id": bu["Stadtwerke"]["id"], "grund": "fremd"}, "/admin")
         melde("T3", "…und keine Aktion ausführen", sql("SELECT status FROM buchungen WHERE id=?", bu["Stadtwerke"]["id"])[0]["status"] != "kein_beleg")
         st, daten, _ = roh(fremd, "/admin/buchhaltung/export/version?id=1")
@@ -255,7 +256,7 @@ def main():
         gid = bu["Kontoführung"]["id"]
         st, ort, _ = senden(bh_ck, "/admin/buchhaltung/buchung/kein-beleg", {"buchung_id": gid, "grund": "Kontoführungsgebühr"}, f"/admin/buchhaltung/buchung?id={gid}")
         melde("W10", "Gebühr: ohne Beleg mit Grund", sql("SELECT klasse, ohne_beleg_grund FROM buchungen WHERE id=?", gid)[0]["klasse"] == "ohne_beleg")
-        st, ort, _ = hochladen(bh_ck, "/admin/buchhaltung/buchung/beleg-hochladen", {"buchung_id": sid}, [("strom.pdf", b"%PDF-1.4 hochgeladener Strombeleg")], f"/admin/buchhaltung/buchung?id={sid}")
+        st, ort, _ = hochladen(bh_ck, "/admin/buchhaltung/buchung/beleg-hochladen", {"buchung_id": sid}, [("strom.pdf", __import__("rechnungsdateien").test_beleg_pdf("Stadtwerke Hochgeladen", "SW-UP-1", "2026-11-20", 8840))], f"/admin/buchhaltung/buchung?id={sid}")
         melde("W11", "Beleg zur Zahlung hochladen und zuordnen (Betrag unbekannt → aus Zahlung)", sql("SELECT status FROM buchungen WHERE id=?", sid)[0]["status"] == "zugeordnet", ort)
         st, ort, _txt = senden(bh_ck, "/admin/buchhaltung/buchung/notiz", {"buchung_id": bu["Kunde Schmidt"]["id"], "notiz": "Kunde zahlt bar nach"}, f"/admin/buchhaltung/buchung?id={bu['Kunde Schmidt']['id']}")
         melde("W12", "Notiz erscheint in der Liste Fehlende Belege", "Kunde zahlt bar nach" in lt.ruf("/admin/buchhaltung/fehlend?monat=2026-11", cookie=bh_ck)[1])

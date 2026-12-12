@@ -1,6 +1,6 @@
 # Mandantenbezug der Abfragen – verbindliche Liste
 
-**Stand:** 12.12.2026 17:53 · **Offene Abfragen:** 6 (zusätzlich 175 Buchhaltungs-Abfragen, die zentral über die Mandantenbindung abgesichert sind)
+**Stand:** 12.12.2026 18:09 · **Offene Abfragen:** 6 (zusätzlich 177 Buchhaltungs-Abfragen, die zentral über die Mandantenbindung abgesichert sind)
 
 Automatisch erzeugt mit `python3 werkzeuge/mandanten_bericht.py`.
 Nach jedem Arbeitspaket neu erzeugen, dann stimmt der Stand.
@@ -15,7 +15,7 @@ Zugriffstests bestanden sein. Die Liste allein ist **kein**
 Sicherheitsnachweis: dass eine Abfrage hier fehlt, heißt nur, dass sie
 `unternehmen_id` erwähnt.
 
-**Bearbeitungsstand:** `offen` = noch nicht abgesichert · `zentral abgesichert` = die Buchhaltungsdatei gehört genau einem Unternehmen, jede Adresse und jeder Hintergrundlauf wird für andere Unternehmen gesperrt (kein Zeilenfilter in der Abfrage; getestet in `werkzeuge/ap10test_web.py`, Gruppe T) · `erledigt` = abgesichert und getestet.
+**Bearbeitungsstand:** `offen` = noch nicht abgesichert · `zentral abgesichert` = **nur** eine zentrale Sperre, KEINE erledigte Mandantentrennung (Freigabeblocker B-6): die Buchhaltungsdatei gehört genau einem Unternehmen, jede Adresse und jeder Hintergrundlauf wird für andere Unternehmen gesperrt (kein Zeilenfilter in der Abfrage; getestet in `werkzeuge/ap10test_web.py`, Gruppe T) · `erledigt` = abgesichert und getestet.
 Eine abgesicherte Abfrage verschwindet beim nächsten Erzeugen von
 selbst aus der Liste.
 
@@ -23,13 +23,13 @@ selbst aus der Liste.
 
 | Arbeitspaket | Offene Abfragen | Betroffene Tabellen |
 |---|---:|---|
-| AP10 (zentral abgesichert) | 175 | abhol_protokoll, anforderungen, belege, buchungen, gelernt, importe, konten, lieferanten, monate, positionen, positionen_gelesen, quellen, quellen_gesehen, quellen_versuche, regeln, uebersprungen, zuordnung |
+| AP10 (zentral abgesichert) | 177 | abhol_protokoll, anforderungen, belege, buchungen, gelernt, importe, konten, lieferanten, monate, positionen, positionen_gelesen, quellen, quellen_gesehen, quellen_versuche, regeln, uebersprungen, zuordnung |
 | AP11 | 5 | time_entries, time_export_logs |
 | AP12 | 1 | push_subscriptions |
 
-| **Summe** | **181** | |
+| **Summe** | **183** | |
 
-## AP10 – 175 Abfragen
+## AP10 – 177 Abfragen
 
 | Datei | Zeile | Funktion | Tabelle | Abfrage | Stand |
 |---|---:|---|---|---|---|
@@ -117,42 +117,44 @@ selbst aus der Liste.
 | `belegabgleich.py` | 456 | `bekannte_bestaetigte` | `zuordnung` | `SELECT bu.gegenpartei, bu.iban_gegen, b.lieferant FROM zuordnung z JOIN buchungen bu ON bu.id=z.buchung_id JOIN belege b` | zentral abgesichert |
 | `belegabgleich.py` | 528 | `bewertete_kandidaten` | `zuordnung` | `SELECT beleg_id FROM zuordnung WHERE buchung_id=?", (bu["id"],))} ergebnis = [] for b in belege: if b["dauer"] or b["id"` | zentral abgesichert |
 | `belegabgleich.py` | 626 | `abgleichen` | `buchungen` | `SELECT * FROM buchungen WHERE status IN ('offen','vorschlag')" + (" AND id=?" if nur_buchung else "") for bu in con.exec` | zentral abgesichert |
-| `belegabgleich.py` | 679 | `_zuordnen_intern` | `zuordnung` | `SELECT z.beleg_id, z.betrag, b.art FROM zuordnung z JOIN belege b ON b.id=z.beleg_id WHERE z.buchung_id=?", (bu["id"],))` | zentral abgesichert |
-| `belegabgleich.py` | 688 | `_zuordnen_intern` | `zuordnung` | `SELECT buchung_id, betrag FROM zuordnung WHERE beleg_id=? AND buchung_id != ?", (b["id"], bu["id"])).fetchall() wo = ", ` | zentral abgesichert |
-| `belegabgleich.py` | 695 | `_zuordnen_intern` | `zuordnung` | `SELECT betrag, erlass FROM zuordnung WHERE buchung_id=? AND beleg_id=?", (bu["id"], b["id"])).fetchone() con.execute(` | zentral abgesichert |
-| `belegabgleich.py` | 721 | `zuordnen` | `buchungen` | `SELECT * FROM buchungen WHERE id=?", (buchung_id,)).fetchone() if not bu: raise AbgleichFehler("Diese Zahlung gibt es ni` | zentral abgesichert |
-| `belegabgleich.py` | 728 | `zuordnen` | `belege` | `SELECT * FROM belege WHERE id=?", (int(bid),)).fetchone() if not b: raise AbgleichFehler("Ein ausgewählter Beleg existie` | zentral abgesichert |
-| `belegabgleich.py` | 733 | `zuordnen` | `zuordnung` | `SELECT 1 FROM zuordnung WHERE buchung_id=?", (buchung_id,)).fetchone() else abs(bu["betrag"]) rest = bereits teile = [] ` | zentral abgesichert |
-| `belegabgleich.py` | 740 | `zuordnen` | `zuordnung` | `SELECT buchung_id, betrag FROM zuordnung WHERE beleg_id=? AND buchung_id != ?", (b["id"], buchung_id)).fetchall() wo = "` | zentral abgesichert |
-| `belegabgleich.py` | 755 | `zuordnen` | `buchungen` | `SELECT * FROM buchungen WHERE id=?", (buchung_id,)).fetchone()) con.commit() except AbgleichFehler: con.rollback() raise` | zentral abgesichert |
-| `belegabgleich.py` | 775 | `bestaetigen` | `buchungen` | `SELECT * FROM buchungen WHERE id=?", (buchung_id,)).fetchone() if not bu: raise AbgleichFehler("Diese Zahlung gibt es ni` | zentral abgesichert |
-| `belegabgleich.py` | 785 | `bestaetigen` | `belege` | `SELECT * FROM belege WHERE id=?", (ids[0],)).fetchone() offen = beleg_offen(con, b, ausser_buchung=buchung_id) if offen ` | zentral abgesichert |
-| `belegabgleich.py` | 801 | `loesen` | `zuordnung` | `SELECT * FROM zuordnung WHERE buchung_id=?" + (" AND beleg_id=?" if beleg_id else ""), (buchung_id, beleg_id) if beleg_i` | zentral abgesichert |
-| `belegabgleich.py` | 809 | `loesen` | `zuordnung` | `SELECT 1 FROM zuordnung WHERE buchung_id=?", (buchung_id,)).fetchone(): con.execute("UPDATE buchungen SET status='offen'` | zentral abgesichert |
-| `belegabgleich.py` | 844 | `ohne_beleg` | `buchungen` | `SELECT * FROM buchungen WHERE id=?", (buchung_id,)).fetchone() if not bu: raise AbgleichFehler("Diese Zahlung gibt es ni` | zentral abgesichert |
-| `belegabgleich.py` | 847 | `ohne_beleg` | `zuordnung` | `SELECT * FROM zuordnung WHERE buchung_id=?", (buchung_id,)).fetchall(): _log(con, "geloest", buchung_id, z["beleg_id"], ` | zentral abgesichert |
-| `belegabgleich.py` | 885 | `bewegungen` | `buchungen` | `SELECT bu.*, k.name AS konto_name FROM buchungen bu LEFT JOIN konten k ON k.id=bu.konto_id WHERE 1=1", [] if monat: sql ` | zentral abgesichert |
-| `belegabgleich.py` | 937 | `dokument_verwendung` | `belege` | `SELECT * FROM belege WHERE doc_id=?", (doc_id,)).fetchall(): ergebnis["belege"].append(b) for z in con.execute("SELECT z` | zentral abgesichert |
-| `belegabgleich.py` | 939 | `dokument_verwendung` | `zuordnung` | `SELECT z.*, bu.datum, bu.gegenpartei, bu.betrag AS bbetrag FROM zuordnung z JOIN buchungen bu ON bu.id=z.buchung_id WHER` | zentral abgesichert |
-| `belegabgleich.py` | 966 | `archiv_lage` | `belege` | `SELECT COUNT(*) FROM belege WHERE datei != '' AND datei NOT LIKE 'doc:%'").fetchone()[0] uebernommen = con.execute("SELE` | zentral abgesichert |
-| `belegabgleich.py` | 967 | `archiv_lage` | `belege` | `SELECT COUNT(*) FROM belege WHERE datei != '' AND datei NOT LIKE 'doc:%' AND doc_id IS NOT NULL").fetchone()[0] neu = co` | zentral abgesichert |
-| `belegabgleich.py` | 968 | `archiv_lage` | `belege` | `SELECT COUNT(*) FROM belege WHERE datei LIKE 'doc:%'").fetchone()[0] return {"alt_gesamt": alle, "alt_uebernommen": uebe` | zentral abgesichert |
-| `belegabgleich.py` | 982 | `archiv_uebernehmen` | `belege` | `SELECT * FROM belege WHERE datei != '' AND datei NOT LIKE 'doc:%' ORDER BY id").fetchall(): if b["doc_id"]: bilanz["scho` | zentral abgesichert |
-| `belegabgleich.py` | 1033 | `rechnungen_abgleichen` | `belege` | `SELECT doc_id FROM belege WHERE doc_id IS NOT NULL")} shas = {r["sha256"] for r in con.execute("SELECT sha256 FROM beleg` | zentral abgesichert |
-| `belegabgleich.py` | 1034 | `rechnungen_abgleichen` | `belege` | `SELECT sha256 FROM belege")} finally: con.close() for r in rechnungen: if r["dokument_id"] in bekannt: continue` | zentral abgesichert |
-| `belegabgleich.py` | 1102 | `monat_zahlen` | `buchungen` | `SELECT * FROM buchungen WHERE substr(datum,1,7)=?", [monat] if konto_id: sql += " AND konto_id=?" par.append(int(konto` | zentral abgesichert |
-| `belegabgleich.py` | 1123 | `monat_status` | `monate` | `SELECT * FROM monate WHERE monat=?", (monat,)).fetchone() finally: con.close() markiert = (m["markiert"] if m else "") o` | zentral abgesichert |
-| `belegabgleich.py` | 1156 | `monat_markieren` | `monate` | `SELECT markiert FROM monate WHERE monat=?", (monat,)).fetchone() con.execute(` | zentral abgesichert |
-| `belegabgleich.py` | 1200 | `steuerberater_paket` | `konten` | `SELECT * FROM konten")} buchungen = con.execute("SELECT * FROM buchungen WHERE substr(datum,1,7)=? ORDER BY datum, id", ` | zentral abgesichert |
-| `belegabgleich.py` | 1201 | `steuerberater_paket` | `buchungen` | `SELECT * FROM buchungen WHERE substr(datum,1,7)=? ORDER BY datum, id", (monat,)).fetchall() vollstaendig = zahlen["fehle` | zentral abgesichert |
-| `belegabgleich.py` | 1234 | `steuerberater_paket` | `zuordnung` | `SELECT z.*, b.lieferant, b.rechnungsnr, b.betrag AS belegbetrag, b.datum AS belegdatum, b.art AS belegart, b.dauer, b.id` | zentral abgesichert |
-| `belegabgleich.py` | 1235 | `steuerberater_paket` | `buchungen` | `SELECT id FROM buchungen WHERE substr(datum,1,7)=?)", (monat,)).fetchall(): zuordnungen.setdefault(zu["buchung_id"], [])` | zentral abgesichert |
-| `belegabgleich.py` | 1240 | `steuerberater_paket` | `belege` | `SELECT * FROM belege WHERE id=?", (bid,)).fetchone() pfad = bh.beleg_pfad(b) if not pfad: fehlende` | zentral abgesichert |
-| `belegabgleich.py` | 1285 | `steuerberater_paket` | `zuordnung` | `SELECT betrag, erlass FROM zuordnung WHERE beleg_id=?", (zu["beleg_id"],))) if offen_beleg: diff.a` | zentral abgesichert |
-| `belegabgleich.py` | 1375 | `_doc_ids` | `belege` | `SELECT doc_id FROM belege WHERE id IN ({','.join('?' * len(beleg_ids))}) AND doc_id IS NOT NULL", beleg_ids)] finally: c` | zentral abgesichert |
-| `belegabgleich.py` | 1416 | `ablehnen` | `buchungen` | `SELECT * FROM buchungen WHERE id=?", (buchung_id,)).fetchone() if not bu: raise AbgleichFehler("Diese Zahlung gibt es ni` | zentral abgesichert |
-| `belegabgleich.py` | 1437 | `notiz_speichern` | `buchungen` | `SELECT notiz FROM buchungen WHERE id=?", (buchung_id,)).fetchone() if not alt: raise AbgleichFehler("Diese Zahlung gibt ` | zentral abgesichert |
-| `belegabgleich.py` | 1469 | `kontoauszuege` | `konten` | `SELECT id, name FROM konten")} liste = [] for d in con.execute("SELECT * FROM bank_dateien ORDER BY id DESC").fetchall()` | zentral abgesichert |
+| `belegabgleich.py` | 683 | `_zuordnen_intern` | `zuordnung` | `SELECT z.beleg_id, z.betrag, b.art FROM zuordnung z JOIN belege b ON b.id=z.beleg_id WHERE z.buchung_id=?", (bu["id"],))` | zentral abgesichert |
+| `belegabgleich.py` | 692 | `_zuordnen_intern` | `zuordnung` | `SELECT buchung_id, betrag FROM zuordnung WHERE beleg_id=? AND buchung_id != ?", (b["id"], bu["id"])).fetchall() wo = ", ` | zentral abgesichert |
+| `belegabgleich.py` | 699 | `_zuordnen_intern` | `zuordnung` | `SELECT betrag, erlass FROM zuordnung WHERE buchung_id=? AND beleg_id=?", (bu["id"], b["id"])).fetchone() con.execute(` | zentral abgesichert |
+| `belegabgleich.py` | 725 | `zuordnen` | `buchungen` | `SELECT * FROM buchungen WHERE id=?", (buchung_id,)).fetchone() if not bu: raise AbgleichFehler("Diese Zahlung gibt es ni` | zentral abgesichert |
+| `belegabgleich.py` | 732 | `zuordnen` | `belege` | `SELECT * FROM belege WHERE id=?", (int(bid),)).fetchone() if not b: raise AbgleichFehler("Ein ausgewählter Beleg existie` | zentral abgesichert |
+| `belegabgleich.py` | 740 | `zuordnen` | `zuordnung` | `SELECT z.beleg_id, z.betrag, b.art FROM zuordnung z JOIN belege b ON b.id=z.beleg_id WHERE z.buchung_id=?", (buchung_id,` | zentral abgesichert |
+| `belegabgleich.py` | 749 | `zuordnen` | `zuordnung` | `SELECT buchung_id, betrag FROM zuordnung WHERE beleg_id=? AND buchung_id != ?", (b["id"], buchung_id)).fetchall() wo = "` | zentral abgesichert |
+| `belegabgleich.py` | 764 | `zuordnen` | `buchungen` | `SELECT * FROM buchungen WHERE id=?", (buchung_id,)).fetchone()) con.commit() except AbgleichFehler: con.rollback() raise` | zentral abgesichert |
+| `belegabgleich.py` | 784 | `bestaetigen` | `buchungen` | `SELECT * FROM buchungen WHERE id=?", (buchung_id,)).fetchone() if not bu: raise AbgleichFehler("Diese Zahlung gibt es ni` | zentral abgesichert |
+| `belegabgleich.py` | 794 | `bestaetigen` | `belege` | `SELECT * FROM belege WHERE id=?", (ids[0],)).fetchone() offen = beleg_offen(con, b, ausser_buchung=buchung_id) if offen ` | zentral abgesichert |
+| `belegabgleich.py` | 810 | `loesen` | `zuordnung` | `SELECT * FROM zuordnung WHERE buchung_id=?" + (" AND beleg_id=?" if beleg_id else ""), (buchung_id, beleg_id) if beleg_i` | zentral abgesichert |
+| `belegabgleich.py` | 818 | `loesen` | `zuordnung` | `SELECT 1 FROM zuordnung WHERE buchung_id=?", (buchung_id,)).fetchone(): con.execute("UPDATE buchungen SET status='offen'` | zentral abgesichert |
+| `belegabgleich.py` | 853 | `ohne_beleg` | `buchungen` | `SELECT * FROM buchungen WHERE id=?", (buchung_id,)).fetchone() if not bu: raise AbgleichFehler("Diese Zahlung gibt es ni` | zentral abgesichert |
+| `belegabgleich.py` | 856 | `ohne_beleg` | `zuordnung` | `SELECT * FROM zuordnung WHERE buchung_id=?", (buchung_id,)).fetchall(): _log(con, "geloest", buchung_id, z["beleg_id"], ` | zentral abgesichert |
+| `belegabgleich.py` | 894 | `bewegungen` | `buchungen` | `SELECT bu.*, k.name AS konto_name FROM buchungen bu LEFT JOIN konten k ON k.id=bu.konto_id WHERE 1=1", [] if monat: sql ` | zentral abgesichert |
+| `belegabgleich.py` | 946 | `dokument_verwendung` | `belege` | `SELECT * FROM belege WHERE doc_id=?", (doc_id,)).fetchall(): ergebnis["belege"].append(b) for z in con.execute("SELECT z` | zentral abgesichert |
+| `belegabgleich.py` | 948 | `dokument_verwendung` | `zuordnung` | `SELECT z.*, bu.datum, bu.gegenpartei, bu.betrag AS bbetrag FROM zuordnung z JOIN buchungen bu ON bu.id=z.buchung_id WHER` | zentral abgesichert |
+| `belegabgleich.py` | 975 | `archiv_lage` | `belege` | `SELECT COUNT(*) FROM belege WHERE datei != '' AND datei NOT LIKE 'doc:%'").fetchone()[0] uebernommen = con.execute("SELE` | zentral abgesichert |
+| `belegabgleich.py` | 976 | `archiv_lage` | `belege` | `SELECT COUNT(*) FROM belege WHERE datei != '' AND datei NOT LIKE 'doc:%' AND doc_id IS NOT NULL").fetchone()[0] neu = co` | zentral abgesichert |
+| `belegabgleich.py` | 977 | `archiv_lage` | `belege` | `SELECT COUNT(*) FROM belege WHERE datei LIKE 'doc:%'").fetchone()[0] return {"alt_gesamt": alle, "alt_uebernommen": uebe` | zentral abgesichert |
+| `belegabgleich.py` | 991 | `archiv_uebernehmen` | `belege` | `SELECT * FROM belege WHERE datei != '' AND datei NOT LIKE 'doc:%' ORDER BY id").fetchall(): if b["doc_id"]: bilanz["scho` | zentral abgesichert |
+| `belegabgleich.py` | 1042 | `rechnungen_abgleichen` | `belege` | `SELECT doc_id FROM belege WHERE doc_id IS NOT NULL")} shas = {r["sha256"] for r in con.execute("SELECT sha256 FROM beleg` | zentral abgesichert |
+| `belegabgleich.py` | 1043 | `rechnungen_abgleichen` | `belege` | `SELECT sha256 FROM belege")} finally: con.close() for r in rechnungen: if r["dokument_id"] in bekannt: continue` | zentral abgesichert |
+| `belegabgleich.py` | 1111 | `monat_zahlen` | `buchungen` | `SELECT * FROM buchungen WHERE substr(datum,1,7)=?", [monat] if konto_id: sql += " AND konto_id=?" par.append(int(konto` | zentral abgesichert |
+| `belegabgleich.py` | 1132 | `monat_status` | `monate` | `SELECT * FROM monate WHERE monat=?", (monat,)).fetchone() finally: con.close() markiert = (m["markiert"] if m else "") o` | zentral abgesichert |
+| `belegabgleich.py` | 1165 | `monat_markieren` | `monate` | `SELECT markiert FROM monate WHERE monat=?", (monat,)).fetchone() con.execute(` | zentral abgesichert |
+| `belegabgleich.py` | 1209 | `steuerberater_paket` | `konten` | `SELECT * FROM konten")} buchungen = con.execute("SELECT * FROM buchungen WHERE substr(datum,1,7)=? ORDER BY datum, id", ` | zentral abgesichert |
+| `belegabgleich.py` | 1210 | `steuerberater_paket` | `buchungen` | `SELECT * FROM buchungen WHERE substr(datum,1,7)=? ORDER BY datum, id", (monat,)).fetchall() vollstaendig = zahlen["fehle` | zentral abgesichert |
+| `belegabgleich.py` | 1243 | `steuerberater_paket` | `zuordnung` | `SELECT z.*, b.lieferant, b.rechnungsnr, b.betrag AS belegbetrag, b.datum AS belegdatum, b.art AS belegart, b.dauer, b.id` | zentral abgesichert |
+| `belegabgleich.py` | 1244 | `steuerberater_paket` | `buchungen` | `SELECT id FROM buchungen WHERE substr(datum,1,7)=?)", (monat,)).fetchall(): zuordnungen.setdefault(zu["buchung_id"], [])` | zentral abgesichert |
+| `belegabgleich.py` | 1249 | `steuerberater_paket` | `belege` | `SELECT * FROM belege WHERE id=?", (bid,)).fetchone() pfad = bh.beleg_pfad(b) if not pfad: fehlende` | zentral abgesichert |
+| `belegabgleich.py` | 1294 | `steuerberater_paket` | `zuordnung` | `SELECT betrag, erlass FROM zuordnung WHERE beleg_id=?", (zu["beleg_id"],))) if offen_beleg: diff.a` | zentral abgesichert |
+| `belegabgleich.py` | 1350 | `steuerberater_paket` | `belege` | `SELECT * FROM belege WHERE id=?", (bid,)).fetchone() alle = con.execute("SELECT z.*, bu.datum AS bdatum, bu.gegenpartei ` | zentral abgesichert |
+| `belegabgleich.py` | 1351 | `steuerberater_paket` | `zuordnung` | `SELECT z.*, bu.datum AS bdatum, bu.gegenpartei AS bpartner FROM zuordnung z JOIN buchungen bu ON bu.id=z.buchung_id WHER` | zentral abgesichert |
+| `belegabgleich.py` | 1454 | `_doc_ids` | `belege` | `SELECT doc_id FROM belege WHERE id IN ({','.join('?' * len(beleg_ids))}) AND doc_id IS NOT NULL", beleg_ids)] finally: c` | zentral abgesichert |
+| `belegabgleich.py` | 1495 | `ablehnen` | `buchungen` | `SELECT * FROM buchungen WHERE id=?", (buchung_id,)).fetchone() if not bu: raise AbgleichFehler("Diese Zahlung gibt es ni` | zentral abgesichert |
+| `belegabgleich.py` | 1516 | `notiz_speichern` | `buchungen` | `SELECT notiz FROM buchungen WHERE id=?", (buchung_id,)).fetchone() if not alt: raise AbgleichFehler("Diese Zahlung gibt ` | zentral abgesichert |
+| `belegabgleich.py` | 1548 | `kontoauszuege` | `konten` | `SELECT id, name FROM konten")} liste = [] for d in con.execute("SELECT * FROM bank_dateien ORDER BY id DESC").fetchall()` | zentral abgesichert |
 | `buchhaltung.py` | 247 | `init` | `belege` | `SELECT (SELECT COUNT(*) FROM belege) + (SELECT COUNT(*) FROM buchungen)").fetchone()[0] con.close() if not vorhanden: # ` | zentral abgesichert |
 | `buchhaltung.py` | 247 | `init` | `buchungen` | `SELECT COUNT(*) FROM buchungen)").fetchone()[0] con.close() if not vorhanden: # AP10: nie mehr vorhandene Dokumente lösc` | zentral abgesichert |
 | `buchhaltung.py` | 587 | `lieferant_aus_absender` | `lieferanten` | `SELECT name FROM lieferanten WHERE muster=?", (muster,)).fetchone() if row: return row["name"] if name: name =` | zentral abgesichert |
