@@ -239,7 +239,12 @@ def main():
         aid = sql("SELECT id, neu_empfohlen FROM kalk_auswirkungen WHERE status='offen'")[0]
         st, ort, _ = senden(ck["buchhaltung"], "/admin/kalkulation/auswirkungen/aktion", {"aktion": "uebernehmen", "id": aid[0]}, "/admin/rechnungen")
         melde("W3f", "Rolle ohne Kalkulationsrecht kann keinen Preis übernehmen", sql("SELECT verkaufspreis FROM rezepte WHERE id=?", r1)[0][0] == 3.0, ort)
-        st, ort, _ = senden(chef, "/admin/kalkulation/auswirkungen/aktion", {"aktion": "uebernehmen", "id": aid[0]}, "/admin/kalkulation/auswirkungen")
+        _, tseite, _ = lt.ruf("/admin/kalkulation/auswirkungen", cookie=chef)
+        kenn = re.search(r'name="kennung" value="([0-9a-f]+)"', tseite)
+        melde("W3g0", "Vorschlagskarte trägt eine Prüfkennung und zeigt den aktuellen Stand", bool(kenn) and "jetzt" in tseite.lower())
+        senden(chef, "/admin/kalkulation/auswirkungen/aktion", {"aktion": "uebernehmen", "id": aid[0], "kennung": "0000000000000000"}, "/admin/kalkulation/auswirkungen")
+        melde("W3g1", "veraltete/falsche Kennung: nichts übernommen, Verkaufspreis bleibt", sql("SELECT verkaufspreis FROM rezepte WHERE id=?", r1)[0][0] == 3.0 and sql("SELECT status FROM kalk_auswirkungen WHERE id=?", aid[0])[0][0] == "offen")
+        st, ort, _ = senden(chef, "/admin/kalkulation/auswirkungen/aktion", {"aktion": "uebernehmen", "id": aid[0], "kennung": kenn.group(1) if kenn else ""}, "/admin/kalkulation/auswirkungen")
         melde("W3g", "bewusste Übernahme: Preis neu, Historie, Meldung erledigt", abs(sql("SELECT verkaufspreis FROM rezepte WHERE id=?", r1)[0][0] - aid[1]) < 1e-9
               and sql("SELECT COUNT(*) FROM kalk_vk_historie WHERE rezept_id=?", r1)[0][0] == 1 and not sql("SELECT 1 FROM kalk_auswirkungen WHERE status='offen'"))
         sql_schreiben("UPDATE rezepte SET verkaufspreis=3.0 WHERE id=?", r1)
@@ -328,13 +333,17 @@ def main():
         # Abschlussprüfung
         _, t, _ = lt.ruf(f"/admin/inventur/pruefung?id={iid}", cookie=chef)
         melde("W5p", "Prüfung vor dem Abschluss nennt nicht gezählte Artikel, fehlende Preise und nicht fertig gemeldete Standorte",
-              all(w in t for w in ("noch nicht fertig gemeldet", "nicht gezählt", "ohne Einkaufspreis", "Waffelbecher")) and 'name="bestaetigt"' in t)
+              all(w in t for w in ("noch nicht fertig gemeldet", "nicht gezählt", "Waffelbecher")) and ("nicht bewerten" in t or "ohne Einkaufspreis" in t) and 'name="bestaetigt"' in t)
         st, ort, _ = senden(chef, "/admin/inventur/status", {"inventur_id": iid, "aktion": "abschliessen"}, f"/admin/inventur/pruefung?id={iid}")
         melde("W5q", "Abschluss ohne Bestätigung der offenen Punkte wird abgewiesen", sql("SELECT status FROM inventuren WHERE id=?", iid)[0][0] == "offen" and "pruefung" in ort, ort)
         senden(sz, "/inventur/fertig", {"inventur_id": iid, "location_id": "schwarzenbek", "von": "Anna"}, "/inventur")
         melde("W5r", "Standort meldet fertig", sql("SELECT COUNT(*) FROM inventur_meldungen WHERE inventur_id=? AND unternehmen_id=1", iid)[0][0] == 1)
         vorher_preis = sql("SELECT einkaufspreis FROM products WHERE id=?", sahne)[0][0]
-        st, ort, _ = senden(chef, "/admin/inventur/status", {"inventur_id": iid, "aktion": "abschliessen", "bestaetigt": "1"}, f"/admin/inventur/pruefung?id={iid}")
+        _, tp, _ = lt.ruf(f"/admin/inventur/pruefung?id={iid}", cookie=chef)
+        bk = re.search(r'name="befund_kennung" value="([0-9a-f]+)"', tp)
+        senden(chef, "/admin/inventur/status", {"inventur_id": iid, "aktion": "abschliessen", "bestaetigt": "1", "befund_kennung": "falsch"}, f"/admin/inventur/pruefung?id={iid}")
+        melde("W5r2", "Abschluss mit veralteter Prüfkennung wird abgewiesen, Inventur bleibt offen", sql("SELECT status FROM inventuren WHERE id=?", iid)[0][0] == "offen")
+        st, ort, _ = senden(chef, "/admin/inventur/status", {"inventur_id": iid, "aktion": "abschliessen", "bestaetigt": "1", "befund_kennung": bk.group(1) if bk else ""}, f"/admin/inventur/pruefung?id={iid}")
         inv = sql("SELECT status, eingefroren_am, summe_wert FROM inventuren WHERE id=?", iid)[0]
         melde("W5s", "Abschluss mit Bestätigung: festgeschrieben, Summe gespeichert", inv[0] == "abgeschlossen" and inv[1] and inv[2] is not None, inv)
         fest = sql("SELECT product_id, menge, einkaufspreis, preis_quelle, wert, inhalt_menge, inhalt_einheit FROM inventur_posten WHERE inventur_id=? ORDER BY id", iid)

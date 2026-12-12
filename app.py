@@ -4731,12 +4731,12 @@ def inventur_posten(inventur_id, location_id=None):
     uid = unternehmen_jetzt()
     status = con.execute("SELECT status, COALESCE(eingefroren_am, '') AS eingefroren_am FROM inventuren WHERE id=? AND unternehmen_id=?", (inventur_id, uid)).fetchone()
     offen = not (status and status["status"] == "abgeschlossen")
-    preis = ("CASE WHEN ip.preis_manuell=1 THEN ip.einkaufspreis ELSE COALESCE(p.einkaufspreis, ip.einkaufspreis) END"
+    preis = ("CASE WHEN ip.preis_manuell=1 THEN ip.einkaufspreis ELSE p.einkaufspreis END"
              if offen else "ip.einkaufspreis")
     # AP09: bei festgeschriebenen Inventuren gilt ausschließlich, was beim Abschluss gespeichert wurde
     rumpf = (f"SELECT ip.id, ip.inventur_id, ip.location_id, ip.product_id, ip.name, ip.gebinde, ip.kategorie, "
              f"ip.menge, {preis} AS einkaufspreis, ip.preis_manuell, ip.gezaehlt_von, ip.geaendert, "
-             f"ip.preis_quelle, ip.preis_stand, ip.inhalt_menge, ip.inhalt_einheit, ip.gebinde_ganz, ip.lose_menge, ip.wert, "
+             f"ip.preis_quelle, ip.preis_stand, ip.inhalt_menge, ip.inhalt_einheit, ip.gebinde_ganz, ip.lose_menge, ip.wert, ip.bewertung_hinweis, "
              f"p.inhalt_menge AS produkt_inhalt, p.inhalt_einheit AS produkt_einheit "
              f"FROM inventur_posten ip LEFT JOIN products p ON p.id = ip.product_id AND p.unternehmen_id = ip.unternehmen_id "
              f"WHERE ip.inventur_id=? AND ip.unternehmen_id=?")
@@ -4769,15 +4769,18 @@ def inventur_menge_speichern(inventur_id, location_id, product_id, menge, von, g
         else:
             ek = produkt["einkaufspreis"] if "einkaufspreis" in produkt.keys() else None
             kategorie = (product_categories(produkt) or ["Allgemein"])[0]
+            inh_m = produkt["inhalt_menge"] if "inhalt_menge" in produkt.keys() else None
+            inh_e = produkt["inhalt_einheit"] if "inhalt_einheit" in produkt.keys() else None
             if alt:
-                con.execute("UPDATE inventur_posten SET menge=?, einkaufspreis=?, name=?, gebinde=?, kategorie=?, gezaehlt_von=?, geaendert=?, gebinde_ganz=?, lose_menge=? "
-                            "WHERE id=? AND unternehmen_id=?",
-                            (menge, ek, produkt["name"], produkt["package_size"] or "", kategorie, (von or "")[:60], inventur_jetzt(), ganz, lose, alt["id"], uid))
+                # ein von Hand festgelegter Preis bleibt beim Neuzählen erhalten; Gebindegröße und -einheit zum Zählzeitpunkt werden festgehalten
+                con.execute("UPDATE inventur_posten SET menge=?, einkaufspreis=CASE WHEN preis_manuell=1 THEN einkaufspreis ELSE ? END, name=?, gebinde=?, kategorie=?, "
+                            "gezaehlt_von=?, geaendert=?, gebinde_ganz=?, lose_menge=?, inhalt_menge=?, inhalt_einheit=? WHERE id=? AND unternehmen_id=?",
+                            (menge, ek, produkt["name"], produkt["package_size"] or "", kategorie, (von or "")[:60], inventur_jetzt(), ganz, lose, inh_m, inh_e, alt["id"], uid))
             else:
                 con.execute("INSERT INTO inventur_posten (inventur_id, location_id, product_id, name, gebinde, kategorie, menge, einkaufspreis, gezaehlt_von, geaendert, "
-                            "gebinde_ganz, lose_menge, unternehmen_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                            "gebinde_ganz, lose_menge, inhalt_menge, inhalt_einheit, unternehmen_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                             (inventur_id, location_id, product_id, produkt["name"], produkt["package_size"] or "", kategorie, menge, ek, (von or "")[:60],
-                             inventur_jetzt(), ganz, lose, uid))
+                             inventur_jetzt(), ganz, lose, inh_m, inh_e, uid))
         con.commit()
         return True
     except sqlite3.IntegrityError:
@@ -10427,6 +10430,7 @@ class App(BaseHTTPRequestHandler):
         unter_rezepte = con.execute("SELECT id, name FROM rezepte WHERE unternehmen_id=? AND id<>? ORDER BY name COLLATE NOCASE", (unternehmen_jetzt(), rezept["id"])).fetchall()
         shop_liste = con.execute("SELECT id, name FROM shop_produkte WHERE unternehmen_id=? ORDER BY name COLLATE NOCASE", (unternehmen_jetzt(),)).fetchall() if dbk.hat_tabelle(con, "shop_produkte") else []
         vk_verlauf = kalk.vk_historie(con, unternehmen_jetzt(), rezept["id"], 10)
+        kennung_vorschlag = kalk.vorschlag_kennung(con, unternehmen_jetzt(), rezept["id"])
         con.close()
         auswahl = "".join(
             f'<option value="{p["id"]}">{esc(p["name"])} · {esc(p["package_size"] or "")}'
@@ -10483,7 +10487,7 @@ class App(BaseHTTPRequestHandler):
         if k["empfohlen_brutto"] is not None:
             uebernehmen_form = f"""
             <form method="post" action="/admin/kalkulation/rezept/preis" class="vw-inline-form" data-vw-confirm="Verkaufspreis auf {geld(k['empfohlen_brutto'])} (brutto) ändern?">
-                <input type="hidden" name="rezept_id" value="{rezept['id']}"><input type="hidden" name="neu_preis" value="{zahl_kurz(k['empfohlen_brutto'])}">
+                <input type="hidden" name="rezept_id" value="{rezept['id']}"><input type="hidden" name="neu_preis" value="{zahl_kurz(k['empfohlen_brutto'])}"><input type="hidden" name="kennung" value="{kennung_vorschlag}">
                 {'<label class="vw-klein"><input type="checkbox" name="shop_mit" value="1"> auch im verknüpften Shop-Produkt ändern (nie automatisch auf der Website)</label>' if shop_gewaehlt else ''}
                 <button class="primary" type="submit">Empfohlenen Preis übernehmen</button>
             </form>"""
@@ -10827,7 +10831,7 @@ class App(BaseHTTPRequestHandler):
                         else:
                             kalk.preis_uebernehmen(con, uid, rezept_id, parse_decimal(self.form_value(form, "neu_preis"), 0), self.ap02_wer(),
                                                    grund=self.form_value(form, "grund").strip()[:200] or "Empfehlung der Kalkulation",
-                                                   shop_mit=bool(self.form_value(form, "shop_mit")))
+                                                   shop_mit=bool(self.form_value(form, "shop_mit")), kennung=self.form_value(form, "kennung"))
                             text = "Verkaufspreis übernommen und in der Änderungshistorie festgehalten."
                 except kalk.KalkFehler as fehler:
                     return self.redirect(f"/admin/kalkulation/rezept?id={rezept_id}&error=" + quote_plus(str(fehler)))
@@ -12527,7 +12531,7 @@ class App(BaseHTTPRequestHandler):
                            + ", ".join(esc(p["name"]) for p in fehlen) + '</p></details>') if fehlen else ""
             ohne_preis = ""
             if zeigt and z["ohne_preis"]:
-                ohne_preis = (f'<p class="vw-klein inv-nicht-drucken">⚠ {len(z["ohne_preis"])} Artikel ohne Einkaufspreis – diese zählen nicht zum Warenwert.'
+                ohne_preis = (f'<p class="vw-klein"><b>⚠ Bewertung unvollständig:</b> {len(z["ohne_preis"])} Artikel ohne verwertbaren Einkaufspreis – sie zählen nicht zum Warenwert.'
                               + (' Du kannst den EK hier direkt in die Spalte schreiben oder ihn im <a href="/admin/products">Sortiment</a> hinterlegen.' if offen else '') + '</p>')
             speichern = (f'<div class="vw-knopfreihe inv-nicht-drucken"><button class="primary" type="submit">Preise speichern</button>'
                          f'<span class="vw-klein">Ein hier eingetragener Preis gilt nur für diese Inventur und gewinnt gegen das Sortiment.</span></div>'
@@ -12655,7 +12659,8 @@ class App(BaseHTTPRequestHandler):
                 if befund["probleme"] and self.form_value(form, "bestaetigt") != "1":
                     return self.redirect(f"/admin/inventur/pruefung?id={iid}&error=" + quote_plus("Bitte die offenen Punkte bestätigen, um trotzdem abzuschließen."))
                 with dbk.transaktion(con):
-                    invm.einfrieren(con, uid, int(iid), self.ap02_wer(), inventur_jetzt())
+                    invm.einfrieren(con, uid, int(iid), self.ap02_wer(), inventur_jetzt(),
+                                    sortiment_von=inventur_produkte, befund_kennung=self.form_value(form, "befund_kennung"))
                 text = "Inventur abgeschlossen. Mengen, Einkaufspreise und Werte sind jetzt festgeschrieben."
             else:
                 if invm.ist_festgeschrieben(inventur):
@@ -12663,7 +12668,9 @@ class App(BaseHTTPRequestHandler):
                 con.execute("UPDATE inventuren SET status='offen', abgeschlossen='' WHERE id=? AND unternehmen_id=?", (int(iid), uid))
                 con.commit()
                 text = "Inventur wieder geöffnet – das Team kann wieder zählen."
-        except (sqlite3.IntegrityError, invm.InvFehler) as fehler:
+        except invm.InvFehler as fehler:
+            return self.redirect(f"/admin/inventur/pruefung?id={iid}&error=" + quote_plus(str(fehler) or "Nicht möglich."))
+        except sqlite3.IntegrityError as fehler:
             return self.redirect(f"/admin/inventur/ansicht?id={iid}&error=" + quote_plus(str(fehler) or "Nicht möglich."))
         finally:
             con.close()
@@ -12692,8 +12699,9 @@ class App(BaseHTTPRequestHandler):
                           + (f' – nicht gezählt: {esc(", ".join(z["nicht_gezaehlt"][:12]))}{"…" if len(z["nicht_gezaehlt"]) > 12 else ""}' if z["nicht_gezaehlt"] else "") + "</li>")
             if zeigt_preise:
                 punkte.append(f'<li>{"✅" if not z["ohne_preis"] else "⚠️"} '
-                              + ("alle gezählten Artikel haben einen Einkaufspreis" if not z["ohne_preis"] else
-                                 f'{len(z["ohne_preis"])} gezählte Artikel ohne Einkaufspreis (zählen nicht zum Warenwert): {esc(", ".join(z["ohne_preis"][:12]))}') + "</li>")
+                              + ("alle gezählten Artikel sind bewertet" if not z["ohne_preis"] else
+                                 f'{len(z["ohne_preis"])} gezählte Artikel lassen sich nicht bewerten – die Bewertung wäre unvollständig (sie zählen nicht zum Warenwert): '
+                                 + esc("; ".join(f"{n}: {invm.HINWEISE.get(g, g)}" for n, g in z["luecken"][:10]))) + "</li>")
             karten.append(f'<section class="vw-karte"><h3>{esc(location_label(lid))}</h3><ul>{"".join(punkte)}</ul></section>')
         if befund["probleme"]:
             bestaetigung = ('<label class="vw-schalter"><input type="checkbox" name="bestaetigt" value="1" required><span>Ich habe die offenen Punkte gesehen und schließe trotzdem ab.</span></label>')
@@ -12704,7 +12712,7 @@ class App(BaseHTTPRequestHandler):
         form_html = (f'<section class="vw-karte"><p>{text}</p><p class="vw-klein">Beim Abschluss werden Mengen, Einkaufspreise und Werte <b>dauerhaft festgeschrieben</b>. '
                      f'Spätere Preisänderungen verändern diese Inventur nicht mehr, und sie lässt sich nicht wieder öffnen.</p>'
                      f'<form method="post" action="/admin/inventur/status" class="vw-formular"><input type="hidden" name="inventur_id" value="{inventur["id"]}">'
-                     f'<input type="hidden" name="aktion" value="abschliessen">{bestaetigung}'
+                     f'<input type="hidden" name="aktion" value="abschliessen"><input type="hidden" name="befund_kennung" value="{befund["kennung"]}">{bestaetigung}'
                      f'<div class="vw-knopfreihe"><button class="primary" type="submit">Inventur jetzt abschließen</button> '
                      f'<a class="button" href="/admin/inventur/ansicht?id={inventur["id"]}">Zurück zur Inventur</a></div></form></section>')
         body = (f'{admin_meldungen(self.query_text(query, "msg"), self.query_text(query, "error"))}'
@@ -12784,6 +12792,9 @@ class App(BaseHTTPRequestHandler):
         w = csv.writer(puffer, delimiter=";")
         w.writerow(["Inventur", inventur["titel"], "Stichtag", datetime.strptime(inventur["stichtag"], "%Y-%m-%d").strftime("%d.%m.%Y"),
                     "Stand", "festgeschrieben" if invm.ist_festgeschrieben(inventur) else ("abgeschlossen" if inventur["status"] == "abgeschlossen" else "läuft noch")])
+        luecken_n = (inventur["wert_luecken"] if "wert_luecken" in inventur.keys() else 0) or 0
+        if zeigt and luecken_n:
+            w.writerow([f"BEWERTUNG UNVOLLSTÄNDIG: {luecken_n} gezählte Artikel ohne verwertbaren Einkaufspreis, nicht in der Summe"])
         w.writerow([])
         kopf = ["Standort", "Warengruppe", "Artikel", "Gebinde (Einheit)", "Menge in Gebinden", "ganze Gebinde", "lose Menge"]
         if zeigt:

@@ -14,6 +14,19 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 12.12.2026 – AP09-Nachbesserungen (bedingte Abnahme AP09)
+
+**Branch:** `ap09-kalkulation-inventur` · **Datenbank:** nur additiv und mehrfach ausführbar. Neue Spalten `inventur_posten.bewertung_hinweis`, `inventuren.wert_luecken`; neue Datenbank-Auslöser `trg_inv_posten_umhaengen`, `trg_inv_meld_umhaengen`, `trg_inventuren_upd_alles` (festgeschriebene Inventuren lassen sich auch nicht mehr durch Umhängen von Zeilen oder Ändern des Kopfs verändern). **Rückrollen:** `./update.sh zurueck` – die neuen Spalten bleiben ungenutzt, die Auslöser stören das alte Programm nicht (sie wirken nur auf festgeschriebene Inventuren, die das alte Programm nicht kennt).
+
+#### Behoben / Geändert
+
+- **Inventurbewertung:** Gibt es keinen aktuell gültigen Einkaufspreis (Quelle deaktiviert, Preis fehlt, Gebindegröße oder Einheit seit dem Zählen geändert, Kalkulationspreis je Einheit statt je Gebinde), wird nie mehr stillschweigend ein alter Preis aus der Zählung verwendet. Der Artikel zählt dann nicht zum Warenwert, die Grundlage heißt „nicht bewertet“ mit Begründung, die Inventur ist als „Bewertung unvollständig“ gekennzeichnet (Ansicht und CSV). Von Hand festgelegte Preise gelten weiter und bleiben beim Nachzählen erhalten. Beim Zählen werden Inhaltsmenge und Einheit des Gebindes festgehalten.
+- **Abschluss unter Sperre:** Die Prüfung läuft beim Abschließen nochmals; hat sich seit der Prüfseite etwas geändert, wird der Abschluss abgewiesen („Seit der Prüfung hat sich etwas geändert“). Die Prüfseite trägt dazu eine Prüfkennung.
+- **Verkaufspreisfreigabe:** Jeder Vorschlag trägt eine Kennung seiner Grundlage (Warenkosten, Empfehlung, Faktor, Verkaufspreis, Shop-Verknüpfung). Hat sich etwas geändert, wird nichts übernommen und der aktuelle Vorschlag gezeigt; die Seite „Preisänderungen“ zeigt jetzt den Stand von heute. Ein Vorschlag eines anderen Rezepts oder ein schon erledigter wird abgewiesen. Von Hand eingegebene Preise bleiben möglich.
+- **Rechnungsübernahme:** Bei einer neu angelegten Bezugsquelle wird deren tatsächliche Nummer dauerhaft in der Rechnungsposition und in der gelernten Zuordnung gespeichert. Gleichzeitige Freigabe derselben Position: genau eine gelingt. Technischer Fehler bei einer Position der Sammelfreigabe: nur diese bleibt unverändert offen.
+- **„database is locked“:** Ursache war ein Fehler im Testhilfsmittel (`sql_schreiben` schloss seine Verbindung nicht, wenn ein Datenbank-Auslöser abbrach; die offene Verbindung hielt die Schreibsperre, der Sitzungs-Zeitstempel des Servers lief in die Wartezeit). Behoben im Test. Zusätzlich gehärtet: `sicherheit.sitzung` schreibt den Zeitstempel höchstens einmal pro Minute und überspringt den Schreibvorgang bei Sperre.
+- Neu: `werkzeuge/ap09nachbesserungstest.py` (42 Prüfungen); `werkzeuge/ap09test_web.py` angepasst (119 Prüfungen).
+
 ### 12.12.2026 – AP09: Rezepturen, Kalkulation, Rechnungserkennung und Inventur
 
 **Branch:** `ap09-kalkulation-inventur` (aufbauend auf `ap08-nachbesserung`) · **Datenbank:** nur additive Änderungen, beim Programmstart selbst eingerichtet, mehrfach ausführbar. Neue Tabellen `kalk_staende`, `kalk_auswirkungen`, `kalk_vk_historie`, `rg_rechnungen`, `rg_positionen`, `rg_zuordnungen`, `rg_gesehen`; neue Spalten an `inventuren` (`eingefroren_am`, `eingefroren_von`, `summe_wert`) und `inventur_posten` (`preis_quelle`, `preis_stand`, `inhalt_menge`, `inhalt_einheit`, `gebinde_ganz`, `lose_menge`, `wert`); Datenbank-Auslöser, die festgeschriebene Inventuren schützen. Keine alte Tabelle wird gelöscht oder umgebaut. **Rückrollen:** `./update.sh zurueck` – die neuen Tabellen und Spalten bleiben ungenutzt liegen und stören das alte Programm nicht; alte Inventuren sind unverändert.

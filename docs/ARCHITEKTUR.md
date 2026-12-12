@@ -713,3 +713,12 @@ jeweils letzten Eintrags. Der Verlust ist damit vor der Entscheidung bekannt.
 - **Rechnungen (`rechnungen.py`):** Eingang manuell (Upload) oder aus dem Bereich `buchhaltung` der gemeinsamen Mailgrundlage (`mailbasis.py`). Das Original liegt genau einmal in `doc_ablage` (eindeutig je Bereich und SHA-256) und ist für AP10 nutzbar. Lesen ohne neue Abhängigkeit: `pdftotext`/`tesseract` optional, sonst reiner Python-Leser; Scans ohne Texterkennung werden zur Handarbeit markiert. Zuordnung über Lieferanten-Artikelnummer, sonst Ähnlichkeit (nur Vorschlag). Übernahme ausschließlich über `stam.bezugszeile_speichern` (Preisverlauf mit Herkunft „Rechnung“ und Beleg). Doppelschutz über Datei-Hash, Rechnungsnummer und `rg_gesehen`.
 - **Inventur (`inventur.py`):** bestehende Tabellen erweitert, kein Parallelsystem. Offene Inventuren rechnen mit den aktuellen Preisen; beim Abschluss friert `einfrieren` Menge, Inhalt, Preis, Preisquelle und Wert je Posten ein und setzt `eingefroren_am`. Datenbank-Auslöser verweigern danach jede Änderung (auch von anderer Stelle). Alte abgeschlossene Inventuren behalten ihre Preise und lassen sich weiter wie bisher öffnen.
 - **Rechte:** `verwaltung_ap09.rechte_fuer(pfad)` listet die Rechte, die alle vorhanden sein müssen; geprüft früh in `do_GET`/`_post_verteilen` und nochmals in jeder Seite und Aktion.
+
+## AP09-Nachbesserungen – Festlegungen (12.12.2026)
+
+- **Inventurbewertung** (`inventur.py`): `bewerten()` ist die einzige Stelle, die einem Posten einen Preis gibt: manueller Preis, sonst aktueller Sortimentspreis, sonst *kein* Preis mit Hinweis (`kein_preis`, `quelle_inaktiv`, `preis_je_einheit`, `gebinde_geaendert`, `einheit_geaendert`). Kein Rückgriff auf eine beim Zählen kopierte Preiszahl.
+- **Abschluss** prüft unter der Schreibsperre erneut; die Prüfseite übergibt eine Prüfkennung (`befund_kennung`).
+- **Festschreibung** zusätzlich durch Auslöser gegen Umhängen von Zeilen und gegen jede Änderung am Kopf.
+- **Preisvorschläge** (`kalkulation.vorschlag_kennung`) tragen eine Kennung ihrer Grundlage; `preis_uebernehmen` verweigert bei Abweichung (`KalkVeraltet`).
+- **Rechnungsübernahme** schreibt die echte Bezugszeilen-ID in Position und gelernte Zuordnung; bedingter UPDATE sichert die Einmaligkeit bei Gleichzeitigkeit.
+- **Sitzungen**: Zeitstempel höchstens einmal je Minute, Sperre wird übersprungen statt zum Fehler.

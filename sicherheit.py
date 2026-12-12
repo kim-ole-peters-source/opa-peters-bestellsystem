@@ -22,6 +22,7 @@ Hier liegt alles, was in AP01 als Sicherheitsbefund aufgefallen ist:
 Die Tabellen entstehen beim Programmstart selbst und nur additiv.
 """
 
+import sqlite3
 import base64
 import hashlib
 import hmac
@@ -347,8 +348,15 @@ def sitzung(kennung):
             ).fetchone()
             if geraet and geraet["gesperrt"]:
                 return None
-        con.execute("UPDATE sich_sitzungen SET gesehen=? WHERE id=?", (_jetzt(), kennung))
-        con.commit()
+        # „Zuletzt gesehen“ ist nur eine Anzeige: höchstens einmal je Minute schreiben und nie eine Anfrage daran scheitern lassen,
+        # wenn die Datenbank gerade durch einen langen Schreibvorgang belegt ist (AP09-Nachbesserung, Befund „database is locked“).
+        jetzt = _jetzt()
+        if (zeile["gesehen"] or "")[:16] != jetzt[:16]:
+            try:
+                con.execute("UPDATE sich_sitzungen SET gesehen=? WHERE id=?", (jetzt, kennung))
+                con.commit()
+            except sqlite3.OperationalError:
+                pass
         return dict(zeile)
     finally:
         con.close()

@@ -314,6 +314,12 @@ def seite_auswirkungen(h, query):
             warn = (f'<p style="color:#a8423c"><b>⚠ Unter dem gewünschten Faktor {_zahl(a["ziel_faktor"], 2) if a["ziel_faktor"] else ""}</b></p>'
                     if a["unter_ziel"] else "")
             vk = con.execute("SELECT verkaufspreis FROM rezepte WHERE id=? AND unternehmen_id=?", (a["rezept_id"], uid)).fetchone()
+            # Gezeigt wird immer der heutige Stand (nicht der des Auslösezeitpunkts); die Kennung hält fest, worauf der Vorschlag beruht
+            heute = kalk.rechnen(con, uid, a["rezept_id"], kalk._EINSTELLUNGEN["holen"]())
+            if heute is not None:
+                a = dict(a)
+                a.update(neu_wareneinsatz=heute["wareneinsatz"], neu_faktor=heute["ist_faktor"], neu_empfohlen=heute["empfohlen_brutto"])
+            kennung = kalk.vorschlag_kennung(con, uid, a["rezept_id"], heute)
             karten.append(f"""
             <section class="vw-karte">
               <div class="vw-karte-kopf"><h3><a href="/admin/kalkulation/rezept?id={a['rezept_id']}">{esc(name)}</a></h3><span class="vw-klein">ausgelöst durch {esc(direkt)} · {_datum(a['erzeugt'])}</span></div>
@@ -324,7 +330,7 @@ def seite_auswirkungen(h, query):
               <p class="vw-klein">Aktueller Verkaufspreis: <b>{_geld(vk['verkaufspreis']) if vk else '–'}</b> (bleibt unverändert, bis Sie ihn übernehmen).</p>
               <div class="vw-knopfreihe">
                 <form method="post" action="/admin/kalkulation/auswirkungen/aktion" class="vw-inline-form" data-vw-confirm="Verkaufspreis von „{esc(name)}“ auf {_geld(a['neu_empfohlen'])} ändern?">
-                  <input type="hidden" name="aktion" value="uebernehmen"><input type="hidden" name="id" value="{a['id']}">
+                  <input type="hidden" name="aktion" value="uebernehmen"><input type="hidden" name="id" value="{a['id']}"><input type="hidden" name="kennung" value="{kennung}">
                   <label class="vw-klein"><input type="checkbox" name="shop_mit" value="1"> auch im verknüpften Shop-Produkt (nur dort, nicht auf der Website)</label>
                   <button class="primary" type="submit">Empfohlenen Preis übernehmen</button></form>
                 <form method="post" action="/admin/kalkulation/auswirkungen/aktion" class="vw-inline-form"><input type="hidden" name="aktion" value="gesehen"><input type="hidden" name="id" value="{a['id']}">
@@ -484,14 +490,15 @@ def _aktion_auswirkung(h, form, wer):
             if not a:
                 return (ziel, "", "Diese Meldung ist schon erledigt.")
             if _w(form, "aktion") == "uebernehmen":
-                if a["neu_empfohlen"] is None:
+                heute = kalk.rechnen(con, uid, a["rezept_id"], kalk._EINSTELLUNGEN["holen"]())
+                if heute is None or heute["empfohlen_brutto"] is None:
                     return (ziel, "", "Es gibt keinen empfohlenen Preis, weil die Kalkulation unvollständig ist.")
-                kalk.preis_uebernehmen(con, uid, a["rezept_id"], a["neu_empfohlen"], wer, auswirkung_id=a["id"], grund="Empfehlung nach Preisänderung",
-                                       shop_mit=_w(form, "shop_mit") == "1")
+                kalk.preis_uebernehmen(con, uid, a["rezept_id"], heute["empfohlen_brutto"], wer, auswirkung_id=a["id"], grund="Empfehlung nach Preisänderung",
+                                       shop_mit=_w(form, "shop_mit") == "1", kennung=_w(form, "kennung"))
                 return (ziel, "Verkaufspreis übernommen und in der Änderungshistorie festgehalten.", "")
             kalk.auswirkung_erledigen(con, uid, a["id"], wer, "gesehen")
             return (ziel, "Zur Kenntnis genommen. Der Verkaufspreis bleibt unverändert.", "")
-    except kalk.KalkFehler as fehler:
+    except kalk.KalkFehler as fehler:        # auch KalkVeraltet: nichts wurde übernommen, die Seite zeigt die neuen Werte
         return (ziel, "", str(fehler))
     finally:
         con.close()

@@ -484,12 +484,45 @@ def kennzahlen(con, uid):
 
 # ================================================================ Verkaufspreis übernehmen
 
-def preis_uebernehmen(con, uid, rezept_id, neu_brutto, benutzer, auswirkung_id=None, grund="", shop_mit=False):
+class KalkVeraltet(KalkFehler):
+    """Der angezeigte Preisvorschlag stimmt nicht mehr mit den heutigen Grundlagen überein."""
+
+
+def vorschlag_kennung(con, uid, rezept_id, erg=None):
+    """Fingerabdruck dessen, worauf ein Preisvorschlag beruht: Warenkosten (also Einkaufspreise, Mengen und Unterrezepte),
+    Faktoren, empfohlener und aktueller Verkaufspreis, Vollständigkeit und das verknüpfte Shop-Produkt."""
+    import hashlib
+    rezept = rezept_holen(con, uid, rezept_id)
+    if not rezept:
+        return ""
+    if erg is None:
+        erg = rechnen(con, uid, rezept_id, _EINSTELLUNGEN["holen"]())
+    shop = rezept["shop_produkt_id"] if "shop_produkt_id" in rezept.keys() else None
+    teile = (rezept_id, uid, f"{(erg['wareneinsatz'] or 0):.4f}", f"{(erg['empfohlen_brutto'] or 0):.2f}", f"{(erg['ziel_faktor'] or 0):.4f}",
+             f"{(rezept['verkaufspreis'] or 0):.2f}", int(bool(erg["vollstaendig"])), shop or 0)
+    return hashlib.sha256(repr(teile).encode()).hexdigest()[:16]
+
+
+def preis_uebernehmen(con, uid, rezept_id, neu_brutto, benutzer, auswirkung_id=None, grund="", shop_mit=False, kennung=None):
     """Übernimmt einen Verkaufspreis **bewusst**. Schreibt die Historie. ``shop_mit`` passt ein verknüpftes
-    Shop-Produkt über die zentrale Produktverwaltung des Onlineshops an (nie nach WordPress)."""
+    Shop-Produkt über die zentrale Produktverwaltung des Onlineshops an (nie nach WordPress).
+
+    ``kennung`` (aus ``vorschlag_kennung`` beim Anzeigen) schützt vor veralteten Vorschlägen: Hat sich seither etwas an
+    Einkaufspreisen, Rezeptur, Faktor, Verkaufspreis oder Shop-Verknüpfung geändert, wird nichts übernommen
+    (``KalkVeraltet``); die Seite zeigt dann die neu berechneten Werte. Ohne Kennung gilt nur ein vom Menschen selbst
+    eingegebener Preis."""
     rezept = rezept_holen(con, uid, rezept_id)
     if not rezept:
         raise KalkFehler("Das Rezept gibt es nicht.")
+    if auswirkung_id:
+        a = con.execute("SELECT rezept_id, status FROM kalk_auswirkungen WHERE id=? AND unternehmen_id=?", (auswirkung_id, uid)).fetchone()
+        if not a or a["rezept_id"] != rezept_id:
+            raise KalkFehler("Der Preisvorschlag gehört nicht zu diesem Rezept.")
+        if a["status"] != "offen":
+            raise KalkFehler("Dieser Preisvorschlag ist schon erledigt.")
+    if kennung is not None and kennung != vorschlag_kennung(con, uid, rezept_id):
+        raise KalkVeraltet("Seit der Anzeige hat sich etwas geändert (Einkaufspreise, Rezeptur, Faktor, Verkaufspreis oder Shop-Verknüpfung). "
+                           "Es wurde nichts übernommen. Bitte die neu berechnete Empfehlung ansehen und erneut bestätigen.")
     try:
         neu = round(float(neu_brutto), 2)
     except (TypeError, ValueError):

@@ -1127,7 +1127,7 @@ def uebernehmen(con, uid, pid, benutzer, trotzdem=False, nur_sichere=False):
         neu_preis = p["neuer_preis"]
         if neu_preis is None:
             raise RgFehler("Der neue Preis konnte nicht berechnet werden.")
-        _, geaendert = stam.bezugszeile_speichern(
+        zeile, geaendert = stam.bezugszeile_speichern(
             con, uid, p["product_id"], r["lieferant_name"], zeile_id=bezug["id"], preis=neu_preis, benutzer=benutzer, herkunft="rechnung",
             stand=r["rechnungsdatum"] or None, bemerkung=f"Rechnungsposition {p['id']}", beleg_bezug=_beleg_text(r, p), lieferant_id=r["lieferant_id"])
     else:                                                          # neue Bezugszeile
@@ -1141,15 +1141,22 @@ def uebernehmen(con, uid, pid, benutzer, trotzdem=False, nur_sichere=False):
         if p["einheit"] and (stam.einheit_info(p["einheit"]) or (None,))[0] in (stam.MASSE, stam.VOLUMEN):
             info = stam.einheit_info(p["einheit"])
             gebindepreis = _d(p["je_basis"]) * stam.dezimal(p["packung_menge"]) * stam.einheit_info(p["packung_einheit"])[1]
-        _, geaendert = stam.bezugszeile_speichern(
+        zeile, geaendert = stam.bezugszeile_speichern(
             con, uid, p["product_id"], r["lieferant_name"], artikelnummer=p["artikelnr"] or None, preis=gebindepreis,
             inhalt_menge=p["packung_menge"], inhalt_einheit=p["packung_einheit"], benutzer=benutzer, herkunft="rechnung",
             stand=r["rechnungsdatum"] or None, bemerkung=f"Rechnungsposition {p['id']} (neue Bezugsquelle)", beleg_bezug=_beleg_text(r, p),
             lieferant_id=r["lieferant_id"], neue_zeile=True)
-    con.execute("UPDATE rg_positionen SET status='uebernommen', entschieden_von=?, entschieden_am=? WHERE id=? AND unternehmen_id=?", (benutzer, jetzt(), pid, uid))
+    # die tatsächliche Bezugszeile (bei Neuanlage deren neue ID) bleibt in der Position und in der gelernten Zuordnung
+    bezug_id = int(zeile["id"]) if zeile is not None else p["bezug_id"]
+    if not bezug_id:
+        raise RgFehler("Die Bezugsquelle konnte nicht eindeutig festgehalten werden. Es wurde nichts übernommen.")
+    cur = con.execute("UPDATE rg_positionen SET status='uebernommen', bezug_id=?, entschieden_von=?, entschieden_am=? "
+                      "WHERE id=? AND unternehmen_id=? AND status!='uebernommen'", (bezug_id, benutzer, jetzt(), pid, uid))
+    if cur.rowcount != 1:
+        raise RgFehler("Diese Position wurde gerade von jemand anderem übernommen.")
     for schluessel in ([f"n:{p['artikelnr'].lower()}"] if p["artikelnr"] else []) + [_schluessel_text(p["beschreibung"])]:
         con.execute("INSERT OR REPLACE INTO rg_zuordnungen (unternehmen_id, lieferant_key, schluessel, product_id, bezug_id, von, am) VALUES (?,?,?,?,?,?,?)",
-                    (uid, r["lieferant_key"], schluessel, p["product_id"], p["bezug_id"], benutzer, jetzt()))
+                    (uid, r["lieferant_key"], schluessel, p["product_id"], bezug_id, benutzer, jetzt()))
     _rechnung_status(con, uid, r["id"])
     return "Preis übernommen." if geaendert else "Der Preis war schon so hinterlegt – nichts geändert."
 
@@ -1164,6 +1171,8 @@ def sammel_uebernehmen(con, uid, ids, benutzer):
             ok += 1
         except RgFehler as fehler:
             nein.append((pid, str(fehler)))
+        except Exception as fehler:          # technischer Fehler bei einer Position: sie bleibt offen, die anderen laufen weiter
+            nein.append((pid, "Technischer Fehler, nichts geändert: " + type(fehler).__name__))
     return ok, nein
 
 

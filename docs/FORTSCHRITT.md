@@ -18,7 +18,7 @@ als Nächstes kommt.
 | **Aktuelles Arbeitspaket** | AP09 – Rezepturen, Kalkulation, Einkaufspreispflege und Inventur |
 | **Status** | **zur Abnahme** (AP02–AP08 bedingt abgenommen) |
 | **Branch** | `ap09-kalkulation-inventur` (aufbauend auf `ap08-nachbesserung`) |
-| **Nächster Schritt** | Abnahme AP09 abwarten. AP10 nur nach ausdrücklicher Freigabe |
+| **Nächster Schritt** | AP09 bedingt abgenommen, Nachbesserungen erledigt (12.12.2026). AP10 freigegeben und in Arbeit (Branch `ap10-buchhaltungsassistent`) |
 | **Produktivdaten verändert** | nein |
 | **Geschäftsabläufe verändert** | nein |
 | **Programmcode verändert** | ja, in den Entwicklungszweigen – nichts eingespielt |

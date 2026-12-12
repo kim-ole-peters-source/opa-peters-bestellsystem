@@ -827,3 +827,19 @@ Alle Tests mit künstlichen Daten und künstlichen Rechnungen, Testmodus (kein M
 Beim Webtest gefunden und behoben: Abstürze der Seite „Preisauswirkungen“ (falscher Spaltenname).
 
 **Nicht ausgeführt:** echte IMAP/SMTP-Verbindung zu STRATO; Gesendet-Ordner; Texterkennung für echte Scans (Scan-Pfad nur ohne Texterkennung geprüft); WordPress-Plugin; praktische Prüfung mit echten Rechnungen, Preisen und Inventurdaten auf dem Server; Prüfung auf echten Geräten (Tablet nur als Bildschirmfoto im Browser); Lastprobe `stammdatentest.py --gross`; Rechtebindung der alten Seiten `/admin/buchhaltung*` (AP10).
+
+## T-2026-12-12-AP09-NB – AP09-Nachbesserungen (bedingte Abnahme AP09)
+
+Künstliche Daten, Testmodus, eigene Instanz und Ports.
+
+| Test | Ergebnis |
+|---|---|
+| `ap09nachbesserungstest.py` (Inventurbewertung: gültiger Preis, deaktivierte Quelle, fehlender Preis, geänderte Gebindegröße und Einheit, manueller Preis, Kalkulationspreis je Einheit, Prüfkennung; Schutz festgeschriebener Inventuren inkl. Umhängen und Kopf; historische Inventur unverändert; gleichzeitiges Zählen beim Abschluss mit 3 Schreibern; Inventur mit 5000 Artikeln (Prüfung und Abschluss je 0,1 s); veraltete Preisvorschläge nach Änderung von Einkaufspreis, Rezeptur, Faktor, Verkaufspreis; falsches Rezept; Rechnungen: neue Quelle mit tatsächlicher ID, gleiche Rechnungsnummer bei zwei Lieferanten, wiederholter Import, 4 gleichzeitige Freigaben, ältere Rechnung, abweichendes Gebinde, technischer Fehler in Sammelfreigabe, Original unverändert) | 42 von 42 |
+| `ap09test_web.py` (angepasst: Prüfkennung bei Preisvorschlag und Inventurabschluss) | 119 von 119 |
+| `stammdatentest.py --alt … --gross` (**Lastprobe mit 5000 zusätzlichen Artikeln / 10000 Bezugszeilen**, Liste, Suche, Filter, Detail je unter 0,2 s) | 86 von 86 |
+| Regression: `ap09test` 85, `stammdatentest --alt` 85, `bestelltest` 108, `auftragstest` 68, `auftragstest_web` 69, `shoptest` 122, `shoptest_web` 71, `sicherheitstest` 31, `nachbesserungstest` 42, `produktionstest` 90, `produktionstest_web` 110, `sicherungstest` 42, `lasttest` 11, `oberflaechentest` 16 | alle bestanden |
+| Syntax: py_compile, node --check, bash -n | bestanden |
+
+Gefunden und behoben: (1) Das Testhilfsmittel `sql_schreiben` ließ nach einem Auslöser-Abbruch eine Schreibsperre offen – das war die Ursache von „database is locked“ (siehe CHANGELOG), nicht das Programm; (2) in `stammdatentest` mussten die zwei neuen additiven Spalten vom Hash-Vergleich ausgenommen werden.
+
+**Nicht ausgeführt:** wie bei AP09 (echte STRATO-Verbindung, Texterkennung echter Scans, WordPress-Plugin, echte Geräte, praktische Prüfung mit echten Daten auf dem Server).

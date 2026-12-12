@@ -58,7 +58,7 @@ def pruefsumme(tabelle, spalten=None):
                 "inhalt_menge", "inhalt_einheit", "quelle_urspruenglich", "quelle_geaendert_am", "quelle_geaendert_von", "mitarbeiter_id"}
         # AP09 ergänzt Spalten für das spätere Festschreiben von Inventuren; vorhandene Werte bleiben unberührt.
         ap09 = {"preis_quelle", "preis_stand", "inhalt_menge", "inhalt_einheit", "gebinde_ganz", "lose_menge", "wert",
-                "eingefroren_am", "eingefroren_von", "summe_wert", "shop_produkt_id", "unterrezept_id"}
+                "eingefroren_am", "eingefroren_von", "summe_wert", "shop_produkt_id", "unterrezept_id", "bewertung_hinweis", "wert_luecken"}
         namen = [r[1] for r in con.execute(f"PRAGMA table_info({tabelle})")
                  if not (tabelle in ("orders", "order_items") and r[1] in ap05)
                  and not (tabelle in ("inventuren", "inventur_posten", "rezepte", "rezept_zutaten") and r[1] in ap09)]
