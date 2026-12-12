@@ -22,6 +22,8 @@ DB_PATH = None
 
 # AP07: Haken, die auftraege.py setzt (kein zweiter Auftragsbestand, nur Erweiterung dieses Moduls)
 UNTERNEHMEN = lambda: 1    # AP07: wird von auftraege.init auf das Unternehmen der Anfrage gesetzt (Mandantentrennung)
+NACH_COMMIT = None     # AP08: Funktion(bestell_id), NACH dem Speichern/Löschen (Abgleich sofort versuchen)
+NACH_LOESCHEN = None   # AP08: Funktion(cur, bestell_id), im selben Schreibvorgang; merkt Folgearbeiten vor
 SCHUTZ_PRUEFEN = None      # (cursor, bestell_id) -> True, wenn der Auftrag in der Verwaltung geändert wurde und nicht überschrieben werden darf
 NACH_SPEICHERN = None      # (cursor, bestell_id, daten, neu) – ergänzt Standort, Rückgabe usw. in derselben Transaktion
 
@@ -305,6 +307,8 @@ def aufnehmen(daten):
         NACH_SPEICHERN(cur, bestell_id, daten, meldung.startswith("Bestellung aufgenommen"))
     con.commit()
     con.close()
+    if NACH_COMMIT:
+        NACH_COMMIT(bestell_id)
     return True, meldung, bestell_id
 
 
@@ -439,11 +443,15 @@ def loeschen(bestell_id):
         con.execute("UPDATE kb_aenderungswuensche SET status='abgelehnt', kommentar='Auftrag gelöscht' WHERE bestellung_id=? AND status='offen'", (bestell_id,))
     except Exception:
         pass
+    if NACH_LOESCHEN:
+        NACH_LOESCHEN(con, bestell_id)
     con.execute("DELETE FROM kb_posten WHERE bestellung_id=?", (bestell_id,))
     con.execute("DELETE FROM kb_dokumente WHERE bestellung_id=?", (bestell_id,))
     con.execute("DELETE FROM kb_bestellungen WHERE id=?", (bestell_id,))
     con.commit()
     con.close()
+    if NACH_COMMIT:
+        NACH_COMMIT(bestell_id)
     return True, beschreibung
 
 

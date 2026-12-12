@@ -60,6 +60,13 @@ def struktur(con):
         zuordnung_status TEXT NOT NULL DEFAULT 'offen', vorschlag TEXT, zuordnung_grund TEXT, importiert_am TEXT NOT NULL,
         UNIQUE(konto, message_id))""")
     con.execute("CREATE INDEX IF NOT EXISTS mail_best ON mail_nachrichten(bestellung_id)")
+    con.execute("""CREATE TABLE IF NOT EXISTS mail_versand (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, unternehmen_id INTEGER NOT NULL DEFAULT 1, bestellung_id INTEGER NOT NULL,
+        konto TEXT NOT NULL, message_id TEXT NOT NULL UNIQUE, empfaenger TEXT, betreff TEXT, pruefsumme TEXT, roh BLOB NOT NULL,
+        status TEXT NOT NULL DEFAULT 'ausstehend', versuche INTEGER NOT NULL DEFAULT 0, versuch_am TEXT, smtp_am TEXT, fehler TEXT,
+        archiv_status TEXT NOT NULL DEFAULT 'offen', archiv_fehler TEXT, eingelesen INTEGER NOT NULL DEFAULT 0,
+        erstellt_am TEXT NOT NULL, erstellt_von TEXT, entschieden_von TEXT)""")
+    con.execute("CREATE INDEX IF NOT EXISTS mail_versand_best ON mail_versand(bestellung_id)")
     con.execute("""CREATE TABLE IF NOT EXISTS mail_anhaenge (
         id INTEGER PRIMARY KEY AUTOINCREMENT, nachricht_id INTEGER NOT NULL, dokument_id INTEGER NOT NULL, dateiname TEXT, typ TEXT, groesse INTEGER)""")
     con.execute("""CREATE TABLE IF NOT EXISTS mail_vorlagen (
@@ -98,6 +105,9 @@ def konten_laden():
 
 # ------------------------------------------------------------------ Anschluss (echt und simuliert)
 
+class SendeFehlerSicher(Exception):
+    """Der Mailserver hat die Nachricht nachweislich NICHT angenommen (Verbindung, Anmeldung, Empfänger oder Inhalt abgelehnt)."""
+
 class Postfach:
     """Schnittstelle. ``abrufen`` liefert Roh-Nachrichten (bytes) mit Ordnername; ``senden`` verschickt; ``in_gesendet_ablegen`` legt eine Kopie ab."""
     smtp_legt_ab = False
@@ -119,21 +129,28 @@ class SimuliertesPostfach(Postfach):
     """Für Tests: nur im Speicher, nichts verlässt den Rechner."""
 
     def __init__(self, smtp_legt_ab=False, sende_fehler=False):
+        """``sende_fehler``: True = sicher nichts angenommen; "unklar" = Server hat evtl. angenommen, Antwort ging verloren."""
         self.eingang, self.gesendet, self.ausgang = [], [], []
         self.smtp_legt_ab = smtp_legt_ab
         self.sende_fehler = sende_fehler
+        self.ablegen_fehler = False
 
     def abrufen(self, ordner="INBOX"):
         return list(self.eingang if ordner == "INBOX" else self.gesendet)
 
     def senden(self, nachricht):
+        if self.sende_fehler == "unklar":
+            self.ausgang.append(nachricht)           # angekommen, aber die Bestätigung ging verloren
+            raise OSError("Verbindung nach dem Senden abgebrochen (Test)")
         if self.sende_fehler:
-            raise OSError("Versand gestört (Test)")
+            raise SendeFehlerSicher("Versand gestört (Test)")
         self.ausgang.append(nachricht)
         if self.smtp_legt_ab:
             self.gesendet.append(nachricht.as_bytes())
 
     def in_gesendet_ablegen(self, nachricht):
+        if self.ablegen_fehler:
+            raise OSError("Ablage gestört (Test)")
         self.gesendet.append(nachricht.as_bytes())
 
     def gesendet_enthaelt(self, message_id):
@@ -169,9 +186,20 @@ class ImapSmtpPostfach(Postfach):
     def senden(self, nachricht):
         import smtplib
         c = self.cfg
-        with smtplib.SMTP_SSL(c["smtp_host"], int(c.get("smtp_port", 465))) as s:
+        try:                      # bis hierher ist nichts übertragen: jeder Fehler ist ein sicherer Fehlschlag
+            s = smtplib.SMTP_SSL(c["smtp_host"], int(c.get("smtp_port", 465)), timeout=30)
             s.login(c["benutzer"], c["passwort"])
+        except Exception as fehler:
+            raise SendeFehlerSicher(str(fehler)) from fehler
+        try:
             s.send_message(nachricht)
+        except (smtplib.SMTPRecipientsRefused, smtplib.SMTPSenderRefused, smtplib.SMTPDataError, smtplib.SMTPHeloError) as fehler:
+            raise SendeFehlerSicher(str(fehler)) from fehler
+        finally:                  # jeder andere Fehler (Abbruch, Zeitüberschreitung) bleibt ein unklarer Ausgang
+            try:
+                s.quit()
+            except Exception:
+                pass
 
     def in_gesendet_ablegen(self, nachricht):
         import imaplib, time
@@ -471,9 +499,36 @@ def ki_entwurf(auftrag, frage=""):
     return ""
 
 
+VERSAND_TEXTE = {
+    "ausstehend": "Versand ausstehend",
+    "sendet": "Wird gerade gesendet",
+    "fehlgeschlagen": "Versand fehlgeschlagen (nichts verschickt)",
+    "unklar": "Versandstatus unklar – bitte prüfen, nicht noch einmal senden",
+    "gesendet": "Versand erfolgreich",
+}
+UNKLAR_NACH_SEKUNDEN = 120      # „wird gesendet“ länger als das gilt als unklar (Programm wurde unterbrochen)
+
+
+def _jetzt_s():
+    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _wirksamer_status(z):
+    if z["status"] == "sendet":
+        try:
+            if (datetime.now() - datetime.strptime(z["versuch_am"], "%Y-%m-%d %H:%M:%S")).total_seconds() > UNKLAR_NACH_SEKUNDEN:
+                return "unklar"
+        except (TypeError, ValueError):
+            return "unklar"
+    return z["status"]
+
+
 def antworten(postfach, konto, absender_adresse, bestell_id, betreff, text, wer):
-    """Antwort aus dem Auftrag senden. Nur an die E-Mail-Adresse des Auftrags. Die Antwort steht danach im Verlauf und im Gesendet-Ordner.
-    -> Meldung. Wirft ``Fehler``; nichts wird als gesendet gespeichert, wenn der Versand scheitert."""
+    """Antwort aus dem Auftrag senden. Nur an die E-Mail-Adresse des Auftrags.
+
+    Ablauf, der ein doppeltes Senden ausschließt: (1) die vollständige Nachricht wird MIT fester Message-ID gespeichert, (2) erst dann
+    wird gesendet, (3) das Ergebnis wird festgehalten, (4) Ablage im Gesendet-Ordner und Verlauf im Auftrag werden - wenn nötig später -
+    nachgeholt, ohne je neu zu senden. Bei unklarem Ausgang wird nie automatisch noch einmal gesendet. -> Meldung. Wirft ``Fehler``."""
     con = _con()
     try:
         a = con.execute("SELECT id, bestellnummer, kunde_email FROM kb_bestellungen WHERE id=? AND unternehmen_id=?", (bestell_id, int(H["unternehmen"]()))).fetchone()
@@ -495,21 +550,186 @@ def antworten(postfach, konto, absender_adresse, bestell_id, betreff, text, wer)
         m["In-Reply-To"] = letzte["message_id"]
         m["References"] = ((letzte["referenzen"] or "") + " " + letzte["message_id"]).strip()
     m.set_content(text)
-    try:
-        postfach.senden(m)
-    except Exception as fehler:
-        raise Fehler("Die E-Mail konnte nicht gesendet werden. Es wurde nichts verschickt. Bitte später noch einmal versuchen.") from fehler
-    hinweis = ""
-    if not postfach.smtp_legt_ab and not postfach.gesendet_enthaelt(m["Message-ID"]):
-        try:
-            postfach.in_gesendet_ablegen(m)
-        except Exception:
-            hinweis = " Hinweis: Die Kopie im Gesendet-Ordner konnte nicht angelegt werden."
-    nachricht_einlesen(m.as_bytes(), konto, "auftrag", "aus")      # steht jetzt im Verlauf des Auftrags (gleiche Message-ID = nie doppelt)
+    summe = hashlib.sha256(f"{bestell_id}|{m['To']}|{m['Subject']}|{text.strip()}".encode()).hexdigest()
+    u = int(H["unternehmen"]())
     con = _con()
     try:
         with dbk.transaktion(con):
-            con.execute("UPDATE mail_nachrichten SET bestellung_id=?, zuordnung_status='gesendet' WHERE konto=? AND message_id=?", (bestell_id, konto, m["Message-ID"]))
+            offen = con.execute("SELECT id, status, versuch_am FROM mail_versand WHERE bestellung_id=? AND unternehmen_id=? AND status IN ('sendet','unklar')", (bestell_id, u)).fetchall()
+            if offen:
+                raise Fehler("Zu diesem Auftrag gibt es einen Versand mit unklarem Ausgang. Bitte zuerst dort prüfen (Gesendet-Ordner), nicht noch einmal senden.")
+            doppelt = con.execute("SELECT 1 FROM mail_versand WHERE bestellung_id=? AND pruefsumme=? AND status='gesendet' AND erstellt_am>=?",
+                                  (bestell_id, summe, (datetime.now().replace(microsecond=0) - __import__('datetime').timedelta(minutes=30)).strftime("%Y-%m-%d %H:%M:%S"))).fetchone()
+            if doppelt:
+                raise Fehler("Genau diese Nachricht wurde vor kurzem schon gesendet. Sie wurde nicht noch einmal verschickt.")
+            vid = con.execute("INSERT INTO mail_versand (unternehmen_id, bestellung_id, konto, message_id, empfaenger, betreff, pruefsumme, roh, erstellt_am, erstellt_von) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                              (u, bestell_id, konto, m["Message-ID"], m["To"], betreff[:300], summe, m.as_bytes(), _jetzt_s(), wer)).lastrowid
     finally:
         con.close()
-    return "E-Mail gesendet." + hinweis
+    return _versenden(postfach, konto, vid, wer)
+
+
+def _versenden(postfach, konto, vid, wer=""):
+    con = _con()
+    try:
+        with dbk.transaktion(con):
+            n = con.execute("UPDATE mail_versand SET status='sendet', versuche=versuche+1, versuch_am=?, fehler=NULL WHERE id=? AND status IN ('ausstehend','fehlgeschlagen') AND unternehmen_id=?",
+                            (_jetzt_s(), vid, int(H["unternehmen"]()))).rowcount
+        if n != 1:
+            raise Fehler("Diese Nachricht wird gerade gesendet oder wurde schon gesendet. Es wurde nichts doppelt verschickt.")
+        z = con.execute("SELECT roh FROM mail_versand WHERE id=?", (vid,)).fetchone()
+        nachricht = email.message_from_bytes(z["roh"], policy=email.policy.default)
+    finally:
+        con.close()
+    try:
+        postfach.senden(nachricht)
+    except SendeFehlerSicher as f:
+        _setze(vid, status="fehlgeschlagen", fehler=str(f)[:300])
+        raise Fehler("Die E-Mail konnte nicht gesendet werden. Es wurde nichts verschickt. Sie können es später erneut versuchen.") from f
+    except Exception as f:
+        _setze(vid, status="unklar", fehler=str(f)[:300])
+        raise Fehler("Der Versand wurde unterbrochen, ob die E-Mail beim Empfänger ankommt, ist UNKLAR. Bitte NICHT noch einmal senden, sondern unter „Versand prüfen“ nachsehen.") from f
+    for _ in range(3):             # das Ergebnis muss festgehalten werden; sonst bleibt „sendet“ stehen und gilt später als unklar
+        try:
+            _setze(vid, status="gesendet", smtp_am=_jetzt_s())
+            break
+        except Exception:
+            continue
+    hinweise = nachbereiten(postfach, vid)
+    return "E-Mail gesendet." + ("".join(" " + h for h in hinweise))
+
+
+def _setze(vid, **felder):
+    con = _con()
+    try:
+        with dbk.transaktion(con):
+            con.execute("UPDATE mail_versand SET " + ", ".join(f"{k}=?" for k in felder) + " WHERE id=?", list(felder.values()) + [vid])
+    finally:
+        con.close()
+
+
+def nachbereiten(postfach, vid):
+    """Nach angenommenem Versand: Kopie im Gesendet-Ordner und Eintrag im Auftrag. Wiederholbar, sendet NIE neu. -> Liste von Hinweisen."""
+    hinweise = []
+    con = _con()
+    try:
+        z = con.execute("SELECT * FROM mail_versand WHERE id=?", (vid,)).fetchone()
+    finally:
+        con.close()
+    if not z or z["status"] != "gesendet":
+        return hinweise
+    nachricht = email.message_from_bytes(z["roh"], policy=email.policy.default)
+    if z["archiv_status"] != "erledigt":
+        try:
+            if postfach.smtp_legt_ab or postfach.gesendet_enthaelt(z["message_id"]):
+                _setze(vid, archiv_status="erledigt", archiv_fehler=None)
+            else:
+                postfach.in_gesendet_ablegen(nachricht)
+                _setze(vid, archiv_status="erledigt", archiv_fehler=None)
+        except Exception as f:
+            _setze(vid, archiv_status="ausstehend", archiv_fehler=str(f)[:300])
+            hinweise.append("Hinweis: Die Kopie im Gesendet-Ordner fehlt noch und wird nachgeholt (die E-Mail selbst ist verschickt).")
+    if not z["eingelesen"]:
+        try:
+            nachricht_einlesen(z["roh"], z["konto"], "auftrag", "aus")
+            con = _con()
+            try:
+                with dbk.transaktion(con):
+                    con.execute("UPDATE mail_nachrichten SET bestellung_id=?, zuordnung_status='gesendet' WHERE konto=? AND message_id=?", (z["bestellung_id"], z["konto"], z["message_id"]))
+                    con.execute("UPDATE mail_versand SET eingelesen=1 WHERE id=?", (vid,))
+            finally:
+                con.close()
+        except Exception as f:
+            hinweise.append("Hinweis: Der Eintrag im Auftragsverlauf fehlt noch und wird nachgeholt (die E-Mail selbst ist verschickt).")
+    return hinweise
+
+
+def versand_pruefen(postfach, vid):
+    """Unklaren Versand klären: Steht die Nachricht im Gesendet-Ordner, gilt sie als gesendet. Sonst bleibt der Stand unklar. -> Meldung."""
+    con = _con()
+    try:
+        z = con.execute("SELECT * FROM mail_versand WHERE id=? AND unternehmen_id=?", (vid, int(H["unternehmen"]()))).fetchone()
+    finally:
+        con.close()
+    if not z:
+        raise Fehler("Diesen Versand gibt es nicht.")
+    if _wirksamer_status(z) != "unklar":
+        return "Der Stand ist nicht unklar: " + VERSAND_TEXTE.get(z["status"], z["status"]) + "."
+    try:
+        gefunden = postfach.gesendet_enthaelt(z["message_id"])
+    except Exception as f:
+        raise Fehler("Der Gesendet-Ordner konnte nicht gelesen werden. Stand bleibt unklar.") from f
+    if gefunden:
+        _setze(vid, status="gesendet", smtp_am=z["smtp_am"] or _jetzt_s())
+        nachbereiten(postfach, vid)
+        return "Gefunden: Die E-Mail wurde verschickt. Der Stand ist jetzt „erfolgreich“."
+    return "Nicht im Gesendet-Ordner gefunden. Das beweist nicht, dass nichts verschickt wurde. Bitte im Postfach nachsehen und dann hier entscheiden."
+
+
+def versand_entscheiden(vid, entscheidung, wer):
+    """Verwaltung entscheidet bei unklarem Stand ausdrücklich: ``gesendet`` (ist angekommen) oder ``nicht_gesendet`` (erneutes Senden erlaubt)."""
+    con = _con()
+    try:
+        with dbk.transaktion(con):
+            z = con.execute("SELECT status, versuch_am FROM mail_versand WHERE id=? AND unternehmen_id=?", (vid, int(H["unternehmen"]()))).fetchone()
+            if not z or _wirksamer_status(z) != "unklar":
+                raise Fehler("Dieser Versand ist nicht unklar.")
+            if entscheidung == "gesendet":
+                con.execute("UPDATE mail_versand SET status='gesendet', smtp_am=COALESCE(smtp_am,?), entschieden_von=? WHERE id=?", (_jetzt_s(), wer, vid))
+            elif entscheidung == "nicht_gesendet":
+                con.execute("UPDATE mail_versand SET status='fehlgeschlagen', entschieden_von=? WHERE id=?", (wer, vid))
+            else:
+                raise Fehler("Unbekannte Entscheidung.")
+    finally:
+        con.close()
+    return "Gespeichert."
+
+
+def versand_wiederholen(postfach, konto, vid, wer):
+    """Nur für „fehlgeschlagen“ oder „ausstehend“: dieselbe Nachricht (gleiche Message-ID) noch einmal senden."""
+    return _versenden(postfach, konto, vid, wer)
+
+
+def nacharbeit(postfach):
+    """Holt Fehlendes nach (Gesendet-Ordner, Verlauf) und klärt unklare Fälle, wenn möglich. Sendet nie neu. -> Anzahl bearbeiteter Einträge."""
+    con = _con()
+    try:
+        zeilen = con.execute("SELECT id, status, versuch_am FROM mail_versand WHERE unternehmen_id=? AND (status IN ('sendet','unklar') OR (status='gesendet' AND (archiv_status!='erledigt' OR eingelesen=0)))",
+                             (int(H["unternehmen"]()),)).fetchall()
+    finally:
+        con.close()
+    n = 0
+    for z in zeilen:
+        try:
+            if z["status"] in ("sendet", "unklar"):
+                if _wirksamer_status(z) == "unklar":
+                    versand_pruefen(postfach, z["id"])
+            else:
+                nachbereiten(postfach, z["id"])
+            n += 1
+        except Exception:
+            pass
+    return n
+
+
+def versandliste(bestell_id=None, nur_offene=False):
+    con = _con()
+    try:
+        sql = "SELECT id, bestellung_id, empfaenger, betreff, status, versuche, versuch_am, smtp_am, fehler, archiv_status, archiv_fehler, eingelesen, erstellt_am, erstellt_von, message_id FROM mail_versand WHERE unternehmen_id=?"
+        par = [int(H["unternehmen"]())]
+        if bestell_id:
+            sql += " AND bestellung_id=?"
+            par.append(bestell_id)
+        liste = []
+        for z in con.execute(sql + " ORDER BY id DESC", par).fetchall():
+            d = dict(z)
+            d["wirksam"] = _wirksamer_status(z)
+            d["text"] = VERSAND_TEXTE.get(d["wirksam"], d["wirksam"])
+            d["nacharbeit"] = d["status"] == "gesendet" and (d["archiv_status"] != "erledigt" or not d["eingelesen"])
+            d["offen"] = d["wirksam"] != "gesendet" or d["nacharbeit"]
+            if nur_offene and not d["offen"]:
+                continue
+            liste.append(d)
+        return liste
+    finally:
+        con.close()

@@ -211,13 +211,27 @@ def seite_detail(h, query):
                 f'<form method="post" action="/admin/auftraege/aktion"><input type="hidden" name="aktion" value="antworten"><input type="hidden" name="id" value="{bid}">'
                 f'<label>Betreff<input name="betreff" value="{esc(betreff)}"></label><label>Text<textarea name="text" rows="8">{esc(text)}</textarea></label>'
                 f'<button class="button primary">An {esc(e["kunde_email"])} senden</button></form>') if e["kunde_email"] else '<p class="muted">Keine E-Mail-Adresse hinterlegt.</p>')
+    versand = []
+    for v in mb.versandliste(bid):
+        knopf = lambda a, t, cls="button": (f'<form method="post" action="/admin/auftraege/aktion" style="display:inline"><input type="hidden" name="aktion" value="{a}">'
+                                            f'<input type="hidden" name="id" value="{bid}"><input type="hidden" name="versand" value="{v["id"]}"><button class="{cls}">{t}</button></form>')
+        akt = ""
+        if v["wirksam"] == "unklar":
+            akt = knopf("versand_pruefen", "Im Gesendet-Ordner nachsehen") + knopf("versand_gesendet", "Ist angekommen") + knopf("versand_nicht_gesendet", "Wurde nicht gesendet (erneutes Senden erlauben)")
+        elif v["wirksam"] in ("fehlgeschlagen", "ausstehend"):
+            akt = knopf("versand_wiederholen", "Erneut senden", "button primary")
+        elif v["nacharbeit"]:
+            akt = knopf("versand_nacharbeit", "Ablage nachholen")
+        versand.append(f'<div class="vw-box"><b>{esc(v["text"])}</b> · {esc(v["erstellt_am"][:16])} · {esc(v["betreff"])}'
+                       f'{(" · Gesendet-Ordner: " + ("ok" if v["archiv_status"] == "erledigt" else "fehlt noch")) if v["wirksam"] == "gesendet" else ""}'
+                       f'{("<br><span class=vw-klein>" + esc(v["fehler"]) + "</span>") if v["fehler"] and v["wirksam"] != "gesendet" else ""}<br>{akt}</div>')
     intern = f'<form method="post" action="/admin/kundenbestellung/notiz"><input type="hidden" name="id" value="{bid}"><label>Interne Notiz<textarea name="notiz">{esc(e["interne_notiz"] or "")}</textarea></label><button class="button">Notiz speichern</button></form>'
     return (_kopf(f"Auftrag {e['bestellnummer']}", f"{e['kunde_name'] or ''}", "auftraege", '<a class="button" href="/admin/auftraege">Zur Liste</a>') + _meld(query)
             + status + f'<div class="vw-raster-2"><section><h3>Angaben</h3><table class="vw-tabelle">{stamm}</table>{standort_form}</section>'
             f'<section><h3>Bestellte Posten</h3><table class="vw-tabelle"><thead><tr><th>Produkt</th><th>Variante</th><th>Menge</th><th>Einzel</th><th>Gesamt</th><th>Hinweis</th></tr></thead><tbody>{posten}</tbody></table>'
             f'<h3>Aktionen</h3>{" ".join(knoepfe)}<h3>Interne Notiz</h3>{intern}</section></div>'
             f'<h3 id="aenderungen">Änderungswünsche</h3>{"".join(wunsch_html) or "<p class=muted>Keine.</p>"}'
-            f'<h3>E-Mails zu diesem Auftrag</h3>{"".join(mails) or "<p class=muted>Keine zugeordneten E-Mails.</p>"}<h4>Antworten</h4>{antwort}'
+            f'<h3 id="mails">E-Mails zu diesem Auftrag</h3>{"".join(versand)}{"".join(mails) or "<p class=muted>Keine zugeordneten E-Mails.</p>"}<h4>Antworten</h4>{antwort}'
             f'<h3>Verlauf</h3><table class="vw-tabelle"><thead><tr><th>Zeit</th><th>Was</th><th>Wer</th><th>Einzelheiten</th></tr></thead><tbody>{vl}</tbody></table>')
 
 
@@ -300,6 +314,18 @@ def aktion(h, path, form, wer):
         if art == "antworten":
             pf, konto, adresse = H["postfach"]()
             return (ziel, mb.antworten(pf, konto, adresse, bid, _w(form, "betreff"), _w(form, "text"), wer), "")
+        if art in ("versand_pruefen", "versand_gesendet", "versand_nicht_gesendet", "versand_wiederholen", "versand_nacharbeit"):
+            pf, konto, _ = H["postfach"]()
+            vid = int(_w(form, "versand") or 0)
+            if art == "versand_pruefen":
+                return (ziel, mb.versand_pruefen(pf, vid), "")
+            if art == "versand_gesendet":
+                return (ziel, mb.versand_entscheiden(vid, "gesendet", wer), "")
+            if art == "versand_nicht_gesendet":
+                return (ziel, mb.versand_entscheiden(vid, "nicht_gesendet", wer), "")
+            if art == "versand_wiederholen":
+                return (ziel, mb.versand_wiederholen(pf, konto, vid, wer), "")
+            return (ziel, f"{mb.nacharbeit(pf)} Einträge nachbearbeitet.", "")
         if art == "mail_zuordnen":
             mb.zuordnen(int(_w(form, "mail") or 0), bid, wer)
             return ("/admin/auftraege/mails", "Zugeordnet.", "")
@@ -309,7 +335,8 @@ def aktion(h, path, form, wer):
         if art == "mail_abrufen":
             pf, konto, _ = H["postfach"]()
             neu, dop = mb.abrufen(pf, konto)
-            return ("/admin/auftraege/mails", f"{neu} neue Nachrichten, {dop} schon bekannt.", "")
+            nach = mb.nacharbeit(pf)
+            return ("/admin/auftraege/mails", f"{neu} neue Nachrichten, {dop} schon bekannt." + (f" {nach} Versand-Einträge nachbearbeitet." if nach else ""), "")
         if art == "vorlage_speichern":
             mb.vorlage_speichern(int(_w(form, "vid") or 0), _w(form, "name"), _w(form, "betreff"), str(form.get("text", "")))
             return ("/admin/auftraege/vorlagen", "Vorlage gespeichert.", "")

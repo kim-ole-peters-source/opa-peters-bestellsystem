@@ -16,7 +16,7 @@ Standorte sehen nur Aufträge ihres Standorts und nie Einkaufspreise (hier komme
 import json
 import re
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import datenbank as dbk
 from zoneinfo import ZoneInfo
@@ -47,11 +47,17 @@ AUFGABEN_ARTEN = {
     "rechnung": "Rechnung erstellen",
     "mail_unklar": "E-Mail ohne sichere Zuordnung",
     "uebergabe": "Shop-Bestellung nicht übergeben",
+    "nacharbeit": "Gerätebuchung muss nachgearbeitet werden",
+    "wunsch_haengt": "Änderungswunsch hängt in Bearbeitung",
+    "mailversand": "E-Mail-Versand braucht Aufmerksamkeit",
+    "abgleich_fehler": "Produktionsaktualisierung fehlgeschlagen",
 }
+SPERRE_SEKUNDEN = 120
 
 # Schnittstelle für AP08 (automatische Produktionsaufträge): Funktionen, die nach jeder GENEHMIGTEN Änderung
 # mit {"bestell_id", "bestellnummer", "vorher", "nachher", "wer"} aufgerufen werden.
-AENDERUNGS_HAKEN = []
+AENDERUNGS_HAKEN = []      # Nur zusätzlicher Hinweis, NICHT zuverlässig. Verbindlich ist die Warteschlange ``auf_aktualisierung`` (siehe unten).
+AKTUALISIERER = []         # Funktionen (bestell_id, unternehmen_id), die Folgearbeiten eines Auftrags abgleichen; müssen wiederholbar sein.
 
 
 class Fehler(Exception):
@@ -92,6 +98,8 @@ def init(db_pfad, kb_modul, helfer=None):
     finally:
         con.close()
     KB.UNTERNEHMEN = uid
+    KB.NACH_COMMIT = lambda bid: _nachlauf(bid)
+    KB.NACH_LOESCHEN = lambda c, bid: aktualisierung_anfordern(c, bid, 'geloescht', uid())
     KB.SCHUTZ_PRUEFEN = _schutz
     KB.NACH_SPEICHERN = _nach_speichern
 
@@ -105,7 +113,7 @@ def struktur(con):
         ("zahl_bestaetigt", "TEXT NOT NULL DEFAULT 'offen'"), ("zahl_am", "TEXT"), ("zahl_von_id", "TEXT"),
         ("rechnung_noetig", "INTEGER NOT NULL DEFAULT 0"), ("rechnung_erledigt_am", "TEXT"),
         ("produktionsstatus", "TEXT NOT NULL DEFAULT 'offen'"), ("storniert", "INTEGER NOT NULL DEFAULT 0"),
-        ("sync_geschuetzt", "INTEGER NOT NULL DEFAULT 0"),
+        ("sync_geschuetzt", "INTEGER NOT NULL DEFAULT 0"), ("sperre_bis", "TEXT"),
     ]
     for name, definition in neue:
         dbk.spalte_ergaenzen(con, "kb_bestellungen", name, definition)
@@ -125,6 +133,16 @@ def struktur(con):
         bezug_id INTEGER NOT NULL, titel TEXT, erstellt_am TEXT NOT NULL, erledigt_am TEXT, erledigt_von TEXT,
         UNIQUE(art, bezug_id))""")
     con.execute("CREATE INDEX IF NOT EXISTS auf_aufgaben_offen ON auf_aufgaben(erledigt_am)")
+    # Gerätebuchungen, die nach einem Teilfehler nachgearbeitet werden müssen (dauerhaft, sichtbar, wiederholbar)
+    con.execute("""CREATE TABLE IF NOT EXISTS auf_nacharbeit (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, unternehmen_id INTEGER NOT NULL DEFAULT 1, art TEXT NOT NULL, bestell_id INTEGER,
+        bestellnummer TEXT NOT NULL, daten TEXT, versuche INTEGER NOT NULL DEFAULT 0, letzter_fehler TEXT, erstellt_am TEXT NOT NULL,
+        naechster_versuch TEXT, erledigt_am TEXT)""")
+    # Dauerhafte Warteschlange: Aufträge, deren Folgearbeiten (zum Beispiel Produktionsaufgaben) noch zu aktualisieren sind
+    con.execute("""CREATE TABLE IF NOT EXISTS auf_aktualisierung (
+        bestell_id INTEGER PRIMARY KEY, unternehmen_id INTEGER NOT NULL DEFAULT 1, grund TEXT, version INTEGER NOT NULL DEFAULT 1,
+        status TEXT NOT NULL DEFAULT 'offen', versuche INTEGER NOT NULL DEFAULT 0, letzter_fehler TEXT,
+        angefordert_am TEXT NOT NULL, naechster_versuch TEXT, erledigt_am TEXT)""")
 
 
 # ------------------------------------------------------------------ Hilfen
@@ -200,6 +218,7 @@ def _nach_speichern(cur, bestell_id, daten, neu):
                     cur.execute("SELECT id FROM kb_posten WHERE bestellung_id=? ORDER BY id", (bestell_id,)).fetchall()):
         if p.get("produktart"):
             cur.execute("UPDATE kb_posten SET produktart=? WHERE id=?", (str(p["produktart"]), z["id"]))
+    aktualisierung_anfordern(cur, bestell_id, "neu" if neu else "import", int(daten.get("unternehmen_id") or uid()))
     if neu:
         cur.execute("INSERT OR IGNORE INTO auf_aufgaben (unternehmen_id, art, bezug_id, titel, erstellt_am) VALUES (?,?,?,?,?)",
                     (int(daten.get("unternehmen_id") or uid()), "neue_bestellung", bestell_id,
@@ -471,12 +490,199 @@ def wuensche(status=None, bestell_id=None):
         con.close()
 
 
+# ------------------------------------------------------------------ Sperre je Auftrag, Warteschlange, Nacharbeit
+
+import contextlib
+
+
+@contextlib.contextmanager
+def _auftrag_sperre(bestell_id):
+    """Nur ein Bearbeiter gleichzeitig ändert Termin, Geräte oder Stornierung eines Auftrags (auch über mehrere Prozesse)."""
+    bis = (datetime.now() + timedelta(seconds=SPERRE_SEKUNDEN)).strftime("%Y-%m-%d %H:%M:%S")
+    con = _con()
+    try:
+        with dbk.transaktion(con):
+            n = con.execute("UPDATE kb_bestellungen SET sperre_bis=? WHERE id=? AND unternehmen_id=? AND (sperre_bis IS NULL OR sperre_bis<?)",
+                            (bis, bestell_id, uid(), zeitstempel())).rowcount
+    finally:
+        con.close()
+    if n != 1:
+        raise Fehler("Dieser Auftrag wird gerade von jemand anderem bearbeitet. Bitte kurz warten und die Seite neu laden.")
+    try:
+        yield
+    finally:
+        con = _con()
+        try:
+            with dbk.transaktion(con):
+                con.execute("UPDATE kb_bestellungen SET sperre_bis=NULL WHERE id=?", (bestell_id,))
+        finally:
+            con.close()
+
+
+def nacharbeit_anlegen(art, bestell_id, bestellnummer, daten=None, fehler=""):
+    con = _con()
+    try:
+        with dbk.transaktion(con):
+            con.execute("INSERT INTO auf_nacharbeit (unternehmen_id, art, bestell_id, bestellnummer, daten, letzter_fehler, erstellt_am, naechster_versuch) VALUES (?,?,?,?,?,?,?,?)",
+                        (uid(), art, bestell_id, bestellnummer, json.dumps(daten or {}, ensure_ascii=False), str(fehler)[:300], zeitstempel(), zeitstempel()))
+    finally:
+        con.close()
+
+
+def nacharbeit_verarbeiten(alle=False):
+    """Arbeitet offene Gerätebuchungs-Nacharbeiten ab (Freigeben nach Stornierung, Termin zurückbuchen). -> (erledigt, noch offen)"""
+    ops = H.get("onlineshop")
+    con = _con()
+    try:
+        sql = "SELECT * FROM auf_nacharbeit WHERE erledigt_am IS NULL" + ("" if alle else " AND unternehmen_id=?")
+        zeilen = con.execute(sql, () if alle else (uid(),)).fetchall()
+    finally:
+        con.close()
+    erledigt = 0
+    for z in zeilen:
+        fehler, ok = "", False
+        try:
+            d = json.loads(z["daten"] or "{}")
+            if ops is None:
+                fehler = "Shop-Modul nicht erreichbar."
+            elif z["art"] == "geraete_freigeben":
+                con = _con()
+                try:
+                    k = con.execute("SELECT storniert FROM kb_bestellungen WHERE id=?", (z["bestell_id"],)).fetchone()
+                finally:
+                    con.close()
+                if k is None or k["storniert"]:
+                    ops.geraete_freigeben(z["bestellnummer"])
+                ok = True
+            elif z["art"] == "termin_zurueck":
+                ok, meldung, _ = ops.reservierung_umbuchen(z["bestellnummer"], d.get("tag"))
+                fehler = "" if ok else meldung
+        except Exception as exc:
+            fehler = str(exc)
+        con = _con()
+        try:
+            with dbk.transaktion(con):
+                if ok:
+                    con.execute("UPDATE auf_nacharbeit SET erledigt_am=?, letzter_fehler=NULL WHERE id=?", (zeitstempel(), z["id"]))
+                else:
+                    con.execute("UPDATE auf_nacharbeit SET versuche=versuche+1, letzter_fehler=? WHERE id=?", (fehler[:300], z["id"]))
+        finally:
+            con.close()
+        erledigt += 1 if ok else 0
+    return erledigt, len(zeilen) - erledigt
+
+
+WARTEZEIT_MINUTEN = (1, 2, 5, 10, 30, 60, 120)
+
+
+def aktualisierung_anfordern(c, bestell_id, grund, unternehmen_id=None):
+    """Merkt dauerhaft vor, dass die Folgearbeiten dieses Auftrags (Produktionsaufgaben) abzugleichen sind.
+
+    ``c`` ist die Verbindung oder der Cursor der laufenden Transaktion: Auftrag und Vormerkung werden gemeinsam gespeichert oder gar nicht."""
+    c.execute("""INSERT INTO auf_aktualisierung (bestell_id, unternehmen_id, grund, version, status, versuche, angefordert_am, naechster_versuch)
+                 VALUES (?,?,?,1,'offen',0,?,?)
+                 ON CONFLICT(bestell_id) DO UPDATE SET version=version+1, status='offen', grund=excluded.grund, versuche=0,
+                 letzter_fehler=NULL, naechster_versuch=excluded.naechster_versuch, erledigt_am=NULL""",
+              (bestell_id, unternehmen_id or uid(), grund, zeitstempel(), zeitstempel()))
+
+
+def aktualisierung_verarbeiten(bestell_id=None, nur_faellige=False, alle=False):
+    """Führt offene Abgleiche aus. Fehler werden festgehalten und später wiederholt; ändert sich der Auftrag währenddessen, bleibt er offen.
+    -> (erledigt, fehlgeschlagen)"""
+    if not AKTUALISIERER:
+        return 0, 0
+    con = _con()
+    try:
+        sql, par = "SELECT * FROM auf_aktualisierung WHERE status='offen'", []
+        if bestell_id:
+            sql += " AND bestell_id=?"
+            par.append(bestell_id)
+        if not alle:
+            sql += " AND unternehmen_id=?"
+            par.append(uid())
+        if nur_faellige:
+            sql += " AND (naechster_versuch IS NULL OR naechster_versuch<=?)"
+            par.append(zeitstempel())
+        zeilen = con.execute(sql, par).fetchall()
+    finally:
+        con.close()
+    ok_n = fehl_n = 0
+    for z in zeilen:
+        fehler = ""
+        for f in list(AKTUALISIERER):
+            try:
+                f(z["bestell_id"], z["unternehmen_id"])
+            except Exception as exc:
+                fehler = f"{getattr(f, '__name__', 'Abgleich')}: {exc}"
+                break
+        con = _con()
+        try:
+            with dbk.transaktion(con):
+                if not fehler:
+                    n = con.execute("UPDATE auf_aktualisierung SET status='erledigt', erledigt_am=?, letzter_fehler=NULL WHERE bestell_id=? AND version=?",
+                                    (zeitstempel(), z["bestell_id"], z["version"])).rowcount
+                    ok_n += 1
+                else:
+                    versuche = z["versuche"] + 1
+                    warte = WARTEZEIT_MINUTEN[min(versuche - 1, len(WARTEZEIT_MINUTEN) - 1)] if versuche <= len(WARTEZEIT_MINUTEN) else 180
+                    con.execute("UPDATE auf_aktualisierung SET versuche=?, letzter_fehler=?, naechster_versuch=? WHERE bestell_id=? AND version=?",
+                                (versuche, fehler[:300], (datetime.now() + timedelta(minutes=warte)).strftime("%Y-%m-%d %H:%M:%S"), z["bestell_id"], z["version"]))
+                    fehl_n += 1
+        finally:
+            con.close()
+    return ok_n, fehl_n
+
+
+def aktualisierung_fehler():
+    """Offene Abgleiche mit Fehlermeldung (für Verwaltung und Dashboard)."""
+    con = _con()
+    try:
+        return [dict(z) for z in con.execute(
+            "SELECT a.bestell_id, a.grund, a.versuche, a.letzter_fehler, a.angefordert_am, k.bestellnummer FROM auf_aktualisierung a "
+            "LEFT JOIN kb_bestellungen k ON k.id=a.bestell_id WHERE a.status='offen' AND a.letzter_fehler IS NOT NULL AND a.unternehmen_id=? ORDER BY a.angefordert_am", (uid(),)).fetchall()]
+    finally:
+        con.close()
+
+
+_hilfsfaden = {"thread": None}
+
+
+def hintergrund_starten(sekunden=30):
+    """Ein einziger Hilfsfaden wiederholt Gerätenacharbeit und Produktionsabgleiche (harmlos mehrfach aufrufbar)."""
+    import threading
+    import time
+    if _hilfsfaden["thread"] and _hilfsfaden["thread"].is_alive():
+        return
+
+    def lauf():
+        while True:
+            time.sleep(sekunden)
+            try:
+                aktualisierung_verarbeiten(nur_faellige=True, alle=True)
+                nacharbeit_verarbeiten(alle=True)
+            except Exception as exc:
+                print("Aufträge: Hintergrundarbeit:", exc, flush=True)
+    t = threading.Thread(target=lauf, name="auftraege-wiederholer", daemon=True)
+    _hilfsfaden["thread"] = t
+    t.start()
+
+
+def _nachlauf(bid):
+    """Direkt nach einer Änderung: Abgleich sofort versuchen. Fehler bleiben in der Warteschlange und brechen nichts ab."""
+    try:
+        aktualisierung_verarbeiten(bestell_id=bid)
+    except Exception as exc:
+        print("Aufträge: Abgleich:", exc, flush=True)
+
+
+# ------------------------------------------------------------------ Änderungswünsche entscheiden
+
 def aenderung_entscheiden(wunsch_id, entscheidung, wer, kommentar="", bearbeitet=None):
     """Genehmigen (optional mit Bearbeitung) oder ablehnen. Nur Genehmigtes ändert den Auftrag; das Original bleibt im Verlauf.
 
-    Bei Mietgeräten wird die Verfügbarkeit neu geprüft; ist der neue Termin nicht möglich, bleibt alles unverändert.
-    Es wird KEINE E-Mail an die Kundschaft verschickt. -> Meldung. Wirft ``Fehler``.
-    """
+    Gleichzeitige Entscheidungen: Der Wunsch wird zuerst atomar „in Bearbeitung“ genommen (nur einer gewinnt), der Auftrag ist
+    währenddessen gesperrt. Misslingt später etwas, wird alles zurückgesetzt; schlägt auch das Zurückbuchen eines Mietgeräts fehl,
+    entsteht eine dauerhafte, sichtbare Nacharbeit (nichts geht unbemerkt verloren). Es wird KEINE E-Mail an die Kundschaft verschickt."""
     if entscheidung not in ("genehmigt", "abgelehnt"):
         raise Fehler("Unbekannte Entscheidung.")
     con = _con()
@@ -486,8 +692,32 @@ def aenderung_entscheiden(wunsch_id, entscheidung, wer, kommentar="", bearbeitet
         con.close()
     if not w or int(w["unternehmen_id"] or 1) != uid():
         raise Fehler("Diesen Änderungswunsch gibt es nicht.")
-    if w["status"] != "offen":
-        raise Fehler("Dieser Änderungswunsch wurde schon entschieden.")
+    bid = w["bestellung_id"]
+    with _auftrag_sperre(bid):
+        con = _con()
+        try:        # atomar beanspruchen: Wer hier zuerst ist, entscheidet; alle anderen bekommen eine klare Meldung
+            with dbk.transaktion(con):
+                n = con.execute("UPDATE kb_aenderungswuensche SET status='in_arbeit', entschieden_von=?, entschieden_am=? WHERE id=? AND status='offen'",
+                                (wer, zeitstempel(), wunsch_id)).rowcount
+        finally:
+            con.close()
+        if n != 1:
+            raise Fehler("Dieser Änderungswunsch wurde schon entschieden oder wird gerade bearbeitet.")
+        try:
+            meldung = _entscheiden_ausfuehren(w, wunsch_id, entscheidung, wer, kommentar, bearbeitet)
+        except BaseException:
+            con = _con()
+            try:
+                with dbk.transaktion(con):
+                    con.execute("UPDATE kb_aenderungswuensche SET status='offen', entschieden_von=NULL, entschieden_am=NULL WHERE id=? AND status='in_arbeit'", (wunsch_id,))
+            finally:
+                con.close()
+            raise
+    _nachlauf(bid)
+    return meldung
+
+
+def _entscheiden_ausfuehren(w, wunsch_id, entscheidung, wer, kommentar, bearbeitet):
     bid = w["bestellung_id"]
     if entscheidung == "abgelehnt":
         con = _con()
@@ -505,14 +735,16 @@ def aenderung_entscheiden(wunsch_id, entscheidung, wer, kommentar="", bearbeitet
     if bearbeitet is not None:
         felder = {k: str(v).strip() for k, v in bearbeitet.items() if k in AENDERBARE_NAMEN and str(v).strip() != ""}
     e = KB.details(bid)
+    if e.get("storniert") if isinstance(e, dict) else False:
+        raise Fehler("Der Auftrag ist storniert. Bitte zuerst die Stornierung zurücknehmen.")
     vorher = {k: (e.get(k) or "") for k in felder}
     felder = {k: v for k, v in felder.items() if v != vorher[k]}
     vorher = {k: vorher[k] for k in felder}
     if "abholdatum" in felder and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", felder["abholdatum"]):
         raise Fehler("Das Datum bitte als Jahr-Monat-Tag eingeben (2026-12-24).")
 
-    # Mietgeräte: Termin zuerst neu prüfen und umbuchen (eigene Transaktion im Shop-Modul)
     umgebucht_von = None
+    felder_extra = {}
     if "abholdatum" in felder and e.get("rueckgabe") and (e.get("bestellnummer") or "").startswith("OPS-"):
         ops = H.get("onlineshop")
         if ops is None:
@@ -522,15 +754,14 @@ def aenderung_entscheiden(wunsch_id, entscheidung, wer, kommentar="", bearbeitet
             raise Fehler(f"Der neue Termin ist nicht möglich: {meldung}")
         umgebucht_von = e.get("abholdatum")
         felder_extra = {"rueckgabe": rueck}
-    else:
-        felder_extra = {}
 
     con = _con()
     try:
         with dbk.transaktion(con):
             sets = [f"{k}=?" for k in list(felder) + list(felder_extra)] + ["sync_geschuetzt=1", "geaendert_am=?"]
             arg = list(felder.values()) + list(felder_extra.values()) + [zeitstempel(), bid]
-            con.execute(f"UPDATE kb_bestellungen SET {', '.join(sets)} WHERE id=?", arg)
+            if con.execute(f"UPDATE kb_bestellungen SET {', '.join(sets)} WHERE id=? AND storniert=0", arg).rowcount != 1:
+                raise Fehler("Der Auftrag wurde inzwischen storniert. Die Änderung wurde nicht übernommen.")
             if con.execute("SELECT name FROM sqlite_master WHERE name='shop_bestellungen'").fetchone():
                 for k in ("abholdatum", "abholzeit"):
                     if k in felder:
@@ -539,16 +770,25 @@ def aenderung_entscheiden(wunsch_id, entscheidung, wer, kommentar="", bearbeitet
                         (zeitstempel(), wer, kommentar, json.dumps(felder, ensure_ascii=False), wunsch_id))
             con.execute("UPDATE auf_aufgaben SET erledigt_am=?, erledigt_von=? WHERE art='aenderung' AND bezug_id=?", (zeitstempel(), wer, wunsch_id))
             verlauf_schreiben(bid, "aenderung_genehmigt", wer, vorher=vorher, nachher=felder, bemerkung=kommentar, con=con)
-    except Exception:
-        if umgebucht_von and H.get("onlineshop"):          # Termin im Shop wieder zurück, nichts bleibt halb
-            H["onlineshop"].reservierung_umbuchen(e["bestellnummer"], umgebucht_von)
+            aktualisierung_anfordern(con, bid, "aenderung", uid())          # gemeinsam mit der Änderung gespeichert
+    except BaseException as fehler:
+        if umgebucht_von and H.get("onlineshop"):
+            rueck_ok = False
+            try:
+                rueck_ok = bool(H["onlineshop"].reservierung_umbuchen(e["bestellnummer"], umgebucht_von)[0])
+            except Exception:
+                rueck_ok = False
+            if not rueck_ok:         # Rückbuchung misslungen: nicht unbemerkt lassen
+                nacharbeit_anlegen("termin_zurueck", bid, e["bestellnummer"], {"tag": umgebucht_von}, str(fehler))
+                raise Fehler(f"Die Änderung wurde nicht übernommen, aber der Gerätetermin konnte noch nicht zurückgebucht werden. "
+                             f"Das ist als offene Aufgabe vermerkt und wird wiederholt. ({fehler})")
         raise
     finally:
         con.close()
     for haken in list(AENDERUNGS_HAKEN):
         try:
             haken({"bestell_id": bid, "bestellnummer": w["bestellnummer"], "vorher": vorher, "nachher": felder, "wer": wer})
-        except Exception as fehler:        # ein Fehler in AP08 darf die Genehmigung nicht rückgängig machen
+        except Exception as fehler:
             print("Änderungshaken fehlgeschlagen:", fehler, flush=True)
     return "Änderung übernommen." if felder else "Gespeichert (keine Datenänderung nötig)."
 
@@ -556,39 +796,63 @@ def aenderung_entscheiden(wunsch_id, entscheidung, wer, kommentar="", bearbeitet
 # ------------------------------------------------------------------ Stornierung
 
 def stornieren(bestell_id, wer, grund=""):
+    """Storniert einen Auftrag. Das Kennzeichen wird atomar gesetzt (zweimal geht nicht); die Geräte danach freigegeben.
+    Misslingt die Freigabe, bleibt eine dauerhafte, sichtbare Nacharbeit (Geräte sind dann länger blockiert, nie doppelt vergeben)."""
     e = laden(bestell_id)
     if not e:
         raise Fehler("Diesen Auftrag gibt es nicht.")
-    if e["storniert"]:
-        raise Fehler("Schon storniert.")
-    con = _con()
-    try:
-        with dbk.transaktion(con):
-            con.execute("UPDATE kb_bestellungen SET storniert=1, sync_geschuetzt=1, geaendert_am=? WHERE id=?", (zeitstempel(), bestell_id))
-            verlauf_schreiben(bestell_id, "storniert", wer, bemerkung=grund, con=con)
-    finally:
-        con.close()
-    freigegeben = 0
-    if H.get("onlineshop") and (e.get("bestellnummer") or "").startswith("OPS-"):
-        freigegeben = H["onlineshop"].geraete_freigeben(e["bestellnummer"])
-    return f"Auftrag storniert.{' Geräte wieder frei: ' + str(freigegeben) + '.' if freigegeben else ''}"
+    with _auftrag_sperre(bestell_id):
+        con = _con()
+        try:
+            with dbk.transaktion(con):
+                if con.execute("UPDATE kb_bestellungen SET storniert=1, sync_geschuetzt=1, geaendert_am=? WHERE id=? AND storniert=0 AND unternehmen_id=?",
+                               (zeitstempel(), bestell_id, uid())).rowcount != 1:
+                    raise Fehler("Schon storniert.")
+                verlauf_schreiben(bestell_id, "storniert", wer, bemerkung=grund, con=con)
+                aktualisierung_anfordern(con, bestell_id, "storniert", uid())
+        finally:
+            con.close()
+        freigegeben, hinweis = 0, ""
+        if H.get("onlineshop") and (e.get("bestellnummer") or "").startswith("OPS-"):
+            try:
+                freigegeben = H["onlineshop"].geraete_freigeben(e["bestellnummer"])
+            except Exception as exc:
+                nacharbeit_anlegen("geraete_freigeben", bestell_id, e["bestellnummer"], {}, str(exc))
+                hinweis = " ACHTUNG: Die Mietgeräte konnten noch nicht freigegeben werden. Das ist als offene Aufgabe vermerkt und wird wiederholt."
+    _nachlauf(bestell_id)
+    return f"Auftrag storniert.{' Geräte wieder frei: ' + str(freigegeben) + '.' if freigegeben else ''}{hinweis}"
 
 
 def wiederherstellen(bestell_id, wer):
     e = laden(bestell_id)
     if not e or not e["storniert"]:
         raise Fehler("Dieser Auftrag ist nicht storniert.")
-    if H.get("onlineshop") and (e.get("bestellnummer") or "").startswith("OPS-"):
-        ok, meldung = H["onlineshop"].geraete_wieder_reservieren(e["bestellnummer"])
-        if not ok:
-            raise Fehler(f"Zurücknehmen nicht möglich: {meldung}")
-    con = _con()
-    try:
-        with dbk.transaktion(con):
-            con.execute("UPDATE kb_bestellungen SET storniert=0, geaendert_am=? WHERE id=?", (zeitstempel(), bestell_id))
-            verlauf_schreiben(bestell_id, "wiederhergestellt", wer, con=con)
-    finally:
-        con.close()
+    with _auftrag_sperre(bestell_id):
+        shop = H.get("onlineshop") and (e.get("bestellnummer") or "").startswith("OPS-")
+        if shop:
+            ok, meldung = H["onlineshop"].geraete_wieder_reservieren(e["bestellnummer"])
+            if not ok:
+                raise Fehler(f"Zurücknehmen nicht möglich: {meldung}")
+        con = _con()
+        try:
+            with dbk.transaktion(con):
+                if con.execute("UPDATE kb_bestellungen SET storniert=0, geaendert_am=? WHERE id=? AND storniert=1 AND unternehmen_id=?",
+                               (zeitstempel(), bestell_id, uid())).rowcount != 1:
+                    raise Fehler("Die Stornierung wurde inzwischen schon zurückgenommen.")
+                verlauf_schreiben(bestell_id, "wiederhergestellt", wer, con=con)
+                aktualisierung_anfordern(con, bestell_id, "wiederhergestellt", uid())
+        except BaseException as fehler:
+            if shop:                 # Geräte waren schon wieder reserviert, der Auftrag aber nicht: wieder freigeben
+                try:
+                    H["onlineshop"].geraete_freigeben(e["bestellnummer"])
+                except Exception as exc:
+                    nacharbeit_anlegen("geraete_freigeben", bestell_id, e["bestellnummer"], {}, str(exc))
+                    raise Fehler("Die Stornierung wurde nicht zurückgenommen, die Geräte konnten aber noch nicht wieder freigegeben werden. "
+                                 "Das ist als offene Aufgabe vermerkt und wird wiederholt.")
+            raise
+        finally:
+            con.close()
+    _nachlauf(bestell_id)
     return "Stornierung zurückgenommen."
 
 
@@ -600,8 +864,10 @@ def standort_setzen(bestell_id, standort_name, wer):
             alt = con.execute("SELECT standort FROM kb_bestellungen WHERE id=?", (bestell_id,)).fetchone()
             con.execute("UPDATE kb_bestellungen SET standort=?, sync_geschuetzt=1 WHERE id=?", (sname or "", bestell_id))
             verlauf_schreiben(bestell_id, "standort", wer, vorher=alt["standort"] if alt else "", nachher=sname, con=con)
+            aktualisierung_anfordern(con, bestell_id, "standort", uid())
     finally:
         con.close()
+    _nachlauf(bestell_id)
 
 
 # ------------------------------------------------------------------ Aufgaben (Dashboard)
@@ -620,6 +886,21 @@ def aufgaben_offen():
         if con.execute("SELECT name FROM sqlite_master WHERE name='mail_nachrichten'").fetchone():
             for z in con.execute("SELECT id, betreff, datum FROM mail_nachrichten WHERE bereich='auftrag' AND bestellung_id IS NULL AND richtung='ein' AND zuordnung_status!='ignoriert' AND unternehmen_id=? ORDER BY id", (uid(),)).fetchall():
                 liste.append({"art": "mail_unklar", "name": AUFGABEN_ARTEN["mail_unklar"], "titel": z["betreff"] or "(ohne Betreff)", "seit": z["datum"] or "", "ziel": f"/admin/auftraege/mails#m{z['id']}"})
+        for z in con.execute("SELECT id, bestell_id, bestellnummer, art, letzter_fehler, erstellt_am FROM auf_nacharbeit WHERE unternehmen_id=? AND erledigt_am IS NULL", (uid(),)).fetchall():
+            liste.append({"art": "nacharbeit", "name": AUFGABEN_ARTEN["nacharbeit"], "titel": f"{z['bestellnummer']}: {z['letzter_fehler'] or 'wartet auf Wiederholung'}", "seit": z["erstellt_am"],
+                          "ziel": f"/admin/auftrag?id={z['bestell_id']}" if z["bestell_id"] else "/admin/offene-punkte"})
+        for z in con.execute("SELECT a.bestell_id, a.letzter_fehler, a.angefordert_am, k.bestellnummer FROM auf_aktualisierung a LEFT JOIN kb_bestellungen k ON k.id=a.bestell_id "
+                             "WHERE a.status='offen' AND a.letzter_fehler IS NOT NULL AND a.unternehmen_id=?", (uid(),)).fetchall():
+            liste.append({"art": "abgleich_fehler", "name": AUFGABEN_ARTEN["abgleich_fehler"], "titel": f"{z['bestellnummer'] or 'gelöschter Auftrag'}: {z['letzter_fehler']}", "seit": z["angefordert_am"],
+                          "ziel": "/admin/produktion?fehler=1"})
+        grenze = (datetime.now() - timedelta(minutes=10)).strftime("%Y-%m-%d %H:%M:%S")
+        for z in con.execute("SELECT w.id, w.bestellung_id, k.bestellnummer, w.entschieden_am FROM kb_aenderungswuensche w JOIN kb_bestellungen k ON k.id=w.bestellung_id "
+                             "WHERE w.status='in_arbeit' AND w.entschieden_am<? AND k.unternehmen_id=?", (grenze, uid())).fetchall():
+            liste.append({"art": "wunsch_haengt", "name": AUFGABEN_ARTEN["wunsch_haengt"], "titel": z["bestellnummer"], "seit": z["entschieden_am"], "ziel": f"/admin/auftrag?id={z['bestellung_id']}#aenderungen"})
+        if con.execute("SELECT name FROM sqlite_master WHERE name='mail_versand'").fetchone():
+            for z in con.execute("SELECT id, bestellung_id, betreff, status, versuch_am, archiv_status, eingelesen, erstellt_am FROM mail_versand WHERE unternehmen_id=? AND (status!='gesendet' OR archiv_status!='erledigt' OR eingelesen=0)", (uid(),)).fetchall():
+                text = {"ausstehend": "Versand ausstehend", "sendet": "Versand unklar", "fehlgeschlagen": "Versand fehlgeschlagen", "unklar": "Versand unklar", "gesendet": "Ablage ausstehend"}.get(z["status"], z["status"])
+                liste.append({"art": "mailversand", "name": AUFGABEN_ARTEN["mailversand"], "titel": f"{text}: {z['betreff'] or ''}", "seit": z["erstellt_am"], "ziel": f"/admin/auftrag?id={z['bestellung_id']}#mails"})
         if con.execute("SELECT name FROM sqlite_master WHERE name='shop_bestellungen'").fetchone():
             for z in con.execute("SELECT bestellnummer, erstellt_am FROM shop_bestellungen WHERE unternehmen_id=? AND uebergabe!='uebergeben' ORDER BY id", (uid(),)).fetchall():
                 liste.append({"art": "uebergabe", "name": AUFGABEN_ARTEN["uebergabe"], "titel": z["bestellnummer"], "seit": z["erstellt_am"] or "", "ziel": "/admin/shop/bestellungen"})

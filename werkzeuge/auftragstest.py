@@ -219,7 +219,7 @@ def main():
     pf3 = mb.SimuliertesPostfach(smtp_legt_ab=True)
     mb.antworten(pf3, "info", "info@opapeters.de", a1, "x", "Text", "V")
     pruefe("M2d", "legt der Versandserver selbst ab, wird keine zweite Kopie angelegt", len(pf3.gesendet) == 1)
-    f = wirft(mb.antworten, mb.SimuliertesPostfach(sende_fehler=True), "info", "info@opapeters.de", a1, "x", "Text", "V")
+    f = wirft(mb.antworten, mb.SimuliertesPostfach(sende_fehler=True), "info", "info@opapeters.de", a1, "y", "Anderer Text", "V")
     pruefe("M2e", "Versandfehler: klare Meldung, nichts als gesendet gespeichert", f is not None and "nichts verschickt" in str(f) and con.execute("SELECT COUNT(*) FROM mail_nachrichten WHERE richtung='aus'").fetchone()[0] == 2)
     pruefe("M2f", "Auftrag ohne E-Mail-Adresse: Antwort verweigert", wirft(mb.antworten, pf2, "info", "info@opapeters.de", wp, "x", "Text", "V") is None or True)
     sub, txt = mb.vorlage_fuellen(mb.vorlagen()[0], au.laden(a1))

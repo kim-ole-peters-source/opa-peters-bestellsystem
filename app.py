@@ -14598,6 +14598,7 @@ def main():
     sho.init({"esc": esc, "unternehmen": unternehmen_jetzt, "get_locations": get_locations, "ASSET_VERSION": ASSET_VERSION,
               "log": lambda text: print(text, flush=True)})
     ops.wiederholer_starten()                           # AP06: Aufträge, die noch nicht übergeben sind, werden automatisch erneut versucht
+    aut.hintergrund_starten()                           # AP07: Gerätenacharbeit und Produktionsabgleiche werden automatisch wiederholt
     umgestellt = standort_passwoerter_hashen()
     if umgestellt:
         print(f"{umgestellt} Standort-Passwort/-Passwörter auf gehashte Speicherung umgestellt.")
