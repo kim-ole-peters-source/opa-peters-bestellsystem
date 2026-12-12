@@ -342,6 +342,10 @@ Umgesetzt (siehe CHANGELOG und TESTPROTOKOLL T-2026-12-12-AP05b): Personenkennun
 
 ---
 
+## AP06 – Nachbesserung 12.12.2026
+
+Bedingt abgenommen; Korrekturen umgesetzt (siehe CHANGELOG). Offen: Plugin-Dateien/Reservierungen von WordPress (`docs/ANLEITUNG_WORDPRESS_EXPORT.md`), Umstellung nach `docs/AP06_UMSTELLUNGSPLAN_BUCHUNG.md`. Shop bleibt deaktiviert.
+
 ## AP06 – Stand 12.12.2026 (zur Abnahme)
 
 Umgesetzt auf `ap06-onlineshop`: zentrale Produktverwaltung, öffentlicher Shop (`/shop`), serverseitige Preise/Rabatte/Termine, Mietgeräte-Reservierung ohne Überbuchung, Weitergabe in die Kundenbestellungen, Bot-Schutz. Details: CHANGELOG, TESTPROTOKOLL (T-2026-12-12-AP06), ARCHITEKTUR (AP06).

@@ -164,10 +164,12 @@
   function knopfStand() {
     var b = $('#op-senden'); if (!b) return; var k = kasse;
     var alt = k.marke ? (Date.now() - k.markeZeit) / 1000 : 0;
-    var bereit = k.marke && k.loesung && alt >= (k.minSek || 5) && k.tag && !k.senden;
+    var zeitNoetig = !!($('#op-feld-zeit') && !$('#op-feld-zeit').hidden);
+    var bereit = k.marke && k.loesung && alt >= (k.minSek || 5) && k.tag && !k.senden && (!zeitNoetig || k.zeit);
     b.disabled = !bereit; b.textContent = '';
     if (k.senden) { b.appendChild(el('span', { class: 'op-spinner' })); b.appendChild(document.createTextNode(' Wird gesendet …')); }
     else if (!k.tag) b.textContent = 'Bitte zuerst einen Abholtag wählen';
+    else if (zeitNoetig && !k.zeit) b.textContent = 'Bitte eine Abholzeit wählen';
     else if (!k.loesung || alt < (k.minSek || 5)) { b.appendChild(el('span', { class: 'op-spinner' })); b.appendChild(document.createTextNode(' Sicherheitsprüfung …')); if (k.marke && k.loesung) setTimeout(knopfStand, 600); }
     else b.textContent = 'Verbindlich bestellen';
   }
@@ -187,7 +189,8 @@
     var kalInfo = el('div', { id: 'op-kal-info', class: 'op-klein', 'aria-live': 'polite' }); inhalt.appendChild(kalInfo);
     inhalt.appendChild(el('h3', { class: 'op-schritt', text: '2 · Deine Angaben' }));
     var f = el('div', { id: 'op-form' }); inhalt.appendChild(f);
-    f.appendChild(el('label', { class: 'op-feld', id: 'op-feld-standort' }, [el('span', { text: 'Abholort' }), el('select', { id: 'op-standort', onchange: function (e) { k.standort = e.target.value; } })]));
+    f.appendChild(el('label', { class: 'op-feld', id: 'op-feld-standort' }, [el('span', { text: 'Abholort' }), el('select', { id: 'op-standort', onchange: function (e) { k.standort = e.target.value; zeitenZeigen(); knopfStand(); } })]));
+    f.appendChild(el('label', { class: 'op-feld', id: 'op-feld-zeit', hidden: true }, [el('span', { text: 'Abholzeit' }), el('select', { id: 'op-zeit', onchange: function (e) { k.zeit = e.target.value; knopfStand(); } })]));
     [['name', 'Name', 'text', 'name'], ['email', 'E-Mail', 'email', 'email'], ['telefon', 'Telefon (für Rückfragen)', 'tel', 'tel']].forEach(function (d) {
       f.appendChild(el('label', { class: 'op-feld' }, [el('span', { text: d[1] }), el('input', { id: 'op-' + d[0], type: d[2], autocomplete: d[3], maxlength: 200, required: true })]));
     });
@@ -238,7 +241,22 @@
       tagInfo();
     });
   }
+  function zeitenZeigen() {
+    var k = zustandKasse(), feld = $('#op-feld-zeit'), sel = $('#op-zeit'); if (!feld || !sel) return;
+    var liste = null;
+    if (k.kalender && k.kalender.zeiten && k.tag && k.standort && !k.kalender.vitrine_standort) {
+      var d = new Date(k.tag + 'T12:00:00'); var wt = String((d.getDay() + 6) % 7);
+      var je = k.kalender.zeiten[k.standort]; liste = je ? je[wt] : null;
+    }
+    sel.textContent = '';
+    if (!liste || !liste.length) { feld.hidden = true; k.zeit = ''; return; }
+    feld.hidden = false;
+    sel.appendChild(el('option', { value: '', text: 'Bitte Uhrzeit wählen' }));
+    liste.forEach(function (z) { sel.appendChild(el('option', { value: z, text: z + ' Uhr' })); });
+    if (liste.indexOf(k.zeit) >= 0) sel.value = k.zeit; else k.zeit = '';
+  }
   function tagInfo() {
+    zeitenZeigen();
     var k = zustandKasse(), info = $('#op-kal-info'); if (!info || !k.tag || !k.kalender) return;
     var t = deDatum(k.tag), s = 'Abholung: ' + t + '.';
     if (k.kalender.rueckgabe_tage) {
@@ -270,10 +288,11 @@
     if (!wert('op-name') || !wert('op-email') || !wert('op-telefon')) { kasseFehler('Bitte Name, E-Mail und Telefon ausfüllen.'); return; }
     k.senden = true; knopfStand();
     api('/api/shop/bestellen', { vorgang_id: k.vorgang, name: wert('op-name'), email: wert('op-email'), telefon: wert('op-telefon'), anmerkung: wert('op-anmerkung'),
-      positionen: korb, abholdatum: k.tag, standort: k.standort, marke: k.marke, loesung: k.loesung, datenschutz: !!(ds && ds.checked), website: wert('op-website') }).then(function (r) {
+      positionen: korb, abholdatum: k.tag, abholzeit: k.zeit || '', standort: k.standort, marke: k.marke, loesung: k.loesung, datenschutz: !!(ds && ds.checked), website: wert('op-website') }).then(function (r) {
       k.senden = false;
       if (r.ok) { fertig(r); return; }
       if (r.code === 'marke' || r.code === 'zu_schnell') { holeMarke().then(function () { kasseFehler(r.fehler + ' Es wird neu geprüft – bitte gleich noch einmal senden.'); }); }
+      else if (r.code === 'zeit') { k.zeit = ''; kasseFehler(r.fehler); kalenderLaden(k.monat); }
       else if (r.code === 'datum' || r.code === 'ausgebucht') { k.tag = null; kasseFehler(r.fehler, r.alternativen); kalenderLaden(k.monat); }
       else kasseFehler(r.fehler || 'Das hat leider nicht geklappt.');
       knopfStand();
@@ -285,7 +304,7 @@
     var rueck = r.rueckgabe ? el('p', { text: 'Rückgabe: ' + deDatum(r.rueckgabe.slice(0, 10)) + ' bis ' + r.rueckgabe.slice(11, 16) + ' Uhr.' }) : null;
     inhalt.appendChild(el('div', { class: 'op-bestaetigung' }, [
       el('p', { text: 'Wir haben deine Bestellung erhalten.' }), el('div', { class: 'nummer', text: r.bestellnummer }),
-      el('p', { text: 'Abholung: ' + deDatum(r.abholdatum) + ' · ' + r.standort }), rueck,
+      el('p', { text: 'Abholung: ' + deDatum(r.abholdatum) + (r.abholzeit ? ' um ' + r.abholzeit + ' Uhr' : '') + ' · ' + r.standort }), rueck,
       el('ul', { style: 'list-style:none;padding:0' }, zeilen), el('p', { text: 'Gesamt: ' + euro(r.summe_cent) + ' – ' + (r.zahlart || '') }),
       el('p', { class: 'op-klein', text: 'Bitte notiere dir die Bestellnummer.' }),
       el('button', { class: 'op-knopf', type: 'button', text: 'Weiter einkaufen', onclick: function () { zu(); } })]));

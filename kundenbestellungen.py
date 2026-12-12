@@ -290,6 +290,16 @@ def aufnehmen(daten):
     return True, meldung, bestell_id
 
 
+def finde(quelle, fremd_id):
+    """Id eines vorhandenen Auftrags oder None (für die sichere Wiederholung der Übergabe)."""
+    con = _db()
+    try:
+        z = con.execute("SELECT id FROM kb_bestellungen WHERE quelle=? AND fremd_id=?", (quelle, fremd_id)).fetchone()
+        return z["id"] if z else None
+    finally:
+        con.close()
+
+
 def liste(status=None, von=None, bis=None, suche=None, grenze=300, quelle=None):
     """Bestellungen, neueste zuerst."""
     bedingungen = []

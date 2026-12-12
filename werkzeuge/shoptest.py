@@ -8,6 +8,7 @@ Doppelbestellung, Weitergabe an die Kundenbestellungen (auch bei Störung), Bot-
 Aufruf:  python3 werkzeuge/shoptest.py
 """
 import hashlib
+import json
 import os
 import shutil
 import sys
@@ -321,6 +322,157 @@ def main():
     pruefe("T8i", "konfigurierte Zustimmung wird verlangt, wenn der Text gesetzt ist", f is not None and f.code == "datenschutz")
     op.einstellung_setzen(con, UID, "datenschutz_text", "")
     con.commit()
+
+    # ======================= AP06-Nachbesserungen =======================
+    marken2 = [op.formular_marke()[0] for _ in range(60)]
+    lsg2 = [loesen(m) for m in marken2]
+    nm2 = iter(range(len(marken2)))
+    print("\n  (warte auf die Mindestzeit der Formularmarken …)")
+    time.sleep(op.MIN_FORMULAR_ALTER + 0.5)
+
+    def bestelle2(positionen, datum, ip="9.9.9.9", mail=None, vorgang=None, standort="Schwarzenbek", **extra):
+        i = next(nm2)
+        daten = {"vorgang_id": vorgang or ("N" + hashlib.sha1(f"x{i}".encode()).hexdigest()[:20]), "name": "Nachbesserer", "email": mail or f"n{i}@example.org",
+                 "telefon": "040 765432", "positionen": positionen, "abholdatum": datum, "standort": standort,
+                 "marke": marken2[i], "loesung": lsg2[i]}
+        daten.update(extra)
+        return op.bestellen(UID, daten, STANDORTE, ip + "." + str(i), HEUTE_ZEIT)
+
+    print("\nT10 Gerätedauer je Vitrine")
+    vit9 = op.produkt_speichern(con, UID, {"name": "Testvitrine 7", "art": "vitrine", "preis": "100", "sichtbar": "1", "geraet_groesse": "7", "max_menge": "3"})
+    op.geraet_anlegen(con, UID, "Sieben A", "7")
+    op.geraet_anlegen(con, UID, "Sieben B", "7")
+    con.commit()
+    plan = op._bedarf_je_groesse([{"geraet_groesse": "7", "menge": 1, "miettage": 1}, {"geraet_groesse": "7", "menge": 2, "miettage": 3}])
+    pruefe("T10a", "Bedarf je Gerät: eine Liste mit der Dauer jedes einzelnen Geräts, längste zuerst", plan == {"7": [3, 3, 1]}, plan)
+    x = bestelle2([{"p": vit9, "m": 1, "t": 3}, {"p": vit9, "m": 1, "t": 1}], tag(30))
+    res = con.execute("SELECT r.beginn, r.ende FROM shop_reservierungen r JOIN shop_bestellungen b ON b.id=r.bestellung_id WHERE b.bestellnummer=? ORDER BY r.ende", (x["bestellnummer"],)).fetchall()
+    pruefe("T10b", "zwei Geräte mit 1 und 3 Tagen: jedes nur so lange reserviert wie nötig",
+           len(res) == 2 and res[0]["ende"] == tag(31) + "T11:00" and res[1]["ende"] == tag(33) + "T11:00", [tuple(r) for r in res])
+    y = bestelle2([{"p": vit9, "m": 1, "t": 1}], tag(31))
+    pruefe("T10c", "das kurz gebuchte Gerät ist am Rückgabetag ab 12:00 schon wieder buchbar", y["ok"])
+    f = wirft(bestelle2, [{"p": vit9, "m": 1, "t": 1}], tag(31))
+    pruefe("T10d", "danach ist wirklich nichts mehr frei (kein Überbuchen)", f is not None and f.code == "datum")
+    kv_x = [e for e in kb.liste(grenze=1000) if e["bestellnummer"] == x["bestellnummer"]][0]
+    pruefe("T10e", "Rückgabe in der Kundenbestellung = späteste Rückgabe, beide Geräte genannt", x["rueckgabe"] == tag(33) + " 11:00" and kb.details(kv_x["id"])["kundennotiz"].count("Gerät ") == 2)
+
+    print("\nT11 Stornierung und Änderung")
+    n = op.geraete_freigeben(x["bestellnummer"])
+    pruefe("T11a", "Stornierung gibt beide Geräte frei", n == 2 and con.execute("SELECT COUNT(*) FROM shop_reservierungen r JOIN shop_bestellungen b ON b.id=r.bestellung_id WHERE b.bestellnummer=? AND r.status='reserviert'", (x["bestellnummer"],)).fetchone()[0] == 0)
+    w = bestelle2([{"p": vit9, "m": 1, "t": 3}], tag(30))
+    pruefe("T11b", "freigegebenes Gerät ist sofort wieder buchbar", w["ok"])
+    ok_, meldung = op.geraete_wieder_reservieren(x["bestellnummer"])
+    pruefe("T11c", "Stornierung zurücknehmen scheitert, wenn das Gerät inzwischen vergeben ist – ohne Teilzustand",
+           not ok_ and con.execute("SELECT COUNT(*) FROM shop_reservierungen r JOIN shop_bestellungen b ON b.id=r.bestellung_id WHERE b.bestellnummer=? AND r.status='reserviert'", (x["bestellnummer"],)).fetchone()[0] == 0, meldung)
+    ok_, meldung, rueck = op.reservierung_umbuchen(w["bestellnummer"], tag(40), [1])
+    r40 = con.execute("SELECT r.beginn, r.ende FROM shop_reservierungen r JOIN shop_bestellungen b ON b.id=r.bestellung_id WHERE b.bestellnummer=? AND r.status='reserviert'", (w["bestellnummer"],)).fetchall()
+    pruefe("T11d", "genehmigte Verschiebung: neuer Zeitraum reserviert, nur ein Eintrag aktiv",
+           ok_ and len(r40) == 1 and r40[0]["beginn"] == tag(40) + "T12:00" and r40[0]["ende"] == tag(41) + "T11:00" and rueck == tag(41) + " 11:00", (ok_, meldung, [tuple(r) for r in r40]))
+    pruefe("T11e", "der alte Zeitraum ist wieder frei", bestelle2([{"p": vit9, "m": 1, "t": 3}], tag(30))["ok"])
+    for g in con.execute("SELECT id FROM shop_geraete WHERE groesse='7'").fetchall():
+        op.geraet_blockieren(con, UID, g["id"], tag(60), tag(60), "Test")
+    ok_, meldung, _r = op.reservierung_umbuchen(w["bestellnummer"], tag(60))
+    r_nach = con.execute("SELECT r.beginn FROM shop_reservierungen r JOIN shop_bestellungen b ON b.id=r.bestellung_id WHERE b.bestellnummer=? AND r.status='reserviert'", (w["bestellnummer"],)).fetchall()
+    pruefe("T11f", "Verschiebung auf einen ausgebuchten Tag wird abgelehnt, die bisherige Reservierung bleibt", not ok_ and len(r_nach) == 1 and r_nach[0]["beginn"] == tag(40) + "T12:00", meldung)
+    ok_, meldung, _r = op.reservierung_umbuchen(w["bestellnummer"], tag(13))
+    pruefe("T11g", "Verschiebung auf einen gesperrten Tag wird abgelehnt", not ok_, meldung)
+
+    print("\nT12 Abholzeiten")
+    prali = op.produkt_speichern(con, UID, {"name": "Testpralinen", "art": "praline", "preis": "9", "sichtbar": "1"})
+    op.abholzeit_speichern(con, UID, "Schwarzenbek", "torte", "", "", "9:00, 10:00, 11:00")
+    op.abholzeit_speichern(con, UID, "Büchen", "torte", "", "0,1,2,3,4", "14:00,15:00")
+    con.commit()
+    f = wirft(op.abholzeit_speichern, con, UID, "", "torte", "", "", "25:99")
+    pruefe("T12a", "ungültige Uhrzeit wird mit verständlicher Meldung abgewiesen", f is not None and "keine Uhrzeit" in str(f))
+    t_cart = [{"p": torte, "m": 1, "o": [klein]}]
+    cal = op.abholtage_liste(con, UID, t_cart, HEUTE, date(2027, 1, 1), STANDORTE)
+    pruefe("T12b", "Kalenderantwort nennt die Zeiten je Standort und Wochentag",
+           cal["zeiten"]["Schwarzenbek"]["6"] == ["09:00", "10:00", "11:00"] and cal["zeiten"]["Büchen"]["0"] == ["14:00", "15:00"] and cal["zeiten"]["Büchen"]["5"] is None, cal["zeiten"])
+    f = wirft(bestelle2, t_cart, tag(21), mail="z1@example.org")
+    pruefe("T12c", "ohne gewählte Uhrzeit keine Bestellung", f is not None and f.code == "zeit", f and (f.code, str(f)))
+    f = wirft(bestelle2, t_cart, tag(21), mail="z2@example.org", abholzeit="12:30")
+    pruefe("T12d", "nicht angebotene Uhrzeit wird abgewiesen (auch bei manipuliertem Aufruf)", f is not None and f.code == "zeit")
+    z1 = bestelle2(t_cart, tag(21), mail="z3@example.org", abholzeit="10:00")
+    ke = [e for e in kb.liste(grenze=1000) if e["bestellnummer"] == z1["bestellnummer"]][0]
+    pruefe("T12e", "gewählte Uhrzeit steht verbindlich im Kundenauftrag", z1["abholzeit"] == "10:00" and ke["abholzeit"] == "10:00", ke["abholzeit"])
+    z2 = bestelle2(t_cart, tag(21), mail="z4@example.org", abholzeit="15:00", standort="Büchen")
+    pruefe("T12f", "Standort Büchen (Montag): eigene Zeiten", z2["abholzeit"] == "15:00")
+    f = wirft(bestelle2, t_cart, tag(21), mail="z5@example.org", abholzeit="10:00", standort="Büchen")
+    pruefe("T12g", "Zeiten eines anderen Standorts gelten nicht", f is not None and f.code == "zeit")
+    z3 = bestelle2(t_cart, tag(26), mail="z6@example.org", standort="Büchen")
+    pruefe("T12h", "Büchen am Samstag: keine Regel, keine Zeitwahl nötig", z3["ok"] and z3["abholzeit"] == "")
+    op.abholzeit_speichern(con, UID, "Schwarzenbek", "praline", "", "", "13:00")
+    mix = [{"p": torte, "m": 1, "o": [klein]}, {"p": prali, "m": 1}]
+    cal = op.abholtage_liste(con, UID, mix, HEUTE, date(2027, 1, 1), STANDORTE)
+    pruefe("T12i", "Torte (9–11 Uhr) + Pralinen (13 Uhr) in Schwarzenbek: keine gemeinsame Zeit", cal["zeiten"]["Schwarzenbek"]["6"] == [], cal["zeiten"]["Schwarzenbek"]["6"])
+    f = wirft(bestelle2, mix, tag(20), mail="z7@example.org", abholzeit="10:00")
+    pruefe("T12j", "bei Widerspruch keine Bestellung, klare Meldung", f is not None and f.code == "zeit" and "gemeinsame" in str(f))
+    op.abholzeit_speichern(con, UID, "", "", prali, "", "13:00, 16:00")
+    mix2 = [{"p": prali, "m": 1}, {"p": tonne, "m": 1}]
+    cal = op.abholtage_liste(con, UID, mix2, HEUTE, date(2027, 1, 1), STANDORTE)
+    pruefe("T12k", "Produktregel schlägt Artregel; Produkt ohne Regel (Tonne) schränkt nicht ein", cal["zeiten"]["Schwarzenbek"]["2"] == ["13:00", "16:00"], cal["zeiten"]["Schwarzenbek"]["2"])
+    vz = bestelle2([{"p": vit9, "m": 1, "t": 1}], tag(70), mail="z8@example.org", abholzeit="08:00")
+    pruefe("T12l", "Vitrine: feste Abholung 12:00, Wunschzeit wird ignoriert", vz["abholzeit"] == "12:00")
+
+    print("\nT13 Übergabe: Zuverlässigkeit")
+    original = kb.aufnehmen
+    kb.aufnehmen = kaputt
+    s1 = bestelle2(t_cart, tag(21), mail="u1@example.org", abholzeit="11:00")
+    pruefe("T13a", "Störung: Kundin bekommt eine normale Bestätigung (Bestellung ist gespeichert)", s1["ok"] and s1["bestellnummer"].startswith("OPS-"))
+    z = con.execute("SELECT * FROM shop_bestellungen WHERE bestellnummer=?", (s1["bestellnummer"],)).fetchone()
+    pruefe("T13b", "Status 'fehler', ein Versuch, nächster Versuch ist eingeplant", z["uebergabe"] == "fehler" and z["uebergabe_versuche"] == 1 and z["uebergabe_naechster"] > op.jetzt().strftime("%Y-%m-%d %H:%M:%S"))
+    org = json.loads(z["original"])
+    pruefe("T13c", "ursprüngliche Bestellung vollständig gespeichert (Kunde, Positionen, Termin, Zeit, keine Sicherheitsmarke)",
+           org["name"] == "Nachbesserer" and org["positionen"] == t_cart and org["abholdatum"] == tag(21) and org["abholzeit"] == "11:00" and "marke" not in org and "loesung" not in org)
+    pruefe("T13d", "in der Offenliste mit verständlichem Status", any(o["bestellnummer"] == s1["bestellnummer"] and o["status"] == "fehler" and "automatisch" in o["status_text"] for o in op.offene_uebertragungen(UID)))
+    versuche_vorher = z["uebergabe_versuche"]
+    op.nachuebertragen(nur_faellige=True)
+    pruefe("T13e", "automatische Wiederholung wartet die Wartezeit ab", con.execute("SELECT uebergabe_versuche FROM shop_bestellungen WHERE id=?", (z["id"],)).fetchone()[0] == versuche_vorher)
+    con.execute("UPDATE shop_bestellungen SET uebergabe_naechster='2000-01-01 00:00:00' WHERE id=?", (z["id"],))
+    con.commit()
+    op.nachuebertragen(nur_faellige=True)
+    z = con.execute("SELECT * FROM shop_bestellungen WHERE id=?", (z["id"],)).fetchone()
+    pruefe("T13f", "fälliger Versuch läuft, scheitert erneut, nächster Versuch später", z["uebergabe_versuche"] == 2 and z["uebergabe_naechster"] > op.jetzt().strftime("%Y-%m-%d %H:%M:%S"))
+    con.execute("UPDATE shop_bestellungen SET uebergabe_versuche=? WHERE id=?", (op.EINGRIFF_AB_VERSUCH, z["id"]))
+    con.commit()
+    z = con.execute("SELECT * FROM shop_bestellungen WHERE id=?", (z["id"],)).fetchone()
+    pruefe("T13g", "nach vielen Versuchen: deutlicher Hinweis 'bitte prüfen'", op.uebergabe_status(z)[0] == "eingriff" and "prüfen" in op.uebergabe_status(z)[1])
+    kb.aufnehmen = original
+    op.wiederholer_starten(sekunden=0.3)
+    con.execute("UPDATE shop_bestellungen SET uebergabe_naechster='2000-01-01 00:00:00' WHERE id=?", (z["id"],))
+    con.commit()
+    for _ in range(30):
+        time.sleep(0.3)
+        if con.execute("SELECT uebergabe FROM shop_bestellungen WHERE id=?", (z["id"],)).fetchone()[0] == "uebergeben":
+            break
+    op._wiederholer["stop"] = True
+    pruefe("T13h", "Hintergrund-Wiederholung überträgt von selbst, sobald die Störung vorbei ist",
+           con.execute("SELECT uebergabe FROM shop_bestellungen WHERE id=?", (z["id"],)).fetchone()[0] == "uebergeben"
+           and len([e for e in kb.liste(grenze=1000) if e["bestellnummer"] == s1["bestellnummer"]]) == 1)
+    pruefe("T13i", "übergebene Aufträge verschwinden aus der Offenliste", not any(o["bestellnummer"] == s1["bestellnummer"] for o in op.offene_uebertragungen(UID)))
+    # schon in den Kundenbestellungen, aber als Fehler vermerkt (Absturz zwischen den Schritten) + inzwischen genehmigte Änderung
+    ke = [e for e in kb.liste(grenze=1000) if e["bestellnummer"] == s1["bestellnummer"]][0]
+    kbc = kb._db()
+    kbc.execute("UPDATE kb_bestellungen SET kunde_name='Geändert durch Verwaltung' WHERE id=?", (ke["id"],))
+    kbc.commit()
+    kbc.close()
+    con.execute("UPDATE shop_bestellungen SET uebergabe='fehler', uebergabe_naechster='' WHERE id=?", (z["id"],))
+    con.commit()
+    op.nachuebertragen()
+    ke2 = kb.details(ke["id"])
+    pruefe("T13j", "Wiederholung überschreibt einen schon vorhandenen (inzwischen geänderten) Auftrag nicht und legt keinen zweiten an",
+           ke2["kunde_name"] == "Geändert durch Verwaltung" and len([e for e in kb.liste(grenze=1000) if e["bestellnummer"] == s1["bestellnummer"]]) == 1
+           and con.execute("SELECT uebergabe FROM shop_bestellungen WHERE id=?", (z["id"],)).fetchone()[0] == "uebergeben")
+    orig_fn = op._nachuebertragen_eine
+    op._nachuebertragen_eine = lambda c, i: (_ for _ in ()).throw(RuntimeError("Absturz in der Übergabe (Test)"))
+    s2 = bestelle2(t_cart, tag(21), mail="u2@example.org", abholzeit="11:00")
+    op._nachuebertragen_eine = orig_fn
+    pruefe("T13k", "selbst ein Absturz in der Übergabe führt für die Kundin nicht zu einer Fehlermeldung", s2["ok"])
+    s2b = bestelle2(t_cart, tag(21), mail="u2@example.org", abholzeit="11:00", vorgang=con.execute("SELECT vorgang_id FROM shop_bestellungen WHERE bestellnummer=?", (s2["bestellnummer"],)).fetchone()[0])
+    pruefe("T13l", "erneutes Absenden (Kundin unsicher) erzeugt keine zweite Bestellung", s2b["bestellnummer"] == s2["bestellnummer"] and s2b["wiederholt"])
+    op.nachuebertragen()
+    pruefe("T13m", "am Ende alles übergeben: Zahl der Kundenbestellungen = Zahl der Shop-Bestellungen",
+           len([e for e in kb.liste(grenze=2000) if e["bestellnummer"].startswith("OPS-")]) == con.execute("SELECT COUNT(*) FROM shop_bestellungen").fetchone()[0])
 
     print("\nT9 Bilder")
     try:

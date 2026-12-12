@@ -704,6 +704,11 @@ Alle Tests mit vollständig künstlichen Daten, eigene Instanz und eigener Port.
 
 ---
 
+## T-2026-12-12-AP06b – Nachbesserungen
+
+Ausgeführt: `shoptest.py` 122/122 (neu T10 Gerätedauer, T11 Stornierung/Umbuchung, T12 Abholzeiten, T13 Übergabe/Wiederholung), `shoptest_web.py` 71/71, `bestelltest.py --ohne-volumen` 108/108, `sicherheitstest.py` 31/31, `sicherungstest.py` 24/24, Syntaxprüfungen aller Module und JS-Dateien.
+**Nicht ausgeführt / nicht praktisch geprüft:** Auswahl der Abholzeit im Browser (Skript syntaxgeprüft, noch kein Browserlauf), Verknüpfung mit dem echten WordPress-Plugin, Umstellung/Import bestehender Reservierungen (nur Plan).
+
 ## T-2026-12-12-AP06 – Onlineshop
 
 Alle Tests mit vollständig künstlichen Daten, eigene Instanz, eigener Port, kein Zugriff auf die Live-Seite.

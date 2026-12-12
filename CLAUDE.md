@@ -262,4 +262,4 @@ Code werden **markiert, nicht stillschweigend überschrieben**. Sie stehen in
 
 ---
 
-*Stand: 12.12.2026 · AP01 abgenommen, AP02–AP05 bedingt abgenommen, AP06 umgesetzt und wartet auf Abnahme. AP07 erst nach Freigabe.*
+*Stand: 12.12.2026 · AP01 abgenommen, AP02–AP06 bedingt abgenommen, AP07 in Arbeit. AP08 erst nach Freigabe.*

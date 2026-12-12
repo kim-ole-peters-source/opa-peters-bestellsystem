@@ -6151,6 +6151,8 @@ class App(BaseHTTPRequestHandler):
     def ap05_recht_fuer(self, path):
         if path == "/admin/shop/bestellungen":
             return "kundenauftraege.verwalten"
+        if path == "/admin/shop/aktion":
+            return ""           # die Aktion prüft je nach Art selbst (Neu-Übergabe: Kundenaufträge, sonst Sortiment)
         if path == "/admin/shop" or path.startswith("/admin/shop/"):
             return "sortiment.verwalten"
         if path.startswith(BESTELL_VORSILBEN):
@@ -14321,7 +14323,14 @@ class App(BaseHTTPRequestHandler):
                 f"/admin/kundenbestellung?id={quote_plus(str(bestell_id))}&error="
                 + quote_plus("Zum Loeschen bitte den Haken setzen.")
             )
+        vorher = kb.details(bestell_id) or {}
+        nummer = (vorher.get("bestellung") or vorher).get("bestellnummer") or ""
         erfolg, beschreibung = kb.loeschen(bestell_id)
+        if erfolg and nummer.startswith("OPS-"):
+            try:
+                ops.geraete_freigeben(nummer)      # Vitrinen sofort wieder buchbar
+            except Exception as fehler:
+                print("Onlineshop: Geräte konnten nicht freigegeben werden:", fehler, flush=True)
         if not erfolg:
             return self.redirect(
                 "/admin/kundenbestellungen?error=" + quote_plus("Diesen Vorgang gibt es nicht.")
@@ -14516,6 +14525,7 @@ def main():
               "get_locations": get_locations, "ASSET_VERSION": ASSET_VERSION, "sich": sich})
     sho.init({"esc": esc, "unternehmen": unternehmen_jetzt, "get_locations": get_locations, "ASSET_VERSION": ASSET_VERSION,
               "log": lambda text: print(text, flush=True)})
+    ops.wiederholer_starten()                           # AP06: Aufträge, die noch nicht übergeben sind, werden automatisch erneut versucht
     umgestellt = standort_passwoerter_hashen()
     if umgestellt:
         print(f"{umgestellt} Standort-Passwort/-Passwörter auf gehashte Speicherung umgestellt.")

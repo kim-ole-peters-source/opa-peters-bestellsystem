@@ -14,6 +14,15 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 12.12.2026 – AP06-Nachbesserung (bedingte Abnahme)
+
+- **Neu:** Abholzeiten je Standort/Produktart/Produkt/Wochentag (Tabelle `shop_abholzeiten`, additiv); Auswahl im Warenkorb; die gewählte Uhrzeit geht verbindlich in den Kundenauftrag. Vitrinen: feste Abholung 12:00.
+- **Geändert:** Mehrere Vitrinen gleicher Größe mit unterschiedlicher Mietdauer: jedes Gerät wird nur so lange reserviert wie nötig (`geraete_zuteilen`).
+- **Neu:** Übergabe an die Kundenbestellungen: Originalbestellung wird vollständig gespeichert (`shop_bestellungen.original`), automatische Wiederholung mit Wartezeiten (1,2,5,10,30,60,120, dann 180 Min.), Statusanzeige, Offenliste für das Dashboard, manuelles Nachübertragen; eine bereits übernommene (ggf. geänderte) Kundenbestellung wird nie überschrieben. Kundin sieht nach gespeicherter Bestellung nie einen internen Fehler.
+- **Neu:** Stornierung/Löschung eines Auftrags gibt Vitrinen frei; Umbuchung prüft die Verfügbarkeit neu (`reservierung_umbuchen`, `geraete_wieder_reservieren`).
+- **Neu:** `docs/AP06_UMSTELLUNGSPLAN_BUCHUNG.md`, `docs/ANLEITUNG_WORDPRESS_EXPORT.md`, `docs/AP06_SAISONSPERREN.md`. `Pillow` in `requirements.txt` (kostenfrei).
+- Migration: nur additive Spalten/Tabelle, idempotent. Rückrollen: `./update.sh zurueck` (neue Spalten bleiben unbenutzt stehen).
+
 ### 12.12.2026 – AP06: Öffentlicher Onlineshop (zur Abnahme)
 
 **Branch:** `ap06-onlineshop` (aus `ap05-bestellungen`) · **Datenbank:** nur additiv. Zehn neue Tabellen mit Vorsilbe `shop_` (Produkte, Optionsgruppen, Optionen, Rabatte, Sperrtage, Einstellungen, Mietgeräte, Bestellungen, Reservierungen, Ereignisse für Missbrauchsgrenzen). Sie werden beim Start angelegt; bestehende Tabellen bleiben unberührt. **Rückrollen:** alter Stand ignoriert die Tabellen; der Shop ist dann nicht mehr erreichbar, schon eingegangene Bestellungen stehen in den Kundenbestellungen. Neue Umgebungsvariable: keine (nutzt `APP_SECRET` und `PUBLIC_BASE_URL`).

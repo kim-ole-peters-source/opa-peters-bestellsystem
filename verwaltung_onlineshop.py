@@ -178,6 +178,8 @@ def seite_regeln(h, query):
         cfg = op.einstellungen(con, _uid())
         sperren = [dict(z) for z in con.execute("SELECT * FROM shop_sperrtage WHERE unternehmen_id=? ORDER BY datum", (_uid(),))]
         globale = [r for r in op.rabatte_laden(con, _uid()) if r["produkt_id"] is None]
+        zeitregeln = op.zeitregeln(con, _uid())
+        produkte = op.produkte_liste(con, _uid())
     finally:
         con.close()
     prod = set(op.produktionstage(cfg))
@@ -192,6 +194,26 @@ def seite_regeln(h, query):
         f'<tr><td>{esc(r["bezeichnung"] or "–")}</td><td>ab {r["ab_menge"]}</td><td>{(f"{r["prozent"]:g} %" if r["prozent"] else "")}</td><td>{esc(r["von"])} {esc(r["bis"])}</td>'
         f'<td><form method="post" action="/admin/shop/aktion"><input type="hidden" name="aktion" value="rabatt_loeschen"><input type="hidden" name="rabatt_id" value="{r["id"]}"><input type="hidden" name="zurueck" value="/admin/shop/regeln">'
         f'<button class="danger" type="submit">löschen</button></form></td></tr>' for r in globale)
+    standorte = _standort_namen()
+    st_opt = '<option value="">alle Standorte</option>' + "".join(f'<option>{esc(n)}</option>' for n in standorte)
+    prod_opt = '<option value="">alle Produkte dieser Art</option>' + "".join(f'<option value="{p["id"]}">{esc(p["name"])}</option>' for p in produkte)
+    wt = {str(i): n for i, n in enumerate(term.WOCHENTAGE)}
+    zeit_zeilen = "".join(
+        f'<tr><td>{esc(r["standort"] or "alle")}</td><td>{esc(term.ART_NAMEN.get(r["art"], "alle Arten"))}</td>'
+        f'<td>{esc(next((p["name"] for p in produkte if p["id"] == r["produkt_id"]), "alle") if r["produkt_id"] else "alle")}</td>'
+        f'<td>{esc(", ".join(wt[t] for t in r["wochentage"].split(",") if t in wt) or "alle")}</td><td>{esc(r["zeiten"].replace(",", ", "))}</td>'
+        f'<td><form method="post" action="/admin/shop/aktion"><input type="hidden" name="aktion" value="abholzeit_loeschen"><input type="hidden" name="regel_id" value="{r["id"]}">'
+        f'<button class="danger" type="submit">löschen</button></form></td></tr>' for r in zeitregeln)
+    wt_boxen = "".join(f'<label class="vw-schalter"><input type="checkbox" name="wt" value="{i}"> {esc(n)}</label>' for i, n in enumerate(term.WOCHENTAGE))
+    zeiten_abschnitt = f"""<h3>Abholzeiten</h3>
+      <p class="vw-klein">Wenn für ein Produkt keine Regel gilt, wählt die Kundschaft nur den Tag. Mit einer Regel wählt sie aus den hier genannten Uhrzeiten. Die genaueste Regel gewinnt: Produkt vor Produktart vor allgemein, Standort vor allgemein. Vitrinen: immer 12:00 Uhr (Abholung) und 11:00 Uhr am Rückgabetag.</p>
+      <div class="vw-tabelle-wrap"><table class="vw-tabelle"><tr><th>Standort</th><th>Art</th><th>Produkt</th><th>Wochentage</th><th>Uhrzeiten</th><th></th></tr>{zeit_zeilen or '<tr><td colspan="6">Noch keine Abholzeiten festgelegt.</td></tr>'}</table></div>
+      <form method="post" action="/admin/shop/aktion" class="vw-formular"><input type="hidden" name="aktion" value="abholzeit_neu"><div class="vw-raster">
+        <label>Standort<select name="standort">{st_opt}</select></label><label>Produktart<select name="art">{art_opt}</select></label>
+        <label>Einzelnes Produkt<select name="produkt_id">{prod_opt}</select></label>
+        <label>Uhrzeiten (zum Beispiel 10:00, 10:30, 11:00)<input name="zeiten" required></label></div>
+        <div class="vw-knopfreihe">{wt_boxen}</div><p class="vw-klein">Keine Wochentage angekreuzt = gilt an allen Tagen.</p>
+        <button class="primary" type="submit">Abholzeiten hinzufügen</button></form>"""
     return (_meldungen(query) + _kopf("Regeln & Termine", "Vorlauf, Produktionstage, gesperrte Tage und Texte. Hier gilt alles zentral für den ganzen Shop.", "regeln")
             + f"""<form method="post" action="/admin/shop/aktion" class="vw-formular"><input type="hidden" name="aktion" value="regeln_speichern">
       <h3>Produktionstage</h3><div class="vw-knopfreihe">{tage}</div>
@@ -213,6 +235,7 @@ def seite_regeln(h, query):
       <form method="post" action="/admin/shop/aktion" class="vw-formular"><input type="hidden" name="aktion" value="sperre_neu"><div class="vw-raster">
         <label>Tag (JJJJ-MM-TT)<input name="datum" required></label><label>gilt für<select name="art">{art_opt}</select></label><label>Grund<input name="grund" maxlength="120"></label></div>
         <button class="primary" type="submit">Tag sperren</button></form>
+      """ + zeiten_abschnitt + f"""
       <h3>Rabatte für alle Produkte</h3>
       <div class="vw-tabelle-wrap"><table class="vw-tabelle"><tr><th>Bezeichnung</th><th>Menge</th><th>Prozent</th><th>Zeitraum</th><th></th></tr>{glob or '<tr><td colspan="5">Keine allgemeinen Rabatte.</td></tr>'}</table></div>
       <form method="post" action="/admin/shop/aktion" class="vw-formular"><input type="hidden" name="aktion" value="rabatt_neu"><input type="hidden" name="zurueck" value="/admin/shop/regeln"><div class="vw-raster">
@@ -268,13 +291,25 @@ def seite_bestellungen(h, query):
     finally:
         con.close()
     offen = [b for b in liste if b["uebergabe"] != "uebergeben"]
+
+    def _marke(b):
+        schluessel, text = op.uebergabe_status(b)
+        farbe = {"uebergeben": "gruen", "offen": "gelb", "fehler": "gelb", "eingriff": "rot"}.get(schluessel, "gelb")
+        extra = ""
+        if schluessel != "uebergeben":
+            extra = f' <span class="vw-klein">Versuche: {b["uebergabe_versuche"]}' + (f' · nächster: {esc(b["uebergabe_naechster"][:16])}' if b["uebergabe_naechster"] else "") + "</span>"
+            if b["uebergabe_fehler"]:
+                extra += f'<br><span class="vw-klein">{esc(b["uebergabe_fehler"])}</span>'
+        return f'<span class="vw-marke {farbe}">{esc(text)}</span>{extra}'
     z = "".join(
-        f'<tr><td>{esc(b["bestellnummer"])}</td><td>{esc(b["erstellt_am"][:16])}</td><td>{esc(b["kunde_name"])}</td><td>{esc(b["abholdatum"])} · {esc(b["standort"])}</td><td>{op.euro(b["summe_cent"])}</td>'
-        f'<td>{"<span class=\"vw-marke gruen\">übergeben</span>" if b["uebergabe"] == "uebergeben" else "<span class=\"vw-marke rot\">noch nicht übergeben</span> " + esc(b["uebergabe_fehler"])}</td></tr>'
-        for b in liste)
+        f'<tr><td>{esc(b["bestellnummer"])}</td><td>{esc(b["erstellt_am"][:16])}</td><td>{esc(b["kunde_name"])}</td><td>{esc(b["abholdatum"])} {esc(b["abholzeit"])} · {esc(b["standort"])}</td><td>{op.euro(b["summe_cent"])}</td>'
+        f'<td>{_marke(b)}</td></tr>' for b in liste)
     knopf = ('<form method="post" action="/admin/shop/aktion"><input type="hidden" name="aktion" value="nachuebertragen"><button class="primary" type="submit">'
-             f'{len(offen)} Bestellung(en) erneut übergeben</button></form>') if offen else ""
+             f'{len(offen)} Bestellung(en) jetzt erneut übergeben</button></form>') if offen else ""
+    hinweis = ('<div class="vw-meldung">Die Kundin sieht in jedem Fall „Bestellung erhalten": Die Bestellung ist bereits verbindlich gespeichert. '
+               'Die Übergabe an die Kundenbestellungen wird automatisch wiederholt (nach 1, 2, 5, 10, 30, 60, 120 Minuten, danach alle 3 Stunden).</div>') if offen else ""
     return (_meldungen(query) + _kopf("Shop-Bestellungen", "Jede Bestellung aus dem Shop landet zuerst hier gesichert und wird dann an die Kundenbestellungen übergeben.", "bestellungen")
+            + hinweis
             + knopf + '<div class="vw-tabelle-wrap"><table class="vw-tabelle"><tr><th>Nummer</th><th>Eingang</th><th>Kunde</th><th>Abholung</th><th>Summe</th><th>Übergabe</th></tr>'
             + (z or '<tr><td colspan="6">Noch keine Bestellung.</td></tr>') + '</table></div>'
             + '<p class="vw-klein">Die Bestellungen selbst bearbeitest du wie bisher unter Kundenbestellungen.</p>' + _skript())
@@ -353,6 +388,14 @@ def aktion(h, path, form, wer):
                 op.einstellung_setzen(con, uid, "shop_aktiv", "1" if w("shop_aktiv") == "1" else "0")
             H["sich"].protokollieren(wer, "Onlineshop", "Regeln", "Shop-Regeln gespeichert", unternehmen_id=uid, quelle="AP06")
             return ("/admin/shop/regeln", "Gespeichert.", "")
+        if art == "abholzeit_neu":
+            tage = form.get("wt")
+            tage = [tage] if isinstance(tage, str) else (tage or [])
+            op.abholzeit_speichern(con, uid, w("standort"), w("art"), w("produkt_id"), ",".join(str(t) for t in tage), w("zeiten"))
+            return ("/admin/shop/regeln", "Abholzeiten gespeichert.", "")
+        if art == "abholzeit_loeschen":
+            op.abholzeit_loeschen(con, uid, int(w("regel_id") or 0))
+            return ("/admin/shop/regeln", "Abholzeiten gelöscht.", "")
         if art == "geraet_neu":
             op.geraet_anlegen(con, uid, w("name"), w("groesse"))
             return ("/admin/shop/geraete", "Gerät hinzugefügt.", "")

@@ -305,7 +305,7 @@ def main():
         _, t, _ = lt.ruf("/admin/shop", cookie=admin)
         melde("W7a", "Verwaltung warnt vor nicht übergebenen Bestellungen", "noch nicht in den Kundenbestellungen angekommen" in t)
         _, t, _ = lt.ruf("/admin/shop/bestellungen", cookie=admin)
-        melde("W7b", "Bestellliste zeigt den Fehlergrund", "noch nicht übergeben" in t and "Test: gesperrt" in t)
+        melde("W7b", "Bestellliste zeigt den Fehlergrund", "wird automatisch wiederholt" in t and "Test: gesperrt" in t)
         senden(admin, "/admin/shop/aktion", {"aktion": "nachuebertragen"}, "/admin/shop/bestellungen")
         melde("W7c", "Erneut übergeben: Bestellung wieder in den Kundenbestellungen, genau einmal", sql("SELECT COUNT(*) FROM kb_bestellungen WHERE bestellnummer=?", nr)[0][0] == 1 and sql("SELECT uebergabe FROM shop_bestellungen WHERE bestellnummer=?", nr)[0][0] == "uebergeben")
 

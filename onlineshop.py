@@ -226,12 +226,30 @@ def struktur():
                     schluessel TEXT NOT NULL,
                     zeit REAL NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS shop_abholzeiten (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    unternehmen_id INTEGER NOT NULL,
+                    standort TEXT NOT NULL DEFAULT '',
+                    art TEXT NOT NULL DEFAULT '',
+                    produkt_id INTEGER,
+                    wochentage TEXT NOT NULL DEFAULT '',
+                    zeiten TEXT NOT NULL
+                );
                 CREATE INDEX IF NOT EXISTS shop_ereignisse_such ON shop_ereignisse(art, schluessel, zeit);
                 CREATE INDEX IF NOT EXISTS shop_reserv_geraet ON shop_reservierungen(geraet_id, beginn, ende);
                 CREATE INDEX IF NOT EXISTS shop_best_unt ON shop_bestellungen(unternehmen_id, erstellt_am);
                 CREATE INDEX IF NOT EXISTS shop_prod_unt ON shop_produkte(unternehmen_id, sichtbar, reihenfolge);
                 """
             )
+        for tabelle, spalte, definition in (
+                ("shop_bestellungen", "original", "TEXT NOT NULL DEFAULT ''"),
+                ("shop_bestellungen", "abholzeit", "TEXT NOT NULL DEFAULT ''"),
+                ("shop_bestellungen", "uebergabe_zuletzt", "TEXT NOT NULL DEFAULT ''"),
+                ("shop_bestellungen", "uebergabe_naechster", "TEXT NOT NULL DEFAULT ''")):
+            vorhanden = {z["name"] for z in con.execute(f"PRAGMA table_info({tabelle})")}
+            if spalte not in vorhanden:
+                with dbk.transaktion(con):
+                    con.execute(f"ALTER TABLE {tabelle} ADD COLUMN {spalte} {definition}")
     finally:
         con.close()
 
@@ -761,15 +779,116 @@ def preis_berechnen(con, uid, positionen, heute=None):
             "summe_cent": brutto_summe - rabatt_summe, "vitrinen": vitrinen, "arten": arten}
 
 
+# ---------------------------------------------------------------- Abholzeiten
+
+import re as _re
+_ZEIT = _re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+def zeiten_parsen(text):
+    """'10:00, 11:30' -> ['10:00', '11:30'] (sortiert, ohne Doppelte). Ungültiges -> Fehler."""
+    ergebnis = []
+    for teil in _re.split(r"[,;\s]+", str(text or "").strip()):
+        if not teil:
+            continue
+        if len(teil) == 4 and teil[1] == ":":
+            teil = "0" + teil
+        if not _ZEIT.match(teil):
+            raise Fehler(f"„{teil}“ ist keine Uhrzeit. Bitte so eintragen: 10:00, 10:30, 11:00")
+        ergebnis.append(teil)
+    if not ergebnis:
+        raise Fehler("Bitte mindestens eine Uhrzeit eintragen.")
+    return sorted(set(ergebnis))
+
+
+def abholzeit_speichern(con, uid, standort, art, produkt_id, wochentage, zeiten_text):
+    """Eine Regel: für Standort (leer = alle), Produktart (leer = alle), Produkt (leer = alle), Wochentage (leer = alle) gelten diese Zeiten."""
+    zeiten = zeiten_parsen(zeiten_text)
+    art = str(art or "").strip()
+    if art and art not in term.ART_NAMEN:
+        raise Fehler("Unbekannte Produktart.")
+    tage = sorted({int(t) for t in re.split(r"[,\s]+", str(wochentage or "")) if t.strip().isdigit() and 0 <= int(t) <= 6})
+    pid = int(produkt_id) if str(produkt_id or "").isdigit() else None
+    with dbk.transaktion(con):
+        if pid is not None and not con.execute("SELECT 1 FROM shop_produkte WHERE id=? AND unternehmen_id=?", (pid, uid)).fetchone():
+            raise Fehler("Dieses Produkt gibt es nicht.")
+        con.execute("INSERT INTO shop_abholzeiten (unternehmen_id, standort, art, produkt_id, wochentage, zeiten) VALUES (?,?,?,?,?,?)",
+                    (uid, str(standort or "").strip()[:80], art, pid, ",".join(map(str, tage)), ",".join(zeiten)))
+    cache_leeren()
+
+
+def abholzeit_loeschen(con, uid, regel_id):
+    with dbk.transaktion(con):
+        con.execute("DELETE FROM shop_abholzeiten WHERE id=? AND unternehmen_id=?", (regel_id, uid))
+    cache_leeren()
+
+
+def zeitregeln(con, uid):
+    return [dict(z) for z in con.execute("SELECT * FROM shop_abholzeiten WHERE unternehmen_id=? ORDER BY id", (uid,))]
+
+
+def abholzeiten_fuer(regeln, berechnung, standort, wochentag):
+    """Zeiten, aus denen die Kundin wählen darf. -> None (keine Vorgabe), [] (Widerspruch) oder ['10:00', ...].
+
+    Je Produkt gilt die genaueste passende Regel (Produkt vor Art vor allgemein, Standort vor allgemein); mehrere Regeln gleicher
+    Genauigkeit ergänzen sich. Bei mehreren Produkten gilt nur, was für alle gilt. Vitrinen: immer 12:00.
+    """
+    if berechnung["vitrinen"]:
+        return [f"{term.ABHOL_STUNDE:02d}:00"]
+    gesamt = None
+    for z in berechnung["zeilen"]:
+        treffer = []
+        for r in regeln:
+            if r["standort"] and r["standort"] != standort:
+                continue
+            if r["art"] and r["art"] != z["art"]:
+                continue
+            if r["produkt_id"] is not None and r["produkt_id"] != z["produkt_id"]:
+                continue
+            if r["wochentage"] and str(wochentag) not in r["wochentage"].split(","):
+                continue
+            treffer.append(((r["produkt_id"] is not None) * 4 + (r["art"] != "") * 2 + (r["standort"] != "") * 1, r))
+        if not treffer:
+            continue
+        beste = max(t[0] for t in treffer)
+        zeiten = set()
+        for punkte, r in treffer:
+            if punkte == beste:
+                zeiten |= set(r["zeiten"].split(","))
+        gesamt = zeiten if gesamt is None else gesamt & zeiten
+    return None if gesamt is None else sorted(gesamt)
+
+
 # ---------------------------------------------------------------- Termine
 
 def _bedarf_je_groesse(vitrinen):
-    """Je Gerätegröße: (Anzahl, längste Miettage)."""
+    """Je Gerätegröße eine Liste mit den Miettagen **jedes einzelnen Geräts**, längste zuerst.
+
+    Zwei Vitrinen derselben Größe mit 1 und 3 Miettagen ergeben ``[3, 1]``: das erste Gerät wird 3 Tage, das zweite nur
+    1 Tag reserviert. Früher galt die längste Dauer für alle Geräte einer Größe und blockierte Geräte unnötig lange.
+    """
     bedarf = {}
     for z in vitrinen:
-        anzahl, tage = bedarf.get(z["geraet_groesse"], (0, 0))
-        bedarf[z["geraet_groesse"]] = (anzahl + z["menge"], max(tage, z["miettage"]))
-    return bedarf
+        bedarf.setdefault(z["geraet_groesse"], []).extend([z["miettage"]] * z["menge"])
+    return {g: sorted(t, reverse=True) for g, t in bedarf.items()}
+
+
+def geraete_zuteilen(con, uid, abholtag, tage_liste, groesse, ausser_bestellung=None):
+    """Weist jedem gewünschten Gerät ein freies Gerät der Größe zu. -> [(Gerät-ID, Beginn, Ende)] oder None.
+
+    Die längste Dauer zuerst: wer für die längste Dauer frei ist, ist auch für jede kürzere frei.
+    """
+    benutzt, plan, frei_je_dauer = set(), [], {}
+    for tage in tage_liste:
+        beginn, ende = term.mietzeitraum(abholtag, tage)
+        if tage not in frei_je_dauer:
+            frei_je_dauer[tage] = freie_geraete(con, uid, groesse, beginn, ende, ausser_bestellung)
+        kandidaten = [g for g in frei_je_dauer[tage] if g not in benutzt]
+        if not kandidaten:
+            return None
+        benutzt.add(kandidaten[0])
+        plan.append((kandidaten[0], beginn, ende))
+    return plan
 
 
 def standorte_gemeinsam(zeilen, alle_standorte):
@@ -796,22 +915,21 @@ def tag_pruefen(con, uid, berechnung, tag, heute, cfg=None, sperren=None, alle_g
         if not ok:
             return False, grund, []
     if berechnung["vitrinen"]:
-        for groesse, (anzahl, tage) in _bedarf_je_groesse(berechnung["vitrinen"]).items():
-            beginn, ende = term.mietzeitraum(tag, tage)
-            gesperrt_rueck = sperren[term.ART_VITRINE] if sperren is not None else sperrtage(con, uid, term.ART_VITRINE)
-            if term.rueckgabetag(tag, tage) in gesperrt_rueck:
+        gesperrt_rueck = sperren[term.ART_VITRINE] if sperren is not None else sperrtage(con, uid, term.ART_VITRINE)
+        for groesse, tage_liste in _bedarf_je_groesse(berechnung["vitrinen"]).items():
+            if any(term.rueckgabetag(tag, t) in gesperrt_rueck for t in set(tage_liste)):
                 return False, "An diesem Tag wäre die Rückgabe nicht möglich.", []
-            if len(freie_geraete(con, uid, groesse, beginn, ende)) < anzahl:
-                return False, "Diese Vitrine ist an dem Tag ausgebucht.", _alternativen(con, uid, groesse, anzahl, beginn, ende)
+            if geraete_zuteilen(con, uid, tag, tage_liste, groesse) is None:
+                return False, "Diese Vitrine ist an dem Tag ausgebucht.", _alternativen(con, uid, groesse, tage_liste, tag)
     return True, "", []
 
 
-def _alternativen(con, uid, groesse, anzahl, beginn, ende):
-    """Andere Vitrinengrößen, die in dem Zeitraum wirklich frei sind (nur sichtbare Produkte)."""
+def _alternativen(con, uid, groesse, tage_liste, abholtag):
+    """Andere Vitrinengrößen, die mit denselben Mietdauern wirklich frei sind (nur sichtbare Produkte)."""
     ergebnis = []
     for p in con.execute("SELECT id, name, slug, geraet_groesse FROM shop_produkte WHERE unternehmen_id=? AND art='vitrine' AND sichtbar=1 AND geraet_groesse!=?",
                          (uid, groesse)):
-        if len(freie_geraete(con, uid, p["geraet_groesse"], beginn, ende)) >= anzahl:
+        if geraete_zuteilen(con, uid, abholtag, tage_liste, p["geraet_groesse"]) is not None:
             ergebnis.append({"produkt_id": p["id"], "name": p["name"], "slug": p["slug"]})
     return ergebnis
 
@@ -821,6 +939,14 @@ def abholtage_liste(con, uid, positionen, heute, monat_erster, alle_standorte=No
     berechnung = preis_berechnen(con, uid, positionen, heute)
     cfg = einstellungen(con, uid)
     sperren = {art: sperrtage(con, uid, art) for art, _ in term.ARTEN}
+    regeln = zeitregeln(con, uid)
+    gemeinsame = standorte_gemeinsam(berechnung["zeilen"], alle_standorte or [])
+    zeiten_je_standort = {st: {str(w): abholzeiten_fuer(regeln, berechnung, st, w) for w in range(7)} for st in gemeinsame}
+
+    def _zeit_ok(datum):
+        if not gemeinsame:
+            return True
+        return any(zeiten_je_standort[st][str(datum.weekday())] != [] for st in gemeinsame)
     tag = term.als_tag(monat_erster).replace(day=1)
     folgemonat = (tag.replace(day=28) + timedelta(days=4)).replace(day=1)
     tage, aktuell = [], tag
@@ -829,17 +955,19 @@ def abholtage_liste(con, uid, positionen, heute, monat_erster, alle_standorte=No
             frei, grund, alt = False, "", []
         else:
             frei, grund, alt = tag_pruefen(con, uid, berechnung, aktuell, heute, cfg, sperren)
+            if frei and not _zeit_ok(aktuell):
+                frei, grund = False, "Für diese Auswahl gibt es an diesem Wochentag keine gemeinsame Abholzeit."
         tage.append({"datum": aktuell.isoformat(), "frei": frei, "grund": grund, "alternativen": alt})
         aktuell += timedelta(days=1)
     fruehester = None
     suche = heute + timedelta(days=1)
     for _ in range(int(cfg.get("max_tage_voraus") or 180)):
-        if tag_pruefen(con, uid, berechnung, suche, heute, cfg, sperren)[0]:
+        if tag_pruefen(con, uid, berechnung, suche, heute, cfg, sperren)[0] and _zeit_ok(suche):
             fruehester = suche.isoformat()
             break
         suche += timedelta(days=1)
     return {"monat": tag.isoformat(), "tage": tage, "fruehester": fruehester,
-            "standorte": standorte_gemeinsam(berechnung["zeilen"], alle_standorte or [])}
+            "standorte": gemeinsame, "zeiten": zeiten_je_standort}
 
 
 # ---------------------------------------------------------------- Schutz vor Missbrauch
@@ -920,7 +1048,7 @@ def _bestellnummer(con):
 def _bestellung_antwort(z, wiederholt):
     d = json.loads(z["daten"] or "{}")
     return {"ok": True, "bestellnummer": z["bestellnummer"], "wiederholt": wiederholt, "summe_cent": z["summe_cent"],
-            "abholdatum": z["abholdatum"], "standort": z["standort"], "rueckgabe": d.get("rueckgabe", ""),
+            "abholdatum": z["abholdatum"], "abholzeit": z["abholzeit"], "standort": z["standort"], "rueckgabe": d.get("rueckgabe", ""),
             "zahlart": z["zahlart"], "zeilen": d.get("zeilen", [])}
 
 
@@ -941,7 +1069,10 @@ def bestellen(uid, daten, alle_standorte, ip, heute_zeit=None):
     try:
         vorhanden = con.execute("SELECT * FROM shop_bestellungen WHERE vorgang_id=? AND unternehmen_id=?", (vorgang, uid)).fetchone()
         if vorhanden:        # Wiederholung (Doppelklick, schlechte Verbindung): dieselbe Antwort, keine zweite Bestellung
-            _nachuebertragen_eine(con, vorhanden["id"])
+            try:
+                _nachuebertragen_eine(con, vorhanden["id"])
+            except Exception as exc:
+                print("Onlineshop: Übergabe:", exc)
             return _bestellung_antwort(con.execute("SELECT * FROM shop_bestellungen WHERE id=?", (vorhanden["id"],)).fetchone(), True)
 
         # Köder-Feld: echte Menschen sehen es nicht. Die Antwort sieht nach Erfolg aus, es wird aber nichts gespeichert.
@@ -996,16 +1127,26 @@ def bestellen(uid, daten, alle_standorte, ip, heute_zeit=None):
                     standort = cfg.get("vitrine_standort") or erlaubte[0]
                 if standort not in erlaubte:
                     raise Fehler("Bitte einen Abholort wählen.", "standort")
+                abholzeit = ""
+                zeiten = abholzeiten_fuer(zeitregeln(con, uid), berechnung, standort, abholtag.weekday())
+                if zeiten == []:
+                    raise Fehler("Für diese Auswahl gibt es an dem Tag keine gemeinsame Abholzeit.", "zeit")
+                if zeiten is not None:
+                    abholzeit = _kundentext(daten.get("abholzeit"), 5)
+                    if berechnung["vitrinen"]:
+                        abholzeit = zeiten[0]
+                    elif abholzeit not in zeiten:
+                        raise Fehler("Bitte eine Abholzeit wählen.", "zeit")
                 nummer = _bestellnummer(con)
                 rueckgabe = ""
                 zuteilung = []
-                for groesse, (anzahl, tage) in _bedarf_je_groesse(berechnung["vitrinen"]).items():
-                    beginn, ende = term.mietzeitraum(abholtag, tage)
-                    frei_ids = freie_geraete(con, uid, groesse, beginn, ende)
-                    if len(frei_ids) < anzahl:      # kann nur passieren, wenn sich zwischen Prüfung und Zuteilung etwas geändert hat
-                        raise Fehler("Diese Vitrine wurde soeben vergeben.", "ausgebucht", _alternativen(con, uid, groesse, anzahl, beginn, ende))
-                    zuteilung.append((groesse, frei_ids[:anzahl], beginn, ende))
-                    rueckgabe = max(rueckgabe, ende.strftime("%Y-%m-%d %H:%M"))
+                for groesse, tage_liste in _bedarf_je_groesse(berechnung["vitrinen"]).items():
+                    plan = geraete_zuteilen(con, uid, abholtag, tage_liste, groesse)
+                    if plan is None:      # kann nur passieren, wenn sich zwischen Prüfung und Zuteilung etwas geändert hat
+                        raise Fehler("Diese Vitrine wurde soeben vergeben.", "ausgebucht", _alternativen(con, uid, groesse, tage_liste, abholtag))
+                    zuteilung.append((groesse, plan))
+                    for _gid, _b, ende in plan:
+                        rueckgabe = max(rueckgabe, ende.strftime("%Y-%m-%d %H:%M"))
                 quelle = "reservierung" if berechnung["vitrinen"] else ("eistonne" if berechnung["arten"] == {term.ART_TONNE} else "webshop")
                 geraete_text = []
                 snapshot = {
@@ -1016,12 +1157,16 @@ def bestellen(uid, daten, alle_standorte, ip, heute_zeit=None):
                 }
                 bestell_id = con.execute(
                     "INSERT INTO shop_bestellungen (unternehmen_id, vorgang_id, bestellnummer, erstellt_am, kunde_name, kunde_email, kunde_telefon, "
-                    "abholdatum, standort, summe_cent, rabatt_cent, zahlart, quelle, daten, uebergabe, ip_hash) "
-                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'offen',?)",
+                    "abholdatum, standort, summe_cent, rabatt_cent, zahlart, quelle, daten, uebergabe, ip_hash, abholzeit, original) "
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'offen',?,?,?)",
                     (uid, vorgang, nummer, zeit.isoformat(sep=" "), name, mail, telefon, abholtag.isoformat(), standort,
-                     berechnung["summe_cent"], berechnung["rabatt_cent"], ZAHLART, quelle, json.dumps(snapshot, ensure_ascii=False), ipm)).lastrowid
-                for groesse, ids, beginn, ende in zuteilung:
-                    for gid in ids:
+                     berechnung["summe_cent"], berechnung["rabatt_cent"], ZAHLART, quelle, json.dumps(snapshot, ensure_ascii=False), ipm,
+                     abholzeit, json.dumps({"name": name, "email": mail, "telefon": telefon, "anmerkung": anmerkung, "positionen": daten.get("positionen"),
+                                            "abholdatum": abholtag.isoformat(), "abholzeit": abholzeit, "standort": standort,
+                                            "datenschutz_bestaetigt": bool(daten.get("datenschutz")), "eingegangen": zeit.isoformat(sep=" ")},
+                                           ensure_ascii=False)[:20000])).lastrowid
+                for groesse, plan in zuteilung:
+                    for gid, beginn, ende in plan:
                         gname = con.execute("SELECT name FROM shop_geraete WHERE id=?", (gid,)).fetchone()["name"]
                         con.execute("INSERT INTO shop_reservierungen (unternehmen_id, geraet_id, bestellung_id, beginn, ende, status) VALUES (?,?,?,?,?,'reserviert')",
                                     (uid, gid, bestell_id, _iso(beginn), _iso(ende)))
@@ -1033,7 +1178,10 @@ def bestellen(uid, daten, alle_standorte, ip, heute_zeit=None):
                 antwort = None
         if bestell_id is None and antwort is not None:
             return antwort
-        _nachuebertragen_eine(con, bestell_id)
+        try:        # Die Bestellung ist verbindlich gespeichert. Eine Störung bei der internen Übergabe betrifft nur uns, nicht die Kundin.
+            _nachuebertragen_eine(con, bestell_id)
+        except Exception as exc:
+            print("Onlineshop: Übergabe:", exc)
         return _bestellung_antwort(con.execute("SELECT * FROM shop_bestellungen WHERE id=?", (bestell_id,)).fetchone(), False)
     finally:
         con.close()
@@ -1051,7 +1199,7 @@ def _kb_daten(z):
         hinweis = []
         if zeile.get("rabatt_cent"):
             hinweis.append(f"{zeile.get('rabatt_text') or 'Rabatt'}: −{euro(zeile['rabatt_cent'])}")
-        posten.append({"produkt": zeile["name"], "variante": " · ".join(teile), "menge": zeile["menge"],
+        posten.append({"produkt": zeile["name"], "produktart": zeile.get("art", ""), "variante": " · ".join(teile), "menge": zeile["menge"],
                        "einzelpreis": zeile["einzel_cent"] / 100, "gesamtpreis": zeile["summe_cent"] / 100,
                        "hinweis": "; ".join(hinweis)})
     notiz = [d.get("anmerkung", "")] if d.get("anmerkung") else []
@@ -1060,55 +1208,230 @@ def _kb_daten(z):
     return {
         "quelle": z["quelle"], "fremd_id": z["bestellnummer"], "bestellnummer": z["bestellnummer"], "bestellt_am": z["erstellt_am"],
         "kunde_name": z["kunde_name"], "kunde_email": z["kunde_email"], "kunde_telefon": z["kunde_telefon"],
-        "abholdatum": z["abholdatum"], "abholzeit": "12:00" if z["quelle"] == "reservierung" else "",
+        "abholdatum": z["abholdatum"], "abholzeit": z["abholzeit"] or ("12:00" if z["quelle"] == "reservierung" else ""),
         "summe": z["summe_cent"] / 100, "waehrung": "EUR", "zahlart": z["zahlart"], "zahlstatus": "offen (Zahlung bei Abholung)",
         "kundennotiz": "\n".join(notiz), "posten": posten, "standort": z["standort"], "rueckgabe": d.get("rueckgabe", ""),
         "rabatt_gesamt": z["rabatt_cent"] / 100, "geraete": d.get("geraete", []), "herkunft": "onlineshop-zentrale",
+        "unternehmen_id": z["unternehmen_id"], "zahlstatus_art": "offen",
     }
+
+
+# Wartezeit bis zum nächsten automatischen Versuch (Minuten), je Fehlversuch. Danach alle 3 Stunden, ohne Ende.
+WIEDERHOLUNG_MINUTEN = (1, 2, 5, 10, 30, 60, 120)
+WIEDERHOLUNG_DANACH = 180
+EINGRIFF_AB_VERSUCH = 8          # ab hier hebt die Verwaltung die Störung deutlich hervor
+
+UEBERGABE_TEXTE = {
+    "uebergeben": "Übergeben",
+    "offen": "Wartet auf Übertragung",
+    "fehler": "Übertragung gestört – wird automatisch wiederholt",
+    "eingriff": "Übertragung gestört – bitte prüfen",
+}
+
+
+def uebergabe_status(z):
+    """-> (Schlüssel, Text) für die Anzeige. Die Bestellung selbst ist in jedem Fall gespeichert."""
+    if z["uebergabe"] == "uebergeben":
+        return "uebergeben", UEBERGABE_TEXTE["uebergeben"]
+    if z["uebergabe"] == "fehler" and (z["uebergabe_versuche"] or 0) >= EINGRIFF_AB_VERSUCH:
+        return "eingriff", UEBERGABE_TEXTE["eingriff"]
+    return z["uebergabe"], UEBERGABE_TEXTE.get(z["uebergabe"], z["uebergabe"])
+
+
+def _naechster_versuch(versuche):
+    minuten = WIEDERHOLUNG_MINUTEN[versuche - 1] if 0 < versuche <= len(WIEDERHOLUNG_MINUTEN) else WIEDERHOLUNG_DANACH
+    return (jetzt() + timedelta(minutes=minuten)).strftime("%Y-%m-%d %H:%M:%S")
 
 
 def _nachuebertragen_eine(con, bestell_id):
     """Gibt eine Bestellung an die Kundenbestellungen weiter. Ein Fehler wird gemerkt, die Bestellung geht nie verloren.
 
-    Die Weitergabe ist wiederholbar: ``kb.aufnehmen`` erkennt dieselbe Bestellnummer und legt nichts doppelt an.
+    Die Weitergabe ist wiederholbar und sicher gegen Doppelungen: Gibt es in den Kundenbestellungen schon einen Auftrag mit
+    dieser Bestellnummer, wird er **nicht** noch einmal überschrieben (er könnte inzwischen genehmigt geändert worden sein),
+    sondern nur als übergeben vermerkt.
     """
     z = con.execute("SELECT * FROM shop_bestellungen WHERE id=?", (bestell_id,)).fetchone()
     if not z or z["uebergabe"] == "uebergeben":
         return True
+    kb_id = None
     try:
-        ok, meldung, kb_id = KB.aufnehmen(_kb_daten(z))
-        if not ok:
-            raise RuntimeError(meldung)
+        vorhanden = KB.finde(z["quelle"], z["bestellnummer"]) if hasattr(KB, "finde") else None
+        if vorhanden:
+            kb_id = vorhanden
+        else:
+            ok, meldung, kb_id = KB.aufnehmen(_kb_daten(z))
+            if not ok:
+                raise RuntimeError(meldung)
         status, fehler = "uebergeben", ""
     except Exception as exc:        # bewusst breit: jede Störung wird nur vermerkt
         status, fehler, kb_id = "fehler", str(exc)[:300], None
-    with dbk.transaktion(con):
-        con.execute("UPDATE shop_bestellungen SET uebergabe=?, uebergabe_fehler=?, uebergabe_versuche=uebergabe_versuche+1, kb_id=COALESCE(?, kb_id) WHERE id=?",
-                    (status, fehler, kb_id, bestell_id))
+    versuche = (z["uebergabe_versuche"] or 0) + 1
+    try:
+        with dbk.transaktion(con):
+            con.execute("UPDATE shop_bestellungen SET uebergabe=?, uebergabe_fehler=?, uebergabe_versuche=?, kb_id=COALESCE(?, kb_id), "
+                        "uebergabe_zuletzt=?, uebergabe_naechster=? WHERE id=? AND uebergabe!='uebergeben'",
+                        (status, fehler, versuche, kb_id, jetzt().strftime("%Y-%m-%d %H:%M:%S"),
+                         "" if status == "uebergeben" else _naechster_versuch(versuche), bestell_id))
+    except Exception as exc:        # zum Beispiel gesperrte Datenbank: der nächste Versuch holt es nach
+        print("Onlineshop: Übergabestatus konnte nicht gespeichert werden:", exc)
+        return False
     return status == "uebergeben"
 
 
-def nachuebertragen(uid=None):
-    """Versucht alle noch nicht übergebenen Bestellungen erneut. -> (erfolgreich, weiterhin offen)."""
+def nachuebertragen(uid=None, nur_faellige=False):
+    """Versucht noch nicht übergebene Bestellungen erneut. -> (erfolgreich, weiterhin offen).
+
+    ``nur_faellige``: nur solche, deren Wartezeit abgelaufen ist (für die automatische Wiederholung).
+    """
     con = _db()
     try:
-        ids = [z["id"] for z in con.execute("SELECT id FROM shop_bestellungen WHERE uebergabe!='uebergeben'" + (" AND unternehmen_id=?" if uid else ""),
-                                            (uid,) if uid else ())]
+        bedingung, par = "uebergabe!='uebergeben'", []
+        if uid:
+            bedingung += " AND unternehmen_id=?"
+            par.append(uid)
+        if nur_faellige:
+            bedingung += " AND (uebergabe_naechster='' OR uebergabe_naechster<=?)"
+            par.append(jetzt().strftime("%Y-%m-%d %H:%M:%S"))
+        ids = [z["id"] for z in con.execute(f"SELECT id FROM shop_bestellungen WHERE {bedingung} ORDER BY id", par)]
         ok = sum(1 for i in ids if _nachuebertragen_eine(con, i))
         return ok, len(ids) - ok
     finally:
         con.close()
 
 
+def offene_uebertragungen(uid=None):
+    """Alle noch nicht übergebenen Bestellungen für das Verwaltungs-Dashboard (bleiben sichtbar, bis sie übergeben sind)."""
+    con = _db()
+    try:
+        zeilen = con.execute("SELECT id, bestellnummer, erstellt_am, kunde_name, uebergabe, uebergabe_versuche, uebergabe_fehler, uebergabe_naechster, unternehmen_id "
+                             "FROM shop_bestellungen WHERE uebergabe!='uebergeben'" + (" AND unternehmen_id=?" if uid else "") + " ORDER BY id", (uid,) if uid else ()).fetchall()
+        ergebnis = []
+        for z in zeilen:
+            d = dict(z)
+            d["status"], d["status_text"] = uebergabe_status(z)
+            ergebnis.append(d)
+        return ergebnis
+    finally:
+        con.close()
+
+
+_wiederholer = {"thread": None, "stop": False}
+
+
+def wiederholer_starten(sekunden=30):
+    """Startet die automatische Wiederholung im Hintergrund (ein einziger Hilfsfaden, harmlos mehrfach aufrufbar)."""
+    import threading
+    if _wiederholer["thread"] and _wiederholer["thread"].is_alive():
+        return
+    _wiederholer["stop"] = False
+
+    def lauf():
+        while not _wiederholer["stop"]:
+            time.sleep(sekunden)
+            try:
+                nachuebertragen(nur_faellige=True)
+            except Exception as exc:    # der Hilfsfaden darf nie sterben
+                print("Onlineshop: automatische Wiederholung:", exc)
+    t = threading.Thread(target=lauf, name="shop-wiederholer", daemon=True)
+    _wiederholer["thread"] = t
+    t.start()
+
+
 def bestellungen_liste(con, uid, grenze=100):
     return [dict(z) for z in con.execute("SELECT id, bestellnummer, erstellt_am, kunde_name, abholdatum, standort, summe_cent, uebergabe, uebergabe_fehler, "
-                                         "uebergabe_versuche, quelle FROM shop_bestellungen WHERE unternehmen_id=? ORDER BY id DESC LIMIT ?", (uid, grenze))]
+                                         "uebergabe_versuche, uebergabe_zuletzt, uebergabe_naechster, abholzeit, quelle FROM shop_bestellungen WHERE unternehmen_id=? ORDER BY id DESC LIMIT ?", (uid, grenze))]
 
 
 def bestellung_stornieren_geraete(con, uid, bestell_id):
     """Gibt die Geräte einer Bestellung wieder frei (zum Beispiel nach Stornierung durch die Verwaltung)."""
     with dbk.transaktion(con):
-        con.execute("UPDATE shop_reservierungen SET status='storniert' WHERE bestellung_id=? AND unternehmen_id=?", (bestell_id, uid))
+        con.execute("UPDATE shop_reservierungen SET status='storniert' WHERE bestellung_id=? AND unternehmen_id=? AND status='reserviert'", (bestell_id, uid))
+
+
+def geraete_freigeben(bestellnummer):
+    """Gibt alle Geräte einer Shop-Bestellung frei (Stornierung oder Löschung des Auftrags). -> Anzahl freigegebener Geräte."""
+    con = _db()
+    try:
+        z = con.execute("SELECT id, unternehmen_id FROM shop_bestellungen WHERE bestellnummer=?", (bestellnummer,)).fetchone()
+        if not z:
+            return 0
+        n = con.execute("SELECT COUNT(*) FROM shop_reservierungen WHERE bestellung_id=? AND status='reserviert'", (z["id"],)).fetchone()[0]
+        bestellung_stornieren_geraete(con, z["unternehmen_id"], z["id"])
+        return n
+    finally:
+        con.close()
+
+
+def geraete_wieder_reservieren(bestellnummer):
+    """Macht eine Stornierung rückgängig. Nur wenn die Geräte in der Zwischenzeit nicht vergeben wurden -> (ok, Meldung)."""
+    con = _db()
+    try:
+        z = con.execute("SELECT id, unternehmen_id FROM shop_bestellungen WHERE bestellnummer=?", (bestellnummer,)).fetchone()
+        if not z:
+            return True, ""
+        with dbk.transaktion(con):
+            zeilen = con.execute("SELECT r.id, r.geraet_id, r.beginn, r.ende, g.groesse FROM shop_reservierungen r JOIN shop_geraete g ON g.id=r.geraet_id "
+                                 "WHERE r.bestellung_id=? AND r.status='storniert'", (z["id"],)).fetchall()
+            for r in zeilen:
+                b, e = datetime.strptime(r["beginn"], "%Y-%m-%dT%H:%M"), datetime.strptime(r["ende"], "%Y-%m-%dT%H:%M")
+                if r["geraet_id"] not in freie_geraete(con, z["unternehmen_id"], r["groesse"], b, e):
+                    raise Fehler("Das Gerät wurde in der Zwischenzeit anderweitig vergeben. Die Stornierung kann nicht zurückgenommen werden.", "ausgebucht")
+                con.execute("UPDATE shop_reservierungen SET status='reserviert' WHERE id=?", (r["id"],))
+        return True, ""
+    except Fehler as f:
+        return False, str(f)
+    finally:
+        con.close()
+
+
+def reservierung_umbuchen(bestellnummer, neuer_abholtag, neue_tage=None):
+    """Ändert Abholtag und/oder Miettage einer Shop-Bestellung. Prüft die Verfügbarkeit **neu** (die eigenen Geräte zählen dabei als frei).
+
+    ``neue_tage``: Miettage je Gerät in der Reihenfolge der bisherigen Geräte (mit gleicher Größe), oder ``None`` für unverändert.
+    -> (ok, Meldung, Rückgabe). Bei Misserfolg bleibt alles beim Alten.
+    """
+    con = _db()
+    try:
+        z = con.execute("SELECT * FROM shop_bestellungen WHERE bestellnummer=?", (bestellnummer,)).fetchone()
+        if not z:
+            return False, "Zu dieser Bestellung gibt es keine Geräte.", ""
+        tag = term.als_tag(neuer_abholtag)
+        if not tag:
+            return False, "Bitte ein gültiges Datum angeben.", ""
+        with dbk.transaktion(con):
+            res = con.execute("SELECT r.id, r.geraet_id, r.beginn, r.ende, g.groesse FROM shop_reservierungen r JOIN shop_geraete g ON g.id=r.geraet_id "
+                              "WHERE r.bestellung_id=? AND r.status='reserviert' ORDER BY r.id", (z["id"],)).fetchall()
+            if not res:
+                return False, "Zu dieser Bestellung sind keine Geräte reserviert.", ""
+            dauern = []
+            for i, r in enumerate(res):
+                alt_tage = (datetime.strptime(r["ende"], "%Y-%m-%dT%H:%M").date() - datetime.strptime(r["beginn"], "%Y-%m-%dT%H:%M").date()).days
+                t = int(neue_tage[i]) if neue_tage and i < len(neue_tage) else alt_tage
+                if t not in term.MIETTAGE_ERLAUBT:
+                    return False, "Es sind 1, 2 oder 3 Miettage möglich.", ""
+                dauern.append(t)
+            sperren = sperrtage(con, z["unternehmen_id"], term.ART_VITRINE)
+            if any(term.rueckgabetag(tag, t) in sperren or tag in sperren for t in dauern):
+                return False, "An diesem Tag ist Abholung oder Rückgabe gesperrt.", ""
+            # Belegung ohne die eigenen Reservierungen prüfen; je Größe wieder die längste Dauer zuerst
+            neu_plan, rueck = [], ""
+            for groesse in sorted({r["groesse"] for r in res}):
+                liste = sorted([dauern[i] for i, r in enumerate(res) if r["groesse"] == groesse], reverse=True)
+                plan = geraete_zuteilen(con, z["unternehmen_id"], tag, liste, groesse, ausser_bestellung=z["id"])
+                if plan is None:
+                    return False, "Zu diesem Termin ist nicht genug Gerät frei.", ""
+                neu_plan.extend(plan)
+            con.execute("UPDATE shop_reservierungen SET status='storniert' WHERE bestellung_id=? AND status='reserviert'", (z["id"],))
+            for gid, b, e in neu_plan:
+                con.execute("INSERT INTO shop_reservierungen (unternehmen_id, geraet_id, bestellung_id, beginn, ende, status) VALUES (?,?,?,?,?,'reserviert')",
+                            (z["unternehmen_id"], gid, z["id"], _iso(b), _iso(e)))
+                rueck = max(rueck, e.strftime("%Y-%m-%d %H:%M"))
+            con.execute("UPDATE shop_bestellungen SET abholdatum=? WHERE id=?", (tag.isoformat(), z["id"]))
+        return True, "", rueck
+    except Fehler as f:
+        return False, str(f), ""
+    finally:
+        con.close()
 
 
 # ---------------------------------------------------------------- Öffentliche Sicht
