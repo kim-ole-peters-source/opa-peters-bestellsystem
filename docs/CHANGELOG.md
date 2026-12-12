@@ -28,6 +28,17 @@ Versionsverlauf des Repositorys zusammengestellt.
 - **Zweiter Fund:** Die Dateizahlen je Ordner wurden nach dem Verschlüsseln nie ins Protokoll geschrieben (leer) – die Prüfung „Dokumente vollständig“ verglich daher nichts. Jetzt vor dem Verschlüsseln gezählt.
 - **Dritter Fund:** Der Ordner `ablage` (gemeinsame Dokumentenablage aus AP07: Mail-Anhänge, Rechnungen) war **nicht** in der Sicherung. Jetzt enthalten.
 
+### 12.12.2026 – AP08-Nachbesserung 2–4: Zusammenführung der Produktionssysteme, Produktionsrolle, Rückgaben
+
+**Branch:** `ap08-nachbesserung` · **Datenbank:** nur additiv, idempotent (neue Tabellen `prod_alt_verknuepfung`, `prod_rueckgaben`; `prod_aufgaben` unverändert, manuelle Aufgaben haben `bestellung_id = 0`). Rückrollen: `./update.sh zurueck`; die neuen Tabellen bleiben ungenutzt liegen. Der alte Plan in `settings.json` wird nie verändert.
+
+**Neu / geändert**
+- Alter Produktionsplan (Liste je Standort in den Einstellungen) lässt sich mit Vorschau, ohne Doppelungen und mit Verlauf in die neue Übersicht übernehmen; Automatik für neue Einträge über die bisherige Schnittstelle ist ausdrücklich einschaltbar. Manuelle Aufgaben anlegen, ändern, verschieben, erledigen. Filter „Backen“.
+- Produktionsrolle: neue Produktionsansicht `/admin/produktion/auftrag` (ohne Preise, Zahlung, Kontaktdaten, Kundennamen); Aufgaben, Kalender, Rückgaben und Fehlerliste verlinken dorthin statt auf die gesperrte Auftragsseite. Menü und Glocke der Verwaltung blenden Seiten aus, für die das Recht fehlt. Standortseite zeigt keinen Kundennamen mehr.
+- Kalender: gemischte Aufträge erscheinen unter jeder ihrer Produktarten (Filter), mit Kennzeichnung „Torte + Praline“.
+- Mietgeräte-Rückgaben: tatsächliche Rückgabe erfassen (Verwaltung und Standort mit persönlicher PIN), zurücknehmen, Verlauf; überfällige offene Rückgaben im Kalender markiert; Buchung unverändert.
+- Standort Produktion/Schwarzenbek sehen manuelle Aufgaben wie bisher im alten Plan.
+
 ### 12.12.2026 – AP08: Automatische Produktionsplanung und Unternehmenskalender (zur Abnahme)
 
 **Branch:** `ap08-produktion` (aus `ap07-kundenverwaltung`) · **Datenbank:** nur additiv, idempotent (neue Tabellen `prod_aufgaben`, `prod_verlauf`, `prod_meta`, `prod_uebernommen`, `shop_produktionsausnahmen`). Rückrollen: `./update.sh zurueck`; die neuen Tabellen bleiben ungenutzt liegen.

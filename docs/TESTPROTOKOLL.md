@@ -781,3 +781,25 @@ Alle Tests mit künstlichen Daten und simuliertem Postfach (`TEST_MODUS`, keine 
 | Vorher (alter Stand) | Zufallsfehler „Paketdatei nicht mehr vorhanden“ – nachgestellt, Ursache belegt (gleiche Kennung in einer Sekunde) |
 
 Nicht geprüft: Wiederherstellung auf dem echten Server (O-5), Sicherung auf ein reales Außenlaufwerk.
+
+---
+
+## T-2026-12-12-03 · AP08-Nachbesserung 2–4 und Regression
+
+| Test | Ergebnis |
+|---|---|
+| `produktionstest.py` (neu P11/P12: Vorschau, Übernahme des alten Plans, keine Doppelungen auch bei gleichzeitigem Aufruf, Zustände/Bereiche/Standorte, manuelle Aufgaben, Automatik, gemischte Aufträge, Rückgaben mit PIN, Produktionsansicht ohne Namen/Kontakt/Preise) | 90 von 90 |
+| `produktionstest_web.py` (neu: Links der Produktionsrolle, Produktionsansicht, manuelle Aufgabe über die Seiten, Übernahme über die bisherige Schnittstelle, Automatik, Rückgaben) | 110 von 110 |
+| `stammdatentest.py --alt` (Altstand `1425b3d` aus GitHub, `ap03-design`) – zuvor nicht ausgeführt | 85 von 85 (Lastprobe mit 5000 Artikeln nur mit `--gross`, nicht ausgeführt) |
+| `auftragstest.py` / `auftragstest_web.py` | 68 von 68 / 69 von 69 |
+| `shoptest.py` / `shoptest_web.py` | 122 von 122 / 71 von 71 |
+| `bestelltest.py --ohne-volumen` | 108 von 108 |
+| `sicherheitstest.py` | 31 von 31 |
+| `nachbesserungstest.py` | 42 von 42 |
+| `lasttest.py` | 11 von 11 |
+| `oberflaechentest.py` | 16 von 16 |
+| `sicherungstest.py` | 41 von 41, 10 Läufe nacheinander |
+| Syntax: py_compile, node --check, bash -n | bestanden |
+
+Nicht ausgeführt: echte IMAP/SMTP-Verbindung zu STRATO; Gesendet-Ordner-Verhalten; WordPress-Reservierungsplugin; praktische Prüfung auf dem Server; Prüfung auf echten Geräten; Ausblenden übernommener Aufträge im alten Cockpit nur im Code geprüft (Cockpit lädt in `produktionstest_web.py`), nicht mit Bildschirmfoto; Lastprobe `stammdatentest.py --gross`.
+

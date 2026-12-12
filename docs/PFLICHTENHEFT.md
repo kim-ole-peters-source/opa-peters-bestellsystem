@@ -237,6 +237,11 @@ gilt der Masterauftrag.
 | AP08-17 | Im Kalender berechtigungsabhängig sichtbar: Herstellung, Dekoration, Abholung, Mietrückgabe, Urlaub und weitere Abwesenheiten. |
 | AP08-18 | Krankheit und Personaldaten geschützt. |
 | AP08-19 | `Europe/Berlin` einschließlich Sommer-/Winterzeit. |
+| AP08-20 | (Nachbesserung 12.12.2026) Keine zwei dauerhaft getrennten Produktionsverwaltungen: der alte Produktionsplan wird kontrolliert (Vorschau, ohne Doppelungen, ohne Verlust) in die neue Übersicht übernommen; manuelle Aufgaben bleiben möglich und werden von der Automatik nie angefasst. Alter Bestand wird nicht gelöscht. |
+| AP08-21 | Die Produktionsrolle sieht alles zum Herstellen, aber keine Preise, Zahlung, Kontaktdaten und keine Kundennamen; keine Links, die in einer Fehlermeldung enden. |
+| AP08-22 | Gemischte Aufträge sind im Kalender über jede ihrer Produktarten auffindbar. |
+| AP08-23 | Tatsächliche Rückgaben von Mietgeräten sind erfassbar, nachvollziehbar und zurücknehmbar, ohne die Buchung zu verändern. |
+| AP08-24 | Datensicherungen haben dauerhaft eindeutige Kennungen; ein Paket in Benutzung wird nicht gelöscht; alle Datenordner (inklusive Dokumentenablage) sind gesichert. |
 
 ### AP09 – Rezepturen, Kalkulation, Einkaufspreise und Inventur
 

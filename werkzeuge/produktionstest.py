@@ -287,6 +287,123 @@ def main():
     pruefe("P9h", "Kennzahlen stammen aus echten Daten", k["offen"] == con.execute("SELECT COUNT(*) FROM prod_aufgaben WHERE status IN ('offen','in_arbeit')").fetchone()[0]
            and k["ueberfaellig"] >= 1 and k["abholungen_woche"] >= 1 and k["dekoration_heute"] == 0, k)
 
+
+    print("\nP11 Alter Produktionsplan: Vorschau, Übernahme, keine Doppelungen, manuelle Aufgaben")
+    def alt_job(i, bereich, tag, kunde, was, zustand="open", von="", zeit="", aktiv=True, bild=""):
+        return {"standort_id": "prod", "standort": "Produktion", "state": zustand, "completed_by": von, "updated_at": zeit,
+                "job": {"id": f"production-{i}", "section": bereich, "title": kunde, "customer_name": kunde, "order_text": was, "due_date": tag,
+                        "note": f"Notiz {i}", "active": aktiv, "source": "admin", "image_filename": bild}}
+    alt_daten = [alt_job(1, "eistorten", "2026-12-16", "Frau Meier", "Torte Schoko"),
+                 alt_job(2, "backen", "2026-12-10", "Café Nord", "Waffeln", "done", "Tom", "10.12.2026 09:15"),
+                 alt_job(3, "eisvitrinen", "2026-12-14", "Hochzeit Lang", "Vitrine", "started", "Lea", "14.12.2026 07:30", bild="foto.jpg"),
+                 alt_job(4, "backen", "2026-12-17", "Altlast", "abgeschaltet", aktiv=False)]
+    pr.H["alt_jobs"] = lambda: alt_daten
+    pr.H["manuelle_arten"] = lambda sid: {"torte", "vitrine", "backen"} if sid == "prod" else ({"torte", "vitrine"} if sid == "sb" else set())
+    vorher = con.execute("SELECT COUNT(*) FROM prod_aufgaben WHERE bestellung_id=0").fetchone()[0]
+    vs = pr.alt_vorschau()
+    nachher = con.execute("SELECT COUNT(*) FROM prod_aufgaben WHERE bestellung_id=0").fetchone()[0]
+    pruefe("P11a", "Vorschau nennt alle 4 Altaufträge und schreibt nichts", len(vs["offen"]) == 4 and not vs["uebernommen"] and vorher == nachher == 0, vs)
+    pruefe("P11b", "Vorschau warnt bei überfälligem Termin, abgeschalteten Einträgen und Foto",
+           any("Vergangenheit" in " ".join(x["hinweise"]) for x in vs["offen"] if x["alt_id"] == "production-3") is False
+           and any("abgeschaltet" in " ".join(x["hinweise"]) for x in vs["offen"]) and any("Foto" in " ".join(x["hinweise"]) for x in vs["offen"]))
+    neu, schon = pr.alt_uebernehmen([x["alt_id"] for x in vs["offen"]], "Chef")
+    z = {r["schluessel"]: dict(r) for r in con.execute("SELECT * FROM prod_aufgaben WHERE bestellung_id=0").fetchall()}
+    pruefe("P11c", "4 Aufgaben übernommen, Bereiche, Termine und Standort stimmen", neu == 4 and schon == 0 and len(z) == 4
+           and z["alt:production-1"]["art"] == "torte" and z["alt:production-2"]["art"] == "backen" and z["alt:production-3"]["art"] == "vitrine"
+           and z["alt:production-1"]["faellig"] == "2026-12-16" and z["alt:production-1"]["standort"] == "Produktion", sorted(z))
+    pruefe("P11d", "Zustände übernommen: erledigt mit Name und Zeit, angefangen, abgeschaltet = storniert, offen",
+           z["alt:production-2"]["status"] == "fertig" and z["alt:production-2"]["erledigt_von"] == "Tom" and z["alt:production-2"]["erledigt_am"].startswith("2026-12-10 09:15")
+           and z["alt:production-3"]["status"] == "in_arbeit" and z["alt:production-4"]["status"] == "storniert" and z["alt:production-1"]["status"] == "offen")
+    d1 = json.loads(z["alt:production-1"]["details"])
+    pruefe("P11e", "Name, Inhalt, Notiz und Herkunft bleiben erhalten", d1["kunde"] == "Frau Meier" and d1["produkt"] == "Torte Schoko" and d1["notiz"] == "Notiz 1" and d1["quelle"] == "alt" and d1["alt_id"] == "production-1")
+    neu2, schon2 = pr.alt_uebernehmen([x["alt_id"] for x in pr.alt_liste()], "Chef")
+    pruefe("P11f", "Zweite Übernahme erzeugt keine Doppelungen", neu2 == 0 and schon2 == 4 and con.execute("SELECT COUNT(*) FROM prod_aufgaben WHERE bestellung_id=0").fetchone()[0] == 4)
+    nebenher = []
+    def lauf():
+        try:
+            pr.alt_uebernehmen(["production-1", "production-2"], "x")
+        except Exception as ex:
+            nebenher.append(repr(ex))
+    ft = [threading.Thread(target=lauf) for _ in range(5)]
+    [t.start() for t in ft]; [t.join() for t in ft]
+    pruefe("P11g", "Gleichzeitige Übernahme: weiterhin genau eine Aufgabe je Altauftrag, keine Fehler", not nebenher and con.execute("SELECT COUNT(*) FROM prod_aufgaben WHERE bestellung_id=0").fetchone()[0] == 4, nebenher)
+    pruefe("P11h", "Verknüpfung und Verlauf nachvollziehbar", len(pr.alt_verknuepfte_ids()) == 4 and any(v["art"] == "uebernommen" for v in pr.verlauf(z["alt:production-2"]["id"]))
+           and pr.alt_vorschau()["offen"] == [] and len(pr.alt_vorschau()["uebernommen"]) == 4)
+    pruefe("P11i", "Der alte Bestand bleibt unverändert (Liste der Altaufträge identisch)", len(alt_daten) == 4 and alt_daten[1]["state"] == "done")
+    sichtbar = lambda st: {json.loads(t["details"] and json.dumps(t["details"]))["alt_id"] for t in pr.aufgaben({"status": "aktiv"}, st) if t["manuell"]}
+    pruefe("P11j", "Standortsicht wie im alten Plan: Produktion alle, Schwarzenbek nur Torten/Vitrinen, Büchen keine",
+           sichtbar(("prod", "Produktion")) == {"production-1", "production-3"} and sichtbar(SB) == {"production-1", "production-3"} and not sichtbar(BU), (sichtbar(SB), sichtbar(BU)))
+    tid_m = pr.manuell_anlegen("backen", "2026-12-18", "Eigener Bedarf", "Kekse", "", "Produktion", "Chef")
+    pr.manuell_aendern(tid_m, "torte", "2026-12-19", "Eigener Bedarf", "Kekse und Torte", "mit Kerze", "Produktion", "Chef")
+    m = pr.aufgabe(tid_m)
+    pruefe("P11k", "Manuelle Aufgabe anlegen und ändern, mit Verlauf", m["manuell"] and m["art"] == "torte" and m["faellig"] == "2026-12-19" and m["details"]["notiz"] == "mit Kerze"
+           and [v["art"] for v in pr.verlauf(tid_m)] == ["angelegt", "bearbeitet"])
+    f = None
+    try:
+        pr.manuell_anlegen("torte", "kein-datum", "A", "B", "", "", "x")
+    except pr.Fehler as e:
+        f = e
+    pruefe("P11l", "Ungültige manuelle Aufgabe wird abgelehnt", f is not None)
+    pr.verschieben(tid_m, "2026-12-21", "Chef")
+    mv = pr.aufgabe(tid_m)
+    pruefe("P11m", "Verschieben einer manuellen Aufgabe setzt kein „manuell verschoben“", mv["faellig"] == "2026-12-21" and mv["auto_faellig"] == "2026-12-21" and not mv["manuell_verschoben"])
+    vorher_auto = [dict(r) for r in con.execute("SELECT id, faellig, status FROM prod_aufgaben WHERE bestellung_id>0 ORDER BY id").fetchall()]
+    pr.regeln_anwenden("Chef"); pr.abweichungen()
+    pr.abgleichen(bt)
+    nach_auto = [dict(r) for r in con.execute("SELECT id, faellig, status FROM prod_aufgaben WHERE bestellung_id>0 ORDER BY id").fetchall()]
+    pruefe("P11n", "Regelwechsel und Abgleich fassen manuelle Aufgaben nicht an und werfen keinen Fehler", con.execute("SELECT COUNT(*) FROM prod_aufgaben WHERE bestellung_id=0").fetchone()[0] == 5
+           and pr.aufgabe(tid_m)["faellig"] == "2026-12-21" and vorher_auto == nach_auto)
+    ev_m = [e for e in pr.ereignisse("2026-12-14", "2026-12-31") if "Frau Meier" in e["untertitel"]]
+    pruefe("P11o", "Manuelle Aufgaben erscheinen im Kalender und sind unter ihrer Produktart filterbar",
+           ev_m and ev_m[0]["datum"] == "2026-12-16" and any("Frau Meier" in e["untertitel"] for e in pr.ereignisse("2026-12-14", "2026-12-31", {"art": "torte"}))
+           and not any("Café Nord" in e["untertitel"] for e in pr.ereignisse("2026-12-14", "2026-12-31", {"art": "torte"})) and any("Café Nord" in e["untertitel"] for e in pr.ereignisse("2026-12-01", "2026-12-31", {"art": "backen"})))
+    pruefe("P11p", "Automatik aus: nichts wird nachgezogen", pr.alt_laufend() is False and (alt_daten.append(alt_job(5, "eistorten", "2026-12-22", "Neu", "Torte")) or pr.alt_nachziehen()) == 0)
+    pr.alt_laufend_setzen(True)
+    pruefe("P11q", "Automatik an: neuer Altauftrag wird einmal übernommen", pr.alt_nachziehen() == 1 and pr.alt_nachziehen() == 0)
+    pr.alt_laufend_setzen(False)
+
+    print("\nP12 Mietgeräte-Rückgaben, gemischte Aufträge, Produktionsansicht")
+    bm = auftrag("T-1201", "2026-12-22", [posten("Eistorte", "torte", "Größe: Klein"), posten("Eispralinen 12er", "praline", "Packung: 12 Stück")], notiz="Bitte bis 10 Uhr")
+    abh = [e for e in pr.ereignisse("2026-12-22", "2026-12-22", {"typ": "abholung"}) if e["untertitel"].endswith("T-1201")]
+    pruefe("P12a", "Gemischter Auftrag: eine Abholung, sichtbar unter Torte und unter Praline, nicht unter Vitrine",
+           len(abh) == 1 and abh[0]["arten"] == ["praline", "torte"]
+           and any(e["untertitel"].endswith("T-1201") for e in pr.ereignisse("2026-12-22", "2026-12-22", {"typ": "abholung", "art": "torte"}))
+           and any(e["untertitel"].endswith("T-1201") for e in pr.ereignisse("2026-12-22", "2026-12-22", {"typ": "abholung", "art": "praline"}))
+           and not any(e["untertitel"].endswith("T-1201") for e in pr.ereignisse("2026-12-22", "2026-12-22", {"typ": "abholung", "art": "vitrine"})), abh)
+    r0 = [e for e in pr.ereignisse("2026-12-20", "2026-12-20", {"typ": "rueckgabe"}) if e["bestellnummer"] == "T-1004"]
+    pruefe("P12b", "Rückgabe T-1004 steht offen im Kalender", len(r0) == 1 and r0[0]["status"] == "offen" and r0[0]["auftrag_id"] == bv, r0)
+    res_vor = con.execute("SELECT COUNT(*), COALESCE(GROUP_CONCAT(status),'') FROM shop_reservierungen").fetchone()
+    pr.rueckgabe_erfassen("T-1004", "", r0[0]["soll"], "Chef", notiz="Zustand gut")
+    r1 = [e for e in pr.ereignisse("2026-12-20", "2026-12-20", {"typ": "rueckgabe"}) if e["bestellnummer"] == "T-1004"]
+    res_nach = con.execute("SELECT COUNT(*), COALESCE(GROUP_CONCAT(status),'') FROM shop_reservierungen").fetchone()
+    pruefe("P12c", "Erfasste Rückgabe: Status „zurückgegeben“, nicht überfällig, Buchung unverändert", r1[0]["status"] == "zurueck" and not r1[0]["ueberfaellig"] and tuple(res_vor) == tuple(res_nach))
+    f = None
+    try:
+        pr.rueckgabe_erfassen("T-1004", "", "", "Chef")
+    except pr.Fehler as e:
+        f = e
+    pruefe("P12d", "Doppelte Erfassung wird abgelehnt", f is not None)
+    pr.rueckgabe_zuruecknehmen("T-1004", "", "Chef")
+    verl = pr.rueckgaben_liste("T-1004")
+    r2 = [e for e in pr.ereignisse("2026-12-20", "2026-12-20", {"typ": "rueckgabe"}) if e["bestellnummer"] == "T-1004"]
+    pruefe("P12e", "Zurückgenommen: wieder offen, die Erfassung bleibt mit Zeit und Person nachvollziehbar", r2[0]["status"] == "offen" and len(verl) == 1 and verl[0]["storniert_von"] == "Chef" and verl[0]["wer"] == "Chef")
+    f = None
+    try:
+        pr.rueckgabe_erfassen("T-1004", "", "", "", pin="falsch", standort=BU)
+    except pr.Fehler as e:
+        f = e
+    pruefe("P12f", "Standort fremd oder falsche PIN: keine Erfassung", f is not None and len([v for v in pr.rueckgaben_liste("T-1004") if not v["storniert_am"]]) == 0)
+    pr.rueckgabe_erfassen("T-1004", "", "", "", pin="4711", standort=SB)
+    v3 = [v for v in pr.rueckgaben_liste("T-1004") if not v["storniert_am"]]
+    pruefe("P12g", "Erfassung mit persönlicher PIN am Standort hält Person und Standort fest", len(v3) == 1 and v3[0]["wer_id"] != "" and v3[0]["standort"] == "Schwarzenbek", v3)
+    pr.rueckgabe_zuruecknehmen("T-1004", "", "Chef")
+    a = pr.produktionsansicht(bm)
+    roh = json.dumps(a, ensure_ascii=False, default=str)
+    pruefe("P12h", "Produktionsansicht: Posten, Wünsche, Notiz, Abholung – ohne Namen, Kontaktdaten und Preise",
+           a and len(a["posten"]) == 2 and a["notiz"] == "Bitte bis 10 Uhr" and a["abholdatum"] == "2026-12-22"
+           and "Erika" not in roh and "e@example.org" not in roh and "040 1" not in roh and "25.0" not in roh and "einzelpreis" not in roh and "summe" not in roh, roh[:200])
+    pruefe("P12i", "Produktionsansicht eines nicht vorhandenen Auftrags liefert nichts", pr.produktionsansicht(999999) is None)
+
     print("\nP10 Standort- und Mandantentrennung")
     nur_sb = pr.aufgaben({"status": "aktiv"}, SB)
     pruefe("P10a", "Standortsicht nur auf eigene Aufgaben", nur_sb and all(t["standort"] == "Schwarzenbek" for t in nur_sb) and not pr.aufgaben({"status": "aktiv"}, BU) or all(t["standort"] == "Büchen" for t in pr.aufgaben({"status": "aktiv"}, BU)))

@@ -35,7 +35,7 @@ als Nächstes kommt.
 | AP05 Interne Warenbestellungen | **bedingt abgenommen** | Tests siehe TESTPROTOKOLL |
 | AP06 Öffentlicher Onlineshop | **bedingt abgenommen** (Branch `ap06-onlineshop`) | Shop bleibt ausgeschaltet. Offen: WordPress-Reservierungsplugin (Z3), praktische Prüfung auf dem Server |
 | AP07 Kundenaufträge, Abholung, E-Mail | **bedingt abgenommen** (Branch `ap07-kundenverwaltung`); Nachbesserungen erledigt | Offen: echte STRATO-IMAP/SMTP-Anbindung (Z4), Verhalten des STRATO-Gesendet-Ordners |
-| AP08 Produktionsplanung und Kalender | **umgesetzt, wartet auf Abnahme** (Branch `ap08-produktion`) | Tests siehe TESTPROTOKOLL T-2026-12-12-AP08; Übernahme vorhandener Aufträge nur nach Vorschau und Freigabe; nichts veröffentlicht |
+| AP08 Produktionsplanung und Kalender | **bedingt abgenommen nach Nachbesserung** (Branch `ap08-nachbesserung`: Datensicherung, Zusammenführung der Produktionssysteme, Produktionsrolle, Rückgaben) | Tests siehe TESTPROTOKOLL T-2026-12-12-AP08; Übernahme vorhandener Aufträge nur nach Vorschau und Freigabe; nichts veröffentlicht |
 | AP09 Rezepturen, Kalkulation, Inventur | offen | Belegimport blockiert ohne Mailzugänge (Z4) |
 | AP10 Buchhaltung und Steuerberaterexport | offen | |
 | AP11 Personal, Zeit, Urlaub, Lohnvorbereitung | offen | Berechnungsregeln fachlich zu klären |

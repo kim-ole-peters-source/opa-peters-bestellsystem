@@ -103,10 +103,11 @@ def main():
     einst = json.load(open(pfad, encoding="utf-8"))
     einst["locations"] = [
         {"id": "schwarzenbek", "name": "Schwarzenbek", "role": "standard", "password": sich.hashen("StandortPasswortEins"), "time_tracking_enabled": True, "full_assortment": False},
-        {"id": "buechen", "name": "Büchen", "role": "standard", "password": sich.hashen("StandortPasswortZwei"), "time_tracking_enabled": True, "full_assortment": False}]
+        {"id": "buechen", "name": "Büchen", "role": "standard", "password": sich.hashen("StandortPasswortZwei"), "time_tracking_enabled": True, "full_assortment": False},
+        {"id": "produktion", "name": "Produktion", "role": "standard", "password": sich.hashen("StandortPasswortDrei"), "time_tracking_enabled": False, "full_assortment": False}]
     einst["time_employees"] = [{"name": n, "active": True, "hourly_wage": 12.5} for n in ("Anna", "Ben")]
     json.dump(einst, open(pfad, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
-    pr = lt.starten(HIER, DATEN, {"WEBSHOP_SECRET": GEHEIM, "OP_MAIL_KONTEN_DATEI": ""})
+    pr = lt.starten(HIER, DATEN, {"WEBSHOP_SECRET": GEHEIM, "OP_MAIL_KONTEN_DATEI": "", "COCKPIT_API_TOKEN": "apitoken-test"})
     try:
         schluessel = open(os.path.join(DATEN, "ersteinrichtung.txt")).read().strip()
         _, text, _ = lt.ruf("/admin/ersteinrichtung")
@@ -157,7 +158,8 @@ def main():
         _, t, _ = lt.ruf(f"/admin/produktion/aufgabe?id={tid}", cookie=admin)
         melde("W2g", "Aufgabendetail: Größe, Sorten, Dekoration, Sonderwunsch, Abholort, Link zum Auftrag",
               all(w in t for w in ("Mittel", "Vanille, Schoko", "rosa", "Mit Namen Lena", "Schwarzenbek", f"/admin/auftrag?id={ids['WP-6001']}")))
-        melde("W2h", "keine Preise in Produktionsseiten", "777" not in t and "55,5" not in t and "55.5" not in t and "€" not in t)
+        t_ohne = re.sub(r'value="[^"]*"', 'value=""', t)       # zufällige Sicherheitsmerkmale in versteckten Feldern können zufällig "777" enthalten
+        melde("W2h", "keine Preise in Produktionsseiten", "777" not in t_ohne and "55,5" not in t_ohne and "55.5" not in t_ohne and "€" not in t_ohne, t_ohne[max(0, t_ohne.find("€") - 80):t_ohne.find("€") + 40])
         _, t, _ = lt.ruf("/admin/kalender", cookie=admin)
         melde("W2i", "Kalender: Wochenansicht Standard, Legende mit Text, Standortfilter, Terminarten", "Hintergrund = Terminart" in t and "Kundenabholung" in t and "Mietgeräterückgabe" in t and "pr-woche" in t)
         _, t, _ = lt.ruf("/admin/kalender?ansicht=monat&datum=" + tag(12), cookie=admin)
@@ -310,6 +312,89 @@ def main():
         melde("W7i", "fremde Aufgabe lässt sich weder abschließen noch verschieben", sql("SELECT status, faellig FROM prod_aufgaben WHERE id=?", fremd)[0][0] == "offen" and sql("SELECT faellig FROM prod_aufgaben WHERE id=?", fremd)[0][0] != tag(30))
         sql_schreiben("UPDATE prod_aufgaben SET unternehmen_id=1 WHERE bestellung_id=?", ids["WP-6004"])
         sql_schreiben("UPDATE kb_bestellungen SET unternehmen_id=1 WHERE id=?", ids["WP-6004"])
+
+
+        print("\nW7x Produktionsrolle: keine Links, die in einer Fehlermeldung enden; eingeschränkte Ansicht")
+        pk = ck["prod@example.invalid"]
+        _, t_, _ = lt.ruf(f"/admin/produktion/aufgabe?id={tid}", cookie=pk)
+        melde("W7j", "Aufgabe: kein Link auf den gesperrten Auftrag, stattdessen Produktionsansicht; kein Kundenname",
+              "/admin/auftrag?id=" not in t_ and f"/admin/produktion/auftrag?id={ids['WP-6001']}" in t_ and "Tina" not in t_)
+        st_, t_, _ = lt.ruf(f"/admin/produktion/auftrag?id={ids['WP-6001']}", cookie=pk)
+        t_o = re.sub(r'value="[^"]*"', 'value=""', t_)
+        melde("W7k", "Produktionsansicht: 200, Produkt und Angaben vorhanden, ohne Namen, Kontakt, Preise, ohne Link zum vollen Auftrag",
+              st_ == 200 and "Mittel" in t_ and "Vanille, Schoko" in t_ and "Mit Namen Lena" in t_ and all(w not in t_o for w in ("Tina", "example.org", "5551234", "777", "55,5", "€"))
+              and "/admin/auftrag?id=" not in t_)
+        alle_links = set()
+        for pf in ("/admin/produktion", "/admin/produktion/rueckgaben", "/admin/kalender?ansicht=monat&datum=" + tag(18), "/admin/kalender?ansicht=woche&datum=" + tag(18), "/admin/produktion/uebernahme", "/admin/produktion?fehler=1"):
+            _, t_, _ = lt.ruf(pf, cookie=pk)
+            alle_links |= set(re.findall(r'href="(/admin/[^"#]*)"', t_))
+        gesperrt = []
+        for l_ in sorted(alle_links)[:80]:
+            if l_.startswith(("/admin/logout", "/admin/produktion/aktion")):
+                continue
+            st_, _, _ = lt.ruf(l_.replace("&amp;", "&"), cookie=pk)
+            if st_ in (403, 404, 500):
+                gesperrt.append((l_, st_))
+        melde("W7l", f"Alle {len(alle_links)} Links der Produktionsseiten sind für die Produktionsrolle erreichbar", not gesperrt, gesperrt[:5])
+        _, t_, _ = lt.ruf(f"/admin/produktion/aufgabe?id={tid}", cookie=admin)
+        melde("W7m", "Verwaltung mit Auftragsrecht sieht weiter den Link zum vollen Auftrag und den Kunden", f"/admin/auftrag?id={ids['WP-6001']}" in t_ and "Tina" in t_)
+        st_, t_, _ = lt.ruf(f"/admin/produktion/auftrag?id={ids['WP-6001']}", cookie=ck["service@example.invalid"])
+        melde("W7n", "Ohne Recht ist auch die Produktionsansicht gesperrt", st_ == 403 and "Mittel" not in t_)
+        sql_schreiben("UPDATE kb_bestellungen SET unternehmen_id=2 WHERE id=?", ids["WP-6004"])
+        st_, t_, _ = lt.ruf(f"/admin/produktion/auftrag?id={ids['WP-6004']}", cookie=admin)
+        sql_schreiben("UPDATE kb_bestellungen SET unternehmen_id=1 WHERE id=?", ids["WP-6004"])
+        melde("W7o", "Produktionsansicht eines Auftrags eines anderen Unternehmens: nichts", "Toni" not in t_ and "gibt es nicht" in t_)
+
+        print("\nW7y Manuelle Aufgaben, alter Plan, Rückgaben")
+        senden(admin, "/admin/produktion/aktion", {"aktion": "manuell_anlegen", "art": "torte", "datum": tag(17), "kunde": "Familie Beispiel", "was": "Geburtstagstorte", "notiz": "ohne Nüsse", "standort": "Schwarzenbek"}, "/admin/produktion/neu")
+        z_ = sql("SELECT id, art, faellig, standort FROM prod_aufgaben WHERE bestellung_id=0 ORDER BY id DESC LIMIT 1")
+        melde("W7p", "Manuelle Aufgabe über die Seite angelegt", bool(z_) and z_[0][1] == "torte" and z_[0][2] == tag(17) and z_[0][3] == "Schwarzenbek", z_)
+        st_, t_, _ = lt.ruf(f"/admin/produktion/aufgabe?id={z_[0][0]}", cookie=pk)
+        melde("W7q", "Produktionsrolle sieht die manuelle Aufgabe mit Inhalt und Notiz", st_ == 200 and "Geburtstagstorte" in t_ and "ohne Nüsse" in t_)
+        senden(admin, "/admin/produktion/aktion", {"aktion": "manuell_aendern", "id": str(z_[0][0]), "art": "vitrine", "datum": tag(18), "kunde": "Familie Beispiel", "was": "Geburtstagstorte", "notiz": "ohne Nüsse", "standort": "Schwarzenbek"}, f"/admin/produktion/neu?id={z_[0][0]}")
+        melde("W7r", "Ändern über die Seite", sql("SELECT art, faellig FROM prod_aufgaben WHERE id=?", z_[0][0])[0] == ("vitrine", tag(18)))
+        # alter Plan über die Schnittstelle anlegen, dann übernehmen
+        import urllib.request
+        def api(d):
+            rq = urllib.request.Request(lt.BASIS + "/api/production-job", data=json.dumps(d).encode(), headers={"X-API-Key": "apitoken-test", "Content-Type": "application/json"})
+            try:
+                return json.loads(urllib.request.urlopen(rq, timeout=10).read().decode())
+            except Exception as ex:
+                return {"ok": False, "fehler": repr(ex)}
+        a1 = api({"section": "eistorten", "customer_name": "Altkunde Eins", "order_text": "Torte Mokka", "due_date": tag(19), "note": "alt-1", "location": "produktion"})
+        a2 = api({"section": "backen", "customer_name": "Altkunde Zwei", "order_text": "Waffeln", "due_date": tag(20), "note": "alt-2", "location": "produktion"})
+        melde("W7s", "Altaufträge über die bisherige Schnittstelle angelegt", a1.get("ok") and a2.get("ok"), (a1, a2))
+        st_, t_, _ = lt.ruf("/admin/produktion/uebernahme", cookie=admin)
+        melde("W7t", "Übernahmeseite zeigt die Altaufträge als Vorschau, noch nichts übernommen", "Altkunde Eins" in t_ and "Altkunde Zwei" in t_ and not sql("SELECT 1 FROM prod_aufgaben WHERE schluessel LIKE 'alt:%'"))
+        _, t_c, _ = lt.ruf("/cockpit", cookie=admin)
+        senden(admin, "/admin/produktion/aktion", {"aktion": "alt_alle"}, "/admin/produktion/uebernahme")
+        senden(admin, "/admin/produktion/aktion", {"aktion": "alt_alle"}, "/admin/produktion/uebernahme")
+        n_alt = sql("SELECT COUNT(*) FROM prod_aufgaben WHERE schluessel LIKE 'alt:%'")[0][0]
+        melde("W7u", "Übernahme (zweimal ausgelöst): genau zwei Aufgaben, keine Doppelungen", n_alt == 2, n_alt)
+        st_, t_, _ = lt.ruf("/admin/produktion", cookie=admin)
+        melde("W7v", "Neue Übersicht zeigt die übernommenen Aufträge", "Altkunde Eins" in t_ and "Altkunde Zwei" in t_ and "aus dem alten Plan" in t_)
+        _, t_, _ = lt.ruf("/admin/produktion?art=backen", cookie=admin)
+        melde("W7w", "Filter Backen", "Altkunde Zwei" in t_ and "Altkunde Eins" not in t_)
+        a3 = api({"section": "eistorten", "customer_name": "Altkunde Drei", "order_text": "Torte", "due_date": tag(21), "location": "produktion"})
+        melde("W7x", "Automatik aus: neuer Eintrag über die Schnittstelle wird nicht automatisch übernommen", a3.get("ok") and n_alt == sql("SELECT COUNT(*) FROM prod_aufgaben WHERE schluessel LIKE 'alt:%'")[0][0])
+        senden(admin, "/admin/produktion/aktion", {"aktion": "alt_laufend", "an": "1"}, "/admin/produktion/uebernahme")
+        a4 = api({"section": "eistorten", "customer_name": "Altkunde Vier", "order_text": "Torte", "due_date": tag(22), "location": "produktion"})
+        melde("W7y", "Automatik an: neuer Eintrag über die Schnittstelle erscheint in der neuen Übersicht (und der noch offene Drei auch)",
+              a4.get("ok") and sql("SELECT COUNT(*) FROM prod_aufgaben WHERE schluessel LIKE 'alt:%'")[0][0] == 4)
+        st_, t_, _ = lt.ruf("/cockpit", cookie=sz)
+        melde("W7z", "Das Standort-Cockpit läuft weiter (200)", st_ == 200 and "Traceback" not in t_, st_)
+        # Rückgabe
+        st_, t_, _ = lt.ruf("/admin/produktion/rueckgaben", cookie=pk)
+        melde("W7aa", "Rückgabenseite erreichbar, mit Erklärung", st_ == 200 and "Buchung" in t_)
+        r_best = sql("SELECT bestellnummer, rueckgabe FROM kb_bestellungen WHERE rueckgabe IS NOT NULL AND rueckgabe!='' AND unternehmen_id=1 LIMIT 1")
+        if r_best:
+            bn_ = r_best[0][0]
+            senden(pk, "/admin/produktion/aktion", {"aktion": "rueckgabe", "bestellnummer": bn_, "geraet": "", "soll": r_best[0][1], "notiz": "ok"}, "/admin/produktion/rueckgaben")
+            melde("W7ab", "Rückgabe erfassen (Produktionsrolle)", sql("SELECT COUNT(*) FROM prod_rueckgaben WHERE bestellnummer=? AND storniert_am IS NULL", bn_)[0][0] == 1)
+            senden(pk, "/admin/produktion/aktion", {"aktion": "rueckgabe", "bestellnummer": bn_, "geraet": "", "soll": r_best[0][1]}, "/admin/produktion/rueckgaben")
+            melde("W7ac", "Zweite Erfassung wird abgelehnt", sql("SELECT COUNT(*) FROM prod_rueckgaben WHERE bestellnummer=? AND storniert_am IS NULL", bn_)[0][0] == 1)
+        else:
+            melde("W7ab", "Rückgabe erfassen", False, "kein Auftrag mit Rückgabe im Testbestand")
 
         print("\nW8 Fehlgeschlagene Aktualisierung sichtbar")
         sql_schreiben("INSERT OR REPLACE INTO auf_aktualisierung (bestell_id, unternehmen_id, grund, version, status, versuche, letzter_fehler, angefordert_am, naechster_versuch) VALUES (?,1,'test',1,'offen',3,'Test-Fehler',datetime('now'),'2099-01-01 00:00:00')", ids["WP-6003"])

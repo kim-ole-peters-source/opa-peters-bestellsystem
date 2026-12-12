@@ -16,6 +16,7 @@ Grundsätze
 """
 import hashlib
 import json
+import uuid
 import re
 from datetime import date, datetime, timedelta
 
@@ -32,6 +33,8 @@ STATUS_NAMEN = dict(STATUS)
 TYPEN = [("herstellung", "Herstellung"), ("dekoration", "Dekoration")]
 TYP_NAMEN = dict(TYPEN)
 SCHLUESSELWOERTER = (("torte", term.ART_TORTE), ("praline", term.ART_PRALINE), ("vitrine", term.ART_VITRINE), ("tonne", term.ART_TONNE))
+ALT_BEREICHE = {"eistorten": term.ART_TORTE, "eisvitrinen": term.ART_VITRINE, "backen": "backen"}   # alter Bereich -> Produktart
+ART_MANUELL_NAMEN = {"backen": "Backen"}
 ABWESENHEITS_QUELLEN = []       # AP11: Funktionen (von, bis, unternehmen_id) -> Liste von Ereignissen (Urlaub, Krank, Überstundenabbau, unbezahlt)
 ABWESENHEITS_ARTEN = [("urlaub", "Urlaub"), ("krank", "Krankheit"), ("ueberstunden", "Überstundenabbau"), ("unbezahlt", "Unbezahlte Abwesenheit")]
 
@@ -88,6 +91,15 @@ def struktur(con):
         unternehmen_id INTEGER NOT NULL, schluessel TEXT NOT NULL, wert TEXT, PRIMARY KEY (unternehmen_id, schluessel))""")
     con.execute("""CREATE TABLE IF NOT EXISTS prod_uebernommen (
         unternehmen_id INTEGER NOT NULL, bestellung_id INTEGER NOT NULL, am TEXT NOT NULL, wer TEXT, PRIMARY KEY (unternehmen_id, bestellung_id))""")
+    # Verknüpfung zu den Aufträgen des alten Produktionsplans (Einstellungen je Standort): nachvollziehbar, nie doppelt
+    con.execute("""CREATE TABLE IF NOT EXISTS prod_alt_verknuepfung (
+        unternehmen_id INTEGER NOT NULL, alt_id TEXT NOT NULL, alt_standort TEXT NOT NULL, aufgabe_id INTEGER NOT NULL,
+        am TEXT NOT NULL, wer TEXT, alt_stand TEXT, PRIMARY KEY (unternehmen_id, alt_id))""")
+    # Tatsächliche Rückgaben von Mietgeräten – die Buchung (shop_reservierungen) bleibt unverändert
+    con.execute("""CREATE TABLE IF NOT EXISTS prod_rueckgaben (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, unternehmen_id INTEGER NOT NULL, bestellnummer TEXT NOT NULL, geraet TEXT NOT NULL DEFAULT '',
+        soll TEXT, zurueck_am TEXT NOT NULL, wer TEXT, wer_id TEXT, standort TEXT, notiz TEXT, storniert_am TEXT, storniert_von TEXT)""")
+    con.execute("CREATE INDEX IF NOT EXISTS prod_rueck_b ON prod_rueckgaben(unternehmen_id, bestellnummer)")
     # Ab diesem Zeitpunkt eingehende Aufträge werden automatisch geplant; ältere Aufträge nur nach kontrollierter Übernahme
     con.execute("INSERT OR IGNORE INTO prod_meta (unternehmen_id, schluessel, wert) VALUES (1, 'automatik_ab', ?)", (AU.zeitstempel(),))
 
@@ -382,7 +394,8 @@ def _fertig_machen(z, heute_t):
     d["details_neu"] = json.loads(z["details_neu"]) if z["details_neu"] else None
     d["status_name"] = STATUS_NAMEN.get(z["status"], z["status"])
     d["typ_name"] = TYP_NAMEN.get(z["typ"], z["typ"])
-    d["art_name"] = term.ART_NAMEN.get(z["art"], z["art"])
+    d["art_name"] = ART_MANUELL_NAMEN.get(z["art"]) or term.ART_NAMEN.get(z["art"], z["art"])
+    d["manuell"] = z["bestellung_id"] == 0
     d["ueberfaellig"] = z["status"] in ("offen", "in_arbeit") and bool(term.als_tag(z["faellig"])) and term.als_tag(z["faellig"]) < heute_t
     return d
 
@@ -392,6 +405,28 @@ def zeitraum(name, bezug=None):
     montag = h - timedelta(days=h.weekday())
     return {"heute": (h, h), "morgen": (h + timedelta(days=1), h + timedelta(days=1)),
             "woche": (montag, montag + timedelta(days=6)), "naechste_woche": (montag + timedelta(days=7), montag + timedelta(days=13))}.get(name)
+
+
+def _manuelle_arten(standort):
+    """Welche manuell angelegten Aufgaben (ohne Auftrag) ein Standortgerät zusätzlich sieht – wie im alten Produktionsplan:
+    der Standort „Produktion“ alle Bereiche, Schwarzenbek Eistorten und Eisvitrinen, alle anderen keine."""
+    f = H.get("manuelle_arten")
+    return set(f(standort[0]) or ()) if f else set()
+
+
+def _standort_klausel(standort):
+    namen = sorted({str(standort[0]).lower(), str(standort[1]).lower()})
+    klausel = "lower(standort) IN (%s)" % ",".join("?" * len(namen))
+    arten = sorted(_manuelle_arten(standort))
+    if arten:
+        klausel = f"({klausel} OR (bestellung_id=0 AND art IN ({','.join('?' * len(arten))})))"
+    return klausel, namen + arten
+
+
+def _standort_darf(t, standort):
+    if str(t["standort"] or "").lower() in {str(standort[0]).lower(), str(standort[1]).lower()}:
+        return True
+    return t["bestellung_id"] == 0 and t["art"] in _manuelle_arten(standort)
 
 
 def aufgaben(filter=None, standort=None):
@@ -407,8 +442,8 @@ def aufgaben(filter=None, standort=None):
     if f.get("standort"):
         sql += " AND standort=?"; par.append(f["standort"])
     if standort:
-        namen = {str(standort[0]).lower(), str(standort[1]).lower()}
-        sql += " AND lower(standort) IN (%s)" % ",".join("?" * len(namen)); par += sorted(namen)
+        klausel, args = _standort_klausel(standort)
+        sql += " AND " + klausel; par += args
     st = f.get("status")
     if st == "ueberfaellig":
         sql += " AND status IN ('offen','in_arbeit') AND faellig<?"; par.append(h.isoformat())
@@ -452,7 +487,7 @@ def aufgabe(aufgabe_id, standort=None):
     if not z:
         return None
     d = _fertig_machen(z, heute())
-    if standort and str(d["standort"] or "").lower() not in {str(standort[0]).lower(), str(standort[1]).lower()}:
+    if standort and not _standort_darf(d, standort):
         return None
     return d
 
@@ -530,7 +565,10 @@ def verschieben(aufgabe_id, neues_datum, wer, grund=""):
     con = _con()
     try:
         with dbk.transaktion(con):
-            con.execute("UPDATE prod_aufgaben SET faellig=?, manuell_verschoben=1, geaendert_am=? WHERE id=? AND unternehmen_id=?", (tag.isoformat(), jetzt(), aufgabe_id, uid()))
+            if t["bestellung_id"] == 0:      # manuelle Aufgabe: es gibt keinen berechneten Termin
+                con.execute("UPDATE prod_aufgaben SET faellig=?, auto_faellig=?, geaendert_am=? WHERE id=? AND unternehmen_id=?", (tag.isoformat(), tag.isoformat(), jetzt(), aufgabe_id, uid()))
+            else:
+                con.execute("UPDATE prod_aufgaben SET faellig=?, manuell_verschoben=1, geaendert_am=? WHERE id=? AND unternehmen_id=?", (tag.isoformat(), jetzt(), aufgabe_id, uid()))
             _log(con, aufgabe_id, "verschoben", wer, vorher=t["faellig"], nachher=tag.isoformat(), bemerkung=grund)
     finally:
         con.close()
@@ -596,7 +634,7 @@ def abweichungen(vorschlag=None):
     try:
         regel = regeln(con, u, vorschlag)
         ergebnis = []
-        for t in con.execute("SELECT * FROM prod_aufgaben WHERE unternehmen_id=? AND status IN ('offen','in_arbeit')", (u,)).fetchall():
+        for t in con.execute("SELECT * FROM prod_aufgaben WHERE unternehmen_id=? AND bestellung_id>0 AND status IN ('offen','in_arbeit')", (u,)).fetchall():
             b = con.execute("SELECT * FROM kb_bestellungen WHERE id=? AND unternehmen_id=?", (t["bestellung_id"], u)).fetchone()
             if not b or b["storniert"]:
                 continue
@@ -617,7 +655,7 @@ def regeln_anwenden(wer):
     """Stößt für alle offenen Aufgaben den Abgleich mit den aktuell gespeicherten Regeln an. -> Anzahl Aufträge"""
     con = _con()
     try:
-        ids = [r["bestellung_id"] for r in con.execute("SELECT DISTINCT bestellung_id FROM prod_aufgaben WHERE unternehmen_id=? AND status IN ('offen','in_arbeit')", (uid(),)).fetchall()]
+        ids = [r["bestellung_id"] for r in con.execute("SELECT DISTINCT bestellung_id FROM prod_aufgaben WHERE unternehmen_id=? AND bestellung_id>0 AND status IN ('offen','in_arbeit')", (uid(),)).fetchall()]
         with dbk.transaktion(con):
             for i in ids:
                 AU.aktualisierung_anfordern(con, i, "regeln", uid())
@@ -702,17 +740,22 @@ def ereignisse(von, bis, f=None, standort=None):
                     continue
                 d = _fertig_machen(t, h)
                 dd = d["details"]
-                ev.append({"datum": t["faellig"], "zeit": "", "typ": t["typ"], "art": t["art"], "titel": f"{d['typ_name']} {d['art_name']}",
-                           "untertitel": f"{dd.get('kunde', '')} · {dd.get('bestellnummer', '')}", "standort": t["standort"] or "", "status": t["status"], "status_name": d["status_name"],
+                if d["manuell"]:
+                    untertitel = " · ".join(x for x in (dd.get("kunde"), dd.get("produkt")) if x) or "manuelle Aufgabe"
+                else:
+                    untertitel = f"{dd.get('kunde', '')} · {dd.get('bestellnummer', '')}"
+                ev.append({"datum": t["faellig"], "zeit": "", "typ": t["typ"], "art": t["art"], "arten": [t["art"]], "titel": f"{d['typ_name']} {d['art_name']}" if not d["manuell"] else d["art_name"],
+                           "untertitel": untertitel, "standort": t["standort"] or "", "status": t["status"], "status_name": d["status_name"],
                            "link": f"/admin/produktion/aufgabe?id={t['id']}", "ueberfaellig": d["ueberfaellig"], "kennzeichen": (["manuell verschoben"] if t["manuell_verschoben"] else []) + (["Konflikt"] if t["konflikt"] else [])})
         if typ in ("", "abholung", "rueckgabe"):
             for b in con.execute("SELECT * FROM kb_bestellungen WHERE unternehmen_id=? AND storniert=0 AND abholdatum>=? AND abholdatum<=?", (u, von.isoformat(), bis.isoformat())).fetchall() if typ in ("", "abholung") else []:
                 arten = {(erkenne_art(p, b["quelle"])[0]) for p in _posten_laden(con, b["id"])} - {None}
                 art = (sorted(arten)[0] if len(arten) == 1 else "gemischt") if arten else "sonstiges"
-                ev.append({"datum": b["abholdatum"], "zeit": _zeit(b["abholzeit"]), "typ": "abholung", "art": art, "titel": "Kundenabholung",
+                ev.append({"datum": b["abholdatum"], "zeit": _zeit(b["abholzeit"]), "typ": "abholung", "art": art, "arten": sorted(a for a in arten if a in PLAN_ARTEN) or [art],
+                           "titel": "Kundenabholung",
                            "untertitel": f"{b['kunde_name'] or ''} · {b['bestellnummer']}", "standort": b["standort"] or "",
                            "status": "abgeholt" if b["abholstatus"] == "abgeholt" else "offen", "status_name": "abgeholt" if b["abholstatus"] == "abgeholt" else "offen",
-                           "link": f"/admin/auftrag?id={b['id']}", "ueberfaellig": False, "kennzeichen": []})
+                           "link": f"/admin/auftrag?id={b['id']}", "auftrag_id": b["id"], "ueberfaellig": False, "kennzeichen": []})
             if typ in ("", "rueckgabe"):
                 gesehen = set()
                 if con.execute("SELECT name FROM sqlite_master WHERE name='shop_reservierungen'").fetchone():
@@ -722,16 +765,23 @@ def ereignisse(von, bis, f=None, standort=None):
                         if not k or k["storniert"]:
                             continue
                         gesehen.add(r["bestellnummer"])
-                        ev.append({"datum": r["ende"][:10], "zeit": _zeit(r["ende"]), "typ": "rueckgabe", "art": term.ART_VITRINE, "titel": f"Rückgabe {r['name']}",
-                                   "untertitel": f"{k['kunde_name'] or ''} · {r['bestellnummer']}", "standort": k["standort"] or "", "status": "offen", "status_name": "offen",
-                                   "link": f"/admin/auftrag?id={k['id']}", "ueberfaellig": False, "kennzeichen": []})
+                        zr = _rueckgabe_stand(con, u, r["bestellnummer"], r["name"])
+                        ev.append({"datum": r["ende"][:10], "zeit": _zeit(r["ende"]), "typ": "rueckgabe", "art": term.ART_VITRINE, "arten": [term.ART_VITRINE], "titel": f"Rückgabe {r['name']}",
+                                   "untertitel": f"{k['kunde_name'] or ''} · {r['bestellnummer']}" + (f" · zurück {zr['zurueck_am'][:16].replace('T', ' ')}" if zr else ""),
+                                   "standort": k["standort"] or "", "status": "zurueck" if zr else "offen", "status_name": "zurückgegeben" if zr else "offen",
+                                   "bestellnummer": r["bestellnummer"], "geraet": r["name"], "soll": r["ende"],
+                                   "link": f"/admin/auftrag?id={k['id']}", "auftrag_id": k["id"], "ueberfaellig": (not zr) and r["ende"][:10] < h.isoformat(), "kennzeichen": []})
                 for b in con.execute("SELECT * FROM kb_bestellungen WHERE unternehmen_id=? AND storniert=0 AND rueckgabe IS NOT NULL AND rueckgabe!='' AND substr(rueckgabe,1,10)>=? AND substr(rueckgabe,1,10)<=?",
                                      (u, von.isoformat(), bis.isoformat())).fetchall():
                     if b["bestellnummer"] in gesehen:
                         continue
+                    zr = _rueckgabe_stand(con, u, b["bestellnummer"], "")
                     ev.append({"datum": b["rueckgabe"][:10], "zeit": _zeit(b["rueckgabe"]), "typ": "rueckgabe", "art": b["produktart"] if b["produktart"] in PLAN_ARTEN else term.ART_VITRINE,
-                               "titel": "Rückgabe Mietgerät", "untertitel": f"{b['kunde_name'] or ''} · {b['bestellnummer']}", "standort": b["standort"] or "", "status": "offen",
-                               "status_name": "offen", "link": f"/admin/auftrag?id={b['id']}", "ueberfaellig": False, "kennzeichen": []})
+                               "arten": [b["produktart"] if b["produktart"] in PLAN_ARTEN else term.ART_VITRINE],
+                               "titel": "Rückgabe Mietgerät", "untertitel": f"{b['kunde_name'] or ''} · {b['bestellnummer']}" + (f" · zurück {zr['zurueck_am'][:16].replace('T', ' ')}" if zr else ""),
+                               "standort": b["standort"] or "", "status": "zurueck" if zr else "offen", "bestellnummer": b["bestellnummer"], "geraet": "", "soll": b["rueckgabe"],
+                               "status_name": "zurückgegeben" if zr else "offen", "link": f"/admin/auftrag?id={b['id']}", "auftrag_id": b["id"],
+                               "ueberfaellig": (not zr) and b["rueckgabe"][:10] < h.isoformat(), "kennzeichen": []})
     finally:
         con.close()
     if typ in ("", "abwesenheit"):
@@ -741,7 +791,7 @@ def ereignisse(von, bis, f=None, standort=None):
             except Exception as exc:
                 print("Kalender: Abwesenheitsquelle:", exc, flush=True)
     if f.get("art"):
-        ev = [e for e in ev if e["art"] == f["art"]]
+        ev = [e for e in ev if f["art"] in (e.get("arten") or [e["art"]])]     # gemischte Aufträge erscheinen unter jeder ihrer Produktarten
     if f.get("standort"):
         ev = [e for e in ev if (e["standort"] or "").lower() == f["standort"].lower() or not e["standort"] and e["typ"] == "abwesenheit"]
     if namen:
@@ -772,8 +822,9 @@ def kennzahlen():
     finally:
         con.close()
     k["unklar"] = len(unklare_posten())
-    k["rueckgaben_heute"] = len(ereignisse(h, h, {"typ": "rueckgabe"}))
-    k["rueckgaben_woche"] = len(ereignisse(h, h + timedelta(days=7), {"typ": "rueckgabe"}))
+    k["rueckgaben_heute"] = len([e for e in ereignisse(h, h, {"typ": "rueckgabe"}) if e["status"] != "zurueck"])
+    k["rueckgaben_woche"] = len([e for e in ereignisse(h, h + timedelta(days=7), {"typ": "rueckgabe"}) if e["status"] != "zurueck"])
+    k["rueckgaben_ueberfaellig"] = len([e for e in ereignisse(h - timedelta(days=60), h - timedelta(days=1), {"typ": "rueckgabe"}) if e["status"] != "zurueck"])
     return k
 
 
@@ -789,5 +840,270 @@ def unklare_posten():
                     erg.append({"bestell_id": b["id"], "bestellnummer": b["bestellnummer"], "kunde": b["kunde_name"], "abholdatum": b["abholdatum"],
                                 "posten_id": p["id"], "produkt": p["produkt"]})
         return erg
+    finally:
+        con.close()
+
+
+# ------------------------------------------------------------------ Rückgaben von Mietgeräten (tatsächlich erfolgt)
+
+def _rueckgabe_stand(con, u, bestellnummer, geraet):
+    """Die gültige (nicht zurückgenommene) Rückgabe-Erfassung eines Auftrags/Geräts oder None."""
+    z = con.execute("SELECT * FROM prod_rueckgaben WHERE unternehmen_id=? AND bestellnummer=? AND geraet=? AND storniert_am IS NULL ORDER BY id DESC", (u, bestellnummer, geraet or "")).fetchone()
+    if not z and geraet == "":
+        z = con.execute("SELECT * FROM prod_rueckgaben WHERE unternehmen_id=? AND bestellnummer=? AND storniert_am IS NULL ORDER BY id DESC", (u, bestellnummer)).fetchone()
+    return z
+
+
+def rueckgaben_liste(bestellnummer):
+    """Alle Erfassungen zu einem Auftrag, auch zurückgenommene – damit nachvollziehbar bleibt, was geschah."""
+    con = _con()
+    try:
+        return [dict(z) for z in con.execute("SELECT * FROM prod_rueckgaben WHERE unternehmen_id=? AND bestellnummer=? ORDER BY id", (uid(), bestellnummer)).fetchall()]
+    finally:
+        con.close()
+
+
+def rueckgabe_erfassen(bestellnummer, geraet, soll, wer, pin="", standort=None, notiz=""):
+    """Hält fest, dass ein Mietgerät tatsächlich zurück ist. Ändert die Buchung (Reservierung) nicht.
+    Nur für Aufträge dieses Unternehmens; doppelte Erfassung wird abgelehnt."""
+    u = uid()
+    person = _person(pin, standort[0]) if (pin or standort) else None
+    con = _con()
+    try:
+        with dbk.transaktion(con):
+            b = con.execute("SELECT id, standort, rueckgabe FROM kb_bestellungen WHERE bestellnummer=? AND unternehmen_id=?", (bestellnummer, u)).fetchone()
+            if not b:
+                raise Fehler("Diesen Auftrag gibt es nicht.")
+            if standort and str(b["standort"] or "").lower() not in {str(standort[0]).lower(), str(standort[1]).lower()}:
+                raise Fehler("Dieser Auftrag gehört zu einem anderen Standort.")
+            if _rueckgabe_stand(con, u, bestellnummer, geraet or ""):
+                raise Fehler("Die Rückgabe ist bereits erfasst.")
+            con.execute("INSERT INTO prod_rueckgaben (unternehmen_id, bestellnummer, geraet, soll, zurueck_am, wer, wer_id, standort, notiz) VALUES (?,?,?,?,?,?,?,?,?)",
+                        (u, bestellnummer, geraet or "", soll or b["rueckgabe"] or "", jetzt(), person["name"] if person else wer, person["id"] if person else "",
+                         standort[1] if standort else "", str(notiz or "")[:300]))
+    finally:
+        con.close()
+    return "Rückgabe erfasst."
+
+
+def rueckgabe_zuruecknehmen(bestellnummer, geraet, wer):
+    """Nimmt eine Erfassung zurück (z. B. versehentlich). Sie bleibt mit Zeit und Person gespeichert."""
+    con = _con()
+    try:
+        with dbk.transaktion(con):
+            n = con.execute("UPDATE prod_rueckgaben SET storniert_am=?, storniert_von=? WHERE unternehmen_id=? AND bestellnummer=? AND geraet=? AND storniert_am IS NULL",
+                            (jetzt(), wer, uid(), bestellnummer, geraet or "")).rowcount
+            if not n:
+                raise Fehler("Es gibt keine gültige Erfassung zum Zurücknehmen.")
+    finally:
+        con.close()
+    return "Erfassung zurückgenommen."
+
+
+# ------------------------------------------------------------------ Manuelle Aufgaben (ersetzen den alten Produktionsplan)
+
+def _alt_standort_name(h):
+    return h or ""
+
+
+def manuell_anlegen(art, faellig, kunde, was, notiz, standort, wer):
+    """Eine von Hand angelegte Produktionsaufgabe (kein Kundenauftrag). Nie von der automatischen Planung berührt."""
+    if art not in ALT_BEREICHE.values():
+        raise Fehler("Bitte einen Bereich wählen.")
+    tag = term.als_tag(faellig)
+    if not tag:
+        raise Fehler("Bitte ein gültiges Datum angeben.")
+    kunde, was, notiz = str(kunde or "").strip()[:180], str(was or "").strip()[:500], str(notiz or "").strip()[:500]
+    if not (kunde or was):
+        raise Fehler("Bitte Name oder bestellten Inhalt angeben.")
+    con = _con()
+    try:
+        with dbk.transaktion(con):
+            tid = _manuell_einfuegen(con, uid(), f"neu:{uuid.uuid4().hex[:12]}", art, tag.isoformat(), {"kunde": kunde, "produkt": was, "notiz": notiz, "quelle": "manuell"}, standort, "offen")
+            _log(con, tid, "angelegt", wer, bemerkung="Manuell angelegt")
+    finally:
+        con.close()
+    return tid
+
+
+def _manuell_einfuegen(con, u, schluessel, art, faellig, details, standort, status):
+    cur = con.execute("INSERT INTO prod_aufgaben (unternehmen_id, bestellung_id, schluessel, art, typ, faellig, auto_faellig, status, details, standort, erstellt_am, geaendert_am) "
+                      "VALUES (?,0,?,?,'herstellung',?,?,?,?,?,?,?)", (u, schluessel, art, faellig, faellig, status, json.dumps(details, ensure_ascii=False), standort or "", jetzt(), jetzt()))
+    return cur.lastrowid
+
+
+def manuell_aendern(aufgabe_id, art, faellig, kunde, was, notiz, standort, wer):
+    t = aufgabe(aufgabe_id)
+    if not t or not t["manuell"]:
+        raise Fehler("Nur manuell angelegte Aufgaben lassen sich so bearbeiten.")
+    if t["status"] in ("fertig", "storniert"):
+        raise Fehler("Eine abgeschlossene Aufgabe wird nicht mehr geändert. Bitte erst wieder öffnen.")
+    tag = term.als_tag(faellig)
+    if art not in ALT_BEREICHE.values() or not tag:
+        raise Fehler("Bereich oder Datum fehlt.")
+    neu = dict(t["details"], kunde=str(kunde or "").strip()[:180], produkt=str(was or "").strip()[:500], notiz=str(notiz or "").strip()[:500])
+    if not (neu["kunde"] or neu["produkt"]):
+        raise Fehler("Bitte Name oder bestellten Inhalt angeben.")
+    con = _con()
+    try:
+        with dbk.transaktion(con):
+            con.execute("UPDATE prod_aufgaben SET art=?, faellig=?, auto_faellig=?, details=?, standort=?, geaendert_am=? WHERE id=? AND unternehmen_id=? AND bestellung_id=0",
+                        (art, tag.isoformat(), tag.isoformat(), json.dumps(neu, ensure_ascii=False), standort or "", jetzt(), aufgabe_id, uid()))
+            _log(con, aufgabe_id, "bearbeitet", wer, vorher={"art": t["art"], "faellig": t["faellig"], "details": t["details"], "standort": t["standort"]},
+                 nachher={"art": art, "faellig": tag.isoformat(), "details": neu, "standort": standort or ""})
+    finally:
+        con.close()
+    return "Gespeichert."
+
+
+# ------------------------------------------------------------------ Übernahme des alten Produktionsplans
+
+def _alt_zeit(text):
+    try:
+        return datetime.strptime(str(text or ""), "%d.%m.%Y %H:%M").strftime("%Y-%m-%d %H:%M:%S")
+    except ValueError:
+        return None
+
+
+def alt_liste():
+    """Alle Aufträge des alten Produktionsplans (nur lesen) mit Zustand und Stand der Übernahme."""
+    quelle = H.get("alt_jobs")
+    alt = list(quelle()) if quelle else []
+    u = uid()
+    con = _con()
+    try:
+        verkn = {r["alt_id"]: r for r in con.execute("SELECT * FROM prod_alt_verknuepfung WHERE unternehmen_id=?", (u,)).fetchall()}
+        erg = []
+        for a in alt:
+            j = a["job"]
+            v = verkn.get(j["id"])
+            zust = {"open": "offen", "started": "in_arbeit", "done": "fertig"}.get(a.get("state") or "open", "offen")
+            if not j.get("active", True):
+                zust = "storniert"
+            erg.append({"alt_id": j["id"], "standort_id": a["standort_id"], "standort": a["standort"], "bereich": j["section"], "art": ALT_BEREICHE.get(j["section"]),
+                        "kunde": j.get("customer_name", ""), "was": j.get("order_text", ""), "titel": j.get("title", ""), "faellig": j["due_date"], "notiz": j.get("note", ""),
+                        "bild": j.get("image_filename", ""), "quelle": j.get("source", ""), "status": zust, "erledigt_von": a.get("completed_by", ""),
+                        "stand_zeit": a.get("updated_at", ""), "aufgabe_id": v["aufgabe_id"] if v else None, "uebernommen_am": v["am"] if v else None})
+        return erg
+    finally:
+        con.close()
+
+
+def alt_vorschau():
+    """Zeigt, was eine Übernahme tun würde. Schreibt nichts."""
+    liste = alt_liste()
+    h = heute()
+    offen = [x for x in liste if not x["aufgabe_id"]]
+    for x in offen:
+        d = term.als_tag(x["faellig"])
+        x["hinweise"] = ([f"Termin liegt in der Vergangenheit und die Aufgabe ist noch {('in Arbeit' if x['status'] == 'in_arbeit' else 'offen')}"] if d and d < h and x["status"] in ("offen", "in_arbeit") else []) \
+            + (["im alten Plan bereits abgeschaltet – wird als storniert übernommen"] if x["status"] == "storniert" else []) \
+            + (["mit Foto (das Foto bleibt am bisherigen Ort)"] if x["bild"] else [])
+    return {"offen": offen, "uebernommen": [x for x in liste if x["aufgabe_id"]], "gesamt": len(liste),
+            "laufend": alt_laufend()}
+
+
+def alt_uebernehmen(alt_ids, wer):
+    """Übernimmt die gewählten Aufträge des alten Plans (wiederholbar, keine Doppelungen). Der alte Bestand bleibt unverändert liegen.
+    -> (neu, schon_vorhanden)"""
+    u = uid()
+    liste = {x["alt_id"]: x for x in alt_liste()}
+    neu = schon = 0
+    for aid in alt_ids:
+        x = liste.get(str(aid))
+        if not x or not x["art"]:
+            continue
+        con = _con()
+        try:
+            with dbk.transaktion(con):
+                if con.execute("SELECT 1 FROM prod_alt_verknuepfung WHERE unternehmen_id=? AND alt_id=?", (u, x["alt_id"])).fetchone():
+                    schon += 1
+                    continue
+                d = {"kunde": x["kunde"], "produkt": x["was"], "notiz": x["notiz"], "quelle": "alt", "alt_id": x["alt_id"], "alt_bereich": x["bereich"],
+                     "alt_standort": x["standort"], "alt_quelle": x["quelle"], "bild": x["bild"]}
+                tid = _manuell_einfuegen(con, u, f"alt:{x['alt_id']}", x["art"], x["faellig"], d, x["standort"], x["status"])
+                if x["status"] == "fertig":
+                    con.execute("UPDATE prod_aufgaben SET erledigt_am=?, erledigt_von=?, erledigt_standort=? WHERE id=?",
+                                (_alt_zeit(x["stand_zeit"]) or jetzt(), x["erledigt_von"] or "(aus dem alten Plan, ohne Namen)", x["standort"], tid))
+                con.execute("INSERT INTO prod_alt_verknuepfung (unternehmen_id, alt_id, alt_standort, aufgabe_id, am, wer, alt_stand) VALUES (?,?,?,?,?,?,?)",
+                            (u, x["alt_id"], x["standort_id"], tid, jetzt(), wer, json.dumps({k: x[k] for k in ("status", "erledigt_von", "stand_zeit", "faellig", "bereich")}, ensure_ascii=False)))
+                _log(con, tid, "uebernommen", wer, bemerkung="Aus dem alten Produktionsplan übernommen" + (f"; erledigt von {x['erledigt_von']} am {x['stand_zeit']}" if x["status"] == "fertig" else ""),
+                     nachher={"status": x["status"], "faellig": x["faellig"], "bereich": x["bereich"]})
+                neu += 1
+        finally:
+            con.close()
+    return neu, schon
+
+
+def alt_laufend():
+    con = _con()
+    try:
+        z = con.execute("SELECT wert FROM prod_meta WHERE unternehmen_id=? AND schluessel='alt_laufend'", (uid(),)).fetchone()
+        return bool(z and z["wert"] == "1")
+    finally:
+        con.close()
+
+
+def alt_laufend_setzen(an):
+    con = _con()
+    try:
+        with dbk.transaktion(con):
+            con.execute("INSERT INTO prod_meta (unternehmen_id, schluessel, wert) VALUES (?, 'alt_laufend', ?) ON CONFLICT(unternehmen_id, schluessel) DO UPDATE SET wert=excluded.wert",
+                        (uid(), "1" if an else "0"))
+    finally:
+        con.close()
+
+
+def alt_nachziehen(wer="System"):
+    """Neue Einträge im alten Plan (z. B. über die Schnittstelle) in die neue Übersicht holen – nur wenn die Übernahme als laufend eingeschaltet ist."""
+    if not alt_laufend():
+        return 0
+    return alt_uebernehmen([x["alt_id"] for x in alt_liste() if not x["aufgabe_id"]], wer)[0]
+
+
+def alt_verknuepfte_ids():
+    """IDs der Altaufträge, die bereits in der neuen Übersicht geführt werden (der alte Plan blendet sie aus)."""
+    try:
+        con = _con()
+        try:
+            return {r["alt_id"] for r in con.execute("SELECT alt_id FROM prod_alt_verknuepfung WHERE unternehmen_id=?", (uid(),)).fetchall()}
+        finally:
+            con.close()
+    except Exception:
+        return set()
+
+
+# ------------------------------------------------------------------ Eingeschränkte Ansicht für die Produktion
+
+def produktionsansicht(bestell_id):
+    """Alles, was zum Herstellen und Bereitstellen gebraucht wird – ohne Preise, Zahlung, Kontaktdaten und Kundennamen.
+    Gedacht für Benutzer ohne Recht auf die Kundenaufträge. -> dict oder None"""
+    u, h = uid(), heute()
+    con = _con()
+    try:
+        b = con.execute("SELECT * FROM kb_bestellungen WHERE id=? AND unternehmen_id=?", (bestell_id, u)).fetchone()
+        if not b:
+            return None
+        posten = []
+        for p in _posten_laden(con, b["id"]):
+            art, sicher = erkenne_art(p, b["quelle"])
+            posten.append({"produkt": p["produkt"], "menge": p["menge"], "art": art, "art_name": ART_MANUELL_NAMEN.get(art) or term.ART_NAMEN.get(art, "") if art else "",
+                           "gruppen": [(g, w) for g, w in _gruppen(p["variante"]) if _ohne_preise(w)], "sonderwunsch": _ohne_preise(p["hinweis"])})
+        aufgaben = [{k: t[k] for k in ("id", "faellig", "status", "status_name", "typ", "typ_name", "art", "art_name", "ueberfaellig")}      # bewusst ohne Details (enthalten den Kundennamen)
+                    for t in (_fertig_machen(z, h) for z in con.execute("SELECT * FROM prod_aufgaben WHERE unternehmen_id=? AND bestellung_id=? ORDER BY faellig, id", (u, b["id"])).fetchall())]
+        geraete = _geraete(con, u, b["bestellnummer"])
+        zr = _rueckgabe_stand(con, u, b["bestellnummer"], "")
+        return {"id": b["id"], "bestellnummer": b["bestellnummer"], "abholdatum": b["abholdatum"] or "", "abholzeit": b["abholzeit"] or "", "standort": b["standort"] or "",
+                "notiz": _ohne_preise(b["kundennotiz"]), "rueckgabe": b["rueckgabe"] or "", "storniert": bool(b["storniert"]), "posten": posten, "aufgaben": aufgaben,
+                "geraete": geraete, "rueckgabe_erfasst": dict(zr) if zr else None}
+    finally:
+        con.close()
+
+
+def rueckgaben_verlauf(limit=60):
+    """Die zuletzt erfassten Rückgaben (auch zurückgenommene) – für die Nachvollziehbarkeit."""
+    con = _con()
+    try:
+        return [dict(z) for z in con.execute("SELECT * FROM prod_rueckgaben WHERE unternehmen_id=? ORDER BY id DESC LIMIT ?", (uid(), limit)).fetchall()]
     finally:
         con.close()

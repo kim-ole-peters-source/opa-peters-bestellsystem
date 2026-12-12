@@ -215,7 +215,7 @@ DEFAULT_SETTINGS = {
 APP_NAME = "Opa Peters Bestellung"
 APP_SHORT_NAME = "OP Bestellung"
 THEME_COLOR = "#1e3a8a"
-ASSET_VERSION = "2026-12-14-ap08"
+ASSET_VERSION = "2026-12-15-ap08n"
 BACKGROUND_COLOR = "#f6f7fb"
 MAX_FORM_BYTES = 12 * 1024 * 1024
 MAX_CART_DRAFT_BYTES = 220 * 1024
@@ -878,6 +878,39 @@ def find_production_job_owner(job_id):
         if any(job["id"] == job_id for job in normalize_production_jobs(location.get("production_jobs", []))):
             return location
     return None
+
+
+def alt_produktionsjobs_fuer_uebernahme():
+    """Alle Einträge des alten Produktionsplans mit Zustand – nur lesend, für die Übernahme in die neue Produktionsübersicht (AP08)."""
+    erg = []
+    for location in get_locations():
+        jobs = normalize_production_jobs(location.get("production_jobs", []))
+        if not jobs:
+            continue
+        zustaende = get_cockpit_state_details(location["id"])
+        for job in jobs:
+            info = zustaende.get(("production_job", job["id"]), {})
+            erg.append({"standort_id": location["id"], "standort": location.get("name") or location["id"], "job": job,
+                        "state": info.get("state", "open"), "completed_by": info.get("completed_by", ""), "updated_at": info.get("updated_at", "")})
+    return erg
+
+
+def produktion_manuelle_arten(standort_id):
+    """Welche Bereiche manuell angelegter Produktionsaufgaben ein Standort sieht (wie im alten Produktionsplan)."""
+    location = find_location(standort_id) if standort_id else None
+    if not location:
+        return set()
+    if is_production_location(location):
+        return {"torte", "vitrine", "backen"}
+    if is_schwarzenbek_location(location):
+        return {"torte", "vitrine"}
+    return set()
+
+
+def ohne_uebernommene_jobs(jobs):
+    """Aufträge des alten Plans, die schon in der neuen Produktionsübersicht geführt werden, werden im alten Cockpit nicht doppelt gezeigt."""
+    verknuepft = prod.alt_verknuepfte_ids()
+    return [job for job in jobs if job["id"] not in verknuepft]
 
 
 def location_labels_from_keys(keys):
@@ -3191,7 +3224,7 @@ ADMIN_NAV = [
     ("/admin", "Übersicht", "🏠", ["/admin"], False),
     ("/admin/orders", "Interne Bestellungen", "🧾", ["/admin/orders", "/admin/einkauf", "/admin/bestellungen", "/admin/bestellungen/standortliste", "/admin/bestellungen/pins"], False),
     ("/admin/kundenbestellungen", "Kundenaufträge", "🛒", ["/admin/kundenbestellungen", "/admin/kundenbestellung", "/admin/kundenbestellungen/kalender", "/admin/auftraege", "/admin/auftrag", "/admin/offene-punkte", "/admin/auftraege/mails", "/admin/auftraege/vorlagen"], False),
-    ("/admin/produktion", "Produktion", "🍨", ["/admin/produktion", "/admin/produktion/aufgabe", "/admin/produktion/regeln", "/admin/produktion/uebernahme", "/admin/kalender"], False),
+    ("/admin/produktion", "Produktion", "🍨", ["/admin/produktion", "/admin/produktion/aufgabe", "/admin/produktion/neu", "/admin/produktion/auftrag", "/admin/produktion/rueckgaben", "/admin/produktion/regeln", "/admin/produktion/uebernahme", "/admin/kalender"], False),
     ("/admin/shop", "Onlineshop", "🛍️", ["/admin/shop", "/admin/shop/produkt", "/admin/shop/regeln", "/admin/shop/geraete", "/admin/shop/bestellungen"], False),
     ("/admin/messages", "Nachrichten", "✉️", ["/admin/messages"], False),
     ("/admin/products", "Sortiment", "📦", ["/admin/products", "/admin/edit-product", "/admin/categories", "/admin/import", "/admin/preisliste", "/admin/artikel", "/admin/artikel/detail", "/admin/lieferanten", "/admin/lieferanten/detail", "/admin/stammdaten/pruefliste"], True),
@@ -3384,12 +3417,24 @@ def _admin_zaehler_berechnen():
     return {"/admin/orders": offene, "/admin/messages": ungelesen, "/admin/kundenbestellungen": kunden}
 
 
+def nav_recht(href):
+    """Das Recht, das eine Verwaltungsseite tatsächlich verlangt – oder leer, wenn die Seite keines prüft (dann bleibt der Menüpunkt sichtbar)."""
+    if href in AP02_SEITEN:
+        return AP02_SEITEN[href][1]
+    handler = getattr(_ANFRAGE, "handler", None)
+    return handler.ap05_recht_fuer(href) if handler is not None else ""
+
+
 def admin_nav_html():
     dots = admin_zaehler()
     links = []
+    handler = getattr(_ANFRAGE, "handler", None)
     for href, label, icon, matches, desktop_only in ADMIN_NAV:
         if desktop_only is None:        # „Mehr“ gab es nur für das Handy
             continue
+        recht = nav_recht(href)
+        if recht and handler is not None and not handler.darf(recht):
+            continue                    # kein Menüpunkt, der zu einer Fehlermeldung führt
         dot = f'<span class="nav-dot" aria-label="{dots[href]} neu"></span>' if dots.get(href) else ""
         links.append(
             f'<a href="{href}" title="{esc(label)}" data-match="{" ".join(matches)}">{symbol(href)}<span>{esc(label)}</span>{dot}</a>'
@@ -3421,7 +3466,9 @@ def admin_leiste():
         ("/admin/kundenbestellungen", "Neue Kundenaufträge"),
         ("/admin/messages", "Ungelesene Nachrichten"),
     ]
-    gesamt = sum(zaehler.values())
+    handler = getattr(_ANFRAGE, "handler", None)
+    eintraege = [(h, t) for h, t in eintraege if not (nav_recht(h) and handler is not None and not handler.darf(nav_recht(h)))]
+    gesamt = sum(zaehler.get(h, 0) for h, _ in eintraege)
     zeilen = "".join(
         f'<a href="{h}"><span>{esc(t)}</span><b>{zaehler[h]}</b></a>' for h, t in eintraege if zaehler.get(h)
     ) or '<p class="leer">Nichts Neues.</p>'
@@ -4973,6 +5020,7 @@ class App(BaseHTTPRequestHandler):
         # Angaben für die Kopfleiste der Verwaltung (nur Anzeige)
         teil = urlparse(self.path)
         _ANFRAGE.pfad = teil.path
+        _ANFRAGE.handler = self
         _ANFRAGE.zaehler = None
         wunsch = (parse_qs(teil.query).get("standort", [""])[0] or "").strip()
         _ANFRAGE.standort_filter = wunsch if wunsch and find_location(wunsch) else ""
@@ -5806,7 +5854,7 @@ class App(BaseHTTPRequestHandler):
                 if normalize_production_jobs(source_location.get("production_jobs", [])):
                     production_states.update(get_cockpit_states(source_location["id"]))
             today_jobs = [
-                job for job in production_jobs_from_all_locations()
+                job for job in ohne_uebernommene_jobs(production_jobs_from_all_locations())
                 if job.get("active") and job["section"] in ["eisvitrinen", "eistorten"] and job["due_date"] == today_iso
             ]
             for job in sorted(today_jobs, key=lambda item: (item["section"], item["title"].lower())):
@@ -5874,7 +5922,7 @@ class App(BaseHTTPRequestHandler):
             week_days = current_workweek(week_offset)
             week_start = week_days[0]
             week_end = week_days[-1]
-            active_jobs = [job for job in normalize_production_jobs(location.get("production_jobs", [])) if job.get("active")]
+            active_jobs = [job for job in ohne_uebernommene_jobs(normalize_production_jobs(location.get("production_jobs", []))) if job.get("active")]
             jobs_by_section = {key: [] for key in PRODUCTION_SECTIONS}
             for job in active_jobs:
                 jobs_by_section.setdefault(job["section"], []).append(job)
@@ -6939,7 +6987,7 @@ class App(BaseHTTPRequestHandler):
             if location.get("min_stock_enabled"):
                 min_stock_locations += 1
             daily_task_count += len([task for task in normalize_cockpit_tasks(location.get("cockpit_tasks", [])) if task.get("active")])
-            open_production_jobs += len([job for job in normalize_production_jobs(location.get("production_jobs", [])) if job.get("active")])
+            open_production_jobs += len([job for job in ohne_uebernommene_jobs(normalize_production_jobs(location.get("production_jobs", []))) if job.get("active")])
         backup_hint = os.path.abspath(DATA_DIR)
         admin_overview = f"""
         <section class="admin-dashboard">
@@ -12954,6 +13002,8 @@ class App(BaseHTTPRequestHandler):
         job_id = self.form_value(form, "job_id").strip()
         state = self.form_value(form, "state", "open").strip()
         completed_by = self.form_value(form, "completed_by").strip()
+        if job_id in prod.alt_verknuepfte_ids():
+            return self.redirect("/cockpit?msg=" + quote_plus("Dieser Auftrag wird jetzt in der neuen Produktionsübersicht geführt (Menü „Produktion“)."))
         owner_location = location if is_production_location(location) else find_production_job_owner(job_id)
         valid_ids = {item["id"] for item in normalize_production_jobs((owner_location or {}).get("production_jobs", []))}
         if not owner_location or job_id not in valid_ids:
@@ -13022,6 +13072,10 @@ class App(BaseHTTPRequestHandler):
                 location["production_jobs"] = normalize_production_jobs(jobs)
             updated_locations.append(location)
         save_locations(updated_locations)
+        try:
+            prod.alt_nachziehen("Schnittstelle")     # nur wenn die Übernahme als laufend eingeschaltet ist
+        except Exception as fehler:
+            print("Produktion: Nachziehen aus dem alten Plan fehlgeschlagen:", fehler, flush=True)
         return self.send_json({"ok": True, "id": job["id"], "location": target_location["name"]})
 
     def handle_admin_login(self):
@@ -14624,7 +14678,8 @@ def main():
     vos.init({"esc": esc, "admin_kopf": admin_kopf, "admin_meldungen": admin_meldungen, "db": db, "unternehmen": unternehmen_jetzt,
               "get_locations": get_locations, "ASSET_VERSION": ASSET_VERSION, "sich": sich})
     aut.init(DB_PATH, kb, {"unternehmen": unternehmen_jetzt, "get_locations": get_locations, "pin_zuordnen": bw.pin_zuordnen, "onlineshop": ops})
-    prod.init(DB_PATH, {"unternehmen": unternehmen_jetzt, "pin_zuordnen": bw.pin_zuordnen, "onlineshop": ops}, aut)     # AP08: Produktionsplanung (hängt sich in die Warteschlange der Aufträge)
+    prod.init(DB_PATH, {"unternehmen": unternehmen_jetzt, "pin_zuordnen": bw.pin_zuordnen, "onlineshop": ops,
+                        "alt_jobs": alt_produktionsjobs_fuer_uebernahme, "manuelle_arten": produktion_manuelle_arten}, aut)     # AP08: Produktionsplanung (hängt sich in die Warteschlange der Aufträge)
     vpr.init({"esc": esc, "admin_kopf": admin_kopf, "admin_meldungen": admin_meldungen, "get_locations": get_locations, "sich": sich})
     mab.init(DB_PATH, os.path.join(DATA_DIR, "ablage"), {"unternehmen": unternehmen_jetzt})
     vau.init({"esc": esc, "admin_kopf": admin_kopf, "admin_meldungen": admin_meldungen, "get_locations": get_locations,

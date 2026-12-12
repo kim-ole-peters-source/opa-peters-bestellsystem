@@ -137,8 +137,8 @@ iPad und Standort-Tablets.
 | `auftraege.py` | AP07: Auftragsübersicht, Abholung/Zahlung/Rechnung mit PIN, Änderungswünsche, Aufgaben |
 | `mailbasis.py` | AP07: gemeinsame Mailgrundlage (auch AP09/AP10) |
 | `verwaltung_auftraege.py` | AP07: Seiten `/admin/auftraege*`, `/standort/auftraege` |
-| `produktion.py` | AP08: Produktionsaufgaben, Abgleich, Übernahme, Kalenderereignisse, Kennzahlen |
-| `verwaltung_produktion.py` | AP08: Seiten `/admin/produktion*`, `/admin/kalender`, `/standort/produktion` |
+| `produktion.py` | AP08: Produktionsaufgaben (automatisch aus Aufträgen und manuell), Abgleich, Übernahme der Aufträge und des alten Plans, Rückgaben, Kalenderereignisse, Kennzahlen |
+| `verwaltung_produktion.py` | AP08: Seiten `/admin/produktion*` (auch Neu, Auftrag, Rückgaben), `/admin/kalender`, `/standort/produktion` |
 | `buchhaltung.py`, `kundenbestellungen.py` | Kundenbestellungen jetzt mandantengetrennt, sonst unverändert |
 
 Neues wächst in eigenen Dateien, nicht in `app.py`. Eine Datenbankverbindung

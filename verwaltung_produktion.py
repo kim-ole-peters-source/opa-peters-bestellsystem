@@ -17,7 +17,8 @@ H = {}
 RECHT = "produktion.verwalten"
 
 REITER = [("uebersicht", "Produktion", "/admin/produktion"), ("kalender", "Kalender", "/admin/kalender"),
-          ("regeln", "Regeln", "/admin/produktion/regeln"), ("uebernahme", "Übernahme", "/admin/produktion/uebernahme")]
+          ("rueckgaben", "Rückgaben", "/admin/produktion/rueckgaben"), ("regeln", "Regeln", "/admin/produktion/regeln"), ("uebernahme", "Übernahme", "/admin/produktion/uebernahme")]
+VOLL_RECHT = "kundenauftraege.verwalten"        # ganze Kundenaufträge, Kundennamen und Kontaktdaten
 
 
 def init(helfer):
@@ -79,11 +80,18 @@ def _standorte():
     return [(l["name"], l["name"]) for l in H["get_locations"]() if l.get("name")]
 
 
-ART_FARBE = {"torte": "#c0507a", "praline": "#7a4fb0", "vitrine": "#2f7fa8", "tonne": "#d9871c", "gemischt": "#6b6b6b", "sonstiges": "#6b6b6b",
+ART_FARBE = {"backen": "#8a6d3b", "torte": "#c0507a", "praline": "#7a4fb0", "vitrine": "#2f7fa8", "tonne": "#d9871c", "gemischt": "#6b6b6b", "sonstiges": "#6b6b6b",
              "urlaub": "#4e8f5a", "krank": "#a8423c", "ueberstunden": "#8a8a2e", "unbezahlt": "#777"}
 TYP_NAME = {"herstellung": "Herstellung", "dekoration": "Dekoration", "abholung": "Kundenabholung", "rueckgabe": "Mietgeräterückgabe", "abwesenheit": "Abwesenheit"}
 TYP_KLASSE = {"herstellung": "ty-h", "dekoration": "ty-d", "abholung": "ty-a", "rueckgabe": "ty-r", "abwesenheit": "ty-w"}
-ART_NAMEN = {"torte": "Torte", "praline": "Praline", "vitrine": "Vitrine", "tonne": "Tonne", "gemischt": "gemischt", "sonstiges": "Sonstiges"}
+ART_NAMEN = {"backen": "Backen", "torte": "Torte", "praline": "Praline", "vitrine": "Vitrine", "tonne": "Tonne", "gemischt": "gemischt", "sonstiges": "Sonstiges"}
+
+
+ART_FILTER = [(a, term.ART_NAMEN[a]) for a in pr.PLAN_ARTEN] + [("backen", "Backen (manuell)")]
+
+
+def _voll(h):
+    return h.darf(VOLL_RECHT)
 
 
 def _status_marke(t):
@@ -102,6 +110,8 @@ def _hinweise(t):
 
 
 def _zusammenfassung(d):
+    if d.get("quelle") in ("manuell", "alt"):
+        return " – ".join(x for x in (esc(d.get("kunde")), esc(d.get("produkt")), esc(d.get("notiz"))) if x) or "(ohne Beschreibung)"
     teile = []
     if d.get("menge"):
         m = d["menge"]
@@ -127,7 +137,7 @@ def seite_uebersicht(h, query):
     if zr:
         f["mit_ueberfaelligen"] = f["status"] in ("aktiv", "offen", "in_arbeit")
     if _p(query, "fehler"):
-        return _fehlerseite(query)
+        return _fehlerseite(query, h)
     liste = pr.aufgaben(f)
     k = pr.kennzahlen()
     kacheln = "".join(f'<div class="pr-kachel{" pr-rot" if rot and zahl else ""}"><b>{zahl}</b><span>{esc(text)}</span></div>' for text, zahl, rot in (
@@ -135,7 +145,7 @@ def seite_uebersicht(h, query):
         ("Dekorationen heute", k["dekoration_heute"], False), ("Konflikte", k["konflikte"], True), ("Fehlgeschlagene Aktualisierungen", k["fehler"], True)))
     filt = (f'<form method="get" action="/admin/produktion" class="vw-filter"><label>Zeitraum<select name="zeitraum">{_optionen(ZEITRAEUME, zr, None)}</select></label>'
             f'<label>von<input type="date" name="von" value="{esc(f["von"])}"></label><label>bis<input type="date" name="bis" value="{esc(f["bis"])}"></label>'
-            f'<label>Produktart<select name="art">{_optionen([(a, term.ART_NAMEN[a]) for a in pr.PLAN_ARTEN], f["art"])}</select></label>'
+            f'<label>Produktart<select name="art">{_optionen(ART_FILTER, f["art"])}</select></label>'
             f'<label>Aufgabe<select name="typ">{_optionen(pr.TYPEN, f["typ"])}</select></label>'
             f'<label>Standort<select name="standort">{_optionen(_standorte(), f["standort"])}</select></label>'
             f'<label>Status<select name="status">{_optionen(STATUS_FILTER, f["status"], None)}</select></label>'
@@ -148,13 +158,20 @@ def seite_uebersicht(h, query):
         hinweis += f'<div class="vw-meldung fehler">{k["unklar"]} Auftragsposten sind keiner Produktart zugeordnet. <a href="/admin/produktion/uebernahme#zuordnen">Jetzt zuordnen</a></div>'
     if k["fehler"]:
         hinweis += f'<div class="vw-meldung fehler">{k["fehler"]} Aktualisierung(en) sind fehlgeschlagen. <a href="/admin/produktion?fehler=1">Ansehen und wiederholen</a></div>'
-    return (_kopf("Produktion", "Automatisch aus den Kundenaufträgen geplant: Eistorten, Eispralinen, Mobile Eisvitrinen und Eistonnen", "uebersicht")
+    return (_kopf("Produktion", "Automatisch aus den Kundenaufträgen geplant: Eistorten, Eispralinen, Mobile Eisvitrinen und Eistonnen", "uebersicht",
+                     '<a class="button primary" href="/admin/produktion/neu">Neue manuelle Aufgabe</a>')
             + _meld(query) + hinweis + f'<div class="pr-kacheln">{kacheln}</div>' + filt + tabelle)
 
 
 def _zeile(t):
     d = t["details"]
     ort = esc(t["standort"] or "–")
+    if t["manuell"]:
+        herkunft = "aus dem alten Plan" if d.get("quelle") == "alt" else "manuell"
+        return (f'<tr class="{"pr-ueberfaellig" if t["ueberfaellig"] else ""}"><td><b>{esc(_kurz(t["faellig"]))}</b></td>'
+                f'<td><span class="pr-art" style="border-color:{ART_FARBE.get(t["art"], "#666")}">{esc(t["art_name"])}</span><br><span class="vw-klein">{_zusammenfassung(d)}</span> {_hinweise(t)}</td>'
+                f'<td><span class="pr-tag">{herkunft}</span></td><td>{ort}</td><td>–</td><td>{_status_marke(t)}</td>'
+                f'<td><a class="button" href="/admin/produktion/aufgabe?id={t["id"]}">Öffnen</a></td></tr>')
     return (f'<tr class="{"pr-ueberfaellig" if t["ueberfaellig"] else ""}"><td><b>{esc(_kurz(t["faellig"]))}</b></td>'
             f'<td><span class="pr-art" style="border-color:{ART_FARBE.get(t["art"], "#666")}">{esc(t["art_name"])}</span> <b>{esc(t["typ_name"])}</b><br><span class="vw-klein">{_zusammenfassung(d)}</span> {_hinweise(t)}</td>'
             f'<td>{esc(d.get("bestellnummer"))}<br><span class="vw-klein">{esc(d.get("kunde"))}</span></td><td>{ort}</td>'
@@ -162,11 +179,11 @@ def _zeile(t):
             f'<td><a class="button" href="/admin/produktion/aufgabe?id={t["id"]}">Öffnen</a></td></tr>')
 
 
-def _fehlerseite(query):
+def _fehlerseite(query, h=None):
     import auftraege as au
     fehler = au.aktualisierung_fehler()
     zeilen = "".join(f'<tr><td>{esc(x.get("bestellnummer") or x["bestell_id"])}</td><td>{esc(x["grund"])}</td><td>{esc(x["versuche"])}</td><td>{esc(x["letzter_fehler"])}</td>'
-                     f'<td>{esc(str(x.get("angefordert_am") or "")[:16])}</td><td><a class="button" href="/admin/auftrag?id={x["bestell_id"]}">Auftrag</a></td></tr>' for x in fehler)
+                     f'<td>{esc(str(x.get("angefordert_am") or "")[:16])}</td><td><a class="button" href="{"/admin/auftrag" if h is not None and _voll(h) else "/admin/produktion/auftrag"}?id={x["bestell_id"]}">Auftrag</a></td></tr>' for x in fehler)
     knopf = ('<form method="post" action="/admin/produktion/aktion"><input type="hidden" name="aktion" value="fehler_wiederholen"><button class="button primary">Alle jetzt erneut versuchen</button></form>'
              if fehler else "")
     return (_kopf("Fehlgeschlagene Produktionsaktualisierungen", "Bleiben sichtbar, bis die Aufgaben stimmen. Sie werden automatisch wiederholt.", "uebersicht", knopf)
@@ -188,9 +205,17 @@ def seite_aufgabe(h, query):
         return _kopf("Produktionsaufgabe", "", "uebersicht") + '<div class="vw-meldung fehler">Diese Aufgabe gibt es nicht.</div>'
     d = t["details"]
     gr = "".join(f"<tr><th>{esc(g or 'Angabe')}</th><td>{esc(w)}</td></tr>" for g, w in d.get("gruppen", []))
-    zeilen = [("Auftrag", f'<a href="/admin/auftrag?id={t["bestellung_id"]}">{esc(d.get("bestellnummer"))}</a>'), ("Kunde", esc(d.get("kunde"))),
-              ("Produkt", esc(d.get("produkt"))), ("Menge", esc(d.get("menge"))), ("Abholung", f'{esc(_kurz(d.get("abholdatum")))} {esc(d.get("abholzeit"))} Uhr'),
-              ("Abholort", esc(d.get("standort")))]
+    if t["manuell"]:
+        zeilen = [("Herkunft", "aus dem alten Produktionsplan übernommen" if d.get("quelle") == "alt" else "manuell angelegt"), ("Name / Kunde", esc(d.get("kunde"))),
+                  ("Bestellter Inhalt", esc(d.get("produkt"))), ("Notiz", esc(d.get("notiz"))), ("Bereich", esc(t["art_name"])), ("Standort", esc(t["standort"] or "–"))]
+        if d.get("quelle") == "alt":
+            zeilen.append(("Alter Plan", f'Eintrag {esc(d.get("alt_id"))} · Bereich „{esc(d.get("alt_bereich"))}“ · Standort {esc(d.get("alt_standort"))}' + (" · mit Foto" if d.get("bild") else "")))
+    else:
+        link = (f'<a href="/admin/auftrag?id={t["bestellung_id"]}">{esc(d.get("bestellnummer"))}</a>' if _voll(h)
+                else f'<a href="/admin/produktion/auftrag?id={t["bestellung_id"]}">{esc(d.get("bestellnummer"))} – Produktionsansicht</a>')
+        zeilen = [("Auftrag", link)] + ([("Kunde", esc(d.get("kunde")))] if _voll(h) else []) + [
+                  ("Produkt", esc(d.get("produkt"))), ("Menge", esc(d.get("menge"))), ("Abholung", f'{esc(_kurz(d.get("abholdatum")))} {esc(d.get("abholzeit"))} Uhr'),
+                  ("Abholort", esc(d.get("standort")))]
     if d.get("sonderwunsch"):
         zeilen.append(("Sonderwunsch", esc(d["sonderwunsch"])))
     if d.get("auftragsnotiz"):
@@ -216,31 +241,118 @@ def seite_aufgabe(h, query):
         if s != t["status"]:
             knoepfe += (f'<form method="post" action="/admin/produktion/aktion" class="pr-inline"><input type="hidden" name="id" value="{t["id"]}"><input type="hidden" name="aktion" value="status">'
                         f'<input type="hidden" name="status" value="{s}"><button class="button{" primary" if s == "fertig" else ""}">{esc(n)}</button></form>')
+    bearbeiten = (f'<p><a class="button" href="/admin/produktion/neu?id={t["id"]}">Bearbeiten</a></p>' if t["manuell"] and aktiv else "")
     verschieben = ""
     if aktiv:
         verschieben = (f'<form method="post" action="/admin/produktion/aktion" class="vw-box"><input type="hidden" name="id" value="{t["id"]}"><input type="hidden" name="aktion" value="verschieben">'
-                       f'<h3>Termin verschieben</h3><p class="vw-klein">Berechneter Termin: {esc(_kurz(t["auto_faellig"]))}. Manuell verschobene Aufgaben bleiben bei Regeländerungen stehen.</p>'
+                       f'<h3>Termin verschieben</h3><p class="vw-klein">{("Berechneter Termin: " + esc(_kurz(t["auto_faellig"])) + ". Manuell verschobene Aufgaben bleiben bei Regeländerungen stehen.") if not t["manuell"] else "Manuell angelegte Aufgaben werden von der automatischen Planung nie verändert."}</p>'
                        f'<label>Neuer Tag<input type="date" name="datum" value="{esc(t["faellig"])}" required></label><label>Grund<input name="grund" maxlength="200"></label>'
                        '<button class="button primary">Verschieben</button></form>')
-        if t["manuell_verschoben"]:
+        if t["manuell_verschoben"] and not t["manuell"]:
             verschieben += (f'<form method="post" action="/admin/produktion/aktion"><input type="hidden" name="id" value="{t["id"]}"><input type="hidden" name="aktion" value="automatisch">'
                             '<button class="button">Wieder den berechneten Termin nehmen</button></form>')
     verlauf = "".join(f'<tr><td>{esc(v["zeit"][:16])}</td><td>{esc(_ART_LOG.get(v["art"], v["art"]))}</td><td>{esc(v["wer"] or "")}{" (ID " + esc(v["wer_id"]) + ")" if v["wer_id"] else ""}'
                       f'{" · " + esc(v["standort"]) if v["standort"] else ""}</td><td>{esc(_log_text(v))}</td></tr>' for v in pr.verlauf(tid))
     erledigt = (f'<p>Erledigt von {esc(t["erledigt_von"])} (ID {esc(t["erledigt_von_id"])}) am {esc((t["erledigt_am"] or "")[:16])} · {esc(t["erledigt_standort"])}</p>'
                 if t["erledigt_am"] and t["erledigt_von"] else "")
-    return (_kopf(f'{t["typ_name"]} {t["art_name"]}', f'Fällig {esc(_kurz(t["faellig"]))} · {t["status_name"]}', "uebersicht", '<a class="button" href="/admin/produktion">Zur Übersicht</a>')
-            + _meld(query) + konflikt + f'<p>{_status_marke(t)} {_hinweise(t)}</p>' + erledigt + tab + f'<div class="pr-knoepfe">{knoepfe}</div>' + verschieben
+    return (_kopf(f'{t["typ_name"]} {t["art_name"]}' if not t["manuell"] else t["art_name"], f'Fällig {esc(_kurz(t["faellig"]))} · {t["status_name"]}', "uebersicht", '<a class="button" href="/admin/produktion">Zur Übersicht</a>')
+            + _meld(query) + konflikt + f'<p>{_status_marke(t)} {_hinweise(t)}</p>' + erledigt + tab + bearbeiten + f'<div class="pr-knoepfe">{knoepfe}</div>' + verschieben
             + '<h3>Verlauf</h3>' + (f'<div class="vw-tabelle-hülle"><table class="vw-tabelle"><tbody>{verlauf}</tbody></table></div>' if verlauf else ""))
 
 
 _ART_LOG = {"angelegt": "Angelegt", "status": "Status", "verschoben": "Verschoben", "termin_automatisch": "Termin neu berechnet", "auftrag_geaendert": "Auftrag geändert",
             "konflikt": "Konflikt", "konflikt_geprueft": "Konflikt geprüft", "storniert_automatisch": "Automatisch storniert", "wieder_offen": "Wieder geöffnet",
-            "automatisch_zurueck": "Berechneter Termin"}
+            "automatisch_zurueck": "Berechneter Termin", "bearbeitet": "Bearbeitet", "uebernommen": "Aus altem Plan übernommen"}
 
 
 def _log_text(v):
     return " ".join(x for x in (v.get("vorher") or "", "→" if v.get("vorher") and v.get("nachher") else "", v.get("nachher") or "", f'({v["bemerkung"]})' if v.get("bemerkung") else "") if x)[:300]
+
+
+
+# ================================================================== Manuelle Aufgabe
+
+def seite_neu(h, query):
+    if not h.darf(RECHT):
+        return _keine_rechte("Manuelle Aufgabe", "uebersicht")
+    t = None
+    if _p(query, "id").isdigit():
+        t = pr.aufgabe(int(_p(query, "id")))
+        if not t or not t["manuell"]:
+            return _kopf("Manuelle Aufgabe", "", "uebersicht") + '<div class="vw-meldung fehler">Diese manuelle Aufgabe gibt es nicht.</div>'
+    d = t["details"] if t else {}
+    art = t["art"] if t else _p(query, "art", "torte")
+    standorte = _standorte()
+    aktuell = (t["standort"] if t else "") or next((n for n, _ in standorte if n.lower() == "produktion"), "")
+    bereiche = [("torte", "Eistorten"), ("vitrine", "Eisvitrinen"), ("backen", "Backen")]
+    return (_kopf("Manuelle Produktionsaufgabe" if not t else "Aufgabe bearbeiten", "Für Dinge, die nicht aus einem Kundenauftrag kommen. Die automatische Planung fasst sie nie an.", "uebersicht")
+            + _meld(query)
+            + f'<form method="post" action="/admin/produktion/aktion" class="vw-formular"><input type="hidden" name="aktion" value="{"manuell_aendern" if t else "manuell_anlegen"}">'
+              + (f'<input type="hidden" name="id" value="{t["id"]}">' if t else "")
+              + f'<div class="vw-raster"><label>Bereich<select name="art">{_optionen(bereiche, art, None)}</select></label>'
+                f'<label>Fällig am<input type="date" name="datum" value="{esc(t["faellig"] if t else _p(query, "datum"))}" required></label>'
+                f'<label>Name / Kunde<input name="kunde" maxlength="180" value="{esc(d.get("kunde"))}"></label>'
+                f'<label>Bestellter Inhalt<input name="was" maxlength="500" value="{esc(d.get("produkt"))}"></label>'
+                f'<label>Standort<select name="standort">{_optionen(standorte, aktuell)}</select></label></div>'
+                f'<label>Notiz<textarea name="notiz" maxlength="500" rows="3">{esc(d.get("notiz"))}</textarea></label>'
+              '<button class="button primary">Speichern</button></form>')
+
+
+# ================================================================== Produktionsansicht eines Auftrags (ohne Preise und Kontaktdaten)
+
+def seite_auftrag(h, query):
+    if not h.darf(RECHT):
+        return _keine_rechte("Produktionsansicht", "uebersicht")
+    a = pr.produktionsansicht(int(_p(query, "id")) if _p(query, "id").isdigit() else 0)
+    if not a:
+        return _kopf("Produktionsansicht", "", "uebersicht") + '<div class="vw-meldung fehler">Diesen Auftrag gibt es nicht.</div>'
+    pz = ""
+    for p in a["posten"]:
+        gr = "; ".join((f"{esc(g)}: {esc(w)}" if g else esc(w)) for g, w in p["gruppen"])
+        pz += (f'<tr><td>{esc(int(p["menge"]) if float(p["menge"]) == int(p["menge"]) else p["menge"])}×</td><td><b>{esc(p["produkt"])}</b>'
+               f'{"<br>" + gr if gr else ""}{"<br><b>Wunsch:</b> " + esc(p["sonderwunsch"]) if p["sonderwunsch"] else ""}</td><td>{esc(p["art_name"] or "keine Produktionsware")}</td></tr>')
+    af = "".join(f'<tr><td>{esc(_kurz(t["faellig"]))}</td><td>{esc(t["typ_name"])} {esc(t["art_name"])}</td><td>{_status_marke(t)}</td>'
+                 f'<td><a class="button" href="/admin/produktion/aufgabe?id={t["id"]}">Öffnen</a></td></tr>' for t in a["aufgaben"])
+    ge = "".join(f'<li>{esc(g["geraet"])} ({esc(g["groesse"])} Plätze): Abholung {esc(g["abholung"])}, Rückgabe {esc(g["rueckgabe"])}</li>' for g in a["geraete"])
+    rg = a["rueckgabe_erfasst"]
+    voll = f'<p><a class="button" href="/admin/auftrag?id={a["id"]}">Vollständiger Auftrag</a></p>' if _voll(h) else '<p class="vw-klein">Preise, Zahlung und Kontaktdaten werden hier bewusst nicht gezeigt.</p>'
+    return (_kopf(f'Auftrag {a["bestellnummer"]}', f'Abholung {esc(_kurz(a["abholdatum"]))} {esc(a["abholzeit"])} Uhr · {esc(a["standort"])}', "uebersicht", '<a class="button" href="/admin/produktion">Zur Übersicht</a>')
+            + ('<div class="vw-meldung fehler">Dieser Auftrag ist storniert.</div>' if a["storniert"] else "")
+            + (f'<p><b>Notiz im Auftrag:</b> {esc(a["notiz"])}</p>' if a["notiz"] else "")
+            + f'<div class="vw-tabelle-hülle"><table class="vw-tabelle"><thead><tr><th>Menge</th><th>Produkt und Angaben</th><th>Produktart</th></tr></thead><tbody>{pz}</tbody></table></div>'
+            + (f'<h3>Mietgeräte</h3><ul>{ge}</ul>' if ge else "")
+            + (f'<p><b>Rückgabe vorgesehen:</b> {esc(a["rueckgabe"])}</p>' if a["rueckgabe"] else "")
+            + (f'<p>Rückgabe erfasst am {esc(rg["zurueck_am"][:16])} von {esc(rg["wer"])}</p>' if rg else "")
+            + (f'<h3>Produktionsaufgaben</h3><div class="vw-tabelle-hülle"><table class="vw-tabelle"><tbody>{af}</tbody></table></div>' if af else "")
+            + voll)
+
+
+# ================================================================== Rückgaben Mietgeräte
+
+def seite_rueckgaben(h, query):
+    if not h.darf(RECHT):
+        return _keine_rechte("Rückgaben", "rueckgaben")
+    heute = pr.heute()
+    ev = pr.ereignisse(heute - timedelta(days=30), heute + timedelta(days=30), {"typ": "rueckgabe"})
+    zeilen = ""
+    for e in ev:
+        link = e["link"] if _voll(h) else f'/admin/produktion/auftrag?id={e.get("auftrag_id", 0)}'
+        if e["status"] == "zurueck":
+            knopf = (f'<form method="post" action="/admin/produktion/aktion" class="pr-inline"><input type="hidden" name="aktion" value="rueckgabe_zurueck"><input type="hidden" name="bestellnummer" value="{esc(e["bestellnummer"])}">'
+                     f'<input type="hidden" name="geraet" value="{esc(e["geraet"])}"><button class="button">Erfassung zurücknehmen</button></form>')
+        else:
+            knopf = (f'<form method="post" action="/admin/produktion/aktion" class="pr-inline"><input type="hidden" name="aktion" value="rueckgabe"><input type="hidden" name="bestellnummer" value="{esc(e["bestellnummer"])}">'
+                     f'<input type="hidden" name="geraet" value="{esc(e["geraet"])}"><input type="hidden" name="soll" value="{esc(e["soll"])}"><input name="notiz" maxlength="200" placeholder="Notiz (z. B. Zustand)"> <button class="button primary">Ist zurück</button></form>')
+        zeilen += (f'<tr class="{"pr-ueberfaellig" if e.get("ueberfaellig") else ""}"><td><b>{esc(_kurz(e["datum"]))}</b> {esc(e["zeit"])}</td><td>{esc(e["titel"])}<br><span class="vw-klein">{esc(e["untertitel"])}</span></td>'
+                   f'<td>{esc(e["standort"])}</td><td>{esc(e["status_name"])}{" · ÜBERFÄLLIG" if e.get("ueberfaellig") else ""}</td><td>{knopf}</td><td><a class="button" href="{esc(link)}">Auftrag</a></td></tr>')
+    verlauf = "".join(f'<tr><td>{esc(v["zurueck_am"][:16])}</td><td>{esc(v["bestellnummer"])} {esc(v["geraet"])}</td><td>{esc(v["wer"])}{" (ID " + esc(v["wer_id"]) + ")" if v["wer_id"] else ""}{" · " + esc(v["standort"]) if v["standort"] else ""}</td>'
+                      f'<td>{esc(v["notiz"])}</td><td>{("zurückgenommen " + esc(v["storniert_am"][:16]) + " von " + esc(v["storniert_von"])) if v["storniert_am"] else "gültig"}</td></tr>' for v in pr.rueckgaben_verlauf())
+    return (_kopf("Rückgaben von Mietgeräten", "Hier wird festgehalten, ob ein Gerät tatsächlich zurück ist. Die Buchung (Reservierung) bleibt dabei unverändert.", "rueckgaben")
+            + _meld(query)
+            + (f'<div class="vw-tabelle-hülle"><table class="vw-tabelle"><thead><tr><th>Rückgabe</th><th>Gerät und Auftrag</th><th>Standort</th><th>Stand</th><th></th><th></th></tr></thead><tbody>{zeilen}</tbody></table></div>'
+               if zeilen else '<p class="muted">In den nächsten und letzten 30 Tagen gibt es keine Rückgaben.</p>')
+            + '<h3>Zuletzt erfasst</h3>'
+            + (f'<div class="vw-tabelle-hülle"><table class="vw-tabelle"><thead><tr><th>Erfasst</th><th>Gerät</th><th>Von</th><th>Notiz</th><th>Stand</th></tr></thead><tbody>{verlauf}</tbody></table></div>' if verlauf else '<p class="muted">Noch nichts erfasst.</p>'))
 
 
 # ================================================================== Regeln
@@ -336,12 +448,28 @@ def seite_uebernahme(h, query):
                      f'<select name="art">{_optionen([(a, term.ART_NAMEN[a]) for a in pr.PLAN_ARTEN] + [("sonstiges", "keine Produktionsware (z. B. Eisschale)")], "", None)}</select> <button class="button">Zuordnen</button></form></td></tr>' for x in unklar)
         zuordnung = (f'<h3 id="zuordnen">Posten ohne erkennbare Produktart ({len(unklar)})</h3><p class="vw-klein">Nur Posten, die sich nicht eindeutig zuordnen lassen. Die Zuordnung gilt für diesen Auftrag und schützt ihn vor Überschreiben durch einen erneuten Import.</p>'
                      f'<div class="vw-tabelle-hülle"><table class="vw-tabelle"><thead><tr><th>Auftrag</th><th>Abholung</th><th>Posten</th><th>Zuordnung</th></tr></thead><tbody>{zl}</tbody></table></div>')
+    alt = pr.alt_vorschau()
+    azl = ""
+    for x in alt["offen"]:
+        azl += (f'<tr><td><form method="post" action="/admin/produktion/aktion" class="pr-inline"><input type="hidden" name="aktion" value="alt_uebernehmen"><input type="hidden" name="alt_id" value="{esc(x["alt_id"])}">'
+                f'<button class="button">Übernehmen</button></form></td><td>{esc(_kurz(x["faellig"]))}<br><span class="vw-klein">{esc(x["standort"])}</span></td>'
+                f'<td>{esc(ART_NAMEN.get(x["art"], x["bereich"]))}</td><td>{esc(x["kunde"])}<br><span class="vw-klein">{esc(x["was"])} {esc(x["notiz"])}</span></td>'
+                f'<td>{esc(pr.STATUS_NAMEN.get(x["status"], x["status"]))}{" · von " + esc(x["erledigt_von"]) if x["erledigt_von"] and x["status"] == "fertig" else ""}'
+                f'{"<br><span class=pr-warn>" + esc("; ".join(x["hinweise"])) + "</span>" if x["hinweise"] else ""}</td></tr>')
+    alt_form = (f'<h3 id="alt">Alter Produktionsplan ({len(alt["offen"])} noch nicht übernommen, {len(alt["uebernommen"])} übernommen)</h3>'
+                '<p class="vw-klein">Die Einträge des bisherigen Wochenplans (Standort „Produktion“) werden mit Datum, Bereich, Standort, Notiz, Status und Erledigt-von in die neue Übersicht übernommen. '
+                'Der alte Bestand wird <b>nicht verändert oder gelöscht</b>; übernommene Einträge werden im alten Cockpit ausgeblendet, damit nichts doppelt erscheint. Erneutes Übernehmen erzeugt keine Doppelungen.</p>'
+                + (f'<form method="post" action="/admin/produktion/aktion"><input type="hidden" name="aktion" value="alt_alle"><button class="button primary">Alle {len(alt["offen"])} übernehmen</button></form>' if alt["offen"] else '')
+                + (f'<div class="vw-tabelle-hülle"><table class="vw-tabelle"><thead><tr><th></th><th>Fällig</th><th>Bereich</th><th>Auftrag</th><th>Stand im alten Plan</th></tr></thead><tbody>{azl}</tbody></table></div>' if azl else '<p class="muted">Im alten Plan gibt es nichts mehr zu übernehmen.</p>')
+                + f'<form method="post" action="/admin/produktion/aktion" class="pr-inline"><input type="hidden" name="aktion" value="alt_laufend"><input type="hidden" name="an" value="{0 if alt["laufend"] else 1}">'
+                  f'<p>Neue Einträge, die künftig noch im alten Plan ankommen (z. B. über die Schnittstelle), {"werden <b>automatisch übernommen</b>" if alt["laufend"] else "werden <b>nicht</b> automatisch übernommen"}. '
+                  f'<button class="button">{"Automatik ausschalten" if alt["laufend"] else "Automatik einschalten"}</button></p></form>')
     return (_kopf("Übernahme vorhandener Aufträge", "Kontrolliert: Erst die Vorschau prüfen, dann übernehmen. Erledigte, stornierte und vergangene Aufträge werden nie übernommen.", "uebernahme")
             + _meld(query)
             + f'<div class="pr-kacheln"><div class="pr-kachel"><b>{len(v["auftraege"])}</b><span>Aufträge erkannt</span></div><div class="pr-kachel"><b>{v["aufgaben_gesamt"]}</b><span>Aufgaben würden entstehen</span></div>'
               f'<div class="pr-kachel{" pr-rot" if v["ueberfaellig"] else ""}"><b>{v["ueberfaellig"]}</b><span>schon überfällig</span></div><div class="pr-kachel{" pr-rot" if v["mit_problemen"] else ""}"><b>{v["mit_problemen"]}</b><span>mit fehlenden Produktdaten</span></div>'
               f'<div class="pr-kachel"><b>{v["historisch"]}</b><span>erledigt/vergangen – bleiben unberührt</span></div></div>'
-            + form + zuordnung)
+            + form + zuordnung + alt_form)
 
 
 # ================================================================== Kalender
@@ -369,7 +497,8 @@ def _zeitraum_kalender(ansicht, tag):
 
 def _ereignis(e, kurz=False):
     farbe = ART_FARBE.get(e["art"], "#666")
-    kennz = (" · " + ", ".join(e["kennzeichen"])) if e["kennzeichen"] else ""
+    kennz_liste = list(e["kennzeichen"]) + ([" + ".join(ART_NAMEN.get(a, a) for a in e["arten"])] if len(e.get("arten") or []) > 1 else [])
+    kennz = (" · " + ", ".join(kennz_liste)) if kennz_liste else ""
     ueb = " pr-ev-ueber" if e.get("ueberfaellig") else ""
     zeit = f'{esc(e["zeit"])} ' if e["zeit"] else ""
     if kurz:
@@ -396,6 +525,10 @@ def seite_kalender(h, query):
     f = {"standort": _p(query, "standort"), "art": _p(query, "art"), "typ": _p(query, "typ"), "status": _p(query, "status")}
     von, bis = _zeitraum_kalender(ansicht, tag)
     ev = pr.ereignisse(von, bis, f)
+    if not _voll(h):                    # kein Recht auf ganze Aufträge: Link zur Produktionsansicht statt zu einer gesperrten Seite
+        for e in ev:
+            if e.get("auftrag_id"):
+                e["link"] = f'/admin/produktion/auftrag?id={e["auftrag_id"]}'
     je_tag = {}
     for e in ev:
         je_tag.setdefault(e["datum"], []).append(e)
@@ -416,9 +549,9 @@ def seite_kalender(h, query):
            + "".join(f'<a class="button{" primary" if k == ansicht else ""}" href="{link(tag, k)}">{n}</a>' for k, n in ANSICHTEN) + '</div>')
     filt = (f'<form method="get" action="/admin/kalender" class="vw-filter"><input type="hidden" name="ansicht" value="{esc(ansicht)}"><input type="hidden" name="datum" value="{tag.isoformat()}">'
             f'<label>Standort<select name="standort">{_optionen(_standorte(), f["standort"])}</select></label>'
-            f'<label>Produkt<select name="art">{_optionen([(a, term.ART_NAMEN[a]) for a in pr.PLAN_ARTEN], f["art"])}</select></label>'
+            f'<label>Produkt<select name="art">{_optionen(ART_FILTER, f["art"])}</select></label>'
             f'<label>Terminart<select name="typ">{_optionen([("herstellung", "Herstellung"), ("dekoration", "Dekoration"), ("abholung", "Kundenabholung"), ("rueckgabe", "Mietgeräterückgabe")], f["typ"])}</select></label>'
-            f'<label>Status<select name="status">{_optionen([("offen", "Offen"), ("in_arbeit", "In Bearbeitung"), ("fertig", "Fertig"), ("ueberfaellig", "Überfällig")], f["status"])}</select></label>'
+            f'<label>Status<select name="status">{_optionen([("offen", "Offen"), ("in_arbeit", "In Bearbeitung"), ("fertig", "Fertig"), ("zurueck", "Zurückgegeben"), ("ueberfaellig", "Überfällig")], f["status"])}</select></label>'
             '<button class="button primary">Filtern</button></form>')
     h_iso = pr.heute().isoformat()
     if ansicht == "monat":
@@ -473,6 +606,30 @@ def aktion(h, path, form, wer):
             return (ziel, pr.konflikt_quittieren(tid, wer, _w(form, "bemerkung")), "")
         if art == "produktart":
             return ("/admin/produktion/uebernahme", pr.posten_art_setzen(int(_w(form, "posten_id") or 0), _w(form, "art"), wer), "")
+        if art in ("manuell_anlegen", "manuell_aendern"):
+            args = (_w(form, "art"), _w(form, "datum"), _w(form, "kunde"), _w(form, "was"), _w(form, "notiz"), _w(form, "standort"))
+            if art == "manuell_anlegen":
+                neu_id = pr.manuell_anlegen(*args, wer)
+                H["sich"].protokollieren(wer, "Produktion", "Manuelle Aufgabe", f"Aufgabe {neu_id} angelegt", unternehmen_id=uid, quelle="AP08")
+                return (f"/admin/produktion/aufgabe?id={neu_id}", "Aufgabe angelegt.", "")
+            return (ziel, pr.manuell_aendern(tid, *args, wer), "")
+        if art in ("alt_uebernehmen", "alt_alle"):
+            ids = [_w(form, "alt_id")] if art == "alt_uebernehmen" else [x["alt_id"] for x in pr.alt_liste() if not x["aufgabe_id"]]
+            neu, schon = pr.alt_uebernehmen([i for i in ids if i], wer)
+            H["sich"].protokollieren(wer, "Produktion", "Übernahme alter Plan", f"{neu} übernommen, {schon} schon vorhanden", unternehmen_id=uid, quelle="AP08")
+            return ("/admin/produktion/uebernahme#alt", f"{neu} Einträge aus dem alten Plan übernommen" + (f", {schon} waren schon übernommen." if schon else "."), "")
+        if art == "alt_laufend":
+            pr.alt_laufend_setzen(_w(form, "an") == "1")
+            H["sich"].protokollieren(wer, "Produktion", "Übernahme alter Plan", "Automatik " + ("ein" if _w(form, "an") == "1" else "aus"), unternehmen_id=uid, quelle="AP08")
+            return ("/admin/produktion/uebernahme#alt", "Gespeichert.", "")
+        if art == "rueckgabe":
+            m = pr.rueckgabe_erfassen(_w(form, "bestellnummer"), _w(form, "geraet"), _w(form, "soll"), wer, notiz=_w(form, "notiz"))
+            H["sich"].protokollieren(wer, "Produktion", "Rückgabe", f"{_w(form, 'bestellnummer')} {_w(form, 'geraet')}", unternehmen_id=uid, quelle="AP08")
+            return ("/admin/produktion/rueckgaben", m, "")
+        if art == "rueckgabe_zurueck":
+            m = pr.rueckgabe_zuruecknehmen(_w(form, "bestellnummer"), _w(form, "geraet"), wer)
+            H["sich"].protokollieren(wer, "Produktion", "Rückgabe zurückgenommen", f"{_w(form, 'bestellnummer')} {_w(form, 'geraet')}", unternehmen_id=uid, quelle="AP08")
+            return ("/admin/produktion/rueckgaben", m, "")
         if art in ("uebernehmen", "uebernehmen_alle"):
             if art == "uebernehmen_alle":
                 ids = [e["id"] for e in pr.uebernahme_vorschau()["auftraege"] if e["aufgaben"]]
@@ -490,6 +647,12 @@ def aktion(h, path, form, wer):
         if art in ("regeln_speichern", "ausnahme_neu", "ausnahme_loeschen"):
             return _regel_aktion(art, form, wer, uid)
     except pr.Fehler as f:
+        if art in ("manuell_anlegen",):
+            return ("/admin/produktion/neu", "", str(f))
+        if art in ("alt_uebernehmen", "alt_alle", "alt_laufend"):
+            return ("/admin/produktion/uebernahme#alt", "", str(f))
+        if art in ("rueckgabe", "rueckgabe_zurueck"):
+            return ("/admin/produktion/rueckgaben", "", str(f))
         return (ziel if art not in ("regeln_speichern", "produktart", "uebernehmen", "ausnahme_neu", "ausnahme_loeschen") else "/admin/produktion/regeln", "", str(f))
     except op.Fehler as f:
         return ("/admin/produktion/regeln", "", str(f))
@@ -547,9 +710,15 @@ def standort_seite(standort, query):
     karten = ""
     for t in liste:
         d = t["details"]
-        karten += (f'<article class="pr-aufgabe{" pr-ueberfaellig" if t["ueberfaellig"] else ""}"><h3>{esc(t["typ_name"])} {esc(t["art_name"])} <span class="vw-klein">fällig {esc(_kurz(t["faellig"]))}</span></h3>'
-                   f'<p>{_zusammenfassung(d)}</p><p class="vw-klein">Auftrag {esc(d.get("bestellnummer"))} · {esc(d.get("kunde"))} · Abholung {esc(_kurz(d.get("abholdatum")))} {esc(d.get("abholzeit"))}'
-                   f'{" · Rückgabe " + esc(d["rueckgabe"]) if d.get("rueckgabe") else ""}</p>'
+        if t["manuell"]:
+            kopfzeile = f'<p>{_zusammenfassung(d)}</p><p class="vw-klein">{"Aus dem alten Plan" if d.get("quelle") == "alt" else "Manuell angelegt"}</p>'
+            titel = esc(t["art_name"])
+        else:
+            kopfzeile = None
+            titel = f'{esc(t["typ_name"])} {esc(t["art_name"])}'
+        karten += (f'<article class="pr-aufgabe{" pr-ueberfaellig" if t["ueberfaellig"] else ""}"><h3>{titel} <span class="vw-klein">fällig {esc(_kurz(t["faellig"]))}</span></h3>'
+                   + (kopfzeile or f'<p>{_zusammenfassung(d)}</p>') + ('' if kopfzeile else f'<p class="vw-klein">Auftrag {esc(d.get("bestellnummer"))} · Abholung {esc(_kurz(d.get("abholdatum")))} {esc(d.get("abholzeit"))}'
+                   f'{" · Rückgabe " + esc(d["rueckgabe"]) if d.get("rueckgabe") else ""}</p>') + ''
                    + (f'<p>Wunsch: {esc(d["sonderwunsch"])}</p>' if d.get("sonderwunsch") else "") + (f'<p>Notiz: {esc(d["auftragsnotiz"])}</p>' if d.get("auftragsnotiz") else "")
                    + (f'<p class="pr-warn">Achtung: {esc(t["konflikt"])}</p>' if t["konflikt"] else "")
                    + f'<p>{_status_marke(t)} {_hinweise(t)}</p>'
@@ -558,14 +727,27 @@ def standort_seite(standort, query):
                    '<button class="button" name="status" value="in_arbeit">In Bearbeitung</button> <button class="button primary" name="status" value="fertig">Fertig</button></form></article>')
     msg = f'<p class="success">{esc(_p(query, "msg"))}</p>' if _p(query, "msg") else ""
     err = f'<p class="error">{esc(_p(query, "error"))}</p>' if _p(query, "error") else ""
+    heute = pr.heute()
+    rueck = ""
+    for e in pr.ereignisse(heute - timedelta(days=14), heute + timedelta(days=7), {"typ": "rueckgabe"}, standort):
+        if e["status"] == "zurueck":
+            rueck += f'<article class="pr-aufgabe"><h3>{esc(e["titel"])} <span class="vw-klein">{esc(_kurz(e["datum"]))}</span></h3><p>{esc(e["untertitel"])}</p><p><b>Zurückgegeben</b></p></article>'
+        else:
+            rueck += (f'<article class="pr-aufgabe{" pr-ueberfaellig" if e.get("ueberfaellig") else ""}"><h3>{esc(e["titel"])} <span class="vw-klein">fällig {esc(_kurz(e["datum"]))} {esc(e["zeit"])}</span></h3><p>{esc(e["untertitel"])}</p>'
+                      f'<form method="post" action="/standort/produktion/aktion" class="pr-pin"><input type="hidden" name="aktion" value="rueckgabe"><input type="hidden" name="bestellnummer" value="{esc(e["bestellnummer"])}">'
+                      f'<input type="hidden" name="geraet" value="{esc(e["geraet"])}"><input type="hidden" name="soll" value="{esc(e["soll"])}"><input type="hidden" name="zeitraum" value="{esc(zr)}">'
+                      '<label>Persönliche PIN<input class="pin-eingabe" name="pin" type="password" inputmode="numeric" autocomplete="off" required></label>'
+                      '<button class="button primary">Gerät ist zurück</button></form></article>')
     return (f'<section class="box"><h2>Produktion – {esc(standort[1])}</h2>{msg}{err}<div class="pr-nav">{tabs}</div>'
-            + (karten or '<p class="muted">Keine offenen Produktionsaufgaben.</p>') + '</section>')
+            + (karten or '<p class="muted">Keine offenen Produktionsaufgaben.</p>') + ('<h3>Mietgeräte-Rückgaben</h3>' + rueck if rueck else '') + '</section>')
 
 
 def standort_aktion(standort, form):
     """-> (Ziel, Meldung, Fehler)"""
     ziel = "/standort/produktion?zeitraum=" + (_w(form, "zeitraum") or "heute")
     try:
+        if _w(form, "aktion") == "rueckgabe":
+            return ziel, pr.rueckgabe_erfassen(_w(form, "bestellnummer"), _w(form, "geraet"), _w(form, "soll"), "", pin=_w(form, "pin"), standort=standort), ""
         tid = int(_w(form, "id") or 0)
         m = pr.status_setzen(tid, _w(form, "status"), "", pin=_w(form, "pin"), standort=standort)
         return ziel, m, ""
@@ -575,7 +757,8 @@ def standort_aktion(standort, form):
         return ziel, "", "Ungültige Eingabe."
 
 
-SEITEN = {"/admin/produktion": seite_uebersicht, "/admin/produktion/aufgabe": seite_aufgabe, "/admin/produktion/regeln": seite_regeln,
+SEITEN = {"/admin/produktion": seite_uebersicht, "/admin/produktion/aufgabe": seite_aufgabe, "/admin/produktion/neu": seite_neu, "/admin/produktion/auftrag": seite_auftrag,
+          "/admin/produktion/rueckgaben": seite_rueckgaben, "/admin/produktion/regeln": seite_regeln,
           "/admin/produktion/uebernahme": seite_uebernahme, "/admin/kalender": seite_kalender}
-TITEL = {"/admin/produktion": "Produktion", "/admin/produktion/aufgabe": "Produktionsaufgabe", "/admin/produktion/regeln": "Regeln der Produktion",
+TITEL = {"/admin/produktion": "Produktion", "/admin/produktion/neu": "Manuelle Aufgabe", "/admin/produktion/auftrag": "Produktionsansicht", "/admin/produktion/rueckgaben": "Rückgaben", "/admin/produktion/aufgabe": "Produktionsaufgabe", "/admin/produktion/regeln": "Regeln der Produktion",
          "/admin/produktion/uebernahme": "Übernahme", "/admin/kalender": "Kalender"}
