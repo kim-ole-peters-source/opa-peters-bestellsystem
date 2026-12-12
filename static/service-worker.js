@@ -1,4 +1,4 @@
-const CACHE_NAME = 'opa-peters-bestellung-v93-ap09';
+const CACHE_NAME = 'opa-peters-bestellung-v94-ap10';
 const STATIC_ASSETS = [
   '/',
   '/login',

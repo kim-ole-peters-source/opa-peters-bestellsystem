@@ -40,6 +40,8 @@ import kalkulation as kalk  # AP09: Rezepte, Neuberechnung, Preisvorschläge
 import inventur as invm  # AP09: Inventur festschreiben, Prüfung vor dem Abschluss
 import rechnungen as rg  # AP09: Lieferantenrechnungen lesen und prüfen
 import verwaltung_ap09 as vap  # AP09: Seiten Rechnungen, Preisauswirkungen
+import verwaltung_ap10 as vap10  # AP10: Seiten der Buchhaltung (Zuordnung, fehlende Belege, Steuerberaterexport)
+import belegabgleich as bga  # AP10
 import verwaltung_auftraege as vau  # AP07: Seiten der Auftragsverwaltung
 import produktion as prod  # AP08: automatische Produktionsplanung (Logik)
 import verwaltung_produktion as vpr  # AP08: Seiten Produktion und Unternehmenskalender
@@ -219,7 +221,7 @@ DEFAULT_SETTINGS = {
 APP_NAME = "Opa Peters Bestellung"
 APP_SHORT_NAME = "OP Bestellung"
 THEME_COLOR = "#1e3a8a"
-ASSET_VERSION = "2026-12-16-ap09"
+ASSET_VERSION = "2026-12-17-ap10"
 BACKGROUND_COLOR = "#f6f7fb"
 MAX_FORM_BYTES = 12 * 1024 * 1024
 MAX_CART_DRAFT_BYTES = 220 * 1024
@@ -5363,8 +5365,20 @@ class App(BaseHTTPRequestHandler):
             return self.show_kundenbestellung(query=parse_qs(parsed.query))
         if path == "/admin/mehr":
             return self.show_admin_more(query=parse_qs(parsed.query))
-        if path == "/admin/buchhaltung":
-            return self.show_bh_uebersicht(query=parse_qs(parsed.query))
+        if path in vap10.SEITEN:      # AP10 (Rechte und Unternehmen sind oben zentral geprüft)
+            if not self.is_admin():
+                return self.redirect("/admin/login")
+            return self.send_html(page(vap10.TITEL.get(path, "Buchhaltung"), vap10.SEITEN[path](self, parse_qs(parsed.query)), admin=True))
+        if path in vap10.UMGELEITET_GET:
+            return self.redirect(vap10.UMGELEITET_GET[path])
+        if path in vap10.DOWNLOADS:   # AP10: Bankoriginal und Exportversionen – immer als Download
+            if not self.is_admin():
+                return self.redirect("/admin/login")
+            try:
+                daten, name, typ = vap10.download(self, path, parse_qs(parsed.query))
+            except (bga.AbgleichFehler, OSError):
+                return self.redirect("/admin/buchhaltung?error=" + quote_plus("Die Datei ist nicht verfügbar."))
+            return self.send_bytes(daten, typ, name, inline=False)
         if path == "/admin/buchhaltung/status":
             return self.show_bh_status(query=parse_qs(parsed.query))
         if path in ("/admin/buchhaltung/quellen", "/admin/buchhaltung/einstellungen"):
@@ -5383,14 +5397,6 @@ class App(BaseHTTPRequestHandler):
             return self.show_bh_beleg(query=parse_qs(parsed.query))
         if path == "/admin/buchhaltung/datei":
             return self.show_bh_datei(query=parse_qs(parsed.query))
-        if path in ("/admin/buchhaltung/konten", "/admin/buchhaltung/bank"):
-            return self.show_bh_bank(query=parse_qs(parsed.query))
-        if path == "/admin/buchhaltung/buchung":
-            return self.show_bh_buchung(query=parse_qs(parsed.query))
-        if path == "/admin/buchhaltung/export":
-            return self.show_bh_export(query=parse_qs(parsed.query))
-        if path == "/admin/buchhaltung/export.zip":
-            return self.show_bh_export_zip(query=parse_qs(parsed.query))
         if path == "/beleg":
             return self.show_beleg_foto(query=parse_qs(parsed.query))
         benoetigt = self.ap05_recht_fuer(path)
@@ -6217,13 +6223,17 @@ class App(BaseHTTPRequestHandler):
 
     def ap09_rechte_fehlen(self, path):
         """AP09: Alle Rechte, die diese Adresse verlangt (z. B. Kalkulation UND Einkaufspreise) – hier vor allen anderen Wegen geprüft."""
-        verlangt = vap.rechte_fuer(path)
-        if not verlangt or not self.is_admin():
+        if not self.is_admin():
+            return False
+        if vap10.gesperrt(path, unternehmen_jetzt()):       # AP10: die Buchhaltung gehört genau einem Unternehmen
+            return True
+        verlangt = vap.rechte_fuer(path) or vap10.rechte_fuer(path)
+        if not verlangt:
             return False
         return not all(self.darf(r) for r in verlangt)
 
     def ap05_recht_fuer(self, path):
-        verlangt = vap.rechte_fuer(path)
+        verlangt = vap.rechte_fuer(path) or vap10.rechte_fuer(path)
         if verlangt:
             return verlangt[0]
         if path in vpr.SEITEN or path in vpr.AKTIONEN:
@@ -11169,10 +11179,14 @@ class App(BaseHTTPRequestHandler):
         m = f"?monat={monat}" if monat else ""
         reiter = [
             ("uebersicht", "Übersicht", f"/admin/buchhaltung{m}"),
-            ("bank", "Bank", f"/admin/buchhaltung/bank{m}"),
+            ("auszuege", "Kontoauszüge", "/admin/buchhaltung/auszuege"),
+            ("bank", "Bankbewegungen", f"/admin/buchhaltung/bank{m}"),
             ("belege", "Belege", f"/admin/buchhaltung/belege{m}"),
+            ("vorschlaege", "Zuordnungsvorschläge", f"/admin/buchhaltung/vorschlaege{m}"),
+            ("fehlend", "Fehlende Belege", f"/admin/buchhaltung/fehlend{m}"),
             ("lieferanten", "Lieferanten", f"/admin/buchhaltung/lieferanten{m}"),
-            ("export", "Export", f"/admin/buchhaltung/export{m}"),
+            ("ablage", "Belegablage", "/admin/buchhaltung/ablage"),
+            ("export", "Steuerberaterexport", f"/admin/buchhaltung/export{m}"),
         ]
         zahnrad = ('<a class="button bh-zahnrad" href="/admin/buchhaltung/einstellungen" aria-label="Einstellungen und Postfächer" title="Postfächer und Einstellungen">'
                    '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg></a>')
@@ -12886,6 +12900,11 @@ class App(BaseHTTPRequestHandler):
             benoetigt = self.ap05_recht_fuer(path)
             if benoetigt and self.is_admin() and not self.darf(benoetigt):
                 return self.redirect("/admin?error=" + quote_plus("Dafür fehlt die Berechtigung."))
+            if path in vap10.AKTIONEN:               # AP10: auch die alten Buchungs-/Monats-/Leeren-Adressen laufen jetzt über die geprüften Wege
+                if not self.is_admin():
+                    return self.redirect("/admin/login")
+                ziel, msg, fehler = vap10.aktion(self, path, self.read_form(), self.ap02_wer())
+                return self.ap02_zurueck(ziel, msg, fehler)
             if path in vap.AKTIONEN:                 # AP09
                 if not self.is_admin():
                     return self.redirect("/admin/login")
@@ -14949,6 +14968,7 @@ def main():
     vpr.init({"esc": esc, "admin_kopf": admin_kopf, "admin_meldungen": admin_meldungen, "get_locations": get_locations, "sich": sich})
     mab.init(DB_PATH, os.path.join(DATA_DIR, "ablage"), {"unternehmen": unternehmen_jetzt})
     rg.init(DB_PATH, {"artikel_anlegen": ap09_artikel_anlegen})        # AP09: Rechnungen (nutzt die gemeinsame Dokumentablage)
+    vap10.init({"esc": esc, "admin_kopf": admin_kopf, "admin_meldungen": admin_meldungen, "firma": lambda: "OPA PETERS"})
     vap.init({"esc": esc, "admin_kopf": admin_kopf, "admin_meldungen": admin_meldungen, "get_locations": get_locations, "sich": sich,
               "ASSET_VERSION": ASSET_VERSION, "postfach": vau.postfach_aus_konfiguration,
               "db": db, "unternehmen": unternehmen_jetzt})

@@ -143,7 +143,9 @@ iPad und Standort-Tablets.
 | `rechnungen.py` | AP09: Lieferantenrechnungen lesen, zuordnen, Doppelschutz, Übernahme über die zentrale Preisfunktion |
 | `inventur.py` | AP09: Festschreiben, Abschlussprüfung, Gebinde + lose Menge |
 | `verwaltung_ap09.py` | AP09: Seiten `/admin/rechnungen*`, `/admin/kalkulation/auswirkungen`, Rechtetabelle der neuen Adressen |
-| `buchhaltung.py`, `kundenbestellungen.py` | Kundenbestellungen jetzt mandantengetrennt, sonst unverändert |
+| `buchhaltung.py`, `kundenbestellungen.py` | Kundenbestellungen jetzt mandantengetrennt; Buchhaltung: Belege in der gemeinsamen Ablage, Import und Zuordnung ruft `belegabgleich.py` |
+| `belegabgleich.py` | AP10: Kontoauszugsimport (CSV/CAMT), Belegabgleich in fünf Klassen, Zuordnen/Lösen/Bestätigen, Fehlende Belege, Monatsstatus, Steuerberaterpaket, Änderungsprotokoll |
+| `verwaltung_ap10.py` | AP10: Seiten `/admin/buchhaltung*`, Downloads, Aktionen, Rechtetabelle und Mandantensperre der Buchhaltung |
 
 Neues wächst in eigenen Dateien, nicht in `app.py`. Eine Datenbankverbindung
 immer über `datenbank.verbinden`, ein mehrstufiger Schreibvorgang immer in
@@ -180,6 +182,7 @@ Anleitung für den Betreiber: `docs/TESTUMGEBUNG.md`.
 | `werkzeuge/produktionstest.py`, `werkzeuge/produktionstest_web.py` | AP08: Logik und Web (Rechte, Standort, Mandanten, Kalender, Handy; `--fotos <Ordner>`) |
 | `werkzeuge/nachbesserungstest.py` | AP07-Nachbesserungen: Gleichzeitigkeit, Warteschlange, Mailversand |
 | `werkzeuge/ap09test.py`, `werkzeuge/ap09test_web.py`, `werkzeuge/rechnungsdateien.py` | AP09: Kalkulation, Rechnungslesen, Inventur, Rechte, Mandanten (`--fotos <Ordner>`); künstliche Testrechnungen |
+| `werkzeuge/ap10test.py`, `werkzeuge/ap10test_web.py` | AP10: Import, Abgleich, Sonderfälle, Export, Rechte, Mandantensperre (`--fotos <Ordner> --beispiel <Ordner>`) |
 | `werkzeuge/sicherungstest.py`, `werkzeuge/sicherheitstest.py` | gezielte Tests von Sicherung und Zugang |
 | `werkzeuge/oberflaechentest.py` | Browsertest der Oberfläche mit Bildschirmfotos (`--fotos <Ordner>`) |
 | `werkzeuge/lasttest.py` | Mehrbenutzertests mit realistischen Datenmengen, eigene Instanz, eigener Port |
@@ -198,7 +201,7 @@ python -m py_compile app.py buchhaltung.py kundenbestellungen.py \
   stammdaten.py verwaltung_stammdaten.py bestellwesen.py verwaltung_bestellungen.py mitarbeiter.py \
   termine.py onlineshop.py verwaltung_onlineshop.py shop_oeffentlich.py \
   auftraege.py mailbasis.py verwaltung_auftraege.py produktion.py verwaltung_produktion.py \
-  kalkulation.py rechnungen.py inventur.py verwaltung_ap09.py \
+  kalkulation.py rechnungen.py inventur.py verwaltung_ap09.py belegabgleich.py verwaltung_ap10.py \
   werkzeuge/*.py
 bash -n update.sh
 bash -n testumgebung.sh
@@ -276,4 +279,4 @@ Code werden **markiert, nicht stillschweigend überschrieben**. Sie stehen in
 
 ---
 
-*Stand: 12.12.2026 · AP01 abgenommen, AP02–AP08 bedingt abgenommen, AP09 zur Abnahme. AP10 erst nach Freigabe.*
+*Stand: 12.12.2026 · AP01 abgenommen, AP02–AP09 bedingt abgenommen, AP10 zur Abnahme. AP11 erst nach Freigabe.*

@@ -19,7 +19,7 @@ das Ausblenden im Menü. Jedes Paket testet das mit einem Benutzer ohne Recht (S
 | R5 | Kundenaufträge: `/admin/kundenbestellung*`, `/admin/kundenbestellungen*` | `kundenauftraege.verwalten` | AP07 | erledigt |
 | R6 | Rezepte und Kalkulation: `/admin/kalkulation*` (außer Preise), `/admin/rezepte*` | `kalkulation.verwalten` | AP09 | offen |
 | R7 | Inventur: `/admin/inventur*` | `inventur.verwalten` | AP09 | offen |
-| R8 | Buchhaltung: `/admin/buchhaltung*` | `buchhaltung.verwalten` | AP10 | offen |
+| R8 | Buchhaltung: `/admin/buchhaltung*` (Seiten, Aktionen, Downloads, Export) | `buchhaltung.verwalten` | AP10 | **erledigt** (getestet in `ap10test_web.py`: alle Rollen, Seiten, Downloads und direkte POSTs; Benutzer eines anderen Unternehmens gesperrt) |
 | R9 | Personal, Zeiten, Aufgaben, Cockpit-Inhalte: `/admin/time*`, `/admin/employees`, `/admin/aufgaben*`, `/admin/cockpit-content` | `personal.verwalten`; Löhne zusätzlich `loehne.sehen` | AP11 | offen |
 | R10 | Standorte, Einstellungen, Sicherung, Geräte: `/admin/location*`, `/admin/locations`, `/admin/settings*`, `/admin/backup`, `/admin/geraete*` | `einstellungen.verwalten`, `sicherung.verwalten`, `geraete.verwalten` | AP13 (Gesamtprüfung; Sicherung/Geräte teils bereits in AP02) | offen |
 | R11 | Standortbereich (Bestellung, Cockpit, Bestellsuche) | Standortanmeldung; nie Verwaltungsdaten | AP03/AP05 | AP03 getestet, AP05 erweitert |

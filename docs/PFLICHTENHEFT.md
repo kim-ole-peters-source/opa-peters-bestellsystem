@@ -284,6 +284,9 @@ gilt der Masterauftrag.
 | AP10-10 | Mandantenspezifische Postfächer und Dokumente. |
 | AP10-11 | Monatliches Exportpaket je Unternehmen als ZIP: Kontoauszüge/importierte Bankbewegungen, zugeordnete Originalrechnungen und Belege, Zuordnungsübersicht, fehlende Belege, verständliche Ordnerstruktur, geeignete PDF-/CSV-Übersicht. |
 | AP10-12 | Schutz und Aufbewahrung geschäftlicher Dokumente prüfen; keine unbestätigte Behauptung steuerrechtlicher oder GoBD-Konformität. |
+| AP10-13 | Umsetzungsstand: AP10-1 bis AP10-9, AP10-11, AP10-12 umgesetzt. AP10-10 (mandantenspezifisch) **teilweise**: die Buchhaltung ist an genau ein Unternehmen gebunden und für alle anderen zentral gesperrt; getrennte Buchhaltungen mehrerer Unternehmen sind nicht Teil von AP10. |
+| AP10-14 | Monatsstatus (In Bearbeitung / Belege fehlen / Vollständig vorbereitet / An Steuerberater übergeben) ist rein organisatorisch; Export-Versionen sind an der Erstellungszeit erkennbar. |
+| AP10-15 | Nicht beauftragt und nicht gebaut: Finanzbuchhaltung, automatische Kontierung, Umsatzsteuer-Voranmeldung, GuV, Auswertungen, Liquiditätsplanung, automatische Überweisungen, direkte Bankanbindung, automatische Lieferanten-E-Mails. |
 
 ### AP11 – Mitarbeiterverwaltung, Zeiterfassung, Urlaub und Lohnvorbereitung
 

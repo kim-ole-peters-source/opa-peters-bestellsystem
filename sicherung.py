@@ -123,6 +123,7 @@ DATEN_ORDNER = [
     "ablage",   # AP07: gemeinsame Dokumentenablage (Mail-Anhänge, Rechnungen) – fehlte bisher in der Sicherung
     os.path.join("buchhaltung", "archiv"),
     os.path.join("buchhaltung", "uebersprungen"),
+    os.path.join("buchhaltung", "export"),     # AP10: erzeugte Steuerberater-Pakete (jede Version mit Prüfsumme in der Buchhaltungsdatenbank)
 ]
 EINSTELLUNGS_DATEIEN = ["settings.json"]
 # Nie ins Paket: der Schlüssel gehört getrennt aufbewahrt

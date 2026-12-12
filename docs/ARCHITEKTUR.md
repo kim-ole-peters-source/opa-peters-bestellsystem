@@ -722,3 +722,22 @@ jeweils letzten Eintrags. Der Verlust ist damit vor der Entscheidung bekannt.
 - **Preisvorschläge** (`kalkulation.vorschlag_kennung`) tragen eine Kennung ihrer Grundlage; `preis_uebernehmen` verweigert bei Abweichung (`KalkVeraltet`).
 - **Rechnungsübernahme** schreibt die echte Bezugszeilen-ID in Position und gelernte Zuordnung; bedingter UPDATE sichert die Einmaligkeit bei Gleichzeitigkeit.
 - **Sitzungen**: Zeitstempel höchstens einmal je Minute, Sperre wird übersprungen statt zum Fehler.
+
+
+---
+
+## Ergänzung AP10 – Buchhaltung und Belegabgleich (12.12.2026)
+
+**Aufbau.** `buchhaltung.py` bleibt die Buchhaltungsdatenbank (eigene Datei `buchhaltung/buchhaltung.db`, in der verschlüsselten Sicherung). Neu: `belegabgleich.py` (Fachlogik) und `verwaltung_ap10.py` (Seiten, Aktionen, Downloads, Rechte). Die alten Funktionen in `buchhaltung.py` rufen die neue Logik auf; die alten Rümpfe bleiben als `_…_alt` erhalten.
+
+**Dokumente.** Belege liegen in `doc_ablage` (gemeinsam mit AP09/AP07, Eindeutigkeit über Bereich und Prüfsumme). `belege.doc_id` verweist darauf; ein Dokument kann mehrfach verwendet werden. Das alte Archiv wird nur nach Vorschau und Bestätigung übernommen, nichts wird gelöscht.
+
+**Zuordnungsmodell.** `zuordnung.betrag` ist der angerechnete Zahlbetrag, `erlass` ein akzeptierter Abzug (Skonto/Differenz, mit Begründung). Offen am Beleg = Betrag − Σ(angerechnet + erlassen); Rest der Zahlung = Betrag − Σ(angerechnet). Überzuordnung wird abgewiesen. Klassen in `buchungen.klasse`: eindeutig, bestaetigt, wahrscheinlich, mehrere, keiner, ohne_beleg. Automatisch nur bei Punktzahl ≥ 80, Identitätsmerkmal (Nummer oder Partner), exaktem Betrag, ohne Konkurrenten im Abstand von 20 Punkten.
+
+**Import.** Ein Import zur Zeit (`IMPORT_SPERRE`). Die Originaldatei geht unverändert in die Ablage (`bank_dateien`), je Bewegung ein stabiler Schlüssel gegen Doppelbuchungen auch bei überlappenden Zeiträumen. XML ohne DOCTYPE/ENTITY, ZIP mit Obergrenzen (60 Einträge/60 MB, keine `..`-Pfade). PDF wird nicht ausgewertet.
+
+**Rechte und Mandant.** Alle Adressen `/admin/buchhaltung*` verlangen `buchhaltung.verwalten`; die Prüfung steht vor der Seitenlogik in `app.py` (`ap09_rechte_fehlen`, `ap05_recht_fuer`). **Grenze:** Die Buchhaltungsdatenbank gehört genau einem Unternehmen (Einstellung `mandant_id`); alle anderen Unternehmen werden zentral gesperrt. Es gibt **keinen** Zeilenfilter je Abfrage – für mehrere Unternehmen mit eigener Buchhaltung ist eine Folgeentscheidung nötig (eine Datei je Unternehmen oder `unternehmen_id` in jeder Abfrage).
+
+**Export.** `steuerberater_paket` baut das ZIP (fünf Ordner, `LIES_MICH.txt`, `Pruefsummen.txt`), `export_festhalten` legt jede Version unter `buchhaltung/export/` ab und trägt sie in `export_staende` ein; beim Herunterladen wird die Prüfsumme verglichen. Unvollständige Monate tragen `_UNVOLLSTAENDIG` im Dateinamen. Keine DATEV-/GoBD-Aussage.
+
+**Nicht gebaut (bewusst).** Kontierung, Voranmeldung, GuV, Auswertungen, Liquiditätsplanung, Überweisungen, Bankanbindung, automatische Mails an Lieferanten. Postfächer: nur die gemeinsame Grundlage (`mailbasis`, `rechnungen`) mit simulierten Postfächern getestet.

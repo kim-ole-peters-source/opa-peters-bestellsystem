@@ -15,10 +15,10 @@ als Nächstes kommt.
 | **Auftrag** | `docs/MASTERAUFTRAG.md` Version 1.0 vom 08.12.2026 |
 | **Repository** | `kim-ole-peters-source/opa-peters-bestellsystem`, Zweig `main` |
 | **Produktivstand** | `https://bestellung.opapeters.de`, Commit `e37cbbe` vom 07.12.2026 – **unverändert** |
-| **Aktuelles Arbeitspaket** | AP09 – Rezepturen, Kalkulation, Einkaufspreispflege und Inventur |
-| **Status** | **zur Abnahme** (AP02–AP08 bedingt abgenommen) |
-| **Branch** | `ap09-kalkulation-inventur` (aufbauend auf `ap08-nachbesserung`) |
-| **Nächster Schritt** | AP09 bedingt abgenommen, Nachbesserungen erledigt (12.12.2026). AP10 freigegeben und in Arbeit (Branch `ap10-buchhaltungsassistent`) |
+| **Aktuelles Arbeitspaket** | AP10 – Buchhaltungsassistent und Steuerberaterexport |
+| **Status** | **zur Abnahme** (AP02–AP09 bedingt abgenommen) |
+| **Branch** | `ap10-buchhaltungsassistent` (aufbauend auf `ap09-kalkulation-inventur`) |
+| **Nächster Schritt** | AP10 zur Abnahme. AP11 beginnt erst nach ausdrücklicher Freigabe |
 | **Produktivdaten verändert** | nein |
 | **Geschäftsabläufe verändert** | nein |
 | **Programmcode verändert** | ja, in den Entwicklungszweigen – nichts eingespielt |
@@ -37,7 +37,7 @@ als Nächstes kommt.
 | AP07 Kundenaufträge, Abholung, E-Mail | **bedingt abgenommen** (Branch `ap07-kundenverwaltung`); Nachbesserungen erledigt | Offen: echte STRATO-IMAP/SMTP-Anbindung (Z4), Verhalten des STRATO-Gesendet-Ordners |
 | AP08 Produktionsplanung und Kalender | **bedingt abgenommen nach Nachbesserung** (Branch `ap08-nachbesserung`: Datensicherung, Zusammenführung der Produktionssysteme, Produktionsrolle, Rückgaben) | Tests siehe TESTPROTOKOLL T-2026-12-12-AP08; Übernahme vorhandener Aufträge nur nach Vorschau und Freigabe; nichts veröffentlicht |
 | AP09 Rezepturen, Kalkulation, Inventur | **zur Abnahme** (Branch `ap09-kalkulation-inventur`) | Tests siehe TESTPROTOKOLL T-2026-12-12-AP09. Offen: echte STRATO-Anbindung für den Rechnungsimport (Z4), Texterkennung für Scans nur mit lokal installiertem `tesseract`, praktische Prüfung mit echten Rechnungen und Tablets |
-| AP10 Buchhaltung und Steuerberaterexport | offen | |
+| AP10 Buchhaltung und Steuerberaterexport | **zur Abnahme** (Branch `ap10-buchhaltungsassistent`) | Tests siehe TESTPROTOKOLL T-2026-12-12-AP10. Offen: echte STRATO-Anbindung und Lieferantenportal (Z4), praktische Prüfung mit echten Kontoauszügen, Mandantenbindung ist zentral (eine Buchhaltung = ein Unternehmen) |
 | AP11 Personal, Zeit, Urlaub, Lohnvorbereitung | offen | Berechnungsregeln fachlich zu klären |
 | AP12 Suche, Benachrichtigungen, Push | offen | |
 | AP13 Gesamttests, Performance, Produktivbetrieb | offen | |
@@ -373,3 +373,13 @@ Umgesetzt auf Zweig `ap07-kundenverwaltung`, zur Abnahme. Tests siehe TESTPROTOK
 Umgesetzt auf Zweig `ap09-kalkulation-inventur`, zur Abnahme. Tests siehe TESTPROTOKOLL (T-2026-12-12-AP09). Nichts veröffentlicht, keine produktive Migration, keine echten E-Mails, keine WordPress-Änderung, keine kostenpflichtigen Dienste. AP10 nicht begonnen.
 
 Beobachtungen außerhalb des Pakets: Die alten Seiten `/admin/buchhaltung*` sind noch nicht rechtegebunden (AP10). Rechnungen als reine Bilder brauchen lokal `tesseract`/`pdftoppm`; ohne sie werden sie klar zur Handbearbeitung markiert, nie geraten.
+
+
+## AP10 – Buchhaltungsassistent und Steuerberaterexport (12.12.2026)
+
+Umgesetzt auf Zweig `ap10-buchhaltungsassistent`, zur Abnahme. Tests siehe TESTPROTOKOLL (T-2026-12-12-AP10). Nichts veröffentlicht, keine produktive Migration, keine echten E-Mails, kein Abruf echter Postfächer, keine WordPress-Änderung, keine kostenpflichtigen Dienste. AP11 nicht begonnen.
+
+Offene Punkte / Beobachtungen außerhalb des Pakets:
+- Die Buchhaltung gehört genau einem Unternehmen. Ein zweites Unternehmen bleibt gesperrt (zentrale Sperre, kein Zeilenfilter). Für mehrere Unternehmen braucht es eine Entscheidung (eigene Buchhaltungsdatei je Unternehmen oder Umbau auf `unternehmen_id` in allen Abfragen) – vor Freigabe weiterer Unternehmen.
+- PDF-Kontoauszüge werden bewusst nicht gelesen (unzuverlässig); CAMT oder CSV der Bank verwenden.
+- Aufbewahrung: Die Software löscht keine Belege und keine Bankdaten selbst. Gesetzliche Aufbewahrungsfristen und die steuerrechtliche Eignung (GoBD/DATEV) sind **nicht** geprüft und werden nicht behauptet; die Beurteilung liegt beim Steuerberater.

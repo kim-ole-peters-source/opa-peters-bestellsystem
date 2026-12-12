@@ -1,6 +1,6 @@
 # Änderungsverzeichnis
 
-**Letzte Aktualisierung:** 8. Dezember 2026
+**Letzte Aktualisierung:** 12. Dezember 2026
 
 Alle Änderungen am System, neueste zuerst. Ab dem 8. Dezember 2026 wird jede
 Änderung beim Entstehen eingetragen; der Teil davor ist aus dem
@@ -13,6 +13,27 @@ Versionsverlauf des Repositorys zusammengestellt.
 ---
 
 ## Unveröffentlicht
+
+### 12.12.2026 – AP10: Buchhaltungsassistent und Steuerberaterexport
+
+**Branch:** `ap10-buchhaltungsassistent` (aufbauend auf `ap09-kalkulation-inventur`) · **Datenbank:** nur additiv und mehrfach ausführbar, in der Buchhaltungsdatenbank (`buchhaltung/buchhaltung.db`): neue Tabellen `bank_dateien`, `abgleich_log`, `abgleich_abgelehnt`, `export_staende`; neue Spalten u. a. `zuordnung.betrag/erlass`, `buchungen.klasse/auto_gesperrt`, `belege.doc_id`, `monate.markiert/geaendert_seit`, `unternehmen_id` an den Alt-Tabellen; Einstellung `mandant_id`. Bestehende Zuordnungen werden einmalig mit Betrag nachgetragen (Einstellung `ap10_betrag_v1`). Keine Tabelle und keine Zeile wird gelöscht. **Rückrollen:** `./update.sh zurueck` – das alte Programm ignoriert die neuen Spalten und Tabellen; Belege liegen weiter in der Dokumentenablage.
+
+#### Neu
+
+- **Belegabgleich** (`belegabgleich.py`): fünf Klassen (eindeutig, wahrscheinlich, mehrere, keiner, bewusst ohne Beleg) mit Begründung je Vorschlag; Teil-, Sammel-, Skonto-, Gutschrift- und Vorauszahlungsfälle; Restbeträge sichtbar; keine stille Doppelzuordnung; Lernen nur aus bestätigten Zuordnungen; nach manuellem Lösen oder Verwerfen wird eine Zahlung nie wieder automatisch zugeordnet.
+- **Kontoauszugsimport:** CSV und CAMT (mit Valuta, Währung, Referenz); PDF wird nicht geraten, sondern mit Hinweis auf CAMT/CSV abgewiesen; mehrere Konten je Unternehmen; doppelte Dateien und überlappende Zeiträume ohne Doppelbuchungen, gleiche Zahlungen mit verschiedenem Inhalt bleiben getrennt; Original unverändert in der gemeinsamen Dokumentenablage; XML ohne DOCTYPE/Entities, ZIP mit Grenzen; gleichzeitige Importe werden nacheinander abgearbeitet.
+- **Gemeinsame Dokumentenablage:** Belege der Buchhaltung liegen in `doc_ablage` (wie AP09); eine Datei hat eine Kennung und kann mehrfach verwendet werden; kontrollierte Übernahme des alten Archivs mit Vorschau; AP09-Rechnungen werden als Belege sichtbar, ohne zweite Datei.
+- **Seiten:** Übersicht, Kontoauszüge, Bankbewegungen, Zuordnungsvorschläge, Fehlende Belege, Belegdetails, Belegablage, Steuerberaterexport; Schnellsuche, Filter, Monatsfortschritt.
+- **Steuerberaterpaket** (ZIP je Monat): `01_Kontoauszuege`, `02_Bankbewegungen`, `03_Zugeordnete_Belege`, `04_Zuordnungsuebersicht`, `05_Fehlende_Belege`, `LIES_MICH.txt`, `Pruefsummen.txt`; mehrfach genutzte Belege nur einmal; unvollständige Monate werden gekennzeichnet; jede Version bleibt erhalten (Erstellungszeit im Namen, Prüfsumme beim Herunterladen verglichen). Monatsstatus (In Bearbeitung / Belege fehlen / Vollständig vorbereitet / An Steuerberater übergeben) ist rein organisatorisch.
+- **Änderungsprotokoll** der Buchhaltung (`abgleich_log`) für jede Zuordnung, Lösung, Markierung und Notiz.
+
+#### Geändert
+
+- **Rechte:** Alle Seiten, Aktionen und Downloads unter `/admin/buchhaltung*` verlangen das Recht `buchhaltung.verwalten` (Rolle Buchhaltung). Rolle Verwaltung ohne dieses Recht und Standortbenutzer erhalten keinen Zugriff. Behebt den offenen Befund R8.
+- **Mandantenbindung:** Die Buchhaltungsdatenbank gehört genau einem Unternehmen; jedes andere aktive Unternehmen wird zentral gesperrt (kein Zeilenfilter je Abfrage). Siehe `docs/MANDANTEN_ABFRAGEN.md`.
+- **Sicherheit:** Die alte Funktion „alles leeren“ ist abgeschaltet (Seite verweigert, Programmfunktion wirft Fehler); der einmalige Bereinigungsschritt beim Start läuft nur noch bei völlig leerer Buchhaltung.
+- Datensicherung: `buchhaltung/export` kommt in die verschlüsselte Sicherung; `zugang.key` bleibt wie bisher draußen.
+- Cache-Kennung `opa-peters-bestellung-v94-ap10`.
 
 ### 12.12.2026 – AP09-Nachbesserungen (bedingte Abnahme AP09)
 

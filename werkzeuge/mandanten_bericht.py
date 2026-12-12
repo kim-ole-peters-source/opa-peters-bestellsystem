@@ -29,7 +29,14 @@ sys.path.insert(0, HIER)
 
 import mandanten as mand  # noqa: E402
 
-DATEIEN = ["app.py", "buchhaltung.py", "kundenbestellungen.py"]
+DATEIEN = ["app.py", "buchhaltung.py", "kundenbestellungen.py", "belegabgleich.py"]
+
+# AP10: Die Buchhaltung hat eine eigene Datenbankdatei, die genau einem Unternehmen gehört (Einstellung ``mandant_id`` in der Buchhaltungsdatenbank).
+# Jede Seite, jeder Download, jeder Export und jede Aktion unter /admin/buchhaltung wird zentral gesperrt, wenn das aktive Unternehmen ein anderes ist
+# (verwaltung_ap10.gesperrt, geprüft in app.py vor allem anderen); Hintergrundläufe laufen nur für diese Datei. Das ist KEIN Zeilenfilter je Abfrage –
+# die Abfragen bleiben deshalb in der Liste, tragen aber den Stand „zentral abgesichert“. Ein zweites Unternehmen bekommt keine Buchhaltung,
+# bis es eine eigene Buchhaltungsdatei gibt (Folgeentscheidung, siehe docs/ARCHITEKTUR.md).
+ZENTRAL_ABGESICHERT = {"AP10"}
 
 # Welches Arbeitspaket welche Tabellen absichert. Quelle: docs/FAHRPLAN.md.
 PAKET_JE_TABELLE = {
@@ -118,6 +125,7 @@ def abfragen_finden():
                     "abfrage": abfrage,
                     "paket": PAKET_JE_TABELLE.get(tabelle, "offen"),
                 })
+                treffer[-1]["stand"] = "zentral abgesichert" if treffer[-1]["paket"] in ZENTRAL_ABGESICHERT else "offen"
     return treffer
 
 
@@ -141,7 +149,8 @@ def bericht_schreiben(treffer):
         "# Mandantenbezug der Abfragen – verbindliche Liste",
         "",
         f"**Stand:** {datetime.now().strftime('%d.%m.%Y %H:%M')} · "
-        f"**Offene Abfragen:** {len(treffer)}",
+        f"**Offene Abfragen:** {sum(1 for t in treffer if t['stand'] == 'offen')} "
+        f"(zusätzlich {sum(1 for t in treffer if t['stand'] != 'offen')} Buchhaltungs-Abfragen, die zentral über die Mandantenbindung abgesichert sind)",
         "",
         "Automatisch erzeugt mit `python3 werkzeuge/mandanten_bericht.py`.",
         "Nach jedem Arbeitspaket neu erzeugen, dann stimmt der Stand.",
@@ -157,6 +166,7 @@ def bericht_schreiben(treffer):
         "`unternehmen_id` erwähnt.",
         "",
         "**Bearbeitungsstand:** `offen` = noch nicht abgesichert · "
+        "`zentral abgesichert` = die Buchhaltungsdatei gehört genau einem Unternehmen, jede Adresse und jeder Hintergrundlauf wird für andere Unternehmen gesperrt (kein Zeilenfilter in der Abfrage; getestet in `werkzeuge/ap10test_web.py`, Gruppe T) · "
         "`erledigt` = abgesichert und getestet.",
         "Eine abgesicherte Abfrage verschwindet beim nächsten Erzeugen von",
         "selbst aus der Liste.",
@@ -169,8 +179,9 @@ def bericht_schreiben(treffer):
     for paket in sorted(je_paket):
         eintraege = je_paket[paket]
         tabellen = sorted({e["tabelle"] for e in eintraege})
+        zusatz = " (zentral abgesichert)" if paket in ZENTRAL_ABGESICHERT else ""
         zeilen.append(
-            f"| {paket} | {len(eintraege)} | {', '.join(tabellen)} |"
+            f"| {paket}{zusatz} | {len(eintraege)} | {', '.join(tabellen)} |"
         )
     zeilen += ["", f"| **Summe** | **{len(treffer)}** | |", ""]
 
@@ -186,7 +197,7 @@ def bericht_schreiben(treffer):
             abfrage = e["abfrage"].replace("|", "\\|")
             zeilen.append(
                 f"| `{e['datei']}` | {e['zeile']} | `{e['funktion']}` | "
-                f"`{e['tabelle']}` | `{abfrage}` | offen |"
+                f"`{e['tabelle']}` | `{abfrage}` | {e['stand']} |"
             )
         zeilen.append("")
 

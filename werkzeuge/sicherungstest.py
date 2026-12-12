@@ -308,6 +308,49 @@ def main():
         vollst = [p_ for p_ in bv["pruefungen"] if p_[0].startswith("Dokumente, Bilder")]
         melde("S13e", "Die Prüfwiederherstellung vergleicht die Dateizahlen je Ordner (inklusive Ablage) und bestätigt sie",
               bool(vollst) and vollst[0][1] and "keine Vergleichszahlen" not in vollst[0][2], str(vollst)[:90])
+        # 14 AP10: Buchhaltungsdatenbank (neue Tabellen, Dokumentverknüpfungen), Exportstände und Dokumentenablage kommen zurück
+        bh_db = os.path.join(daten, "buchhaltung", "buchhaltung.db")
+        c10 = sqlite3.connect(bh_db)
+        for tb in ("bank_dateien", "abgleich_log", "abgleich_abgelehnt", "export_staende"):
+            c10.execute(f"CREATE TABLE IF NOT EXISTS {tb} (x TEXT)")
+            c10.execute(f"INSERT INTO {tb} VALUES (?)", (MARKE,))
+        c10.execute("CREATE TABLE IF NOT EXISTS belege_doc (doc_id INTEGER, beleg INTEGER)")
+        c10.execute("INSERT INTO belege_doc VALUES (4711, 1)")
+        c10.commit(); c10.close()
+        os.makedirs(os.path.join(daten, "buchhaltung", "export"), exist_ok=True)
+        open(os.path.join(daten, "buchhaltung", "export", "Steuerberater_2026-11_erstellt_x.zip"), "wb").write(MARKE.encode() + b"-zip")
+        open(os.path.join(daten, "zugang.key"), "wb").write(b"GEHEIMER-SCHLUESSEL-" + MARKE.encode())
+        e10 = s.erzeugen("test")
+        melde("S14", "AP10: Sicherung mit Buchhaltungsdaten gelingt", e10["erfolg"], e10["fehler"])
+        roh10 = open(s.paket_pfad(e10["id"]), "rb").read()
+        klar10 = s.entschluesseln(roh10, STARK)
+        with tarfile.open(fileobj=io.BytesIO(klar10), mode="r:gz") as t10:
+            namen10 = t10.getnames()
+            tmp10 = tempfile.mkdtemp(dir=arbeit)
+            t10.extractall(tmp10)
+        melde("S14b", "AP10: die gespeicherten Steuerberater-Exportstände liegen im Paket",
+              any(n_.endswith("buchhaltung/export/Steuerberater_2026-11_erstellt_x.zip") for n_ in namen10))
+        bhp = [n_ for n_ in namen10 if n_.endswith("buchhaltung.db")]
+        fehl10 = []
+        if bhp:
+            c11 = sqlite3.connect(os.path.join(tmp10, bhp[0]))
+            for tb in ("bank_dateien", "abgleich_log", "abgleich_abgelehnt", "export_staende"):
+                try:
+                    if c11.execute(f"SELECT COUNT(*) FROM {tb} WHERE x=?", (MARKE,)).fetchone()[0] != 1:
+                        fehl10.append(tb)
+                except Exception:
+                    fehl10.append(tb)
+            try:
+                if c11.execute("SELECT doc_id FROM belege_doc").fetchone()[0] != 4711:
+                    fehl10.append("belege_doc")
+            except Exception:
+                fehl10.append("belege_doc")
+            c11.close()
+        else:
+            fehl10 = ["keine Buchhaltungsdatenbank im Paket"]
+        melde("S14c", "AP10: neue Buchhaltungstabellen und Dokumentverknüpfungen kommen mit ihren Zeilen zurück", not fehl10, str(fehl10))
+        melde("S14d", "Schlüsseldatei zugang.key liegt NICHT im Paket (Zugangsschutz bleibt getrennt)",
+              not any(n_.endswith("zugang.key") for n_ in namen10) and b"GEHEIMER-SCHLUESSEL" not in klar10)
     finally:
         shutil.rmtree(arbeit, ignore_errors=True)
     n, ok = len(ergebnisse), sum(ergebnisse)

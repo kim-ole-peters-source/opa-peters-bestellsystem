@@ -263,3 +263,10 @@ Ergänzung 12.12.2026: Jede Sicherung hat eine dauerhaft eindeutige Kennung; Auf
 ## AP09 – Was zusätzlich gesichert und zurückgespielt wird
 
 Die neuen Tabellen (`kalk_*`, `rg_*`) und Spalten liegen in `bestellsystem.db` und sind damit in jeder Sicherung. Die Originalrechnungen liegen in `ablage/buchhaltung` (gehört zum gesicherten Ordner `ablage`). Die Datenbank-Auslöser, die festgeschriebene Inventuren schützen, sind Teil der Datenbank und werden mit zurückgespielt (geprüft in `sicherungstest.py`, S13d2). Beim Einspielen einer älteren Sicherung gehen neuere Rechnungen, Preisfreigaben und Inventurabschlüsse verloren – vorher `werkzeuge/verlustvorschau.py` ansehen.
+
+
+## 7. Ergänzung AP10 – Buchhaltungsdaten (12.12.2026)
+
+* Die verschlüsselte Sicherung enthält die Buchhaltungsdatenbank (mit den neuen Tabellen für Bankdateien, Zuordnungsprotokoll, verworfene Paare und Exportstände), die Dokumentenablage (Belege, Kontoauszüge im Original) und den Ordner `buchhaltung/export` (alle erzeugten Steuerberaterpakete). Die Verknüpfung Beleg ↔ Dokument (`belege.doc_id`) steckt in der Datenbank und kommt mit zurück (`sicherungstest.py`, S14).
+* Die Schlüsseldatei `zugang.key` ist **nicht** in der Sicherung; sie muss wie bisher getrennt aufbewahrt werden (siehe `ZUGANGSDATEN.md`).
+* **Aufbewahrung:** Die Software löscht Belege und Kontoauszüge nie selbst, auch nicht beim Lösen einer Zuordnung. Wie lange welche Unterlagen aufbewahrt werden müssen und ob die Ablage steuerrechtlich ausreicht (GoBD), ist **nicht geprüft** – bitte mit dem Steuerberater klären. Exportpakete sind Arbeitskopien für den Steuerberater, keine Archivierungslösung.

@@ -227,6 +227,8 @@ def init(data_dir):
         );
         """
     )
+    import belegabgleich as bga
+    bga.struktur(con)          # AP10: additive Ergänzungen (Abgleich, Bankdateien, Monatsstatus, Protokoll)
     if not einstellung(con, "eigene_namen"):
         setze_einstellung(con, "eigene_namen", "Opa Peters")
     if not einstellung(con, "eigene_domains"):
@@ -241,7 +243,11 @@ def init(data_dir):
         con.close()
     if not einstellung_lesen("neustart_v1"):
         # Einmaliger Neustart (Wunsch Nov. 2026): alle bisherigen Belege und Kontoauszüge raus, Sicherung vorher
-        alles_leeren(grund="Neustart der Buchhaltung")
+        con = db()
+        vorhanden = con.execute("SELECT (SELECT COUNT(*) FROM belege) + (SELECT COUNT(*) FROM buchungen)").fetchone()[0]
+        con.close()
+        if not vorhanden:           # AP10: nie mehr vorhandene Dokumente löschen; auf einer leeren Buchhaltung ist der Einmalschritt ohnehin wirkungslos
+            _alles_leeren_intern(grund="Neustart der Buchhaltung")
         con = db()
         setze_einstellung(con, "neustart_v1", jetzt_text())
         setze_einstellung(con, "aufgeraeumt_v1", jetzt_text())
@@ -673,20 +679,11 @@ def beleg_anlegen(inhalt, dateiname, mime="", quelle="Upload", quelle_id=None, m
              1 if vorgaben.get("bar") else 0, vorgaben.get("notiz", "") or pruef_notiz, (text or "")[:4000], jetzt_t, jetzt_t),
         )
         beleg_id = cur.lastrowid
-        monat = (datetime.strptime(jetzt_t[:10], "%Y-%m-%d")).strftime("%Y/%m")
-        ordner = os.path.join(ARCHIV, monat)
-        os.makedirs(ordner, exist_ok=True)
-        rel = os.path.join(monat, f"{beleg_id:06d}_{sha[:10]}{endung}")
-        with open(os.path.join(ARCHIV, rel), "wb") as f:
-            f.write(inhalt)
-        os.chmod(os.path.join(ARCHIV, rel), 0o440)
-        xml_rel = ""
+        doc_id, rel = _in_ablage(inhalt, dateiname, mime, endung, beleg_id, sha)
+        xml_rel, xml_doc = "", None
         if xml and endung != ".xml":
-            xml_rel = os.path.join(monat, f"{beleg_id:06d}_{sha[:10]}.xml")
-            with open(os.path.join(ARCHIV, xml_rel), "wb") as f:
-                f.write(xml)
-            os.chmod(os.path.join(ARCHIV, xml_rel), 0o440)
-        con.execute("UPDATE belege SET datei=?, xml_datei=? WHERE id=?", (rel, xml_rel, beleg_id))
+            xml_doc, xml_rel = _in_ablage(xml, os.path.splitext(dateiname or "beleg")[0] + ".xml", "application/xml", ".xml", beleg_id, hashlib.sha256(xml).hexdigest())
+        con.execute("UPDATE belege SET datei=?, xml_datei=?, doc_id=?, xml_doc_id=? WHERE id=?", (rel, xml_rel, doc_id, xml_doc, beleg_id))
         # Doppelt? Gleicher Lieferant + Nummer + Betrag schon vorhanden
         b = con.execute("SELECT * FROM belege WHERE id=?", (beleg_id,)).fetchone()
         if b["rechnungsnr"] and b["betrag"] is not None:
@@ -739,10 +736,51 @@ def beleg_aendern(beleg_id, felder):
     return True
 
 
+def _in_ablage(inhalt, dateiname, mime, endung, beleg_id, sha):
+    """AP10: Originale liegen genau einmal in der gemeinsamen Dokumentablage (mailbasis, Bereich „buchhaltung“) – dieselbe wie bei AP07/AP09.
+    Gibt (Dokument-Nr., virtueller Dateiname) zurück. Ohne Ablage (nur in alten Testaufbauten) fällt es auf das alte Archiv zurück."""
+    import mailbasis as mab
+    if mab.DB_PFAD and mab.ABLAGE:
+        typ = mime or {".pdf": "application/pdf", ".xml": "application/xml"}.get(endung, "application/octet-stream")
+        doc_id, _ = mab.dokument_ablegen("buchhaltung", inhalt, dateiname or f"beleg{endung}", typ)
+        return doc_id, f"doc:{doc_id}{endung}"
+    monat = datetime.now().strftime("%Y/%m")
+    os.makedirs(os.path.join(ARCHIV, monat), exist_ok=True)
+    rel = os.path.join(monat, f"{beleg_id:06d}_{sha[:10]}{endung}")
+    with open(os.path.join(ARCHIV, rel), "wb") as f:
+        f.write(inhalt)
+    os.chmod(os.path.join(ARCHIV, rel), 0o440)
+    return None, rel
+
+
+def doc_pfad(doc_id):
+    """Pfad eines Dokuments der gemeinsamen Ablage (nur Bereich buchhaltung, nur innerhalb der Ablage) – sonst ''."""
+    import mailbasis as mab
+    if not doc_id or not mab.DB_PFAD:
+        return ""
+    con = mab._con()
+    try:
+        z = con.execute("SELECT pfad FROM doc_ablage WHERE id=? AND bereich='buchhaltung'", (int(doc_id),)).fetchone()
+    finally:
+        con.close()
+    if not z:
+        return ""
+    pfad = os.path.realpath(z["pfad"])
+    wurzel = os.path.realpath(mab.ABLAGE)
+    return pfad if pfad.startswith(wurzel + os.sep) and os.path.isfile(pfad) else ""
+
+
 def beleg_pfad(beleg, xml=False):
     rel = beleg["xml_datei"] if xml else beleg["datei"]
     if not rel:
         return ""
+    treffer = re.match(r"^doc:(\d+)", rel)
+    if treffer:
+        return doc_pfad(int(treffer.group(1)))
+    if not xml and "doc_id" in beleg.keys() and beleg["doc_id"]:     # übernommener Altbestand: gemeinsame Ablage bevorzugen
+        pfad_neu = doc_pfad(beleg["doc_id"])
+        if pfad_neu:
+            return pfad_neu
     pfad = os.path.realpath(os.path.join(ARCHIV, rel))
     if os.path.commonpath([pfad, os.path.realpath(ARCHIV)]) != os.path.realpath(ARCHIV):
         return ""
@@ -1513,8 +1551,10 @@ def konto_finden_oder_anlegen(con, name="", iban=""):
 
 def camt_lesen(inhalt):
     """CAMT.053 (auch mehrere Dateien in einer ZIP) -> [(iban, [buchung, …])]"""
+    import belegabgleich as bga
     dateien = []
     if inhalt[:2] == b"PK":
+        bga.zip_pruefen(inhalt)             # AP10: Größe und Pfade begrenzen
         with zipfile.ZipFile(io.BytesIO(inhalt)) as z:
             for name in z.namelist():
                 if name.lower().endswith(".xml"):
@@ -1523,7 +1563,7 @@ def camt_lesen(inhalt):
         dateien.append(inhalt)
     ergebnis = []
     for daten in dateien:
-        wurzel = ET.fromstring(daten)
+        wurzel = ET.fromstring(bga.sicher_xml(daten))
         for stmt in [e for e in wurzel.iter() if _lokal(e.tag) in ("Stmt", "Rpt")]:
             konto = _finde(stmt, "Acct")
             iban = _text(konto, "IBAN") if konto is not None else ""
@@ -1534,6 +1574,11 @@ def camt_lesen(inhalt):
                 if _text(ntry, "CdtDbtInd") == "DBIT":
                     betrag = -abs(betrag)
                 datum = _text(ntry, "BookgDt", "Dt") or _text(ntry, "BookgDt", "DtTm")[:10] or _text(ntry, "ValDt", "Dt")
+                valuta = datum_iso(_text(ntry, "ValDt", "Dt") or _text(ntry, "ValDt", "DtTm")[:10])
+                waehrung = (betrag_e.get("Ccy") if betrag_e is not None else "") or "EUR"
+                e2e = _text(ntry, "NtryDtls", "TxDtls", "Refs", "EndToEndId") or _text(ntry, "NtryDtls", "TxDtls", "Refs", "TxId") or ""
+                if e2e.upper() == "NOTPROVIDED":
+                    e2e = ""
                 partei_rolle = "Cdtr" if betrag < 0 else "Dbtr"
                 parteien = _finde(ntry, "RltdPties")
                 name = iban_g = ""
@@ -1546,7 +1591,8 @@ def camt_lesen(inhalt):
                 if not zweck:
                     zweck = _text(ntry, "AddtlNtryInf")
                 buchungen.append({"datum": datum_iso(datum), "betrag": betrag, "gegenpartei": name, "iban_gegen": iban_g,
-                                  "zweck": zweck, "ref": _text(ntry, "AcctSvcrRef") or _text(ntry, "NtryRef")})
+                                  "zweck": zweck, "ref": _text(ntry, "AcctSvcrRef") or _text(ntry, "NtryRef"), "valuta": valuta, "waehrung": waehrung,
+                                  "referenz": _text(ntry, "AcctSvcrRef") or _text(ntry, "NtryRef") or e2e})
             ergebnis.append((iban, buchungen))
     return ergebnis
 
@@ -1558,6 +1604,9 @@ CSV_SPALTEN = {
                     "beguenstigter auftraggeber", "auftraggeber", "name", "beguenstigter", "gegenkonto name", "payee"],
     "iban": ["kontonummer iban", "iban zahlungsbeteiligter", "iban", "iban auftraggeber", "gegenkonto iban"],
     "zweck": ["verwendungszweck", "beschreibung", "hinweis", "betreff", "buchungstext", "description", "vorgang verwendungszweck", "referenz"],
+    "valuta": ["valuta", "wertstellung", "wertstellungsdatum", "valutadatum", "value date"],
+    "waehrung": ["waehrung", "currency", "whrg", "w hrung"],
+    "referenz": ["end to end referenz", "endtoend referenz", "kundenreferenz", "mandatsreferenz", "umsatzreferenz", "transaktionsreferenz", "transaktions id", "reference", "bankreferenz"],
     "soll": ["soll", "belastung", "ausgang"],
     "haben": ["haben", "gutschrift", "eingang"],
 }
@@ -1603,13 +1652,19 @@ def csv_lesen(inhalt):
         if betrag is None:
             continue
         hole = lambda f: zeile[zuordnung[f]].strip() if f in zuordnung else ""
+        valuta = datum_iso(hole("valuta")) if "valuta" in zuordnung and zuordnung["valuta"] != zuordnung["datum"] else ""
         buchungen.append({"datum": datum, "betrag": betrag, "gegenpartei": hole("gegenpartei"), "iban_gegen": hole("iban").replace(" ", ""),
-                          "zweck": hole("zweck"), "ref": ""})
+                          "zweck": hole("zweck"), "ref": "", "valuta": valuta, "waehrung": (hole("waehrung")[:3].upper() or "EUR"), "referenz": hole("referenz")[:80]})
     return buchungen
 
 
-def kontoauszug_importieren(inhalt, dateiname, konto_name=""):
-    """-> dict(neu, doppelt, konten)"""
+def kontoauszug_importieren(inhalt, dateiname, konto_name="", benutzer=None):
+    """-> dict(neu, doppelt, konten, …) – AP10: ab jetzt in belegabgleich.py (Originaldatei in der gemeinsamen Ablage, sicheres Lesen, Bankdateien)."""
+    import belegabgleich as bga
+    return bga.kontoauszug_importieren(inhalt, dateiname, konto_name, benutzer)
+
+
+def _kontoauszug_importieren_alt(inhalt, dateiname, konto_name=""):
     con = db()
     ergebnis = {"neu": 0, "doppelt": 0, "konten": []}
     try:
@@ -1739,7 +1794,12 @@ def punkte(buchung, beleg, bekannt=None):
 
 
 def bekannte_zuordnungen(con):
-    """Gelernt: Welche Lieferanten gehörten bisher zu welchem Zahlungsempfänger / welcher IBAN?"""
+    """Gelernt wird nur aus bestätigten Zuordnungen (AP10): automatische Treffer lehren das System nichts."""
+    import belegabgleich as bga
+    return bga.bekannte_bestaetigte(con)
+
+
+def _bekannte_zuordnungen_alt(con):
     bekannt = {}
     for r in con.execute("SELECT bu.gegenpartei, bu.iban_gegen, b.lieferant FROM zuordnung z JOIN buchungen bu ON bu.id=z.buchung_id JOIN belege b ON b.id=z.beleg_id WHERE z.art IN ('hand','auto')"):
         for key in (schluessel_text(r["iban_gegen"] or ""), schluessel_text(r["gegenpartei"] or "")):
@@ -1787,7 +1847,12 @@ def regel_passt(con, buchung):
 
 
 def abgleichen():
-    """Ordnet offene Buchungen zu: Regeln, Dauerbelege, eindeutige Treffer automatisch, sonst Vorschlag."""
+    """AP10: die Zuordnung mit den fünf Klassen und der Begründung liegt in belegabgleich.py. -> Anzahl automatisch zugeordnet"""
+    import belegabgleich as bga
+    return bga.abgleichen()
+
+
+def _abgleichen_alt():
     con = db()
     belegt = {r["beleg_id"] for r in con.execute("SELECT beleg_id FROM zuordnung")}
     belege = con.execute("SELECT * FROM belege WHERE status NOT IN ('ignoriert', 'doppelt', 'portal', 'unsicher')").fetchall()
@@ -1830,7 +1895,13 @@ def abgleichen():
     return zugeordnet
 
 
-def zuordnen(buchung_id, beleg_ids, art="hand"):
+def zuordnen(buchung_id, beleg_ids, art="hand", benutzer=None):
+    """AP10: mit Teil-/Sammelzahlung, Überzuordnungsschutz und Protokoll (belegabgleich.py)."""
+    import belegabgleich as bga
+    return bga.zuordnen(buchung_id, beleg_ids, art=art, benutzer=benutzer)
+
+
+def _zuordnen_alt(buchung_id, beleg_ids, art="hand"):
     con = db()
     if len(beleg_ids) == 1:
         bu = con.execute("SELECT betrag FROM buchungen WHERE id=?", (buchung_id,)).fetchone()
@@ -1845,7 +1916,12 @@ def zuordnen(buchung_id, beleg_ids, art="hand"):
     con.close()
 
 
-def zuordnung_loesen(buchung_id, beleg_id=None):
+def zuordnung_loesen(buchung_id, beleg_id=None, benutzer=None):
+    import belegabgleich as bga
+    return bga.loesen(buchung_id, beleg_id, benutzer=benutzer)
+
+
+def _zuordnung_loesen_alt(buchung_id, beleg_id=None):
     con = db()
     if beleg_id:
         con.execute("DELETE FROM zuordnung WHERE buchung_id=? AND beleg_id=?", (buchung_id, beleg_id))
@@ -1860,7 +1936,12 @@ def zuordnung_loesen(buchung_id, beleg_id=None):
     abgleichen()
 
 
-def kein_beleg(buchung_id, regel_muster="", notiz=""):
+def kein_beleg(buchung_id, regel_muster="", notiz="", benutzer=None):
+    import belegabgleich as bga
+    return bga.ohne_beleg(buchung_id, notiz or regel_muster, regel_muster, benutzer=benutzer)
+
+
+def _kein_beleg_alt(buchung_id, regel_muster="", notiz=""):
     con = db()
     regel_id = None
     if regel_muster:
@@ -2399,7 +2480,13 @@ def belege_neu_pruefen():
 def alles_leeren(grund="Buchhaltung geleert"):
     """Löscht alle Belege, Kontoauszüge/Buchungen, Zuordnungen und Monatsabschlüsse.
     Bleibt erhalten: Postfächer (Quellen), Einstellungen, gelernte Rechnungserkennung, Regeln, Lieferanten-Namen.
-    Vorher wird alles als ZIP gesichert. -> Pfad der Sicherung"""
+    Vorher wird alles als ZIP gesichert. -> Pfad der Sicherung
+
+    AP10: abgeschaltet. Geschäftliche Dokumente werden nicht ungeprüft gelöscht (Aufbewahrung); die Seite verweigert das Leeren ebenfalls."""
+    raise RuntimeError("Das vollständige Leeren der Buchhaltung ist abgeschaltet (Dokumente werden nicht ungeprüft gelöscht).")
+
+
+def _alles_leeren_intern(grund):
     import zipfile
     sicherungen = os.path.join(os.path.dirname(BASIS.rstrip("/")), "sicherungen")
     os.makedirs(sicherungen, exist_ok=True)

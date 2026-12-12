@@ -843,3 +843,22 @@ Künstliche Daten, Testmodus, eigene Instanz und Ports.
 Gefunden und behoben: (1) Das Testhilfsmittel `sql_schreiben` ließ nach einem Auslöser-Abbruch eine Schreibsperre offen – das war die Ursache von „database is locked“ (siehe CHANGELOG), nicht das Programm; (2) in `stammdatentest` mussten die zwei neuen additiven Spalten vom Hash-Vergleich ausgenommen werden.
 
 **Nicht ausgeführt:** wie bei AP09 (echte STRATO-Verbindung, Texterkennung echter Scans, WordPress-Plugin, echte Geräte, praktische Prüfung mit echten Daten auf dem Server).
+
+
+## T-2026-12-12-AP10 – Buchhaltungsassistent und Steuerberaterexport
+
+Ausschließlich künstliche Daten und simulierte Postfächer, Testmodus, eigene Instanz und Ports. Kein Abruf echter Postfächer, keine echten E-Mails.
+
+| Test | Ergebnis |
+|---|---|
+| `ap10test.py` (CSV- und CAMT-Import, doppelte und überlappende Importe, mehrere Konten, gleiche Zahlungen verschiedenen Inhalts, PDF-Hinweis, unsicheres XML/ZIP, eindeutig/wahrscheinlich/mehrere/keiner/ohne Beleg, gleiche Beträge verschiedener Rechnungen, Teil-, Sammel-, Skonto-, Gutschrift-Fälle, Überzuordnung, Lösen/Verwerfen/Rücknahme ohne erneute Automatik, Lernen nur aus Bestätigtem, gemeinsame Ablage mit AP09 ohne zweite Datei, Originale unverändert, Monatsstatus, ZIP-Aufbau, unvollständiger Monat, Export-Versionen, gleichzeitige Importe) | 102 von 102 |
+| `ap10test_web.py` (Rechte aller Rollen auf allen Seiten, Downloads und direkten POSTs; Benutzer eines anderen Unternehmens gesperrt; Import über die Oberfläche; Zuordnen, Bestätigen, Lösen, ohne Beleg; Export und Download; „alles leeren“ abgeschaltet; gleichzeitige Nutzung; 7 Bildschirmfotos und Beispielpaket) | 90 von 90 |
+| `sicherungstest.py` (neu: Buchhaltungstabellen, Dokumentverknüpfung und Exportstände im verschlüsselten Paket, `zugang.key` nicht im Paket) | 46 von 46 |
+| Regression: `ap09test` 85, `ap09nachbesserungstest` 42, `ap09test_web` 119, `stammdatentest --alt` 85, `bestelltest` 118, `auftragstest` 68, `auftragstest_web` 69, `shoptest` 122, `shoptest_web` 71, `sicherheitstest` 31, `nachbesserungstest` 42, `produktionstest` 90, `produktionstest_web` 110, `lasttest` 11, `oberflaechentest` 16 | alle bestanden |
+| Syntax: py_compile (alle Module und Werkzeuge), `bash -n update.sh testumgebung.sh`, `node --check` aller Skripte | bestanden |
+
+Beim Testen gefunden und behoben: Überzuordnung eines bereits ausgeglichenen Belegs; ungewollte Wiederzuordnung nach manuellem Lösen (jetzt gesperrt); parallele Importe derselben Datei; nicht aufgeräumte Darstellung der Übersicht; nach dem Zuordnen werden andere offene Zahlungen mit dem neuen Restbetrag neu bewertet.
+
+**Nicht ausgeführt:** echte IMAP/SMTP-Verbindung zu STRATO und Gesendet-Ordner; Lieferantenportal (Backring) mit echten Zugängen; Abruf echter Postfächer; PDF-Kontoauszüge (bewusst nicht unterstützt); echte Kontoauszüge verschiedener Banken (nur künstliche CSV/CAMT); WordPress-Plugin; Prüfung auf echten Geräten; praktische Prüfung mit Echtdaten auf dem Server; Lastprobe `stammdatentest --gross` (unverändert seit AP09).
+
+**Bekannte Grenze:** Mandantentrennung der Buchhaltung ist eine zentrale Sperre (eine Buchhaltung = ein Unternehmen), kein Zeilenfilter je Abfrage.
