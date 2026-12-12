@@ -286,3 +286,10 @@ tbody tr:hover td { background: #F8F3F0; }
 .seite-nav a::before, .standort-tabs a::before { content: none !important; }
 body.mit-seitenleiste main, body.standort main { overflow-x: visible; }
 .shell-haupt > main { margin-top: 20px; }
+
+/* AP04: Filterleiste der Artikelliste nebeneinander statt untereinander */
+.stamm-filter .vw-raster { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px 14px; align-items: end; }
+.stamm-filter .vw-raster label { margin: 0; }
+.stamm-filter .vw-raster .vw-schalter { display: flex; align-items: center; gap: 8px; min-height: var(--touch, 44px); }
+.stamm-filter .vw-raster .vw-schalter input { width: auto; }
+.stamm-filter > button, .stamm-filter > a.button { display: inline-flex; align-self: flex-start; width: auto; margin: 10px 8px 0 0; padding: 0 18px; align-items: center; min-height: var(--touch, 44px); }

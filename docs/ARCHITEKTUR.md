@@ -115,6 +115,7 @@ oder `update.sh` – siehe Masterauftrag A2 und Abschnitt 12 unten.
 |---|---|
 | `products` | Produkte: Name, Gebinde, Kategorie, Bezugsquelle, Sichtbarkeit je Standort; nachgerüstet: Artikelnummer, Einkaufspreis, Inhaltsmenge, Inhaltseinheit, Preisstand |
 | `categories` | Kategorien mit Löschmarkierung statt hartem Löschen |
+| `stamm_lieferanten`, `einkaufspreis_historie`, `stamm_vorschlaege`, `stamm_migration` (AP04) | Lieferanten und Produktionsstellen je Unternehmen; unveränderlicher Preisverlauf; Prüf-/Zuordnungsvorschläge; Übernahmeprotokoll |
 | `produkt_haendler` | je Händler Artikelnummer, Einkaufspreis, Gebinde-Inhalt, Preisstand |
 | `orders` | Bestellköpfe: Nummer, Standort, Besteller, Notiz, Status |
 | `order_items` | Bestellpositionen mit Einzelstatus |
@@ -646,3 +647,12 @@ jeweils letzten Eintrags. Der Verlust ist damit vor der Entscheidung bekannt.
 - `page()` in `app.py` baut den Rahmen: Verwaltung mit Seitenmenü (`admin_nav_html`), Kopfzeile (`admin_leiste`), Standortbereich mit eigener Kopfzeile (`standort_nav_html`). Menü auf dem Handy per reinem CSS (kein Skript).
 - `static/design.css` überlagert `style.css` und lenkt die alten Farbvariablen auf die neuen um; Altseiten behalten damit ihr Verhalten.
 - Das Unternehmen der laufenden Anfrage wird je Anfrage gesetzt (`unternehmen_jetzt()`), damit Abfragen darauf filtern können.
+
+
+## AP04 – Stammdaten (Zielbild umgesetzt)
+
+- **Eine Stelle für Preise:** `stammdaten.bezugszeile_speichern` ist der einzige Weg, einen Einkaufspreis zu ändern (auch für Kalkulationsseite, Preislisten-Import und das alte Produktformular). Sie prüft, schreibt den Verlauf und berechnet den wirksamen Preis in `products` neu (günstigster Preis je Kalkulationseinheit unter den vergleichbaren, aktiven Zeilen).
+- **Einheiten:** Masse (g, kg), Volumen (ml, l), Stück, Gebinde (Karton u. a. mit Inhalt). Masse↔Volumen nur mit Dichte; Stück↔Gewicht ist ein Fehler. Dezimalrechnung, Rundung erst bei der Anzeige.
+- **Übernahme:** `stammdaten.init` beim Start; Lieferanten nur bei gleichem normalisiertem Namen vereint, Ähnliches nur als Vorschlag; Verlauf beginnt mit dem letzten bekannten Stand (Herkunft `migration`).
+- **Gleichzeitigkeit:** Bezugszeilen tragen einen Änderungszähler (`revision`); veraltete Formulare werden abgewiesen. Schreibvorgänge laufen serialisiert.
+- **Mandanten:** alle neuen Tabellen mit `unternehmen_id`; Lieferantennamen eindeutig je Unternehmen.

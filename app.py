@@ -28,6 +28,8 @@ import mandanten as mand         # AP02: Unternehmen
 import sicherung as sic          # AP02: Datensicherung
 import geheimnisse                # AP02: Prüfung schwacher Zugangswerte
 import verwaltung_sicherheit as vws  # AP02: die neuen Verwaltungsseiten
+import stammdaten as stam  # AP04: Einheiten, Lieferanten, Einkaufspreise
+import verwaltung_stammdaten as vst  # AP04: Artikel- und Lieferantenseiten
 from difflib import SequenceMatcher
 from email.parser import BytesParser
 from email.policy import default as email_policy
@@ -885,13 +887,13 @@ def category_key(name):
 
 
 def category_exists_in_products(con, category_name):
-    rows = con.execute("SELECT category FROM products WHERE deleted_at IS NULL").fetchall()
+    rows = con.execute("SELECT category FROM products WHERE deleted_at IS NULL AND unternehmen_id=?", (unternehmen_jetzt(),)).fetchall()
     return any(product_has_category(row["category"], category_name) for row in rows)
 
 
 def sync_category_metadata(con):
     now = datetime.now().isoformat(timespec="seconds")
-    rows = con.execute("SELECT id, name, category_key, deleted_at FROM categories ORDER BY id").fetchall()
+    rows = con.execute("SELECT id, name, category_key, deleted_at FROM categories WHERE unternehmen_id=? ORDER BY id", (unternehmen_jetzt(),)).fetchall()
     seen_live = {}
     for row in rows:
         key = category_key(row["name"])
@@ -909,22 +911,22 @@ def ensure_category_in_connection(con, name, active=1):
     clean_name = (name or "Allgemein").strip() or "Allgemein"
     key = category_key(clean_name)
     now = datetime.now().isoformat(timespec="seconds")
-    row = con.execute("SELECT * FROM categories WHERE category_key=? ORDER BY deleted_at IS NULL DESC, id LIMIT 1", (key,)).fetchone()
+    row = con.execute("SELECT * FROM categories WHERE category_key=? AND unternehmen_id=? ORDER BY deleted_at IS NULL DESC, id LIMIT 1", (key, unternehmen_jetzt())).fetchone()
     if row:
         con.execute(
-            "UPDATE categories SET name=?, active=?, deleted_at=NULL WHERE id=?",
-            (row["name"] or clean_name, active, row["id"]),
+            "UPDATE categories SET name=?, active=?, deleted_at=NULL WHERE id=? AND unternehmen_id=?",
+            (row["name"] or clean_name, active, row["id"], unternehmen_jetzt()),
         )
         return row["name"] or clean_name
     con.execute(
-        "INSERT INTO categories (name, category_key, active, created_at, deleted_at) VALUES (?, ?, ?, ?, NULL)",
-        (clean_name, key, active, now),
+        "INSERT INTO categories (name, category_key, active, created_at, deleted_at, unternehmen_id) VALUES (?, ?, ?, ?, NULL, ?)",
+        (clean_name, key, active, now, unternehmen_jetzt()),
     )
     return clean_name
 
 
 def category_was_deleted(con, name):
-    row = con.execute("SELECT deleted_at FROM categories WHERE category_key=? ORDER BY id LIMIT 1", (category_key(name),)).fetchone()
+    row = con.execute("SELECT deleted_at FROM categories WHERE category_key=? AND unternehmen_id=? ORDER BY id LIMIT 1", (category_key(name), unternehmen_jetzt())).fetchone()
     return bool(row and row["deleted_at"])
 
 
@@ -942,7 +944,8 @@ def init_db():
             visible_to TEXT NOT NULL DEFAULT '',
             image_filename TEXT,
             active INTEGER NOT NULL DEFAULT 1,
-            created_at TEXT NOT NULL
+            created_at TEXT NOT NULL,
+            unternehmen_id INTEGER NOT NULL DEFAULT 1
         )
     """
     )
@@ -954,7 +957,8 @@ def init_db():
             category_key TEXT,
             active INTEGER NOT NULL DEFAULT 1,
             deleted_at TEXT,
-            created_at TEXT NOT NULL
+            created_at TEXT NOT NULL,
+            unternehmen_id INTEGER NOT NULL DEFAULT 1
         )
     """
     )
@@ -1114,7 +1118,7 @@ def init_db():
     for category_name in DEFAULT_CATEGORIES:
         if category_key(category_name) == category_key("Allgemein") or not category_was_deleted(con, category_name):
             ensure_category_in_connection(con, category_name, active=1)
-    for row in cur.execute("SELECT DISTINCT category FROM products WHERE deleted_at IS NULL AND category IS NOT NULL AND TRIM(category) != ''").fetchall():
+    for row in cur.execute("SELECT DISTINCT category FROM products WHERE deleted_at IS NULL AND unternehmen_id=? AND category IS NOT NULL AND TRIM(category) != ''", (unternehmen_jetzt(),)).fetchall():
         for category_name in split_categories(row[0]):
             if not category_was_deleted(con, category_name):
                 ensure_category_in_connection(con, category_name, active=1)
@@ -1135,7 +1139,7 @@ def init_db():
 
 def seed_demo_products():
     con = db()
-    count = con.execute("SELECT COUNT(*) FROM products WHERE deleted_at IS NULL").fetchone()[0]
+    count = con.execute("SELECT COUNT(*) FROM products WHERE deleted_at IS NULL AND unternehmen_id=?", (unternehmen_jetzt(),)).fetchone()[0]
     if count == 0:
         now = datetime.now().isoformat(timespec="seconds")
         demo = [
@@ -1241,7 +1245,7 @@ def apply_category_visibility_for_location(location_id, categories):
     allowed = {normalize_text_key(category) for category in categories if category}
     all_locations = location_ids()
     con = db()
-    rows = con.execute("SELECT id, category, visible_to FROM products WHERE deleted_at IS NULL").fetchall()
+    rows = con.execute("SELECT id, category, visible_to FROM products WHERE deleted_at IS NULL AND unternehmen_id=?", (unternehmen_jetzt(),)).fetchall()
     for row in rows:
         visible = product_visible_location_keys(row["visible_to"])
         category_keys = {normalize_text_key(category) for category in product_categories(row)}
@@ -1251,7 +1255,7 @@ def apply_category_visibility_for_location(location_id, categories):
         else:
             visible = [key for key in visible if key != location_id]
         visible = [key for key in all_locations if key in visible]
-        con.execute("UPDATE products SET visible_to=? WHERE id=?", (store_visible_locations(visible), row["id"]))
+        con.execute("UPDATE products SET visible_to=? WHERE id=? AND unternehmen_id=?", (store_visible_locations(visible), row["id"], unternehmen_jetzt()))
     con.commit()
     con.close()
 
@@ -1503,8 +1507,8 @@ def parse_visible_to(value):
 def get_products(active_only=True, buyer_key=None, sort="name_az", category_filter=""):
     con = db()
     q = "SELECT * FROM products"
-    params = []
-    conditions = ["deleted_at IS NULL"]
+    params = [unternehmen_jetzt()]
+    conditions = ["deleted_at IS NULL", "unternehmen_id=?"]
     if active_only:
         conditions.append("active=1")
     if conditions:
@@ -1537,7 +1541,8 @@ def get_products(active_only=True, buyer_key=None, sort="name_az", category_filt
 def get_source_names():
     con = db()
     rows = con.execute(
-        "SELECT DISTINCT source FROM products WHERE deleted_at IS NULL AND TRIM(source) != '' ORDER BY LOWER(source)"
+        "SELECT DISTINCT source FROM products WHERE deleted_at IS NULL AND unternehmen_id=? AND TRIM(source) != '' ORDER BY LOWER(source)",
+        (unternehmen_jetzt(),)
     ).fetchall()
     con.close()
     return [row["source"] for row in rows if row["source"]]
@@ -1562,7 +1567,7 @@ def get_min_stock_items_for_location(location, buyer_key=None):
 def get_all_categories(active_only=True, include_deleted=False):
     con = db()
     q = "SELECT * FROM categories"
-    conditions = []
+    conditions = ["unternehmen_id={}".format(int(unternehmen_jetzt()))]
     if active_only:
         conditions.append("active=1")
     if not include_deleted:
@@ -1630,7 +1635,7 @@ def visible_category_names(selected_keys=None):
     names = get_category_names(True)
     if "Allgemein" in names and "allgemein" not in selected_keys:
         con = db()
-        rows = con.execute("SELECT category FROM products WHERE deleted_at IS NULL").fetchall()
+        rows = con.execute("SELECT category FROM products WHERE deleted_at IS NULL AND unternehmen_id=?", (unternehmen_jetzt(),)).fetchall()
         con.close()
         if not any(product_has_category(row["category"], "Allgemein") for row in rows):
             names = [name for name in names if name != "Allgemein"]
@@ -1663,7 +1668,7 @@ def ensure_categories(categories):
 
 def get_product(product_id):
     con = db()
-    row = con.execute("SELECT * FROM products WHERE id=? AND deleted_at IS NULL", (product_id,)).fetchone()
+    row = con.execute("SELECT * FROM products WHERE id=? AND deleted_at IS NULL AND unternehmen_id=?", (product_id, unternehmen_jetzt())).fetchone()
     con.close()
     return row
 
@@ -3087,7 +3092,7 @@ ADMIN_NAV = [
     ("/admin/orders", "Interne Bestellungen", "🧾", ["/admin/orders", "/admin/einkauf"], False),
     ("/admin/kundenbestellungen", "Kundenaufträge", "🛒", ["/admin/kundenbestellungen", "/admin/kundenbestellung", "/admin/kundenbestellungen/kalender"], False),
     ("/admin/messages", "Nachrichten", "✉️", ["/admin/messages"], False),
-    ("/admin/products", "Sortiment", "📦", ["/admin/products", "/admin/edit-product", "/admin/categories", "/admin/import", "/admin/preisliste"], True),
+    ("/admin/products", "Sortiment", "📦", ["/admin/products", "/admin/edit-product", "/admin/categories", "/admin/import", "/admin/preisliste", "/admin/artikel", "/admin/artikel/detail", "/admin/lieferanten", "/admin/lieferanten/detail", "/admin/stammdaten/pruefliste"], True),
     ("/admin/time", "Team", "👥", ["/admin/time", "/admin/employees", "/admin/aufgaben", "/admin/cockpit-content", "/admin/task-report"], False),
     ("/admin/kalkulation", "Kalkulation", "🧮", ["/admin/kalkulation", "/admin/kalkulation/rezept", "/admin/kalkulation/preise", "/admin/rezepte", "/admin/rezepte/blatt"], True),
     ("/admin/buchhaltung", "Buchhaltung", "📒", ["/admin/buchhaltung"], True),
@@ -3198,6 +3203,9 @@ def admin_kopf(titel, unter="", aktionen="", reiter=None, aktiv=""):
 
 SORTIMENT_REITER = [
     ("produkte", "Produkte", "/admin/products"),
+    ("artikel", "Artikel und Preise", "/admin/artikel"),
+    ("lieferanten", "Lieferanten", "/admin/lieferanten"),
+    ("pruefliste", "Prüfliste", "/admin/stammdaten/pruefliste"),
     ("preisliste", "Preisliste", "/admin/preisliste"),
     ("kategorien", "Warengruppen", "/admin/categories"),
     ("import", "Import", "/admin/import"),
@@ -3698,28 +3706,15 @@ def tagesmail_uhr_starten():
 # =================================================================
 #   KALKULATION (Einkaufspreise, Rezepte, Zielmarge)
 # =================================================================
-# Einheiten werden auf drei Basen zurückgeführt: kg, l und st (Stück).
-EINHEITEN = {
-    "kg": ("kg", 1.0), "kilo": ("kg", 1.0), "kilogramm": ("kg", 1.0),
-    "g": ("kg", 0.001), "gr": ("kg", 0.001), "gramm": ("kg", 0.001),
-    "l": ("l", 1.0), "li": ("l", 1.0), "liter": ("l", 1.0),
-    "ml": ("l", 0.001), "cl": ("l", 0.01),
-    "st": ("st", 1.0), "stk": ("st", 1.0), "stueck": ("st", 1.0), "stück": ("st", 1.0),
-    "pg": ("st", 1.0), "kt": ("st", 1.0), "ki": ("st", 1.0), "bt": ("st", 1.0),
-    "ds": ("st", 1.0), "ei": ("st", 1.0), "sa": ("st", 1.0), "fl": ("st", 1.0),
-    "ka": ("st", 1.0), "pk": ("st", 1.0), "karton": ("st", 1.0), "packung": ("st", 1.0),
-    "rolle": ("st", 1.0), "beutel": ("st", 1.0), "blech": ("st", 1.0), "dose": ("st", 1.0),
-}
+# Einheiten rechnet seit AP04 zentral ``stammdaten.py`` (exakte Dezimalrechnung).
+# Die frühere Zuordnung für die bestehenden Rezepte bleibt unverändert erhalten.
 EINHEIT_AUSWAHL = [("kg", "kg"), ("g", "g"), ("l", "l"), ("ml", "ml"), ("st", "Stück")]
 BASIS_NAME = {"kg": "kg", "l": "l", "st": "Stück"}
 
 
 def einheit_basis(einheit):
     """'g' -> ('kg', 0.001). Unbekannt -> (None, 0)."""
-    schluessel = str(einheit or "").strip().lower().rstrip(".")
-    if schluessel in EINHEITEN:
-        return EINHEITEN[schluessel]
-    return (None, 0.0)
+    return stam.einheit_basis_alt(einheit)
 
 
 def einheit_text(einheit):
@@ -3788,10 +3783,10 @@ def kalk_init():
     )
     add_column_if_missing(con, "rezepte", "menge_auto", "INTEGER NOT NULL DEFAULT 1")
     # Inhalt einmalig aus der Gebindegröße vorbelegen, damit nichts leer startet
-    offen = con.execute("SELECT id, package_size FROM products WHERE inhalt_menge IS NULL").fetchall()
+    offen = con.execute("SELECT id, package_size FROM products WHERE inhalt_menge IS NULL AND unternehmen_id=?", (unternehmen_jetzt(),)).fetchall()
     for p in offen:
         menge, einheit = gebinde_aus_text(p["package_size"])
-        con.execute("UPDATE products SET inhalt_menge=?, inhalt_einheit=? WHERE id=?", (menge, einheit, p["id"]))
+        con.execute("UPDATE products SET inhalt_menge=?, inhalt_einheit=? WHERE id=? AND unternehmen_id=?", (menge, einheit, p["id"], unternehmen_jetzt()))
     con.commit()
     con.close()
 
@@ -3988,7 +3983,7 @@ def preisliste_uebernehmen(zeilen):
         raise RuntimeError("In der Datei fehlt eine Preisspalte oder eine Spalte mit Artikelnummer bzw. Produktname.")
 
     con = db()
-    produkte = con.execute("SELECT id, name, artikelnummer, package_size, inhalt_menge, inhalt_einheit FROM products").fetchall()
+    produkte = con.execute("SELECT id, name, artikelnummer, package_size, inhalt_menge, inhalt_einheit FROM products WHERE unternehmen_id=?", (unternehmen_jetzt(),)).fetchall()
     nach_nr, nach_name = {}, {}
     for p in produkte:
         if p["artikelnummer"]:
@@ -4069,7 +4064,7 @@ def hausnummer_erzeugen(con):
     """Zufällige, im System noch nicht vorhandene Hausnummer."""
     for _ in range(200):
         nummer = HAUSNUMMER_PRAEFIX + str(100000 + uuid.uuid4().int % 900000)
-        if not con.execute("SELECT 1 FROM products WHERE artikelnummer=?", (nummer,)).fetchone():
+        if not con.execute("SELECT 1 FROM products WHERE artikelnummer=? AND unternehmen_id=?", (nummer, unternehmen_jetzt())).fetchone():
             return nummer
     return HAUSNUMMER_PRAEFIX + uuid.uuid4().hex[:8].upper()
 
@@ -4092,6 +4087,7 @@ def haendler_init():
             inhalt_menge REAL,
             inhalt_einheit TEXT,
             preis_stand TEXT,
+            unternehmen_id INTEGER NOT NULL DEFAULT 1,
             FOREIGN KEY(product_id) REFERENCES products(id)
         );
         CREATE INDEX IF NOT EXISTS idx_ph_produkt ON produkt_haendler(product_id);
@@ -4105,7 +4101,7 @@ def haendler_init():
         (HAUSNUMMER_PRAEFIX + "%",),
     ).fetchall()
     for p in offen:
-        hat_zeile = con.execute("SELECT 1 FROM produkt_haendler WHERE product_id=?", (p["id"],)).fetchone()
+        hat_zeile = con.execute("SELECT 1 FROM produkt_haendler WHERE product_id=? AND unternehmen_id=?", (p["id"], unternehmen_jetzt())).fetchone()
         if not hat_zeile and (p["artikelnummer"] or p["einkaufspreis"] is not None):
             con.execute(
                 "INSERT INTO produkt_haendler (product_id, haendler, artikelnummer, einkaufspreis, inhalt_menge, inhalt_einheit, preis_stand) "
@@ -4122,73 +4118,35 @@ def haendler_init():
 def haendler_zeilen(product_id):
     con = db()
     zeilen = con.execute(
-        "SELECT * FROM produkt_haendler WHERE product_id=? ORDER BY haendler COLLATE NOCASE", (product_id,)
+        "SELECT * FROM produkt_haendler WHERE product_id=? AND unternehmen_id=? ORDER BY haendler COLLATE NOCASE", (product_id, unternehmen_jetzt())
     ).fetchall()
     con.close()
     return zeilen
 
 
 def zeile_je_basis(zeile):
-    """Preis je kg/l/Stück einer Händlerzeile -> (preis, basis) oder (None, None)."""
-    preis = zeile["einkaufspreis"]
-    menge = zeile["inhalt_menge"] or 0
-    basis = (zeile["inhalt_einheit"] or "").lower() or None
-    if preis is None or menge <= 0 or not basis:
+    """Preis je kg/l/Stück einer Händlerzeile -> (preis, basis) oder (None, None). Exakt gerechnet (AP04)."""
+    info = stam.einheit_info(zeile["inhalt_einheit"])
+    if zeile["einkaufspreis"] is None or not info or info[0] == stam.GEBINDE:
         return (None, None)
-    return (preis / menge, basis)
+    basis = stam.BASIS[info[0]]
+    try:
+        return (float(stam.preis_je(zeile["einkaufspreis"], zeile["inhalt_menge"], zeile["inhalt_einheit"], basis)), basis)
+    except (stam.EinheitenFehler, ValueError):
+        return (None, None)
 
 
 def produkt_preis_neu_berechnen(con, product_id):
-    """Schreibt den günstigsten Händlerpreis als wirksamen Preis ins Produkt."""
-    zeilen = con.execute(
-        "SELECT * FROM produkt_haendler WHERE product_id=? AND einkaufspreis IS NOT NULL", (product_id,)
-    ).fetchall()
-    bester, bester_wert = None, None
-    for z in zeilen:
-        wert, basis = zeile_je_basis(z)
-        if wert is None:
-            continue
-        if bester_wert is None or wert < bester_wert:
-            bester, bester_wert = z, wert
-    if bester is None:
-        if zeilen:
-            z = zeilen[0]
-            con.execute("UPDATE products SET einkaufspreis=?, preis_stand=? WHERE id=?",
-                        (z["einkaufspreis"], z["preis_stand"], product_id))
-        return None
-    con.execute(
-        "UPDATE products SET einkaufspreis=?, inhalt_menge=?, inhalt_einheit=?, preis_stand=? WHERE id=?",
-        (bester["einkaufspreis"], bester["inhalt_menge"], bester["inhalt_einheit"], bester["preis_stand"], product_id),
-    )
-    return bester
+    """Setzt den günstigsten vergleichbaren Händlerpreis als wirksamen Preis (AP04: in stammdaten.py)."""
+    return stam.wirksamen_preis_neu(con, unternehmen_jetzt(), product_id)
 
 
 def haendlerpreis_setzen(con, product_id, haendler, artikelnummer=None, preis=None,
-                         inhalt_menge=None, inhalt_einheit=None, stand=None):
-    """Legt die Händlerzeile an oder frischt sie auf; danach gilt wieder der günstigste Preis."""
-    haendler = (haendler or "Unbekannt").strip()
-    nummer = (str(artikelnummer).strip() if artikelnummer not in (None, "") else None)
-    stand = stand or berlin_now().date().isoformat()
-    zeile = None
-    if nummer:
-        zeile = con.execute("SELECT * FROM produkt_haendler WHERE haendler=? AND artikelnummer=?",
-                            (haendler, nummer)).fetchone()
-    if not zeile:
-        zeile = con.execute("SELECT * FROM produkt_haendler WHERE product_id=? AND haendler=?",
-                            (product_id, haendler)).fetchone()
-    if zeile:
-        con.execute(
-            "UPDATE produkt_haendler SET product_id=?, artikelnummer=COALESCE(?, artikelnummer), einkaufspreis=COALESCE(?, einkaufspreis), "
-            "inhalt_menge=COALESCE(?, inhalt_menge), inhalt_einheit=COALESCE(?, inhalt_einheit), preis_stand=? WHERE id=?",
-            (product_id, nummer, preis, inhalt_menge, inhalt_einheit, stand, zeile["id"]),
-        )
-    else:
-        con.execute(
-            "INSERT INTO produkt_haendler (product_id, haendler, artikelnummer, einkaufspreis, inhalt_menge, inhalt_einheit, preis_stand) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (product_id, haendler, nummer, preis, inhalt_menge, inhalt_einheit, stand),
-        )
-    produkt_preis_neu_berechnen(con, product_id)
+                         inhalt_menge=None, inhalt_einheit=None, stand=None, benutzer="", herkunft="manuell"):
+    """Der einzige Weg, einen Einkaufspreis zu ändern: prüft, schreibt die Historie, rechnet neu (AP04)."""
+    return stam.bezugszeile_speichern(
+        con, unternehmen_jetzt(), product_id, haendler, artikelnummer=artikelnummer, preis=preis,
+        inhalt_menge=inhalt_menge, inhalt_einheit=inhalt_einheit, stand=stand, benutzer=benutzer, herkunft=herkunft)
 
 
 # ---------------------------------------------------------------- Namensvergleich
@@ -4250,7 +4208,8 @@ def preisliste_pruefen(zeilen, haendler):
 
     con = db()
     produkte = con.execute(
-        "SELECT id, name, package_size, source, artikelnummer FROM products WHERE deleted_at IS NULL"
+        "SELECT id, name, package_size, source, artikelnummer FROM products WHERE deleted_at IS NULL AND unternehmen_id=?",
+        (unternehmen_jetzt(),)
     ).fetchall()
     nach_haus = {p["artikelnummer"]: p for p in produkte if p["artikelnummer"]}
     nach_name = {}
@@ -4258,7 +4217,9 @@ def preisliste_pruefen(zeilen, haendler):
         nach_name.setdefault(namens_schluessel(p["name"]), p)
     haendler_nummern = {
         (z["artikelnummer"] or ""): z["product_id"]
-        for z in con.execute("SELECT artikelnummer, product_id FROM produkt_haendler WHERE haendler=?", (haendler,))
+        for z in con.execute("SELECT artikelnummer, product_id FROM produkt_haendler WHERE unternehmen_id=? AND (haendler=? OR lieferant_id="
+                    "(SELECT id FROM stamm_lieferanten WHERE unternehmen_id=? AND schluessel=?))",
+                    (unternehmen_jetzt(), haendler, unternehmen_jetzt(), stam.schluessel(haendler)))
         if z["artikelnummer"]
     }
     con.close()
@@ -4478,7 +4439,7 @@ def rename_category(old_name, new_name):
     old_key = normalize_text_key(old_name)
     con = db()
     changed = 0
-    for row in con.execute("SELECT id, category FROM products WHERE deleted_at IS NULL").fetchall():
+    for row in con.execute("SELECT id, category FROM products WHERE deleted_at IS NULL AND unternehmen_id=?", (unternehmen_jetzt(),)).fetchall():
         categories = product_categories(row)
         if any(normalize_text_key(c) == old_key for c in categories):
             updated = []
@@ -4486,11 +4447,11 @@ def rename_category(old_name, new_name):
                 category = new_name if normalize_text_key(category) == old_key else category
                 if normalize_text_key(category) not in {normalize_text_key(u) for u in updated}:
                     updated.append(category)
-            con.execute("UPDATE products SET category=? WHERE id=?", (category_text(updated), row["id"]))
+            con.execute("UPDATE products SET category=? WHERE id=? AND unternehmen_id=?", (category_text(updated), row["id"], unternehmen_jetzt()))
             changed += 1
     jetzt = berlin_now().isoformat(timespec="seconds")
-    new_row = con.execute("SELECT id FROM categories WHERE name=? COLLATE NOCASE", (new_name,)).fetchone()
-    old_row = con.execute("SELECT id FROM categories WHERE name=? COLLATE NOCASE AND deleted_at IS NULL", (old_name,)).fetchone()
+    new_row = con.execute("SELECT id FROM categories WHERE name=? COLLATE NOCASE AND unternehmen_id=?", (new_name, unternehmen_jetzt())).fetchone()
+    old_row = con.execute("SELECT id FROM categories WHERE name=? COLLATE NOCASE AND deleted_at IS NULL AND unternehmen_id=?", (old_name, unternehmen_jetzt())).fetchone()
     if new_row and (not old_row or new_row["id"] != old_row["id"]):
         con.execute("UPDATE categories SET active=1, deleted_at=NULL, category_key=? WHERE id=?", (category_key(new_name), new_row["id"]))
         if old_row:
@@ -4693,7 +4654,7 @@ def inventur_posten(inventur_id, location_id=None):
 def inventur_menge_speichern(inventur_id, location_id, product_id, menge, von):
     """Speichert eine gezählte Menge (None = Feld geleert -> wieder 'nicht gezählt')."""
     con = db()
-    produkt = con.execute("SELECT * FROM products WHERE id=?", (product_id,)).fetchone()
+    produkt = con.execute("SELECT * FROM products WHERE id=? AND unternehmen_id=?", (product_id, unternehmen_jetzt())).fetchone()
     if not produkt:
         con.close()
         return False
@@ -4749,6 +4710,10 @@ AP02_SEITEN = {
     "/admin/unternehmen": ("seite_unternehmen", "", "Unternehmen"),
     "/admin/protokoll": ("seite_protokoll", "", "Änderungsprotokoll"),
 }
+# AP04: Artikel, Lieferanten und Prüfliste (eigene Datei verwaltung_stammdaten.py)
+AP04_RECHT = "sortiment.verwalten"
+PREIS_SEITEN = ("/admin/preisliste", "/admin/preisliste/vorschau", "/admin/kalkulation/preise")
+AP04_VORSILBEN = ("/admin/artikel/", "/admin/lieferanten/", "/admin/stammdaten/")
 AP02_VORSILBEN = ("/admin/sicherung/", "/admin/benutzer/", "/admin/zwei-faktor/",
                   "/admin/geraete/", "/admin/sitzungen/", "/admin/unternehmen/")
 
@@ -5224,6 +5189,8 @@ class App(BaseHTTPRequestHandler):
         # ---- AP02: Unternehmen, Benutzer, Geräte, Sitzungen, Sicherung ----
         if path in AP02_SEITEN:
             return self.zeige_ap02_seite(path, parse_qs(parsed.query))
+        if path in vst.SEITEN:
+            return self.zeige_ap04_seite(path, parse_qs(parsed.query))
         if path == "/admin/logout":
             # AP02: die Sitzung wird wirklich beendet, nicht nur das Cookie
             # gelöscht (Befund S3).
@@ -5273,6 +5240,12 @@ class App(BaseHTTPRequestHandler):
             return self.show_bh_export_zip(query=parse_qs(parsed.query))
         if path == "/beleg":
             return self.show_beleg_foto(query=parse_qs(parsed.query))
+        if path in PREIS_SEITEN and self.is_admin() and not self.darf("einkaufspreise.sehen"):
+            return self.send_html(page(
+                "Kein Zugriff",
+                "<div class='error box narrow'><p>Einkaufspreise sind nur für Benutzer mit dem Recht "
+                "„Einkaufspreise sehen“ sichtbar.</p><p><a class=\"button\" href=\"/admin\">Zurück</a></p></div>",
+                admin=True), 403)
         if path == "/admin/preisliste":
             return self.show_preisliste(query=parse_qs(parsed.query))
         if path == "/admin/preisliste/vorschau":
@@ -6274,6 +6247,28 @@ class App(BaseHTTPRequestHandler):
                 admin=True), 403)
         bauer = getattr(vws, AP02_SEITEN[path][0])
         return self.send_html(page(AP02_SEITEN[path][2], bauer(self, query), admin=True))
+
+    # ---------------- AP04: Artikel, Lieferanten, Prüfliste ----------------
+
+    def zeige_ap04_seite(self, path, query):
+        if not self.is_admin():
+            return self.redirect("/admin/login")
+        if not self.darf(AP04_RECHT):
+            return self.send_html(page(
+                "Kein Zugriff",
+                "<div class='error box narrow'><p>Für Artikel und Lieferanten fehlt die Berechtigung "
+                "„Sortiment verwalten“.</p><p><a class=\"button\" href=\"/admin\">Zurück</a></p></div>",
+                admin=True), 403)
+        return self.send_html(page("Artikel und Lieferanten", vst.SEITEN[path](self, query), admin=True))
+
+    def ap04_aktion(self, path):
+        if not self.is_admin():
+            return self.redirect("/admin/login")
+        if not self.darf(AP04_RECHT):
+            return self.redirect("/admin?error=" + quote_plus("Für Artikel und Lieferanten fehlt die Berechtigung."))
+        form = self.read_form()
+        ziel, msg, fehler = vst.aktion(self, path, form, self.ap02_wer())
+        return self.ap02_zurueck(ziel, msg, fehler)
 
     def ap02_zurueck(self, ziel, msg="", fehler=""):
         teile = []
@@ -7490,7 +7485,7 @@ class App(BaseHTTPRequestHandler):
                 </div>
                 <fieldset class="vw-feldgruppe"><legend>Warengruppe *</legend><div class="vw-schalter-raster">{category_checkboxes('category')}</div></fieldset>
                 <div class="vw-zwei">
-                    <label>Einkaufspreis je Gebinde (€)<input name="einkaufspreis" inputmode="decimal" placeholder="optional"></label>
+                    {'<label>Einkaufspreis je Gebinde (€)<input name="einkaufspreis" inputmode="decimal" placeholder="optional"></label>' if self.darf("einkaufspreise.sehen") else ''}
                     <label>Inhalt je Gebinde<input name="inhalt_menge" inputmode="decimal" placeholder="z. B. 5"></label>
                 </div>
                 <label>Einheit des Inhalts{einheit_auswahl('inhalt_einheit', 'kg')}</label>
@@ -7569,6 +7564,21 @@ class App(BaseHTTPRequestHandler):
                          + ". Dieser Preis gilt für Kalkulation und Inventur."
                          if basis_preis is not None
                          else "Trag Preis und Inhalt ein, dann rechnet das System den Preis je kg, Liter oder Stück – für Kalkulation und Inventur.")
+        if self.darf("einkaufspreise.sehen"):
+            einkauf_block = f"""<fieldset class="vw-feldgruppe"><legend>Einkauf</legend>
+                <p class="vw-klein">Hausnummer <b>{esc(product['artikelnummer'] or '–')}</b> · wird vom System vergeben und ändert sich nie.</p>
+                <label>Einkaufspreis je Gebinde bei {esc(product['source'])} (€)<input name="einkaufspreis" inputmode="decimal" value="{zahl_kurz(eigener_preis) if eigener_preis is not None else ''}" placeholder="z. B. 14,05"></label>
+                <div class="vw-zwei">
+                    <label>Inhalt je Gebinde<input name="inhalt_menge" inputmode="decimal" value="{zahl_kurz(product['inhalt_menge']) if product['inhalt_menge'] else ''}" placeholder="z. B. 5"></label>
+                    <label>Einheit{einheit_auswahl('inhalt_einheit', product['inhalt_einheit'] or 'kg')}</label>
+                </div>
+                <p class="vw-klein">{preis_hinweis}</p>
+                {haendler_tabelle}
+            </fieldset>
+            <p class="vw-klein"><a href="/admin/artikel/detail?id={product['id']}">Lieferanten, Gebindegrößen und Preisverlauf ansehen</a></p>"""
+        else:
+            einkauf_block = f"""<fieldset class="vw-feldgruppe"><legend>Einkauf</legend>
+                <p class="vw-klein">Hausnummer <b>{esc(product['artikelnummer'] or '–')}</b>. Einkaufspreise sind nur für Benutzer mit dem Recht „Einkaufspreise sehen“ sichtbar.</p></fieldset>"""
         return f"""
         <div class="vw-dialog-kopf"><h3>{esc(product['name'])}</h3><button type="button" class="vw-zu" data-schliessen aria-label="Schließen">×</button></div>
         <form method="post" action="/admin/update-product" enctype="multipart/form-data" class="vw-formular">
@@ -7581,16 +7591,7 @@ class App(BaseHTTPRequestHandler):
                 <label>Händler *<input name="source" list="sourceSuggestionsPanel" required value="{esc(product['source'])}"></label>
             </div>
             <fieldset class="vw-feldgruppe"><legend>Warengruppe *</legend><div class="vw-schalter-raster">{category_checkboxes('category', product_categories(product))}</div></fieldset>
-            <fieldset class="vw-feldgruppe"><legend>Einkauf</legend>
-                <p class="vw-klein">Hausnummer <b>{esc(product['artikelnummer'] or '–')}</b> · wird vom System vergeben und ändert sich nie.</p>
-                <label>Einkaufspreis je Gebinde bei {esc(product['source'])} (€)<input name="einkaufspreis" inputmode="decimal" value="{zahl_kurz(eigener_preis) if eigener_preis is not None else ''}" placeholder="z. B. 14,05"></label>
-                <div class="vw-zwei">
-                    <label>Inhalt je Gebinde<input name="inhalt_menge" inputmode="decimal" value="{zahl_kurz(product['inhalt_menge']) if product['inhalt_menge'] else ''}" placeholder="z. B. 5"></label>
-                    <label>Einheit{einheit_auswahl('inhalt_einheit', product['inhalt_einheit'] or 'kg')}</label>
-                </div>
-                <p class="vw-klein">{preis_hinweis}</p>
-                {haendler_tabelle}
-            </fieldset>
+            {einkauf_block}
             <label>Im Bestellbereich<select name="active"><option value="1" {"selected" if product["active"] else ""}>sichtbar</option><option value="0" {"selected" if not product["active"] else ""}>ausgeblendet</option></select></label>
             <div class="vw-zwei vw-bildfeld"><div>{bild}</div><label>Neues Bild<input type="file" name="image" accept="image/*"></label></div>
             <p class="vw-klein">Sichtbar {esc(sichtbar_text)}. Ändern kannst du das beim jeweiligen <a href="/admin/locations">Standort</a> unter „Sortiment“.</p>
@@ -7847,8 +7848,8 @@ class App(BaseHTTPRequestHandler):
             kategorien = category_text([category_map.get(c, c) for c in split_categories(zeile["category"])])
             if zeile["aktion"] == "neu":
                 con.execute(
-                    "INSERT INTO products (name, package_size, category, source, visible_to, image_filename, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    (zeile["name"], zeile["package_size"], kategorien, zeile["source"], ALL_LOCATIONS_KEY, None, jetzt),
+                    "INSERT INTO products (name, package_size, category, source, visible_to, image_filename, created_at, unternehmen_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (zeile["name"], zeile["package_size"], kategorien, zeile["source"], ALL_LOCATIONS_KEY, None, jetzt, unternehmen_jetzt()),
                 )
                 neu += 1
             elif zeile["aktion"] == "aendern" and zeile.get("id"):
@@ -10109,7 +10110,8 @@ class App(BaseHTTPRequestHandler):
 
         con = db()
         produkte = con.execute(
-            "SELECT id, name, package_size, einkaufspreis FROM products WHERE active=1 ORDER BY name COLLATE NOCASE"
+            "SELECT id, name, package_size, einkaufspreis FROM products WHERE active=1 AND unternehmen_id=? ORDER BY name COLLATE NOCASE",
+            (unternehmen_jetzt(),)
         ).fetchall()
         con.close()
         auswahl = "".join(
@@ -10526,10 +10528,14 @@ class App(BaseHTTPRequestHandler):
     def handle_kalk_preise_speichern(self):
         if not self.is_admin():
             return self.redirect("/admin/login")
+        if not self.darf("einkaufspreise.sehen"):
+            return self.redirect("/admin/kalkulation/preise?error=" + quote_plus("Für Einkaufspreise fehlt die Berechtigung."))
         form = self.read_form()
         heute = berlin_now().date().isoformat()
         con = db()
         geaendert = 0
+        abgelehnt = []
+        wer = self.ap02_wer()
         for schluessel in list(form.keys()):
             if not schluessel.startswith("preis_"):
                 continue
@@ -10537,7 +10543,7 @@ class App(BaseHTTPRequestHandler):
             if not kennung.isdigit():
                 continue
             pid = int(kennung)
-            alt = con.execute("SELECT einkaufspreis, inhalt_menge, inhalt_einheit, artikelnummer, preis_stand FROM products WHERE id=?", (pid,)).fetchone()
+            alt = con.execute("SELECT einkaufspreis, inhalt_menge, inhalt_einheit, artikelnummer, preis_stand FROM products WHERE id=? AND unternehmen_id=?", (pid, unternehmen_jetzt())).fetchone()
             if not alt:
                 continue
             preis_roh = self.form_value(form, schluessel).strip()
@@ -10548,13 +10554,20 @@ class App(BaseHTTPRequestHandler):
             neu_preis = preis if preis else None
             if (neu_preis != alt["einkaufspreis"] or (inhalt and inhalt != alt["inhalt_menge"])
                     or einheit != (alt["inhalt_einheit"] or "") or nummer != (alt["artikelnummer"] or "")):
-                produkt = con.execute("SELECT source FROM products WHERE id=?", (pid,)).fetchone()
-                haendlerpreis_setzen(con, pid, produkt["source"] if produkt else "Unbekannt", nummer or None,
-                                     neu_preis, inhalt or alt["inhalt_menge"], einheit, heute)
-                geaendert += 1
+                produkt = con.execute("SELECT source FROM products WHERE id=? AND unternehmen_id=?", (pid, unternehmen_jetzt())).fetchone()
+                try:
+                    haendlerpreis_setzen(con, pid, produkt["source"] if produkt else "Unbekannt", nummer or None,
+                                         neu_preis, inhalt or alt["inhalt_menge"], einheit, heute,
+                                         benutzer=wer, herkunft="kalkulation")
+                    geaendert += 1
+                except ValueError as fehler:
+                    abgelehnt.append(str(fehler))
         con.commit()
         con.close()
-        self.redirect("/admin/kalkulation/preise?msg=" + quote_plus(f"{geaendert} Produkte aktualisiert."))
+        meldung = f"{geaendert} Produkte aktualisiert."
+        if abgelehnt:
+            meldung += f" {len(abgelehnt)} nicht übernommen: " + "; ".join(abgelehnt[:2])
+        self.redirect("/admin/kalkulation/preise?msg=" + quote_plus(meldung[:400]))
 
     # =================================================================
     #   PREISLISTE EINES HÄNDLERS EINLESEN
@@ -10695,9 +10708,12 @@ class App(BaseHTTPRequestHandler):
         daten = import_laden(token)
         if not daten:
             return self.redirect("/admin/preisliste?error=" + quote_plus("Die Vorschau ist abgelaufen. Bitte noch einmal hochladen."))
+        if not self.darf("einkaufspreise.sehen"):
+            return self.redirect("/admin/preisliste?error=" + quote_plus("Für Einkaufspreise fehlt die Berechtigung."))
         haendler = daten["haendler"]
         heute = berlin_now().date().isoformat()
         con = db()
+        wer = self.ap02_wer()
         aktualisiert = verknuepft = angelegt = uebersprungen = 0
         for v in daten["vorgaenge"]:
             art, pid = v["art"], v["product_id"]
@@ -10717,9 +10733,10 @@ class App(BaseHTTPRequestHandler):
                 gebinde = v["gebinde"] or f'{zahl_kurz(v["menge"])} {v["einheit"].upper()}'
                 cur = con.execute(
                     "INSERT INTO products (name, package_size, category, source, visible_to, created_at, artikelnummer, "
-                    "inhalt_menge, inhalt_einheit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "inhalt_menge, inhalt_einheit, unternehmen_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (v["name"], gebinde, "Allgemein", haendler, NO_LOCATIONS_KEY,
-                     berlin_now().isoformat(timespec="seconds"), hausnummer_erzeugen(con), v["menge"], v["einheit"]),
+                     berlin_now().isoformat(timespec="seconds"), hausnummer_erzeugen(con), v["menge"], v["einheit"],
+                     unternehmen_jetzt()),
                 )
                 pid = cur.lastrowid
                 angelegt += 1
@@ -10728,7 +10745,11 @@ class App(BaseHTTPRequestHandler):
             else:
                 aktualisiert += 1
             if pid:
-                haendlerpreis_setzen(con, pid, haendler, v["artikelnummer"], v["preis"], v["menge"], v["einheit"], heute)
+                try:
+                    haendlerpreis_setzen(con, pid, haendler, v["artikelnummer"], v["preis"], v["menge"], v["einheit"],
+                                         heute, benutzer=wer, herkunft="preisliste")
+                except ValueError:
+                    uebersprungen += 1
         con.commit()
         con.close()
         try:
@@ -12149,9 +12170,9 @@ class App(BaseHTTPRequestHandler):
             return self.redirect("/admin/inventur?msg=" + quote_plus("Inventur gelöscht."))
         if aktion == "abschliessen":
             # Einkaufspreise auf den heutigen Stand festschreiben
-            con.execute("UPDATE inventur_posten SET einkaufspreis=(SELECT einkaufspreis FROM products WHERE products.id=inventur_posten.product_id) "
-                        "WHERE inventur_id=? AND product_id IS NOT NULL AND COALESCE(preis_manuell, 0) != 1 "
-                        "AND (SELECT einkaufspreis FROM products WHERE products.id=inventur_posten.product_id) IS NOT NULL", (int(iid),))
+            con.execute("UPDATE inventur_posten SET einkaufspreis=(SELECT einkaufspreis FROM products WHERE products.id=inventur_posten.product_id AND products.unternehmen_id=inventur_posten.unternehmen_id) "
+                        "WHERE inventur_id=? AND unternehmen_id=? AND product_id IS NOT NULL AND COALESCE(preis_manuell, 0) != 1 "
+                        "AND (SELECT einkaufspreis FROM products WHERE products.id=inventur_posten.product_id AND products.unternehmen_id=inventur_posten.unternehmen_id) IS NOT NULL", (int(iid), unternehmen_jetzt()))
             con.execute("UPDATE inventuren SET status='abgeschlossen', abgeschlossen=? WHERE id=?", (inventur_jetzt(), int(iid)))
             text = "Inventur abgeschlossen."
         else:
@@ -12310,6 +12331,8 @@ class App(BaseHTTPRequestHandler):
                 return self.handle_ersteinrichtung()
             if path.startswith(AP02_VORSILBEN):
                 return self.ap02_aktion(path)
+            if path.startswith(AP04_VORSILBEN):
+                return self.ap04_aktion(path)
             if path == "/cart-draft":
                 return self.handle_cart_draft()
             if path == "/cockpit/task":
@@ -12834,10 +12857,11 @@ class App(BaseHTTPRequestHandler):
                 con.execute(
                     """
                     INSERT INTO products (name, package_size, category, source, visible_to, image_filename, created_at,
-                                          inhalt_menge, inhalt_einheit, artikelnummer)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                          inhalt_menge, inhalt_einheit, artikelnummer, unternehmen_id)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
-                    (name, package_size, category, source, visible_to_text, None, now, menge, einheit, hausnummer_erzeugen(con)),
+                    (name, package_size, category, source, visible_to_text, None, now, menge, einheit, hausnummer_erzeugen(con),
+                     unternehmen_jetzt()),
                 )
             con.commit()
             con.close()
@@ -12867,20 +12891,38 @@ class App(BaseHTTPRequestHandler):
             inhalt_einheit = self.form_value(form, "inhalt_einheit").strip() or None
             if inhalt_menge is None:
                 inhalt_menge, inhalt_einheit = gebinde_aus_text(package_size)
+            if not self.darf("einkaufspreise.sehen"):
+                einkaufspreis = None   # ohne Berechtigung werden Preisfelder nicht angenommen
             con = db()
+            doppelt = stam.dublette_von(con, unternehmen_jetzt(), name, package_size)
+            if doppelt:
+                con.close()
+                return self.redirect("/admin/products?error=" + quote_plus(
+                    f"„{doppelt['name']}“ mit diesem Gebinde gibt es schon (Nr. {doppelt['id']}). Ein Artikel wird nur einmal angelegt."))
             con.execute(
                 """
                 INSERT INTO products (name, package_size, category, source, visible_to, image_filename, created_at,
-                                      einkaufspreis, inhalt_menge, inhalt_einheit, preis_stand, artikelnummer)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                      einkaufspreis, inhalt_menge, inhalt_einheit, preis_stand, artikelnummer, unternehmen_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (name, package_size, category, source, visible_to_text, image_filename, datetime.now().isoformat(timespec="seconds"),
                  einkaufspreis, inhalt_menge, inhalt_einheit or "kg",
-                 berlin_now().date().isoformat() if einkaufspreis is not None else None, hausnummer_erzeugen(con)),
+                 berlin_now().date().isoformat() if einkaufspreis is not None else None, hausnummer_erzeugen(con),
+                 unternehmen_jetzt()),
             )
             neue_id = con.execute("SELECT last_insert_rowid() AS id").fetchone()["id"]
             if einkaufspreis is not None:
-                haendlerpreis_setzen(con, neue_id, source, None, einkaufspreis, inhalt_menge, inhalt_einheit or "kg")
+                try:
+                    haendlerpreis_setzen(con, neue_id, source, None, einkaufspreis, inhalt_menge, inhalt_einheit or "kg",
+                                         benutzer=self.ap02_wer(), herkunft="artikel_neu")
+                except ValueError as fehler:
+                    con.rollback()
+                    con.close()
+                    return self.redirect("/admin/products?error=" + quote_plus(str(fehler)))
+            else:
+                stam.bezugszeile_speichern(con, unternehmen_jetzt(), neue_id, source, benutzer=self.ap02_wer(),
+                                           herkunft="artikel_neu", inhalt_menge=inhalt_menge,
+                                           inhalt_einheit=inhalt_einheit or "kg")
             con.commit()
             con.close()
             self.redirect("/admin/products?msg=" + quote_plus("Produkt gespeichert."))
@@ -12893,9 +12935,16 @@ class App(BaseHTTPRequestHandler):
         form = self.read_form()
         pid = self.form_value(form, "id")
         con = db()
+        if str(pid).isdigit() and stam.wird_verwendet(con, unternehmen_jetzt(), int(pid)):
+            # AP04: Was in Bestellungen, Rezepten oder Inventuren vorkommt, wird nie gelöscht – nur deaktiviert.
+            con.execute("UPDATE products SET active=0 WHERE id=? AND unternehmen_id=?", (pid, unternehmen_jetzt()))
+            con.commit()
+            con.close()
+            return self.redirect("/admin/products?msg=" + quote_plus(
+                "Der Artikel wird in Bestellungen, Rezepten oder Inventuren verwendet. Er wurde deshalb nicht gelöscht, sondern deaktiviert."))
         con.execute(
-            "UPDATE products SET active=0, visible_to=?, deleted_at=? WHERE id=? AND deleted_at IS NULL",
-            (NO_LOCATIONS_KEY, berlin_now().isoformat(timespec="seconds"), pid),
+            "UPDATE products SET active=0, visible_to=?, deleted_at=? WHERE id=? AND unternehmen_id=? AND deleted_at IS NULL",
+            (NO_LOCATIONS_KEY, berlin_now().isoformat(timespec="seconds"), pid, unternehmen_jetzt()),
         )
         con.commit()
         changed = con.total_changes
@@ -12939,16 +12988,28 @@ class App(BaseHTTPRequestHandler):
         inhalt_menge = parse_decimal(self.form_value(form, "inhalt_menge"), 0) or product["inhalt_menge"]
         inhalt_einheit = self.form_value(form, "inhalt_einheit").strip() or product["inhalt_einheit"] or "kg"
         con = db()
-        if einkaufspreis is not None or inhalt_menge:
-            haendlerpreis_setzen(con, product["id"], source or product["source"], None,
-                                 einkaufspreis, inhalt_menge, inhalt_einheit)
+        doppelt = stam.dublette_von(con, unternehmen_jetzt(), name, package_size, ausser_id=product["id"])
+        if doppelt:
+            con.close()
+            return self.redirect(f"/admin/edit-product?id={quote_plus(product_id)}&error=" + quote_plus(
+                f"„{doppelt['name']}“ mit diesem Gebinde gibt es schon (Nr. {doppelt['id']}). Ein Artikel wird nur einmal angelegt."))
+        # Preisfelder nur mit Berechtigung; ohne sie bleibt der Preis unverändert
+        if self.darf("einkaufspreise.sehen") and (einkaufspreis is not None or inhalt_menge):
+            try:
+                haendlerpreis_setzen(con, product["id"], source or product["source"], None,
+                                     einkaufspreis, inhalt_menge, inhalt_einheit,
+                                     benutzer=self.ap02_wer(), herkunft="manuell")
+            except ValueError as fehler:
+                con.rollback()
+                con.close()
+                return self.redirect(f"/admin/edit-product?id={quote_plus(product_id)}&error=" + quote_plus(str(fehler)))
         con.execute(
             """
             UPDATE products
             SET name=?, category=?, package_size=?, source=?, visible_to=?, image_filename=?, active=?
-            WHERE id=?
+            WHERE id=? AND unternehmen_id=?
             """,
-            (name, category, package_size, source, visible_to_text, image_filename, active, product_id),
+            (name, category, package_size, source, visible_to_text, image_filename, active, product_id, unternehmen_jetzt()),
         )
         con.commit()
         con.close()
@@ -12968,12 +13029,22 @@ class App(BaseHTTPRequestHandler):
         con = db()
         try:
             if action == "delete":
-                con.execute(
-                    f"UPDATE products SET active=0, visible_to=?, deleted_at=? WHERE id IN ({placeholders}) AND deleted_at IS NULL",
-                    [NO_LOCATIONS_KEY, berlin_now().isoformat(timespec="seconds"), *product_ids],
-                )
+                # AP04: verwendete Artikel werden nur deaktiviert, nie gelöscht
+                benutzt = [pid for pid in product_ids if stam.wird_verwendet(con, unternehmen_jetzt(), int(pid))]
+                frei = [pid for pid in product_ids if pid not in benutzt]
+                if benutzt:
+                    con.execute(f"UPDATE products SET active=0 WHERE id IN ({','.join('?' for _ in benutzt)}) AND unternehmen_id=?",
+                                [*benutzt, unternehmen_jetzt()])
+                if frei:
+                    con.execute(
+                        f"UPDATE products SET active=0, visible_to=?, deleted_at=? WHERE id IN ({','.join('?' for _ in frei)}) AND unternehmen_id=? AND deleted_at IS NULL",
+                        [NO_LOCATIONS_KEY, berlin_now().isoformat(timespec="seconds"), *frei, unternehmen_jetzt()],
+                    )
                 con.commit()
-                return self.redirect("/admin/products?msg=" + quote_plus(f"{con.total_changes} Produkt(e) gelöscht. Bereits gespeicherte Bestellungen behalten ihre Produktdaten."))
+                if benutzt:
+                    return self.redirect("/admin/products?msg=" + quote_plus(
+                        f"{len(frei)} Produkt(e) gelöscht, {len(benutzt)} verwendete Artikel nur deaktiviert (sie kommen in Bestellungen, Rezepten oder Inventuren vor)."))
+                return self.redirect("/admin/products?msg=" + quote_plus(f"{len(frei)} Produkt(e) gelöscht. Bereits gespeicherte Bestellungen behalten ihre Produktdaten."))
 
             updates = []
             params = []
@@ -13008,7 +13079,8 @@ class App(BaseHTTPRequestHandler):
                 return self.redirect("/admin/products?error=" + quote_plus("Bitte mindestens eine Änderung für die ausgewählten Produkte auswählen."))
 
             params.extend(product_ids)
-            con.execute(f"UPDATE products SET {', '.join(updates)} WHERE id IN ({placeholders}) AND deleted_at IS NULL", params)
+            params.append(unternehmen_jetzt())
+            con.execute(f"UPDATE products SET {', '.join(updates)} WHERE id IN ({placeholders}) AND deleted_at IS NULL AND unternehmen_id=?", params)
             con.commit()
             return self.redirect("/admin/products?msg=" + quote_plus(f"{len(product_ids)} Produkt(e) aktualisiert."))
         finally:
@@ -13119,7 +13191,7 @@ class App(BaseHTTPRequestHandler):
         name = self.form_value(form, "name").strip()
         if name and category_key(name) != category_key("Allgemein"):
             con = db()
-            product_rows = con.execute("SELECT category FROM products WHERE deleted_at IS NULL").fetchall()
+            product_rows = con.execute("SELECT category FROM products WHERE deleted_at IS NULL AND unternehmen_id=?", (unternehmen_jetzt(),)).fetchall()
             product_count = sum(1 for row in product_rows if product_has_category(row["category"], name))
             if product_count:
                 con.close()
@@ -13470,7 +13542,7 @@ class App(BaseHTTPRequestHandler):
             if key.startswith("category_") and value
         }
         con = db()
-        rows = con.execute("SELECT id, category, visible_to FROM products WHERE deleted_at IS NULL").fetchall()
+        rows = con.execute("SELECT id, category, visible_to FROM products WHERE deleted_at IS NULL AND unternehmen_id=?", (unternehmen_jetzt(),)).fetchall()
         updated = 0
         for row in rows:
             visible = product_visible_location_keys(row["visible_to"])
@@ -14083,6 +14155,7 @@ def main():
     # AP02: alles, was der Dienst neu anlegt, ist nur für ihn lesbar.
     os.umask(0o077)
     dbk.einrichten(DB_PATH)
+    mand.spalten_nachziehen(DB_PATH)   # AP04: Mandantenspalte vor den ersten Abfragen, auch bei Altbeständen
     init_db()
     bh.init(DATA_DIR)
     dbk.einrichten(BH_DB_PATH)
@@ -14093,12 +14166,18 @@ def main():
     inventur_init()
     seed_demo_products()
     haendler_init()
+    mand.spalten_nachziehen(DB_PATH)
 
     # AP02: Zugang, Unternehmen, Sicherung
     sich.init(DB_PATH, APP_SECRET)
     vws.init({"esc": esc, "page": page, "admin_kopf": admin_kopf})
     mand.init(DB_PATH, BH_DB_PATH)
     mand.standorte_uebernehmen(location_ids(), mand.STAMM_UNTERNEHMEN)
+    stam.init(DB_PATH)                 # AP04: Stammdaten-Struktur und kontrollierte Übernahme des Altbestands
+    vst.init({"esc": esc, "page": page, "admin_kopf": admin_kopf, "db": db, "get_locations": get_locations,
+              "unternehmen": unternehmen_jetzt, "product_visible_location_keys": product_visible_location_keys,
+              "product_has_category": product_has_category, "get_all_categories": get_all_categories,
+              "ALL_LOCATIONS_KEY": ALL_LOCATIONS_KEY, "NO_LOCATIONS_KEY": NO_LOCATIONS_KEY})
     umgestellt = standort_passwoerter_hashen()
     if umgestellt:
         print(f"{umgestellt} Standort-Passwort/-Passwörter auf gehashte Speicherung umgestellt.")

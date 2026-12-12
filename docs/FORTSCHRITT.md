@@ -31,7 +31,7 @@ als Nächstes kommt.
 | AP01 Bestandsaufnahme und technische Architektur | **abgenommen** 08.12.2026 | Ergebnisse in `AP01_BESTANDSAUFNAHME.md`, `ARCHITEKTUR.md`, `TESTPROTOKOLL.md` |
 | AP02 Unternehmen, Rechte, Sicherheit, Sicherung | **bedingt abgenommen** 08.12.2026 | Korrekturen erledigt (T-15). Die praktischen Serverprüfungen bleiben verbindlich offen und sind vor jeder produktiven Veröffentlichung zu erledigen |
 | AP03 Design, Navigation, Dashboards | **umgesetzt, wartet auf Abnahme** (Branch `ap03-design`) | Calder-Schrift fehlt weiterhin (Z7), Ersatzschrift aktiv |
-| AP04 Artikel- und Lieferantenstammdaten | offen | |
+| AP04 Artikel- und Lieferantenstammdaten | **umgesetzt, wartet auf Abnahme** (Branch `ap04-stammdaten`) | Nichts veröffentlicht, keine Produktivmigration. Offen: praktische Prüfung mit echten Daten in der Testumgebung, Bestätigung der geratenen Gebindegrößen durch den Betreiber |
 | AP05 Interne Warenbestellungen | offen | |
 | AP06 Öffentlicher Onlineshop | offen | **blockiert** ohne WordPress-Zugang (Z3) |
 | AP07 Kundenaufträge, Abholung, E-Mail | offen | Echtbetrieb blockiert ohne Mailzugänge (Z4) |
@@ -214,6 +214,19 @@ Veröffentlichung.
 - Nachgewiesen, dass die Verschiebung keine Verweise bricht
 
 ---
+
+## AP04 – Stand (Stammdaten)
+
+Umgesetzt: zentrale Artikelseite je Unternehmen (`/admin/artikel`), Lieferantenseite, Prüfliste; mehrere Bezugsquellen je Artikel mit eigener Nummer, Gebinde, Bestelleinheit und Preis; zentrale Einheitenumrechnung mit Dezimalrechnung (kg und l nie ohne Dichte); lückenloser Preisverlauf (alt, neu, Zeit, Benutzer, Lieferant, Gebinde, Herkunft); Übernahme des Altbestands ohne Verlust und wiederholbar; verwendete Artikel werden nur deaktiviert; Doppelschutz; Einkaufspreise nur mit Recht `einkaufspreise.sehen`; alle AP04-Abfragen mit `unternehmen_id` (Mandantenliste: AP04 = 0 offen).
+
+Nicht gebaut (bewusst): automatische Rechnungserkennung (AP09, nur die Grundlage: Feld `herkunft`, `beleg_bezug` im Preisverlauf); automatische Änderung von Verkaufspreisen (gibt es nicht).
+
+Neue Beobachtungen (nicht nebenbei geändert):
+- `categories.name` ist global eindeutig – vor einem zweiten Unternehmen ist eine nicht-additive Änderung nötig (Freigabe erforderlich).
+- Ältere Verwaltungsseiten außerhalb der Preisseiten prüfen noch kein Einzelrecht (AP02/AP13).
+- Kein eingebauter Rollentyp hat `sortiment.verwalten` ohne `einkaufspreise.sehen`; die Preisverbergung in der Seite ist per Einzeltest belegt.
+- Die Buchhaltungstabelle `lieferanten` ist nur eine Zuordnung und noch nicht mit den Stammlieferanten verbunden (AP10).
+- Doppelabsenden von Bestellungen weiter ungeschützt (AP05-5).
 
 ## Offene Beobachtungen
 

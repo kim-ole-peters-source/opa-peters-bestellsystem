@@ -121,6 +121,8 @@ iPad und Standort-Tablets.
 | `datenbank.py` | Verbindungen, WAL, Transaktionen, Migrationen, Zählstände |
 | `sicherheit.py` | Sitzungen, Passwörter, CSRF, Fehlversuche, Zwei-Faktor, Geräte, Rollen, Änderungsprotokoll |
 | `mandanten.py` | Unternehmen und Zuordnung |
+| `stammdaten.py` | Einheiten, Einkaufspreise und Preisverlauf, Lieferanten, Übernahme des Altbestands |
+| `verwaltung_stammdaten.py` | Seiten Artikel und Preise, Lieferanten, Prüfliste |
 | `sicherung.py` | Datensicherung (immer verschlüsselt) und Wiederherstellung |
 | `geheimnisse.py` | Stärkeprüfung für Notfallzugang und Sicherungskennwörter |
 | `verwaltung_sicherheit.py` | die Verwaltungsseiten aus AP02 |
@@ -156,6 +158,7 @@ Anleitung für den Betreiber: `docs/TESTUMGEBUNG.md`.
 | `werkzeuge/mandanten_bericht.py` | erzeugt `docs/MANDANTEN_ABFRAGEN.md` – **nach jedem Arbeitspaket neu laufen lassen** |
 | `werkzeuge/anonymisieren.py` | ersetzt alles außer ausdrücklich Unbedenklichem, prüft sich selbst |
 | `werkzeuge/testdaten.py`, `werkzeuge/anonymisierung_pruefen.py` | künstliche Testdaten mit Marken und unabhängige Restsuche |
+| `werkzeuge/stammdatentest.py` | AP04: Übernahme auf Altdatenbank, Einheiten, Preise, Rechte, Mandanten, Gleichzeitigkeit (`--alt <Ordner mit Vorstand> [--gross] [--fotos <Ordner>]`) |
 | `werkzeuge/sicherungstest.py`, `werkzeuge/sicherheitstest.py` | gezielte Tests von Sicherung und Zugang |
 | `werkzeuge/oberflaechentest.py` | Browsertest der Oberfläche mit Bildschirmfotos (`--fotos <Ordner>`) |
 | `werkzeuge/lasttest.py` | Mehrbenutzertests mit realistischen Datenmengen, eigene Instanz, eigener Port |
@@ -171,6 +174,7 @@ Rückrollen noch funktioniert. Ein Rückrollen darf niemanden aussperren.
 ```bash
 python -m py_compile app.py buchhaltung.py kundenbestellungen.py \
   datenbank.py sicherheit.py sicherung.py mandanten.py verwaltung_sicherheit.py geheimnisse.py \
+  stammdaten.py verwaltung_stammdaten.py \
   werkzeuge/*.py
 bash -n update.sh
 bash -n testumgebung.sh

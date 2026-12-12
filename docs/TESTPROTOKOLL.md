@@ -643,3 +643,20 @@ in T-08 einzeln geprüft, der Ablauf im Browser nicht.
 **Bildschirmfotos (künstliche Daten):** Verwaltung Computer/iPad/iPhone, Menü iPhone, Sortiment, Bestellungen, Glocke, Standort-Tagesübersicht iPad/iPhone, Bestellsuche iPad, Anmeldung iPhone. Durchgesehen: Computer-Verwaltung, iPad-Tagesübersicht, iPhone-Übersicht.
 
 **Nicht ausgeführt:** echtes iPhone/iPad/MacBook (nur nachgebildete Bildschirmgrößen); Test mit den echten Standorttablets; Bedienung durch Mitarbeiter; Calder-Schrift (nicht vorhanden, Ersatzschrift Barlow Condensed); jede einzelne Altseite im Detail auf Feinheiten des Aussehens; Barrierefreiheit mit Vorlesehilfe; Test auf dem STRATO-Server.
+
+
+## T-2026-12-08-17 – AP04: Artikel- und Lieferantenstammdaten
+
+Alles mit vollständig künstlichen Daten, eigener Instanz; Altbestand mit dem Stand AP03 erzeugt.
+
+| Prüfung | Ergebnis |
+|---|---|
+| `werkzeuge/stammdatentest.py --alt <AP03-Stand> --gross` | **73 von 73** (ohne `--gross` 72 von 72) |
+| `werkzeuge/sicherheitstest.py` | 31 von 31 |
+| `werkzeuge/sicherungstest.py` | 24 von 24 |
+| `werkzeuge/lasttest.py` | 11 von 11 |
+| `py_compile`, `node --check`, `bash -n` | ohne Fehler |
+
+**Abgedeckt:** Übernahme (Zählstände, Bestellungen/Inventuren/Rezepte bit-genau unverändert, Schreibvarianten eines Lieferanten vereint, Ähnliches nur Vorschlag, geratene Gebinde und Dubletten auf der Prüfliste, zweiter Start ohne Doppelungen); Einheiten und Dezimalrechnung; Artikel anlegen/ändern; mehrere Lieferanten mit unterschiedlichen Gebinden und Preiswechsel; Preisverlauf; fehlende und widersprüchliche Daten; Gebinde bestätigen; Zusammenführen nur bei Identität; verwendete Artikel nur deaktiviert; Rechte (Service, Produktion, Standort, Preise in der Seite); Standortzuordnung; Mandantentrennung (Lesen und Schreiben über fremde Zeilen); Gleichzeitigkeit (parallele Preispflege, 8 Schreiber auf eine Zeile – genau einer gewinnt, 6 gleichzeitige Neuanlagen – genau ein Artikel); 5000 zusätzliche Artikel laden unter 3 s.
+
+**Nicht ausgeführt:** Test mit echten Produktivdaten (nur in der geschützten Testumgebung nach Freigabe); Einspielen auf dem STRATO-Server; Bedienung durch Mitarbeiter; echte Geräte; Wirkung auf die Kalkulation in allen Rezeptvarianten (nur Stichprobe); Preislisten-Import mit echten Händlerdateien; Oberflächentest AP03 nach der Filteränderung ist nachzuholen (siehe unten, falls ausgeführt).

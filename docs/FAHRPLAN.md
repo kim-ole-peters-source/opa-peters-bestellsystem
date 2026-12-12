@@ -17,7 +17,7 @@ ist keine Freigabe zur produktiven Veröffentlichung.
 | AP01 | Bestandsaufnahme und technische Architektur | **zur Abnahme** (08.12.2026) | – |
 | AP02 | Unternehmen, Benutzerrechte, Sicherheit und Datensicherung | offen | AP01 |
 | AP03 | Firmendesign, Navigation und Dashboards | **bedingt abgenommen** (08.12.2026) | AP02 |
-| AP04 | Artikel- und Lieferantenstammdaten | **in Arbeit** (freigegeben 08.12.2026, Branch `ap04-stammdaten`) | AP02 |
+| AP04 | Artikel- und Lieferantenstammdaten | **umgesetzt, wartet auf Abnahme** (Branch `ap04-stammdaten`) | AP02 |
 | AP05 | Interne Warenbestellungen | offen | AP04 |
 | AP06 | Öffentlicher Onlineshop / WordPress | offen | AP04, **Regeln aus AP08** |
 | AP07 | Kundenaufträge, Abholung, Änderungswünsche und E-Mail | offen | AP02, AP06; Dokument-/Mail-Grundlage mit AP09/AP10 |

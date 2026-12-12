@@ -134,10 +134,24 @@ def _spalten_ergaenzen(con, tabellen):
                 f"INTEGER NOT NULL DEFAULT {STAMM_UNTERNEHMEN}",
             ):
                 ergaenzt.append(tabelle)
-                con.execute(
-                    f"CREATE INDEX IF NOT EXISTS idx_{tabelle}_unt ON {tabelle}(unternehmen_id)"
-                )
+            # Auch bei Tabellen, die die Spalte schon von Anfang an haben (frische Datenbank)
+            con.execute(
+                f"CREATE INDEX IF NOT EXISTS idx_{tabelle}_unt ON {tabelle}(unternehmen_id)"
+            )
     return ergaenzt
+
+
+def spalten_nachziehen(db_pfad):
+    """Ergänzt ``unternehmen_id`` an allen schon vorhandenen Mandantentabellen.
+
+    Läuft beim Start vor den ersten Abfragen, damit auch ein Altbestand die
+    Spalte hat, bevor ein Modul danach filtert (AP04). Mehrfach ausführbar.
+    """
+    con = dbk.verbinden(db_pfad)
+    try:
+        return _spalten_ergaenzen(con, MANDANTEN_TABELLEN)
+    finally:
+        con.close()
 
 
 def db():

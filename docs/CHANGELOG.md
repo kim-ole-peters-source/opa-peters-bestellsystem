@@ -14,6 +14,25 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 08.12.2026 – AP04: Artikel- und Lieferantenstammdaten
+
+**Branch:** `ap04-stammdaten` (baut auf `ap03-design`) · **nicht eingespielt, nicht veröffentlicht**
+**Datenbank:** nur additiv – neue Tabellen `stamm_lieferanten`, `einkaufspreis_historie`, `stamm_vorschlaege`, `stamm_migration`; neue Spalten an `produkt_haendler` (lieferant_id, bestelleinheit, gebinde_geprueft, aktiv, geaendert, revision) und `products` (kalk_einheit, bestelleinheit, dichte, zusammengefuehrt_in; unternehmen_id nachgezogen). Die Übernahme läuft beim Start, ist wiederholbar und prüft die Zählstände. Es wird nichts gelöscht oder überschrieben.
+**Rückrollen:** `./update.sh zurueck` bzw. Branch verwerfen; die neuen Tabellen und Spalten werden vom alten Stand ignoriert. Cache-Kennung `v87-ap04-stammdaten`.
+
+**Neu**
+- `stammdaten.py` (Einheiten, Preise, Lieferanten, Übernahme), `verwaltung_stammdaten.py` (Seiten Artikel und Preise, Lieferanten, Prüfliste), `werkzeuge/stammdatentest.py`.
+- Preisverlauf mit Benutzer, Herkunft und Gebindebezug; Prüfliste für geratene Gebindegrößen, Dubletten, ähnliche Lieferanten.
+
+**Geändert**
+- Einkaufspreise laufen nur noch über eine zentrale Funktion; Rechnung mit Dezimalzahlen statt Gleitkomma.
+- Löschen eines verwendeten Artikels deaktiviert ihn nur. Doppelte Artikel werden abgewiesen.
+- Preisseiten (`/admin/preisliste`, `/admin/kalkulation/preise`) und Preisfelder nur mit Recht „Einkaufspreise sehen“.
+- 27 weitere Abfragen auf Artikel, Kategorien und Bezugszeilen mit Unternehmensfilter.
+
+**Sicherheit**
+- Preise und Preisverlauf stehen für Unberechtigte weder in Seiten noch in Formularen; Änderungen werden serverseitig abgewiesen.
+
 ### 08.12.2026 – AP03: Firmendesign und Benutzeroberfläche
 
 **Branch:** `ap03-design` (enthält `ap02-fundament`) · **nicht eingespielt, nicht veröffentlicht**
