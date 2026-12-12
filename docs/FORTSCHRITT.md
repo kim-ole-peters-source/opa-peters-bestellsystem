@@ -1,6 +1,6 @@
 # Fortschritt – aktueller Entwicklungsstand
 
-**Letzte Aktualisierung:** 12. Dezember 2026 (AP07 bedingt abgenommen, AP07-Nachbesserungen und AP08 umgesetzt, AP08 wartet auf Abnahme)
+**Letzte Aktualisierung:** 12. Dezember 2026 (AP08 nachgebessert, AP09 umgesetzt, AP09 wartet auf Abnahme)
 
 Einstieg in einem neuen Chat: Hier steht, wo wir stehen, was blockiert und was
 als Nächstes kommt.
@@ -15,10 +15,10 @@ als Nächstes kommt.
 | **Auftrag** | `docs/MASTERAUFTRAG.md` Version 1.0 vom 08.12.2026 |
 | **Repository** | `kim-ole-peters-source/opa-peters-bestellsystem`, Zweig `main` |
 | **Produktivstand** | `https://bestellung.opapeters.de`, Commit `e37cbbe` vom 07.12.2026 – **unverändert** |
-| **Aktuelles Arbeitspaket** | AP08 – Automatische Produktionsplanung und Unternehmenskalender |
-| **Status** | **zur Abnahme** (AP07 bedingt abgenommen, AP02–AP06 bedingt abgenommen) |
-| **Branch** | `ap08-produktion` (aufbauend auf `ap07-kundenverwaltung`) |
-| **Nächster Schritt** | Abnahme AP08 abwarten. AP09 nur nach ausdrücklicher Freigabe |
+| **Aktuelles Arbeitspaket** | AP09 – Rezepturen, Kalkulation, Einkaufspreispflege und Inventur |
+| **Status** | **zur Abnahme** (AP02–AP08 bedingt abgenommen) |
+| **Branch** | `ap09-kalkulation-inventur` (aufbauend auf `ap08-nachbesserung`) |
+| **Nächster Schritt** | Abnahme AP09 abwarten. AP10 nur nach ausdrücklicher Freigabe |
 | **Produktivdaten verändert** | nein |
 | **Geschäftsabläufe verändert** | nein |
 | **Programmcode verändert** | ja, in den Entwicklungszweigen – nichts eingespielt |
@@ -36,7 +36,7 @@ als Nächstes kommt.
 | AP06 Öffentlicher Onlineshop | **bedingt abgenommen** (Branch `ap06-onlineshop`) | Shop bleibt ausgeschaltet. Offen: WordPress-Reservierungsplugin (Z3), praktische Prüfung auf dem Server |
 | AP07 Kundenaufträge, Abholung, E-Mail | **bedingt abgenommen** (Branch `ap07-kundenverwaltung`); Nachbesserungen erledigt | Offen: echte STRATO-IMAP/SMTP-Anbindung (Z4), Verhalten des STRATO-Gesendet-Ordners |
 | AP08 Produktionsplanung und Kalender | **bedingt abgenommen nach Nachbesserung** (Branch `ap08-nachbesserung`: Datensicherung, Zusammenführung der Produktionssysteme, Produktionsrolle, Rückgaben) | Tests siehe TESTPROTOKOLL T-2026-12-12-AP08; Übernahme vorhandener Aufträge nur nach Vorschau und Freigabe; nichts veröffentlicht |
-| AP09 Rezepturen, Kalkulation, Inventur | offen | Belegimport blockiert ohne Mailzugänge (Z4) |
+| AP09 Rezepturen, Kalkulation, Inventur | **zur Abnahme** (Branch `ap09-kalkulation-inventur`) | Tests siehe TESTPROTOKOLL T-2026-12-12-AP09. Offen: echte STRATO-Anbindung für den Rechnungsimport (Z4), Texterkennung für Scans nur mit lokal installiertem `tesseract`, praktische Prüfung mit echten Rechnungen und Tablets |
 | AP10 Buchhaltung und Steuerberaterexport | offen | |
 | AP11 Personal, Zeit, Urlaub, Lohnvorbereitung | offen | Berechnungsregeln fachlich zu klären |
 | AP12 Suche, Benachrichtigungen, Push | offen | |
@@ -366,3 +366,10 @@ Umgesetzt auf `ap06-onlineshop`: zentrale Produktverwaltung, öffentlicher Shop 
 
 Umgesetzt auf Zweig `ap07-kundenverwaltung`, zur Abnahme. Tests siehe TESTPROTOKOLL (T-2026-12-12-AP07). Offen: echte STRATO-Anbindung (Zugangsdatei nach `docs/ZUGANGSDATEN.md` Z4 einrichten, dann Test), Mail-Konten, Beobachtung außerhalb des Pakets: `lasttest`/`oberflaechentest` wiederholen. AP08 nicht begonnen – wartet auf Freigabe.
 
+
+
+## AP09 – Rezepturen, Kalkulation, Rechnungserkennung, Inventur (12.12.2026)
+
+Umgesetzt auf Zweig `ap09-kalkulation-inventur`, zur Abnahme. Tests siehe TESTPROTOKOLL (T-2026-12-12-AP09). Nichts veröffentlicht, keine produktive Migration, keine echten E-Mails, keine WordPress-Änderung, keine kostenpflichtigen Dienste. AP10 nicht begonnen.
+
+Beobachtungen außerhalb des Pakets: Die alten Seiten `/admin/buchhaltung*` sind noch nicht rechtegebunden (AP10). Rechnungen als reine Bilder brauchen lokal `tesseract`/`pdftoppm`; ohne sie werden sie klar zur Handbearbeitung markiert, nie geraten.

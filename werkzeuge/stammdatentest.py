@@ -56,8 +56,12 @@ def pruefsumme(tabelle, spalten=None):
         # zum historischen Bestand der Fachdaten und werden beim Start nachgetragen.
         ap05 = {"vorgang_id", "tag", "bestellt_am", "inhalt_pruefsumme", "bewusst_wiederholt", "lieferant_id", "bezug_id",
                 "inhalt_menge", "inhalt_einheit", "quelle_urspruenglich", "quelle_geaendert_am", "quelle_geaendert_von", "mitarbeiter_id"}
+        # AP09 ergänzt Spalten für das spätere Festschreiben von Inventuren; vorhandene Werte bleiben unberührt.
+        ap09 = {"preis_quelle", "preis_stand", "inhalt_menge", "inhalt_einheit", "gebinde_ganz", "lose_menge", "wert",
+                "eingefroren_am", "eingefroren_von", "summe_wert", "shop_produkt_id", "unterrezept_id"}
         namen = [r[1] for r in con.execute(f"PRAGMA table_info({tabelle})")
-                 if not (tabelle in ("orders", "order_items") and r[1] in ap05)]
+                 if not (tabelle in ("orders", "order_items") and r[1] in ap05)
+                 and not (tabelle in ("inventuren", "inventur_posten", "rezepte", "rezept_zutaten") and r[1] in ap09)]
         if spalten:
             namen = [n for n in namen if n in spalten]
         h = hashlib.sha256()
@@ -221,7 +225,7 @@ def main():
         melde("M2", "Zählstände von Artikeln, Bezugszeilen, Bestellungen, Rezepten, Inventuren unverändert",
               nachher_zahl == vorher_zahl, f"{nachher_zahl}")
         gleich = all(pruefsumme(t) == vorher_hash[t] for t in HISTORISCH)
-        melde("M3", "Bestellungen, Posten, Rezepte, Zutaten, Inventuren: Inhalt bit-genau unverändert", gleich)
+        melde("M3", "Bestellungen, Posten, Rezepte, Zutaten, Inventuren: Inhalt bit-genau unverändert", gleich, str([t for t in HISTORISCH if pruefsumme(t) != vorher_hash[t]]))
         melde("M3b", "Artikel und Bezugszeilen: alle bisherigen Werte unverändert (nur neue Spalten kamen dazu)",
               pruefsumme("produkt_haendler", {"id", "product_id", "haendler", "artikelnummer", "einkaufspreis",
                                               "inhalt_menge", "inhalt_einheit", "preis_stand"}) == vorher_ph

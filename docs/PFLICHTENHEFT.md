@@ -245,6 +245,8 @@ gilt der Masterauftrag.
 
 ### AP09 – Rezepturen, Kalkulation, Einkaufspreise und Inventur
 
+*Stand 12.12.2026: AP09-1 bis AP09-18 umgesetzt (zur Abnahme). Neu präzisiert: Preise aus Rechnungen werden nie automatisch übernommen; ältere Rechnungen überschreiben keinen neueren Preis; abgeschlossene Inventuren sind in der Datenbank schreibgeschützt.*
+
 | Nr. | Anforderung |
 |---|---|
 | AP09-1 | Bestehende Module erweitern, keine parallele Kalkulations- oder Inventursoftware. |

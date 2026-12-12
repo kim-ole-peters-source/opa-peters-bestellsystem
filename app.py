@@ -37,6 +37,9 @@ import verwaltung_onlineshop as vos  # AP06: Verwaltungsseiten des Shops
 import auftraege as aut  # AP07: Kundenauftragsverwaltung (Logik)
 import mailbasis as mab  # AP07: E-Mail- und Dokumentgrundlage
 import kalkulation as kalk  # AP09: Rezepte, Neuberechnung, Preisvorschläge
+import inventur as invm  # AP09: Inventur festschreiben, Prüfung vor dem Abschluss
+import rechnungen as rg  # AP09: Lieferantenrechnungen lesen und prüfen
+import verwaltung_ap09 as vap  # AP09: Seiten Rechnungen, Preisauswirkungen
 import verwaltung_auftraege as vau  # AP07: Seiten der Auftragsverwaltung
 import produktion as prod  # AP08: automatische Produktionsplanung (Logik)
 import verwaltung_produktion as vpr  # AP08: Seiten Produktion und Unternehmenskalender
@@ -216,7 +219,7 @@ DEFAULT_SETTINGS = {
 APP_NAME = "Opa Peters Bestellung"
 APP_SHORT_NAME = "OP Bestellung"
 THEME_COLOR = "#1e3a8a"
-ASSET_VERSION = "2026-12-15-ap08n"
+ASSET_VERSION = "2026-12-16-ap09"
 BACKGROUND_COLOR = "#f6f7fb"
 MAX_FORM_BYTES = 12 * 1024 * 1024
 MAX_CART_DRAFT_BYTES = 220 * 1024
@@ -245,6 +248,11 @@ PRODUCTION_SECTIONS = {
     "eisvitrinen": "Eisvitrinen",
     "eistorten": "Eistorten",
 }
+
+
+class Formular(dict):
+    """Die gelesenen Formularfelder (wie bisher: je Name der erste Wert) – zusätzlich ``alle``: je Name alle Werte (AP09: mehrere Haken, mehrere Dateien)."""
+    alle = None
 
 
 class UploadedFile:
@@ -3230,12 +3238,12 @@ ADMIN_NAV = [
     ("/admin/messages", "Nachrichten", "✉️", ["/admin/messages"], False),
     ("/admin/products", "Sortiment", "📦", ["/admin/products", "/admin/edit-product", "/admin/categories", "/admin/import", "/admin/preisliste", "/admin/artikel", "/admin/artikel/detail", "/admin/lieferanten", "/admin/lieferanten/detail", "/admin/stammdaten/pruefliste"], True),
     ("/admin/time", "Team", "👥", ["/admin/time", "/admin/employees", "/admin/aufgaben", "/admin/cockpit-content", "/admin/task-report"], False),
-    ("/admin/kalkulation", "Kalkulation", "🧮", ["/admin/kalkulation", "/admin/kalkulation/rezept", "/admin/kalkulation/preise", "/admin/rezepte", "/admin/rezepte/blatt"], True),
+    ("/admin/kalkulation", "Kalkulation", "🧮", ["/admin/kalkulation", "/admin/kalkulation/rezept", "/admin/kalkulation/preise", "/admin/kalkulation/auswirkungen", "/admin/rezepte", "/admin/rezepte/blatt", "/admin/rechnungen"], True),
     ("/admin/buchhaltung", "Buchhaltung", "📒", ["/admin/buchhaltung"], True),
     ("/admin/locations", "Standorte", "📍", ["/admin/locations", "/admin/location", "/admin/visibility", "/admin/inventur"], True),
     ("/admin/sicherung", "Sicherheit", "🔒", ["/admin/sicherung", "/admin/benutzer", "/admin/geraete", "/admin/sitzungen", "/admin/unternehmen", "/admin/protokoll", "/admin/zwei-faktor"], True),
     ("/admin/settings", "Einstellungen", "⚙️", ["/admin/settings", "/admin/mehr"], True),
-    ("/admin/mehr", "Mehr", "☰", ["/admin/mehr", "/admin/kalkulation", "/admin/kalkulation/rezept", "/admin/kalkulation/preise", "/admin/rezepte", "/admin/rezepte/blatt", "/admin/buchhaltung", "/admin/products", "/admin/edit-product", "/admin/categories", "/admin/import", "/admin/locations", "/admin/location", "/admin/inventur", "/admin/settings", "/admin/sicherung", "/admin/benutzer", "/admin/geraete", "/admin/sitzungen", "/admin/unternehmen", "/admin/protokoll"], None),
+    ("/admin/mehr", "Mehr", "☰", ["/admin/mehr", "/admin/kalkulation", "/admin/kalkulation/rezept", "/admin/kalkulation/preise", "/admin/kalkulation/auswirkungen", "/admin/rezepte", "/admin/rezepte/blatt", "/admin/rechnungen", "/admin/buchhaltung", "/admin/products", "/admin/edit-product", "/admin/categories", "/admin/import", "/admin/locations", "/admin/location", "/admin/inventur", "/admin/settings", "/admin/sicherung", "/admin/benutzer", "/admin/geraete", "/admin/sitzungen", "/admin/unternehmen", "/admin/protokoll"], None),
 ]
 
 
@@ -4690,7 +4698,7 @@ def inventur_euro(wert):
 
 def inventur_holen(inventur_id):
     con = db()
-    zeile = con.execute("SELECT * FROM inventuren WHERE id=?", (inventur_id,)).fetchone()
+    zeile = con.execute("SELECT * FROM inventuren WHERE id=? AND unternehmen_id=?", (inventur_id, unternehmen_jetzt())).fetchone()
     con.close()
     return zeile
 
@@ -4702,7 +4710,7 @@ def inventur_standort_ids(inventur):
 def inventur_offen_fuer(location_id):
     """Neueste offene Inventur, an der dieser Standort teilnimmt."""
     con = db()
-    zeilen = con.execute("SELECT * FROM inventuren WHERE status='offen' ORDER BY stichtag DESC, id DESC").fetchall()
+    zeilen = con.execute("SELECT * FROM inventuren WHERE status='offen' AND unternehmen_id=? ORDER BY stichtag DESC, id DESC", (unternehmen_jetzt(),)).fetchall()
     con.close()
     for z in zeilen:
         if location_id in inventur_standort_ids(z):
@@ -4720,54 +4728,69 @@ def inventur_posten(inventur_id, location_id=None):
     Ein hier von Hand eingetragener Preis gewinnt immer.
     Erst beim Abschliessen wird der Preis in den Posten festgeschrieben."""
     con = db()
-    status = con.execute("SELECT status FROM inventuren WHERE id=?", (inventur_id,)).fetchone()
+    uid = unternehmen_jetzt()
+    status = con.execute("SELECT status, COALESCE(eingefroren_am, '') AS eingefroren_am FROM inventuren WHERE id=? AND unternehmen_id=?", (inventur_id, uid)).fetchone()
     offen = not (status and status["status"] == "abgeschlossen")
     preis = ("CASE WHEN ip.preis_manuell=1 THEN ip.einkaufspreis ELSE COALESCE(p.einkaufspreis, ip.einkaufspreis) END"
              if offen else "ip.einkaufspreis")
+    # AP09: bei festgeschriebenen Inventuren gilt ausschließlich, was beim Abschluss gespeichert wurde
     rumpf = (f"SELECT ip.id, ip.inventur_id, ip.location_id, ip.product_id, ip.name, ip.gebinde, ip.kategorie, "
-             f"ip.menge, {preis} AS einkaufspreis, ip.preis_manuell, ip.gezaehlt_von, ip.geaendert "
-             f"FROM inventur_posten ip LEFT JOIN products p ON p.id = ip.product_id WHERE ip.inventur_id=?")
+             f"ip.menge, {preis} AS einkaufspreis, ip.preis_manuell, ip.gezaehlt_von, ip.geaendert, "
+             f"ip.preis_quelle, ip.preis_stand, ip.inhalt_menge, ip.inhalt_einheit, ip.gebinde_ganz, ip.lose_menge, ip.wert, "
+             f"p.inhalt_menge AS produkt_inhalt, p.inhalt_einheit AS produkt_einheit "
+             f"FROM inventur_posten ip LEFT JOIN products p ON p.id = ip.product_id AND p.unternehmen_id = ip.unternehmen_id "
+             f"WHERE ip.inventur_id=? AND ip.unternehmen_id=?")
     if location_id:
         zeilen = con.execute(rumpf + " AND ip.location_id=? ORDER BY ip.kategorie COLLATE NOCASE, ip.name COLLATE NOCASE",
-                             (inventur_id, location_id)).fetchall()
+                             (inventur_id, uid, location_id)).fetchall()
     else:
         zeilen = con.execute(rumpf + " ORDER BY ip.location_id, ip.kategorie COLLATE NOCASE, ip.name COLLATE NOCASE",
-                             (inventur_id,)).fetchall()
+                             (inventur_id, uid)).fetchall()
     con.close()
     return zeilen
 
 
-def inventur_menge_speichern(inventur_id, location_id, product_id, menge, von):
-    """Speichert eine gezählte Menge (None = Feld geleert -> wieder 'nicht gezählt')."""
+def inventur_menge_speichern(inventur_id, location_id, product_id, menge, von, ganz=None, lose=None):
+    """Speichert eine gezählte Menge (None = Feld geleert -> wieder 'nicht gezählt').
+
+    AP09: ``ganz`` und ``lose`` halten fest, wie gezählt wurde (ganze Gebinde und lose Menge); ``menge`` bleibt die Menge in Gebinden.
+    Eine festgeschriebene (abgeschlossene) Inventur lässt sich nicht mehr ändern – dann ``False``."""
     con = db()
-    produkt = con.execute("SELECT * FROM products WHERE id=? AND unternehmen_id=?", (product_id, unternehmen_jetzt())).fetchone()
-    if not produkt:
-        con.close()
-        return False
-    alt = con.execute("SELECT id FROM inventur_posten WHERE inventur_id=? AND location_id=? AND product_id=?",
-                      (inventur_id, location_id, product_id)).fetchone()
-    if menge is None:
-        if alt:
-            con.execute("DELETE FROM inventur_posten WHERE id=?", (alt["id"],))
-    else:
-        ek = produkt["einkaufspreis"] if "einkaufspreis" in produkt.keys() else None
-        kategorie = (product_categories(produkt) or ["Allgemein"])[0]
-        if alt:
-            con.execute("UPDATE inventur_posten SET menge=?, einkaufspreis=?, name=?, gebinde=?, kategorie=?, gezaehlt_von=?, geaendert=? WHERE id=?",
-                        (menge, ek, produkt["name"], produkt["package_size"] or "", kategorie, (von or "")[:60], inventur_jetzt(), alt["id"]))
+    uid = unternehmen_jetzt()
+    try:
+        produkt = con.execute("SELECT * FROM products WHERE id=? AND unternehmen_id=?", (product_id, uid)).fetchone()
+        if not produkt:
+            return False
+        alt = con.execute("SELECT id FROM inventur_posten WHERE inventur_id=? AND location_id=? AND product_id=? AND unternehmen_id=?",
+                          (inventur_id, location_id, product_id, uid)).fetchone()
+        if menge is None:
+            if alt:
+                con.execute("DELETE FROM inventur_posten WHERE id=? AND unternehmen_id=?", (alt["id"], uid))
         else:
-            con.execute("INSERT INTO inventur_posten (inventur_id, location_id, product_id, name, gebinde, kategorie, menge, einkaufspreis, gezaehlt_von, geaendert) "
-                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                        (inventur_id, location_id, product_id, produkt["name"], produkt["package_size"] or "", kategorie, menge, ek, (von or "")[:60], inventur_jetzt()))
-    con.commit()
-    con.close()
-    return True
+            ek = produkt["einkaufspreis"] if "einkaufspreis" in produkt.keys() else None
+            kategorie = (product_categories(produkt) or ["Allgemein"])[0]
+            if alt:
+                con.execute("UPDATE inventur_posten SET menge=?, einkaufspreis=?, name=?, gebinde=?, kategorie=?, gezaehlt_von=?, geaendert=?, gebinde_ganz=?, lose_menge=? "
+                            "WHERE id=? AND unternehmen_id=?",
+                            (menge, ek, produkt["name"], produkt["package_size"] or "", kategorie, (von or "")[:60], inventur_jetzt(), ganz, lose, alt["id"], uid))
+            else:
+                con.execute("INSERT INTO inventur_posten (inventur_id, location_id, product_id, name, gebinde, kategorie, menge, einkaufspreis, gezaehlt_von, geaendert, "
+                            "gebinde_ganz, lose_menge, unternehmen_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                            (inventur_id, location_id, product_id, produkt["name"], produkt["package_size"] or "", kategorie, menge, ek, (von or "")[:60],
+                             inventur_jetzt(), ganz, lose, uid))
+        con.commit()
+        return True
+    except sqlite3.IntegrityError:
+        con.rollback()
+        return False
+    finally:
+        con.close()
 
 
 def inventur_zusammenfassung(inventur):
     """-> {location_id: {posten, gezaehlt, sortiment, wert, ohne_preis, meldung}}"""
     con = db()
-    meldungen = {m["location_id"]: m for m in con.execute("SELECT * FROM inventur_meldungen WHERE inventur_id=?", (inventur["id"],)).fetchall()}
+    meldungen = {m["location_id"]: m for m in con.execute("SELECT * FROM inventur_meldungen WHERE inventur_id=? AND unternehmen_id=?", (inventur["id"], unternehmen_jetzt())).fetchall()}
     con.close()
     alle_posten = inventur_posten(inventur["id"])
     ergebnis = {}
@@ -5063,7 +5086,8 @@ class App(BaseHTTPRequestHandler):
                 b"Content-Type: " + content_type.encode("utf-8") + b"\r\n"
                 b"MIME-Version: 1.0\r\n\r\n" + body
             )
-            data = {}
+            data = Formular()
+            data.alle = {}
             for part in msg.iter_parts():
                 disposition = part.get("Content-Disposition", "")
                 if "form-data" not in disposition:
@@ -5075,13 +5099,18 @@ class App(BaseHTTPRequestHandler):
                     continue
                 if filename:
                     data[name] = UploadedFile(filename, payload)
+                    data.alle.setdefault(name, []).append(data[name])
                 else:
                     charset = part.get_content_charset() or "utf-8"
                     data[name] = payload.decode(charset, errors="replace")
+                    data.alle.setdefault(name, []).append(data[name])
             return data
 
         raw = body.decode("utf-8", errors="replace")
-        return {k: v[0] if v else "" for k, v in parse_qs(raw, keep_blank_values=True).items()}
+        geparst = parse_qs(raw, keep_blank_values=True)
+        data = Formular({k: v[0] if v else "" for k, v in geparst.items()})
+        data.alle = geparst
+        return data
 
     def read_json_payload(self, max_bytes=MAX_CART_DRAFT_BYTES):
         length = int(self.headers.get("Content-Length", 0))
@@ -5190,6 +5219,12 @@ class App(BaseHTTPRequestHandler):
         maybe_run_auto_time_export()
         if path.startswith("/admin") and self.notzugang_gesperrt(path):
             return self.notzugang_abweisen()
+        if path.startswith("/admin") and self.ap09_rechte_fehlen(path):
+            return self.send_html(page(
+                "Kein Zugriff",
+                "<div class='error box narrow'><p>Für diesen Bereich fehlt die Berechtigung.</p>"
+                "<p><a class=\"button\" href=\"/admin\">Zurück</a></p></div>",
+                admin=True), 403)
         if path == "/manifest.json":
             return self.serve_manifest()
         if path == "/service-worker.js":
@@ -5265,6 +5300,8 @@ class App(BaseHTTPRequestHandler):
             return self.show_admin_inventur_ansicht(query=parse_qs(parsed.query))
         if path == "/admin/inventur/zaehlen":
             return self.show_admin_inventur_zaehlen(query=parse_qs(parsed.query))
+        if path == "/admin/inventur/pruefung":
+            return self.show_admin_inventur_pruefung(query=parse_qs(parsed.query))
         if path == "/admin/inventur/export.csv":
             return self.show_admin_inventur_csv(query=parse_qs(parsed.query))
         if path == "/messages/select":
@@ -5379,6 +5416,18 @@ class App(BaseHTTPRequestHandler):
             if not self.is_admin():
                 return self.redirect("/admin/login")
             return self.send_html(page(vau.TITEL.get(path, "Aufträge"), vau.SEITEN[path](self, parse_qs(parsed.query)), admin=True))
+        if path in vap.SEITEN:      # AP09
+            if not self.is_admin():
+                return self.redirect("/admin/login")
+            return self.send_html(page(vap.TITEL.get(path, "Rechnungen"), vap.SEITEN[path](self, parse_qs(parsed.query)), admin=True))
+        if path in vap.DOKUMENTE:   # AP09: Originalrechnung, immer als Download
+            if not self.is_admin():
+                return self.redirect("/admin/login")
+            try:
+                daten, name = vap.dokument_antwort(self, parse_qs(parsed.query))
+            except (rg.RgFehler, OSError):
+                return self.redirect("/admin/rechnungen?error=" + quote_plus("Die Rechnung ist nicht verfügbar."))
+            return self.send_bytes(daten, "application/octet-stream", name, inline=False)
         if path in vpr.SEITEN:      # AP08
             if not self.is_admin():
                 return self.redirect("/admin/login")
@@ -5691,7 +5740,8 @@ class App(BaseHTTPRequestHandler):
         inventur_banner = ""
         if laufende_inventur:
             con_inv = db()
-            gemeldet = con_inv.execute("SELECT von, zeit FROM inventur_meldungen WHERE inventur_id=? AND location_id=?", (laufende_inventur["id"], buyer_key)).fetchone()
+            gemeldet = con_inv.execute("SELECT von, zeit FROM inventur_meldungen WHERE inventur_id=? AND location_id=? AND unternehmen_id=?",
+                                       (laufende_inventur["id"], buyer_key, unternehmen_jetzt())).fetchone()
             con_inv.close()
             inventur_banner = (f'<a class="box inv-banner{" ist-fertig" if gemeldet else ""}" href="/inventur"><span>📋</span><span><b>{esc(laufende_inventur["titel"])}</b>'
                                f'<small>{("Fertig gemeldet von " + esc(gemeldet["von"]) + " – Änderungen sind noch möglich.") if gemeldet else "Bitte das Sortiment zählen. Jetzt starten ›"}</small></span></a>')
@@ -6162,7 +6212,17 @@ class App(BaseHTTPRequestHandler):
         """
         self.send_html(page("Zeiterfassung", body, buyer_key=buyer_key))
 
+    def ap09_rechte_fehlen(self, path):
+        """AP09: Alle Rechte, die diese Adresse verlangt (z. B. Kalkulation UND Einkaufspreise) – hier vor allen anderen Wegen geprüft."""
+        verlangt = vap.rechte_fuer(path)
+        if not verlangt or not self.is_admin():
+            return False
+        return not all(self.darf(r) for r in verlangt)
+
     def ap05_recht_fuer(self, path):
+        verlangt = vap.rechte_fuer(path)
+        if verlangt:
+            return verlangt[0]
         if path in vpr.SEITEN or path in vpr.AKTIONEN:
             return "produktion.verwalten"       # AP08
         if path == "/admin/shop/bestellungen" or path in vau.SEITEN or path in vau.AKTIONEN or path == "/admin/auftrag/anhang":
@@ -7599,7 +7659,7 @@ class App(BaseHTTPRequestHandler):
         {ap02_warnungen()}
         {admin_kopf('Übersicht', f'{WOCHENTAGE_KURZ[heute.weekday()]}, {heute.strftime("%d.%m.%Y")} · {len(produkte)} Produkte · {len(get_locations())} Standorte{esc(filter_text)}')}
         {kennzahlen_html}
-        <div class="vw-raster-3">{vpr.karte_dashboard(self)}{vau.karte_aufgaben()}{kb.karte_uebersicht()}{bestell_karte}{nachrichten_karte}{dienst_karte}</div>
+        <div class="vw-raster-3">{vap.karte_dashboard(self)}{vpr.karte_dashboard(self)}{vau.karte_aufgaben()}{kb.karte_uebersicht()}{bestell_karte}{nachrichten_karte}{dienst_karte}</div>
         {hinweis_html}
         """
         self.admin_seite("Verwaltung", kb.STIL + body)
@@ -7612,6 +7672,7 @@ class App(BaseHTTPRequestHandler):
             ("/admin/time", "👥", "Team", "Zeiten, Personen, Aufgaben"),
             ("/admin/kalkulation", "🧮", "Kalkulation", "Einkaufspreise, Zielmarge, Mindestpreise"),
             ("/admin/rezepte", "📖", "Rezepte", "Zutaten, Chargen umrechnen, Rezeptblatt drucken"),
+            ("/admin/rechnungen", "🧾", "Rechnungen", "Lieferantenrechnungen lesen, Einkaufspreise prüfen"),
             ("/admin/buchhaltung", "📒", "Buchhaltung", "Belege, Kontoauszüge, Monatsexport"),
             ("/admin/locations", "📍", "Standorte", "Zugänge, Sortiment je Standort, Mindestbestand"),
             ("/admin/inventur", "📋", "Inventur", "Zählen je Standort, Inventurdokument"),
@@ -10199,6 +10260,8 @@ class App(BaseHTTPRequestHandler):
             ("uebersicht", "Sorten", "/admin/kalkulation"),
             ("rezepte", "Rezepte", "/admin/rezepte"),
             ("preise", "Einkaufspreise", "/admin/kalkulation/preise"),
+            ("auswirkungen", "Preisauswirkungen", "/admin/kalkulation/auswirkungen"),
+            ("rechnungen", "Rechnungen", "/admin/rechnungen"),
         ]
         return admin_kopf(titel, unter, aktionen, reiter, aktiv)
 
@@ -10240,6 +10303,7 @@ class App(BaseHTTPRequestHandler):
                 <td class="zahl">{geld(k['vk_brutto']) if k['vk_brutto'] else '–'}</td>
                 <td class="zahl">{faktor_text(k['ist_faktor'])}</td>
                 <td class="zahl">{faktor_text(k['ziel_faktor'])}</td>
+                <td class="zahl">{geld(k['empfohlen_brutto']) if k['empfohlen_brutto'] is not None else '–'}</td>
                 <td>{marke}{hinweis}</td>
             </tr>""")
 
@@ -10256,18 +10320,24 @@ class App(BaseHTTPRequestHandler):
                 <ul class="vw-liste-punkte">{punkte}</ul>
             </section>"""
 
+        con_k = db()
+        offene_n = kalk.kennzahlen_offen(con_k, unternehmen_jetzt())
+        con_k.close()
+        offene_auswirkungen_hinweis = (f'<section class="vw-karte vw-warnung"><h3>{offene_n} Preisänderung(en) warten auf Ihre Entscheidung</h3>'
+                                       f'<p>Einkaufspreise haben sich geändert. <a href="/admin/kalkulation/auswirkungen">Betroffene Rezepte und Preisvorschläge ansehen ›</a></p></section>') if offene_n else ""
         body = f"""
         {admin_meldungen(self.query_text(query, 'msg'), self.query_text(query, 'error'))}
         {self.kalk_kopf('Kalkulation',
                         f'Wareneinsatz mal Faktor ergibt den Mindestpreis. Standardfaktor {faktor_text(standard)} – je Sorte änderbar.',
                         '<a class="button primary" href="/admin/kalkulation/rezept?id=neu">+ Neue Sorte</a>')}
+        {offene_auswirkungen_hinweis}
         {warnung}
         <section class="vw-karte">
             {suchfeld("kalkSuche", "Sorte suchen", "#kalkListe tr[data-suche]", einheit="Sorten") if len(daten) > 5 else ""}
             <table class="vw-tabelle">
                 <thead><tr><th>Sorte</th><th class="zahl">Mindestpreis je Einheit</th><th class="zahl">Wareneinsatz je Portion</th><th class="zahl">Verkauf brutto</th>
-                <th class="zahl">Faktor</th><th class="zahl">Ziel</th><th>Status</th></tr></thead>
-                <tbody id="kalkListe">{''.join(zeilen) or '<tr><td colspan="7"><p class="vw-leer">Noch keine Sorte angelegt. Oben rechts auf „Neue Sorte“.</p></td></tr>'}</tbody>
+                <th class="zahl">Faktor</th><th class="zahl">Ziel</th><th class="zahl">Empfohlen (brutto)</th><th>Status</th></tr></thead>
+                <tbody id="kalkListe">{''.join(zeilen) or '<tr><td colspan="8"><p class="vw-leer">Noch keine Sorte angelegt. Oben rechts auf „Neue Sorte“.</p></td></tr>'}</tbody>
             </table>
             {f'<p class="vw-klein">{len(unvollstaendig)} Sorte(n) lassen sich noch nicht rechnen, weil Einkaufspreise oder Gebindeangaben fehlen – siehe <a href="/admin/kalkulation/preise">Einkaufspreise</a>.</p>' if unvollstaendig else ''}
         </section>
@@ -10314,9 +10384,21 @@ class App(BaseHTTPRequestHandler):
         zutat_zeilen = []
         for p in k["posten"]:
             hinweis = f'<small class="vw-klein-block vw-rot">{esc(p["hinweis"])}</small>' if p["hinweis"] else ""
+            if p.get("ist_unterrezept"):
+                namens_zelle = f'<a href="/admin/kalkulation/rezept?id={p["unterrezept_id"]}"><b>{esc(p["name"])}</b></a><small class="vw-klein-block">Unterrezept</small>'
+                preis_zelle = "–"
+            else:
+                namens_zelle = f'<b>{esc(p["name"])}</b><small class="vw-klein-block">{esc(p["gebinde"])}</small>'
+                try:
+                    je_einheit = (p["kosten"] / float(p["menge"])) if (p["kosten"] is not None and float(p["menge"] or 0) > 0) else None
+                except (TypeError, ValueError):
+                    je_einheit = None
+                stand_text = (f'<small class="vw-klein-block">Preisstand {datetime.strptime(p["preis_stand"][:10], "%Y-%m-%d").strftime("%d.%m.%Y")}</small>'
+                              if p.get("preis_stand") and len(p["preis_stand"]) >= 10 else "")
+                preis_zelle = (f'{geld(je_einheit)} netto je {esc(p["einheit"])}{stand_text}' if je_einheit is not None else '<span class="vw-rot">fehlt</span>')
             zutat_zeilen.append(f"""
             <tr>
-                <td><b>{esc(p['name'])}</b><small class="vw-klein-block">{esc(p['gebinde'])}</small>{hinweis}</td>
+                <td>{namens_zelle}{hinweis}</td>
                 <td>
                     <form method="post" action="/admin/kalkulation/zutat/speichern" class="vw-inline-form">
                         <input type="hidden" name="zutat_id" value="{p['id']}">
@@ -10326,7 +10408,8 @@ class App(BaseHTTPRequestHandler):
                         <button class="button" type="submit">Ändern</button>
                     </form>
                 </td>
-                <td class="zahl">{geld(p['kosten']) if p['kosten'] is not None else '–'}</td>
+                <td class="zahl">{preis_zelle}</td>
+                <td class="zahl">{geld(p['kosten']) if p['kosten'] is not None else '<span class="vw-rot">–</span>'}</td>
                 <td>
                     <form method="post" action="/admin/kalkulation/zutat/loeschen" data-vw-confirm="Zutat entfernen?">
                         <input type="hidden" name="zutat_id" value="{p['id']}">
@@ -10341,10 +10424,14 @@ class App(BaseHTTPRequestHandler):
             "SELECT id, name, package_size, einkaufspreis FROM products WHERE active=1 AND unternehmen_id=? ORDER BY name COLLATE NOCASE",
             (unternehmen_jetzt(),)
         ).fetchall()
+        unter_rezepte = con.execute("SELECT id, name FROM rezepte WHERE unternehmen_id=? AND id<>? ORDER BY name COLLATE NOCASE", (unternehmen_jetzt(), rezept["id"])).fetchall()
+        shop_liste = con.execute("SELECT id, name FROM shop_produkte WHERE unternehmen_id=? ORDER BY name COLLATE NOCASE", (unternehmen_jetzt(),)).fetchall() if dbk.hat_tabelle(con, "shop_produkte") else []
+        vk_verlauf = kalk.vk_historie(con, unternehmen_jetzt(), rezept["id"], 10)
         con.close()
         auswahl = "".join(
             f'<option value="{p["id"]}">{esc(p["name"])} · {esc(p["package_size"] or "")}'
             f'{"" if p["einkaufspreis"] is not None else " (kein Preis)"}</option>' for p in produkte)
+        unter_auswahl = "".join(f'<option value="{u["id"]}">{esc(u["name"])}</option>' for u in unter_rezepte)
 
         if k["status"] == "unter_ziel":
             ampel = (f'<div class="vw-hinweis vw-rot"><b>Unter Zielmarge.</b> Mindestens {geld(k["mindest_brutto"])} brutto '
@@ -10385,6 +10472,41 @@ class App(BaseHTTPRequestHandler):
         else:
             preis_je_einheit = ""
 
+        stand_text = ""
+        if k.get("preis_stand") and len(k["preis_stand"]) >= 10:
+            stand_text = f' · letzte Preisaktualisierung einer Zutat: {datetime.strptime(k["preis_stand"][:10], "%Y-%m-%d").strftime("%d.%m.%Y")}'
+        abw = k.get("abweichung_brutto")
+        shop_gewaehlt = rezept["shop_produkt_id"] if "shop_produkt_id" in rezept.keys() else None
+        shop_optionen = '<option value="">– keine Verknüpfung –</option>' + "".join(
+            f'<option value="{x["id"]}"{" selected" if x["id"] == shop_gewaehlt else ""}>{esc(x["name"])}</option>' for x in shop_liste)
+        uebernehmen_form = ""
+        if k["empfohlen_brutto"] is not None:
+            uebernehmen_form = f"""
+            <form method="post" action="/admin/kalkulation/rezept/preis" class="vw-inline-form" data-vw-confirm="Verkaufspreis auf {geld(k['empfohlen_brutto'])} (brutto) ändern?">
+                <input type="hidden" name="rezept_id" value="{rezept['id']}"><input type="hidden" name="neu_preis" value="{zahl_kurz(k['empfohlen_brutto'])}">
+                {'<label class="vw-klein"><input type="checkbox" name="shop_mit" value="1"> auch im verknüpften Shop-Produkt ändern (nie automatisch auf der Website)</label>' if shop_gewaehlt else ''}
+                <button class="primary" type="submit">Empfohlenen Preis übernehmen</button>
+            </form>"""
+        hist_zeilen = "".join(f'<tr><td>{esc(h["zeit"][:10])}</td><td class="zahl">{geld(h["alt_brutto"]) if h["alt_brutto"] else "–"} → <b>{geld(h["neu_brutto"])}</b></td><td>{esc(h["benutzer"])}</td><td>{esc(h["grund"] or "")}</td></tr>' for h in vk_verlauf)
+        empfehlung_html = f"""
+        <section class="vw-karte">
+            <h3>Verkaufspreis-Empfehlung</h3>
+            <table class="vw-tabelle">
+                <tr><td>Warenkosten je Portion (netto)</td><td class="zahl">{geld(k['je_portion']) if k['je_portion'] is not None else '–'}</td></tr>
+                <tr><td>Verkaufspreis aktuell (brutto / netto)</td><td class="zahl">{geld(k['vk_brutto']) if k['vk_brutto'] else '–'} / {geld(k['vk_netto']) if k['vk_netto'] else '–'}</td></tr>
+                <tr><td>Faktor tatsächlich / gewünscht</td><td class="zahl">{faktor_text(k['ist_faktor']) if k['ist_faktor'] else '–'} / {faktor_text(k['ziel_faktor'])}</td></tr>
+                <tr><td><b>Empfohlener Verkaufspreis (brutto)</b></td><td class="zahl"><b>{geld(k['empfohlen_brutto']) if k['empfohlen_brutto'] is not None else '– (Kalkulation unvollständig)'}</b></td></tr>
+                <tr><td>Abweichung zum aktuellen Preis</td><td class="zahl">{(('+' if abw > 0 else '') + geld(abw)) if abw is not None else '–'}</td></tr>
+            </table>
+            <p class="vw-klein">{esc(k['netto_hinweis'])}{stand_text}. Der Verkaufspreis ändert sich nie von selbst.</p>
+            {uebernehmen_form}
+            <form method="post" action="/admin/kalkulation/rezept/shop" class="vw-inline-form">
+                <input type="hidden" name="rezept_id" value="{rezept['id']}">
+                <label>Verknüpftes Shop-Produkt<select name="shop_produkt_id">{shop_optionen}</select></label>
+                <button class="button" type="submit">Verknüpfung speichern</button>
+            </form>
+            {f'<details class="vw-aufklapp"><summary>Änderungen des Verkaufspreises</summary><div class="vw-tabelle-wrap"><table class="vw-tabelle"><tr><th>Datum</th><th class="zahl">Preis</th><th>Von</th><th>Grund</th></tr>{hist_zeilen}</table></div></details>' if hist_zeilen else ''}
+        </section>"""
         body = f"""
         {admin_meldungen(self.query_text(query, 'msg'), self.query_text(query, 'error'))}
         {self.kalk_kopf(rezept['name'], 'Zutaten, Preise und Marge dieser Sorte.',
@@ -10394,21 +10516,22 @@ class App(BaseHTTPRequestHandler):
         <section class="vw-karte">
             <h3>Zutaten</h3>
             <table class="vw-tabelle">
-                <thead><tr><th>Produkt</th><th>Menge</th><th class="zahl">Kosten</th><th></th></tr></thead>
-                <tbody>{''.join(zutat_zeilen) or '<tr><td colspan="4"><p class="vw-leer">Noch keine Zutat eingetragen.</p></td></tr>'}</tbody>
+                <thead><tr><th>Artikel</th><th>Menge</th><th class="zahl">Einkaufspreis (netto)</th><th class="zahl">Kosten</th><th></th></tr></thead>
+                <tbody>{''.join(zutat_zeilen) or '<tr><td colspan="5"><p class="vw-leer">Noch keine Zutat eingetragen.</p></td></tr>'}</tbody>
                 <tfoot>
-                <tr><td><b>Hergestellte Menge</b>{menge_herkunft}</td><td></td>
+                <tr><td><b>Hergestellte Menge</b>{menge_herkunft}</td><td></td><td></td>
                 <td class="zahl"><b>{zahl_kurz(k['menge'])} {esc(rezept['einheit'])}</b></td><td></td></tr>
-                <tr><td><b>Wareneinsatz je Charge</b></td><td></td>
+                <tr><td><b>Wareneinsatz je Charge (netto){' – unvollständig' if not k['vollstaendig'] else ''}</b></td><td></td><td></td>
                 <td class="zahl"><b>{geld(k['wareneinsatz'])}</b></td><td></td></tr>
-                <tr><td>je {esc(BASIS_NAME.get(rezept['einheit'], rezept['einheit']))}</td><td></td>
+                <tr><td>je {esc(BASIS_NAME.get(rezept['einheit'], rezept['einheit']))}</td><td></td><td></td>
                 <td class="zahl">{geld(k['einsatz_je_einheit']) if k['einsatz_je_einheit'] is not None else '–'}</td><td></td></tr>
                 </tfoot>
             </table>
             <form method="post" action="/admin/kalkulation/zutat/speichern" class="vw-inline-form">
                 <input type="hidden" name="rezept_id" value="{rezept['id']}">
-                <label class="vw-wachsen">Zutat hinzufügen<select name="product_id" required>
-                    <option value="">Produkt wählen …</option>{auswahl}</select></label>
+                <label class="vw-wachsen">Zutat hinzufügen (zentraler Artikel)<select name="product_id">
+                    <option value="">Artikel wählen …</option>{auswahl}</select></label>
+                {f'<label class="vw-wachsen">oder Unterrezept<select name="unterrezept_id"><option value="">–</option>{unter_auswahl}</select></label>' if unter_auswahl else ''}
                 <label>Menge<input name="menge" inputmode="decimal" required></label>
                 <label>Einheit{einheit_auswahl('einheit', 'kg')}</label>
                 <button class="primary" type="submit">Hinzufügen</button>
@@ -10445,6 +10568,7 @@ class App(BaseHTTPRequestHandler):
             </form>
         </section>
         {preis_je_einheit}
+        {empfehlung_html}
         """
         self.admin_seite(rezept["name"], body)
 
@@ -10664,75 +10788,120 @@ class App(BaseHTTPRequestHandler):
         if not self.is_admin():
             return self.redirect("/admin/login")
         form = self.read_form()
+        uid = unternehmen_jetzt()
         con = db()
-        if aktion == "neu":
-            name = self.form_value(form, "name").strip()
-            if not name:
-                con.close()
-                return self.redirect("/admin/kalkulation/rezept?id=neu&error=" + quote_plus("Bitte einen Namen eintragen."))
-            cur = con.execute(
-                "INSERT INTO rezepte (name, menge, einheit, portionen, created_at) VALUES (?, ?, ?, ?, ?)",
-                (name, max(0.0001, parse_decimal(self.form_value(form, "menge"), 1)),
-                 self.form_value(form, "einheit") or "l",
-                 parse_decimal(self.form_value(form, "portionen"), 0), berlin_now().isoformat(timespec="seconds")))
-            neu_id = cur.lastrowid
-            con.commit()
-            con.close()
-            return self.redirect(f"/admin/kalkulation/rezept?id={neu_id}&msg=" + quote_plus("Sorte angelegt – jetzt die Zutaten eintragen."))
+        try:
+            if aktion == "neu":
+                name = self.form_value(form, "name").strip()
+                if not name:
+                    return self.redirect("/admin/kalkulation/rezept?id=neu&error=" + quote_plus("Bitte einen Namen eintragen."))
+                cur = con.execute(
+                    "INSERT INTO rezepte (name, menge, einheit, portionen, created_at, unternehmen_id) VALUES (?, ?, ?, ?, ?, ?)",
+                    (name, max(0.0001, parse_decimal(self.form_value(form, "menge"), 1)),
+                     self.form_value(form, "einheit") or "l",
+                     parse_decimal(self.form_value(form, "portionen"), 0), berlin_now().isoformat(timespec="seconds"), uid))
+                neu_id = cur.lastrowid
+                con.commit()
+                return self.redirect(f"/admin/kalkulation/rezept?id={neu_id}&msg=" + quote_plus("Sorte angelegt – jetzt die Zutaten eintragen."))
 
-        rezept_id = self.form_value(form, "rezept_id")
-        rezept_id = int(rezept_id) if str(rezept_id).isdigit() else 0
-        if aktion == "loeschen":
-            con.execute("DELETE FROM rezept_zutaten WHERE rezept_id=?", (rezept_id,))
-            con.execute("DELETE FROM rezepte WHERE id=?", (rezept_id,))
-            con.commit()
-            con.close()
-            return self.redirect("/admin/kalkulation?msg=" + quote_plus("Sorte gelöscht."))
+            rezept_id = self.form_value(form, "rezept_id")
+            rezept_id = int(rezept_id) if str(rezept_id).isdigit() else 0
+            if not con.execute("SELECT 1 FROM rezepte WHERE id=? AND unternehmen_id=?", (rezept_id, uid)).fetchone():
+                return self.redirect("/admin/kalkulation?error=" + quote_plus("Diese Sorte gibt es nicht."))
+            if aktion == "loeschen":
+                benutzt = con.execute("SELECT r.name FROM rezept_zutaten z JOIN rezepte r ON r.id=z.rezept_id WHERE z.unterrezept_id=? AND z.unternehmen_id=? LIMIT 1",
+                                      (rezept_id, uid)).fetchone()
+                if benutzt:
+                    return self.redirect(f"/admin/kalkulation/rezept?id={rezept_id}&error=" + quote_plus(f"Diese Sorte ist Zutat in „{benutzt['name']}“ und lässt sich erst löschen, wenn sie dort entfernt ist."))
+                con.execute("DELETE FROM rezept_zutaten WHERE rezept_id=? AND unternehmen_id=?", (rezept_id, uid))
+                con.execute("DELETE FROM rezepte WHERE id=? AND unternehmen_id=?", (rezept_id, uid))
+                con.commit()
+                return self.redirect("/admin/kalkulation?msg=" + quote_plus("Sorte gelöscht."))
+            if aktion in ("preis", "shop"):          # AP09: Verkaufspreis bewusst übernehmen / Shop-Produkt verknüpfen
+                try:
+                    with dbk.transaktion(con):
+                        if aktion == "shop":
+                            wahl = self.form_value(form, "shop_produkt_id").strip()
+                            kalk.shop_verknuepfen(con, uid, rezept_id, int(wahl) if wahl.isdigit() else None)
+                            text = "Verknüpfung gespeichert."
+                        else:
+                            kalk.preis_uebernehmen(con, uid, rezept_id, parse_decimal(self.form_value(form, "neu_preis"), 0), self.ap02_wer(),
+                                                   grund=self.form_value(form, "grund").strip()[:200] or "Empfehlung der Kalkulation",
+                                                   shop_mit=bool(self.form_value(form, "shop_mit")))
+                            text = "Verkaufspreis übernommen und in der Änderungshistorie festgehalten."
+                except kalk.KalkFehler as fehler:
+                    return self.redirect(f"/admin/kalkulation/rezept?id={rezept_id}&error=" + quote_plus(str(fehler)))
+                return self.redirect(f"/admin/kalkulation/rezept?id={rezept_id}&msg=" + quote_plus(text))
 
-        faktor_roh = self.form_value(form, "faktor").strip()
-        menge_auto = 1 if self.form_value(form, "menge_auto") else 0
-        con.execute(
-            """UPDATE rezepte SET name=?, menge=?, einheit=?, portionen=?, verkaufspreis=?, mwst=?, faktor=?, menge_auto=? WHERE id=?""",
-            (self.form_value(form, "name").strip() or "Ohne Namen",
-             max(0.0001, parse_decimal(self.form_value(form, "menge"), 1)),
-             self.form_value(form, "einheit") or "l",
-             parse_decimal(self.form_value(form, "portionen"), 0),
-             parse_decimal(self.form_value(form, "verkaufspreis"), 0),
-             parse_decimal(self.form_value(form, "mwst"), 7),
-             parse_decimal(faktor_roh, 0) or None,
-             menge_auto,
-             rezept_id))
-        con.commit()
-        con.close()
-        self.redirect(f"/admin/kalkulation/rezept?id={rezept_id}&msg=" + quote_plus("Gespeichert."))
+            faktor_roh = self.form_value(form, "faktor").strip()
+            menge_auto = 1 if self.form_value(form, "menge_auto") else 0
+            neuer_vk = parse_decimal(self.form_value(form, "verkaufspreis"), 0)
+            alt = con.execute("SELECT verkaufspreis FROM rezepte WHERE id=? AND unternehmen_id=?", (rezept_id, uid)).fetchone()
+            with dbk.transaktion(con):
+                if neuer_vk and abs(neuer_vk - (alt["verkaufspreis"] or 0)) > 0.0049:     # von Hand geänderter Verkaufspreis: nachvollziehbar festhalten
+                    kalk.preis_uebernehmen(con, uid, rezept_id, neuer_vk, self.ap02_wer(), grund="von Hand geändert")
+                con.execute(
+                    """UPDATE rezepte SET name=?, menge=?, einheit=?, portionen=?, verkaufspreis=?, mwst=?, faktor=?, menge_auto=? WHERE id=? AND unternehmen_id=?""",
+                    (self.form_value(form, "name").strip() or "Ohne Namen",
+                     max(0.0001, parse_decimal(self.form_value(form, "menge"), 1)),
+                     self.form_value(form, "einheit") or "l",
+                     parse_decimal(self.form_value(form, "portionen"), 0),
+                     neuer_vk,
+                     parse_decimal(self.form_value(form, "mwst"), 7),
+                     parse_decimal(faktor_roh, 0) or None,
+                     menge_auto,
+                     rezept_id, uid))
+                kalk.stand_aktualisieren(con, uid, rezept_id)
+            self.redirect(f"/admin/kalkulation/rezept?id={rezept_id}&msg=" + quote_plus("Gespeichert."))
+        finally:
+            con.close()
 
     def handle_kalk_zutat(self, aktion):
         if not self.is_admin():
             return self.redirect("/admin/login")
         form = self.read_form()
+        uid = unternehmen_jetzt()
         rezept_id = self.form_value(form, "rezept_id")
         rezept_id = int(rezept_id) if str(rezept_id).isdigit() else 0
         zutat_id = self.form_value(form, "zutat_id")
         zutat_id = int(zutat_id) if str(zutat_id).isdigit() else 0
         con = db()
-        if aktion == "loeschen":
-            con.execute("DELETE FROM rezept_zutaten WHERE id=? AND rezept_id=?", (zutat_id, rezept_id))
-        else:
-            menge = parse_decimal(self.form_value(form, "menge"), 0)
-            einheit = self.form_value(form, "einheit") or "kg"
-            if zutat_id:
-                con.execute("UPDATE rezept_zutaten SET menge=?, einheit=? WHERE id=? AND rezept_id=?",
-                            (menge, einheit, zutat_id, rezept_id))
-            else:
-                produkt_id = self.form_value(form, "product_id")
-                if not str(produkt_id).isdigit() or menge <= 0:
-                    con.close()
-                    return self.redirect(f"/admin/kalkulation/rezept?id={rezept_id}&error=" + quote_plus("Bitte Produkt und Menge angeben."))
-                con.execute("INSERT INTO rezept_zutaten (rezept_id, product_id, menge, einheit) VALUES (?, ?, ?, ?)",
-                            (rezept_id, int(produkt_id), menge, einheit))
-        con.commit()
-        con.close()
-        self.redirect(f"/admin/kalkulation/rezept?id={rezept_id}")
+        try:
+            if not con.execute("SELECT 1 FROM rezepte WHERE id=? AND unternehmen_id=?", (rezept_id, uid)).fetchone():
+                return self.redirect("/admin/kalkulation?error=" + quote_plus("Diese Sorte gibt es nicht."))
+            ziel = f"/admin/kalkulation/rezept?id={rezept_id}"
+            try:
+                with dbk.transaktion(con):
+                    if aktion == "loeschen":
+                        con.execute("DELETE FROM rezept_zutaten WHERE id=? AND rezept_id=? AND unternehmen_id=?", (zutat_id, rezept_id, uid))
+                    else:
+                        menge = parse_decimal(self.form_value(form, "menge"), 0)
+                        einheit = self.form_value(form, "einheit") or "kg"
+                        if zutat_id:
+                            zeile = con.execute("SELECT product_id, unterrezept_id FROM rezept_zutaten WHERE id=? AND rezept_id=? AND unternehmen_id=?", (zutat_id, rezept_id, uid)).fetchone()
+                            if not zeile:
+                                return self.redirect(ziel + "&error=" + quote_plus("Diese Zutat gibt es nicht."))
+                            if menge <= 0:
+                                return self.redirect(ziel + "&error=" + quote_plus("Bitte eine Menge größer als null angeben."))
+                            kalk.zutat_pruefen(con, uid, rezept_id, zeile["product_id"], zeile["unterrezept_id"], einheit)
+                            con.execute("UPDATE rezept_zutaten SET menge=?, einheit=? WHERE id=? AND rezept_id=? AND unternehmen_id=?",
+                                        (menge, einheit, zutat_id, rezept_id, uid))
+                        else:
+                            produkt_id = self.form_value(form, "product_id").strip()
+                            unter_id = self.form_value(form, "unterrezept_id").strip()
+                            if menge <= 0 or not (produkt_id.isdigit() or unter_id.isdigit()):
+                                return self.redirect(ziel + "&error=" + quote_plus("Bitte Artikel (oder Unterrezept) und Menge angeben."))
+                            kalk.zutat_pruefen(con, uid, rezept_id, int(produkt_id) if produkt_id.isdigit() else None,
+                                               int(unter_id) if unter_id.isdigit() and not produkt_id.isdigit() else None, einheit)
+                            con.execute("INSERT INTO rezept_zutaten (rezept_id, product_id, unterrezept_id, menge, einheit, unternehmen_id) VALUES (?, ?, ?, ?, ?, ?)",
+                                        (rezept_id, int(produkt_id) if produkt_id.isdigit() else None,
+                                         int(unter_id) if (unter_id.isdigit() and not produkt_id.isdigit()) else None, menge, einheit, uid))
+                    kalk.stand_aktualisieren(con, uid, rezept_id)
+            except kalk.KalkFehler as fehler:
+                return self.redirect(ziel + "&error=" + quote_plus(str(fehler)))
+            self.redirect(ziel)
+        finally:
+            con.close()
 
     def handle_kalk_preise_import(self):
         if not self.is_admin():
@@ -11932,14 +12101,24 @@ class App(BaseHTTPRequestHandler):
             zeilen = []
             for p in gruppen[gruppe]:
                 eintrag = mengen.get(p["id"])
-                wert = inventur_menge_text(eintrag["menge"]) if eintrag else ""
+                # AP09: ganze Gebinde und (wenn der Inhalt bekannt ist) lose Menge getrennt eintragen
+                ganz_wert = (eintrag["gebinde_ganz"] if eintrag and eintrag["gebinde_ganz"] is not None else (eintrag["menge"] if eintrag else None))
+                wert = inventur_menge_text(ganz_wert) if eintrag else ""
+                inhalt_menge = p["inhalt_menge"] if "inhalt_menge" in p.keys() else None
+                inhalt_einheit = (p["inhalt_einheit"] if "inhalt_einheit" in p.keys() else "") or ""
+                lose_feld = ""
+                if inhalt_menge and float(inhalt_menge) > 0 and inhalt_einheit:
+                    lose_wert = inventur_menge_text(eintrag["lose_menge"]) if eintrag and eintrag["lose_menge"] else ""
+                    lose_feld = (f'<label class="inv-lose">+ lose <input type="text" inputmode="decimal" autocomplete="off" class="inv-feld inv-lose-feld" data-inv-lose '
+                                 f'value="{esc(lose_wert)}" placeholder="0" aria-label="Lose Menge {esc(p["name"])} in {esc(inhalt_einheit)}"><span>{esc(inhalt_einheit)}</span></label>')
                 zeilen.append(f"""
                 <div class="inv-zeile{' ist-gezaehlt' if eintrag else ''}" data-inv-zeile data-suche="{esc(' '.join([p['name'] or '', p['package_size'] or '', gruppe, p['source'] or '']))}">
-                    <div class="inv-name"><b>{esc(p['name'])}</b><small>{esc(p['package_size'] or '')}</small></div>
+                    <div class="inv-name"><b>{esc(p['name'])}</b><small>Gebinde: {esc(p['package_size'] or 'ohne Angabe')}</small></div>
                     <div class="inv-eingabe">
                         <button type="button" class="inv-knopf" data-inv-minus aria-label="Eins weniger">−</button>
-                        <input type="text" inputmode="decimal" autocomplete="off" class="inv-feld" data-inv-produkt="{p['id']}" value="{esc(wert)}" placeholder="–" aria-label="Menge {esc(p['name'])}">
+                        <input type="text" inputmode="decimal" autocomplete="off" class="inv-feld" data-inv-produkt="{p['id']}" value="{esc(wert)}" placeholder="–" aria-label="Gebinde {esc(p['name'])}">
                         <button type="button" class="inv-knopf" data-inv-plus aria-label="Eins mehr">+</button>
+                        {lose_feld}
                         <span class="inv-status" aria-live="polite"></span>
                     </div>
                 </div>""")
@@ -11968,12 +12147,17 @@ class App(BaseHTTPRequestHandler):
                 <h2>{esc(inventur['titel'])}</h2>
                 <p class="muted">{esc(location['name'])} · Stichtag {stichtag}</p>
             </div><span class="pill" data-inv-fortschritt>{gezaehlt} / {len(produkte)}</span></div>
+            <div class="inv-balken"><span data-inv-balken style="width:{(100 * gezaehlt // len(produkte)) if produkte else 0}%"></span></div>
             {hinweis}
             <div class="inv-wer">
                 <label>Wer zählt?{f'<select data-inv-von>{namen_optionen}</select>' if namen else '<input data-inv-von placeholder="Dein Name">'}</label>
                 <label>Artikel suchen<input type="search" data-inv-suche placeholder="z. B. Waffel"></label>
             </div>
-            <p class="muted inv-erklaerung">Zähle in <b>Gebinden</b> (z. B. Karton, Eimer, Sack). Angebrochenes mit Komma: <b>0,5</b>. Leer lassen = noch nicht gezählt, <b>0</b> = nichts mehr da. Jede Eingabe wird sofort gespeichert.</p>
+            <div class="inv-filter">
+                <label>Warengruppe<select data-inv-gruppenwahl><option value="">Alle Gruppen</option>{"".join(f'<option value="{esc(g)}">{esc(g)}</option>' for g in sorted(gruppen, key=str.lower))}</select></label>
+                <label class="vw-schalter"><input type="checkbox" data-inv-nur-offen><span>Nur noch nicht gezählte</span></label>
+            </div>
+            <p class="muted inv-erklaerung">Zähle in <b>Gebinden</b> (z. B. Karton, Eimer, Sack – steht unter dem Namen). Ist ein Gebinde angebrochen, trage die <b>losen</b> Einheiten (z. B. Liter) im Feld daneben ein. Leer lassen = noch nicht gezählt, <b>0</b> = nichts mehr da. Jede Eingabe wird sofort gespeichert und bleibt erhalten, wenn du später weiterzählst.</p>
         </section>
         <div class="inv-liste" data-inv-liste data-inventur="{inventur['id']}" data-standort="{esc(lid)}" data-ziel="{'/admin/inventur/menge' if admin else '/inventur/menge'}">
             {''.join(bloecke) or '<p class="muted box">Für diesen Standort ist kein Sortiment hinterlegt. Unten kannst du Artikel frei eintragen.</p>'}
@@ -12010,17 +12194,33 @@ class App(BaseHTTPRequestHandler):
             var alle = liste.querySelectorAll('[data-inv-zeile]'), n = 0;
             alle.forEach(function (z) {{ if (z.classList.contains('ist-gezaehlt')) n++; }});
             var f = document.querySelector('[data-inv-fortschritt]'); if (f) f.textContent = n + ' / ' + alle.length;
+            var bal = document.querySelector('[data-inv-balken]'); if (bal) bal.style.width = (alle.length ? Math.floor(100 * n / alle.length) : 0) + '%';
+            filtern();
             liste.querySelectorAll('.inv-gruppe').forEach(function (g) {{
               var zz = g.querySelectorAll('[data-inv-zeile]'), m = 0; zz.forEach(function (z) {{ if (z.classList.contains('ist-gezaehlt')) m++; }});
               var s = g.querySelector('[data-inv-gruppenzahl]'); if (s) s.textContent = m + ' / ' + zz.length;
             }});
           }}
+          function filtern() {{
+            var nurOffen = document.querySelector('[data-inv-nur-offen]'), wahl = document.querySelector('[data-inv-gruppenwahl]');
+            var offen = nurOffen && nurOffen.checked, gruppe = wahl ? wahl.value : '';
+            liste.querySelectorAll('.inv-gruppe').forEach(function (g) {{
+              var name = g.querySelector('summary span').textContent, sichtbar = 0;
+              g.querySelectorAll('[data-inv-zeile]').forEach(function (z) {{
+                var weg = (offen && z.classList.contains('ist-gezaehlt')) || (gruppe && name !== gruppe);
+                z.classList.toggle('inv-weg', !!weg); if (!weg) sichtbar++;
+              }});
+              g.classList.toggle('inv-weg', !sichtbar);
+            }});
+          }}
+          ['[data-inv-nur-offen]', '[data-inv-gruppenwahl]'].forEach(function (w) {{ var x = document.querySelector(w); if (x) x.addEventListener('change', filtern); }});
           function speichern(feld, versuch) {{
             var zeile = feld.closest('[data-inv-zeile]'), status = zeile.querySelector('.inv-status');
             var wert = zahl(feld.value);
             if (wert !== null && (isNaN(wert) || wert < 0)) {{ status.textContent = '!'; status.className = 'inv-status fehler'; status.title = 'Bitte eine Zahl eingeben'; return; }}
             status.textContent = '…'; status.className = 'inv-status';
-            var daten = new URLSearchParams({{ inventur_id: liste.getAttribute('data-inventur'), location_id: liste.getAttribute('data-standort'), product_id: feld.getAttribute('data-inv-produkt'), menge: feld.value, von: von() }});
+            var loseFeld = zeile.querySelector('[data-inv-lose]');
+            var daten = new URLSearchParams({{ inventur_id: liste.getAttribute('data-inventur'), location_id: liste.getAttribute('data-standort'), product_id: feld.getAttribute('data-inv-produkt'), menge: feld.value, lose: loseFeld ? loseFeld.value : '', von: von() }});
             fetch(ziel, {{ method: 'POST', body: daten, headers: {{ 'Content-Type': 'application/x-www-form-urlencoded' }}, credentials: 'same-origin' }})
               .then(function (r) {{ return r.json(); }})
               .then(function (j) {{
@@ -12033,7 +12233,10 @@ class App(BaseHTTPRequestHandler):
                 if (!versuch) setTimeout(function () {{ speichern(feld, 1); }}, 4000);
               }});
           }}
-          liste.addEventListener('change', function (e) {{ if (e.target.matches('[data-inv-produkt]')) speichern(e.target); }});
+          liste.addEventListener('change', function (e) {{
+            if (e.target.matches('[data-inv-produkt]')) speichern(e.target);
+            else if (e.target.matches('[data-inv-lose]')) {{ var z = e.target.closest('[data-inv-zeile]'); var g = z.querySelector('[data-inv-produkt]'); if (g.value.trim() === '' && e.target.value.trim() !== '') g.value = '0'; speichern(g); }}
+          }});
           liste.addEventListener('keydown', function (e) {{ if (e.key === 'Enter' && e.target.matches('[data-inv-produkt]')) {{ e.preventDefault(); e.target.blur(); }} }});
           liste.addEventListener('click', function (e) {{
             var k = e.target.closest('[data-inv-plus],[data-inv-minus]'); if (!k) return;
@@ -12114,14 +12317,34 @@ class App(BaseHTTPRequestHandler):
         if not recht:
             return self.send_json({"ok": False, "fehler": "Keine Berechtigung oder Inventur abgeschlossen"}, 403)
         inventur, lid, _ = recht
+        if invm.ist_festgeschrieben(inventur):
+            return self.send_json({"ok": False, "fehler": "Die Inventur ist abgeschlossen und festgeschrieben."}, 409)
         pid = self.form_value(form, "product_id").strip()
         roh = self.form_value(form, "menge")
         menge = inventur_zahl(roh)
         if roh.strip() and menge is None:
             return self.send_json({"ok": False, "fehler": "Bitte eine Zahl eingeben"}, 400)
-        if not pid.isdigit() or not inventur_menge_speichern(inventur["id"], lid, int(pid), menge, self.form_value(form, "von")):
-            return self.send_json({"ok": False, "fehler": "Artikel nicht gefunden"}, 400)
-        return self.send_json({"ok": True})
+        if menge is not None and menge < 0:
+            return self.send_json({"ok": False, "fehler": "Bitte keine negative Menge eingeben"}, 400)
+        lose_roh = self.form_value(form, "lose")
+        lose = inventur_zahl(lose_roh)
+        if lose_roh.strip() and (lose is None or lose < 0):
+            return self.send_json({"ok": False, "fehler": "Lose Menge bitte als Zahl eingeben"}, 400)
+        ganz = menge
+        if pid.isdigit() and menge is not None and lose:
+            con = db()
+            produkt = con.execute("SELECT inhalt_menge FROM products WHERE id=? AND unternehmen_id=?", (int(pid), unternehmen_jetzt())).fetchone()
+            con.close()
+            try:
+                menge = invm.menge_aus(ganz, lose, produkt["inhalt_menge"] if produkt else None)
+            except invm.InvFehler as fehler:
+                return self.send_json({"ok": False, "fehler": str(fehler)}, 400)
+        elif menge is None and lose:
+            return self.send_json({"ok": False, "fehler": "Bitte zuerst die ganzen Gebinde eintragen (auch 0)."}, 400)
+        if not pid.isdigit() or not inventur_menge_speichern(inventur["id"], lid, int(pid), menge, self.form_value(form, "von"),
+                                                              ganz=ganz, lose=lose if lose else None):
+            return self.send_json({"ok": False, "fehler": "Artikel nicht gefunden oder Inventur festgeschrieben"}, 400)
+        return self.send_json({"ok": True, "menge": menge})
 
     def handle_inventur_frei(self, loeschen=False):
         form = self.read_form()
@@ -12131,11 +12354,14 @@ class App(BaseHTTPRequestHandler):
             return self.redirect("/inventur" if zurueck != "/admin/inventur/zaehlen" else "/admin/inventur")
         inventur, lid, ist_admin = recht
         ziel = f"/admin/inventur/zaehlen?id={inventur['id']}&standort={quote_plus(lid)}" if ist_admin and zurueck == "/admin/inventur/zaehlen" else "/inventur"
+        if invm.ist_festgeschrieben(inventur):
+            return self.redirect(ziel + ("&" if "?" in ziel else "?") + "msg=" + quote_plus("Die Inventur ist abgeschlossen und festgeschrieben."))
         con = db()
         if loeschen:
             pid = self.form_value(form, "posten_id").strip()
             if pid.isdigit():
-                con.execute("DELETE FROM inventur_posten WHERE id=? AND inventur_id=? AND location_id=? AND product_id IS NULL", (int(pid), inventur["id"], lid))
+                con.execute("DELETE FROM inventur_posten WHERE id=? AND inventur_id=? AND location_id=? AND product_id IS NULL AND unternehmen_id=?",
+                            (int(pid), inventur["id"], lid, unternehmen_jetzt()))
         else:
             name = self.form_value(form, "name").strip()[:120]
             menge = inventur_zahl(self.form_value(form, "menge"))
@@ -12143,9 +12369,9 @@ class App(BaseHTTPRequestHandler):
                 con.close()
                 trenner = "&" if "?" in ziel else "?"
                 return self.redirect(ziel + trenner + "msg=" + quote_plus("Bitte Artikel und Menge (Zahl) eintragen."))
-            con.execute("INSERT INTO inventur_posten (inventur_id, location_id, product_id, name, gebinde, kategorie, menge, einkaufspreis, gezaehlt_von, geaendert) "
-                        "VALUES (?, ?, NULL, ?, ?, 'Weitere Artikel', ?, NULL, ?, ?)",
-                        (inventur["id"], lid, name, self.form_value(form, "gebinde").strip()[:60], menge, self.form_value(form, "von").strip()[:60], inventur_jetzt()))
+            con.execute("INSERT INTO inventur_posten (inventur_id, location_id, product_id, name, gebinde, kategorie, menge, einkaufspreis, gezaehlt_von, geaendert, unternehmen_id) "
+                        "VALUES (?, ?, NULL, ?, ?, 'Weitere Artikel', ?, NULL, ?, ?, ?)",
+                        (inventur["id"], lid, name, self.form_value(form, "gebinde").strip()[:60], menge, self.form_value(form, "von").strip()[:60], inventur_jetzt(), unternehmen_jetzt()))
         con.commit()
         con.close()
         self.redirect(ziel + "#weitere")
@@ -12158,7 +12384,10 @@ class App(BaseHTTPRequestHandler):
         inventur, lid, _ = recht
         von = self.form_value(form, "von").strip()[:60]
         con = db()
-        con.execute("INSERT OR REPLACE INTO inventur_meldungen (inventur_id, location_id, von, zeit) VALUES (?, ?, ?, ?)", (inventur["id"], lid, von, inventur_jetzt()))
+        if invm.ist_festgeschrieben(inventur):
+            return self.redirect("/cockpit")
+        con.execute("INSERT OR REPLACE INTO inventur_meldungen (inventur_id, location_id, von, zeit, unternehmen_id) VALUES (?, ?, ?, ?, ?)",
+                    (inventur["id"], lid, von, inventur_jetzt(), unternehmen_jetzt()))
         con.commit()
         con.close()
         try:
@@ -12174,7 +12403,7 @@ class App(BaseHTTPRequestHandler):
             return self.redirect("/admin/login")
         query = query or {}
         con = db()
-        inventuren = con.execute("SELECT * FROM inventuren ORDER BY stichtag DESC, id DESC").fetchall()
+        inventuren = con.execute("SELECT * FROM inventuren WHERE unternehmen_id=? ORDER BY stichtag DESC, id DESC", (unternehmen_jetzt(),)).fetchall()
         con.close()
         locations = get_locations()
         karten = []
@@ -12190,16 +12419,16 @@ class App(BaseHTTPRequestHandler):
             karten.append(f"""
             <div class="inv-karte-wrap">
             <a class="vw-karte vw-standort-karte" href="/admin/inventur/ansicht?id={inv['id']}">
-                <span class="vw-karte-kopf"><h3>{esc(inv['titel'])}</h3><span class="vw-marke {'gruen' if inv['status'] == 'abgeschlossen' else 'blau'}">{'abgeschlossen' if inv['status'] == 'abgeschlossen' else 'läuft'}</span></span>
-                <span class="vw-klein">Stichtag {datetime.strptime(inv['stichtag'], '%Y-%m-%d').strftime('%d.%m.%Y')} · Warenwert {inventur_euro(wert)}</span>
+                <span class="vw-karte-kopf"><h3>{esc(inv['titel'])}</h3><span class="vw-marke {'gruen' if inv['status'] == 'abgeschlossen' else 'blau'}">{'festgeschrieben' if invm.ist_festgeschrieben(inv) else ('abgeschlossen' if inv['status'] == 'abgeschlossen' else 'läuft')}</span></span>
+                <span class="vw-klein">Stichtag {datetime.strptime(inv['stichtag'], '%Y-%m-%d').strftime('%d.%m.%Y')}{f' · Warenwert {inventur_euro(wert)}' if self.darf('einkaufspreise.sehen') else ''}</span>
                 <span class="vw-merkmale">{orte}</span>
             </a>
-            <form method="post" action="/admin/inventur/status" class="inv-karte-loeschen"
+            {'' if invm.ist_festgeschrieben(inv) else f"""<form method="post" action="/admin/inventur/status" class="inv-karte-loeschen"
                   data-vw-confirm="Inventur „{esc(inv['titel'])}“ löschen?{warnung} Das lässt sich nicht zurückholen.">
                 <input type="hidden" name="inventur_id" value="{inv['id']}">
                 <input type="hidden" name="aktion" value="loeschen">
                 <button class="danger" type="submit">Löschen</button>
-            </form>
+            </form>"""}
             </div>""")
         heute = berlin_now()
         monate = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"]
@@ -12237,6 +12466,11 @@ class App(BaseHTTPRequestHandler):
             return self.redirect("/admin/inventur?error=" + quote_plus("Inventur nicht gefunden."))
         zusammen = inventur_zusammenfassung(inventur)
         offen = inventur["status"] == "offen"
+        zeigt = self.darf("einkaufspreise.sehen")      # AP09: Einkaufspreise und Inventurwerte nur für berechtigte Verwaltungsbenutzer
+        festgeschrieben = invm.ist_festgeschrieben(inventur)
+
+        def eur(wert):
+            return inventur_euro(wert) if zeigt else "–"
         stichtag = datetime.strptime(inventur["stichtag"], "%Y-%m-%d").strftime("%d.%m.%Y")
         gesamt = sum(z["wert"] for z in zusammen.values())
         # Status je Standort
@@ -12247,7 +12481,7 @@ class App(BaseHTTPRequestHandler):
                      (f'<span class="vw-marke honig">wird gezählt</span>' if z["gezaehlt"] or z["posten"] else '<span class="vw-marke grau">noch nicht begonnen</span>'))
             status_karten.append(f"""
             <section class="vw-karte inv-status-karte">
-                <div class="vw-karte-kopf"><h3>{esc(location_label(lid))}</h3><b>{inventur_euro(z['wert'])}</b></div>
+                <div class="vw-karte-kopf"><h3>{esc(location_label(lid))}</h3><b>{eur(z['wert'])}</b></div>
                 <div class="inv-balken"><span style="width:{(100 * z['gezaehlt'] // z['sortiment']) if z['sortiment'] else 0}%"></span></div>
                 <p class="vw-klein">{z['gezaehlt']} von {z['sortiment']} Artikeln gezählt{f" · {len([p for p in z['posten'] if p['product_id'] is None])} weitere" if any(p['product_id'] is None for p in z['posten']) else ''}</p>
                 <div class="inv-stand">{stand}</div>
@@ -12263,53 +12497,64 @@ class App(BaseHTTPRequestHandler):
             zeilen = []
             for g in sorted(gruppen, key=lambda x: (x == "Weitere Artikel", x.lower())):
                 summe = sum((p["menge"] or 0) * (p["einkaufspreis"] or 0) for p in gruppen[g])
-                zeilen.append(f'<tr class="inv-gruppen-zeile"><th colspan="5">{esc(g)}</th><th class="zahl">{inventur_euro(summe)}</th></tr>')
+                zeilen.append(f'<tr class="inv-gruppen-zeile"><th colspan="{5 if zeigt else 3}">{esc(g)}</th>{f"<th class=zahl>{eur(summe)}</th>" if zeigt else ""}</tr>')
                 for p in gruppen[g]:
                     wert = (p["menge"] or 0) * p["einkaufspreis"] if p["einkaufspreis"] is not None else None
-                    if offen:
+                    if offen and zeigt:
                         ek_zelle = (f'<input name="ekp_{p["id"]}" inputmode="decimal" class="inv-preis-feld" placeholder="–" '
                                     f'value="{zahl_kurz(p["einkaufspreis"]) if p["einkaufspreis"] is not None else ""}" '
                                     f'aria-label="Einkaufspreis {esc(p["name"])}">')
                     else:
-                        ek_zelle = (inventur_euro(p["einkaufspreis"]) if p["einkaufspreis"] is not None
+                        ek_zelle = (eur(p["einkaufspreis"]) if p["einkaufspreis"] is not None
                                     else "<span class=inv-ohne-preis>kein Preis</span>")
+                    lose_text = ""
+                    if p["lose_menge"]:
+                        lose_text = f'<br><small>{esc(inventur_menge_text(p["gebinde_ganz"]))} ganz + {esc(inventur_menge_text(p["lose_menge"]))} {esc(p["produkt_einheit"] or p["inhalt_einheit"] or "lose")} lose</small>'
+                    grundlage = ""
+                    if zeigt:
+                        grundlage = (f'<td class="inv-klein">{esc(invm.grundlage_text(p))}</td>' if not offen else "")
+                    wert_zelle = f'<td class="zahl">{eur(wert) if wert is not None else "–"}</td>' if zeigt else ""
+                    ek_td = f'<td class="zahl">{ek_zelle}</td>' if zeigt else ""
                     zeilen.append(
                         f'<tr data-suche="{esc(" ".join([p["name"] or "", p["gebinde"] or "", p["kategorie"] or "", p["gezaehlt_von"] or ""]))}">'
-                        f'<td>{esc(p["name"])}</td><td>{esc(p["gebinde"])}</td><td class="zahl"><b>{esc(inventur_menge_text(p["menge"]))}</b></td>'
-                        f'<td class="zahl">{ek_zelle}</td>'
-                        f'<td class="inv-klein">{esc(p["gezaehlt_von"])}</td><td class="zahl">{inventur_euro(wert) if wert is not None else "–"}</td></tr>')
+                        f'<td>{esc(p["name"])}</td><td>{esc(p["gebinde"])}</td><td class="zahl"><b>{esc(inventur_menge_text(p["menge"]))}</b>{lose_text}</td>'
+                        f'{ek_td}{grundlage}'
+                        f'<td class="inv-klein">{esc(p["gezaehlt_von"])}</td>{wert_zelle}</tr>')
             produkte = inventur_produkte(lid)
             gezaehlte_ids = {p["product_id"] for p in z["posten"]}
             fehlen = [p for p in produkte if p["id"] not in gezaehlte_ids]
             fehlen_html = (f'<details class="vw-aufklapp inv-nicht-drucken"><summary>{len(fehlen)} Artikel nicht gezählt</summary><p class="vw-klein">'
                            + ", ".join(esc(p["name"]) for p in fehlen) + '</p></details>') if fehlen else ""
-            ohne_preis = (f'<p class="vw-klein inv-nicht-drucken">⚠ {len(z["ohne_preis"])} Artikel ohne Einkaufspreis – diese zählen nicht zum Warenwert. '
-                          f'Du kannst den EK hier direkt in die Spalte schreiben oder ihn im '
-                          f'<a href="/admin/products">Sortiment</a> hinterlegen.</p>') if (z["ohne_preis"] and offen) else (
-                          f'<p class="vw-klein inv-nicht-drucken">⚠ {len(z["ohne_preis"])} Artikel ohne Einkaufspreis – diese zählen nicht zum Warenwert.</p>'
-                          if z["ohne_preis"] else "")
+            ohne_preis = ""
+            if zeigt and z["ohne_preis"]:
+                ohne_preis = (f'<p class="vw-klein inv-nicht-drucken">⚠ {len(z["ohne_preis"])} Artikel ohne Einkaufspreis – diese zählen nicht zum Warenwert.'
+                              + (' Du kannst den EK hier direkt in die Spalte schreiben oder ihn im <a href="/admin/products">Sortiment</a> hinterlegen.' if offen else '') + '</p>')
             speichern = (f'<div class="vw-knopfreihe inv-nicht-drucken"><button class="primary" type="submit">Preise speichern</button>'
                          f'<span class="vw-klein">Ein hier eingetragener Preis gilt nur für diese Inventur und gewinnt gegen das Sortiment.</span></div>'
-                         if offen else "")
+                         if (offen and zeigt) else "")
+            kopf_spalten = ('<th>Artikel</th><th>Gebinde</th><th class="zahl">Menge</th>'
+                            + ('<th class="zahl">EK je Gebinde (netto)</th>' + ('' if offen else '<th>Bewertungsgrundlage</th>') + '<th>gezählt von</th><th class="zahl">Wert</th>' if zeigt else '<th>gezählt von</th>'))
+            spaltenzahl = (6 if offen else 7) if zeigt else 4
+            summe_zeile = (f'<tr class="inv-summe"><th colspan="{spaltenzahl - 1}">Summe {esc(location_label(lid))}</th><th class="zahl">{eur(z["wert"])}</th></tr>' if zeigt else "")
             tabelle = f"""
                 <div class="vw-tabelle-wrap"><table class="vw-tabelle inv-tabelle">
-                    <tr><th>Artikel</th><th>Gebinde</th><th class="zahl">Menge</th><th class="zahl">EK je Gebinde</th><th>gezählt von</th><th class="zahl">Wert</th></tr>
-                    {''.join(zeilen) or '<tr><td colspan="6" class="vw-leer">Noch nichts gezählt.</td></tr>'}
-                    <tr class="inv-summe"><th colspan="5">Summe {esc(location_label(lid))}</th><th class="zahl">{inventur_euro(z['wert'])}</th></tr>
+                    <tr>{kopf_spalten}</tr>
+                    {''.join(zeilen) or f'<tr><td colspan="{spaltenzahl}" class="vw-leer">Noch nichts gezählt.</td></tr>'}
+                    {summe_zeile}
                 </table></div>
                 {speichern}"""
-            if offen and zeilen:
+            if offen and zeilen and zeigt:
                 tabelle = (f'<form method="post" action="/admin/inventur/preise">'
                            f'<input type="hidden" name="inventur_id" value="{inventur["id"]}">'
                            f'<input type="hidden" name="standort" value="{esc(lid)}">{tabelle}</form>')
             abschnitte.append(f"""
             <section class="vw-karte inv-abschnitt">
-                <div class="vw-karte-kopf"><h3>{esc(location_label(lid))}</h3><b>{inventur_euro(z['wert'])}</b></div>
+                <div class="vw-karte-kopf"><h3>{esc(location_label(lid))}</h3><b>{eur(z['wert'])}</b></div>
                 {ohne_preis}
                 {tabelle}
                 {fehlen_html}
             </section>""")
-        uebersicht = "".join(f'<tr><td>{esc(location_label(lid))}</td><td class="zahl">{len([p for p in z["posten"] if (p["menge"] or 0) > 0])}</td><td class="zahl">{inventur_euro(z["wert"])}</td></tr>' for lid, z in zusammen.items())
+        uebersicht = "".join(f'<tr><td>{esc(location_label(lid))}</td><td class="zahl">{len([p for p in z["posten"] if (p["menge"] or 0) > 0])}</td>{f"<td class=zahl>{eur(z[chr(119)+chr(101)+chr(114)+chr(116)])}</td>" if zeigt else ""}</tr>' for lid, z in zusammen.items())
         aktionen = (f'<a class="button" href="/admin/inventur">‹ Alle Inventuren</a>'
                     f'<button type="button" class="button" onclick="window.print()">Drucken / PDF</button>'
                     f'<a class="button" href="/admin/inventur/export.csv?id={inventur["id"]}">Excel (CSV)</a>')
@@ -12317,11 +12562,11 @@ class App(BaseHTTPRequestHandler):
         <section class="vw-karte inv-nicht-drucken">
             <div class="vw-knopfreihe">
                 <form method="post" action="/admin/inventur/status" class="vw-inline-form"><input type="hidden" name="inventur_id" value="{inventur['id']}">
-                    {'<input type="hidden" name="aktion" value="abschliessen"><button class="primary" type="submit" data-vw-confirm="Inventur abschließen? Das Team kann danach nichts mehr ändern. Die Einkaufspreise werden auf den heutigen Stand festgeschrieben.">Inventur abschließen</button>' if offen else '<input type="hidden" name="aktion" value="oeffnen"><button class="button" type="submit">Wieder öffnen</button>'}
+                    {f'<a class="primary button" href="/admin/inventur/pruefung?id={inventur["id"]}">Inventur abschließen …</a>' if offen else ('<span class="vw-marke gruen">festgeschrieben</span>' if festgeschrieben else '<input type="hidden" name="aktion" value="oeffnen"><button class="button" type="submit">Wieder öffnen</button>')}
                 </form>
-                <form method="post" action="/admin/inventur/status" class="vw-inline-form" data-vw-confirm="Inventur „{esc(inventur['titel'])}“ mit allen gezählten Mengen löschen?"><input type="hidden" name="inventur_id" value="{inventur['id']}"><input type="hidden" name="aktion" value="loeschen"><button class="danger" type="submit">Löschen</button></form>
+                {'' if festgeschrieben else f'<form method="post" action="/admin/inventur/status" class="vw-inline-form" data-vw-confirm="Inventur „{esc(inventur["titel"])}“ mit allen gezählten Mengen löschen?"><input type="hidden" name="inventur_id" value="{inventur["id"]}"><input type="hidden" name="aktion" value="loeschen"><button class="danger" type="submit">Löschen</button></form>'}
             </div>
-            <p class="vw-klein">{'Solange die Inventur läuft, sieht das Team sie im Bereich „Mein Tag“ und kann zählen.' if offen else f'Abgeschlossen am {esc(inventur["abgeschlossen"])}. Das Team kann nichts mehr ändern.'}</p>
+            <p class="vw-klein">{'Solange die Inventur läuft, sieht das Team sie im Bereich „Mein Tag“ und kann zählen.' if offen else (f'Abgeschlossen am {esc(inventur["abgeschlossen"])}. Mengen, Einkaufspreise und Werte sind festgeschrieben und ändern sich nicht mehr.' if festgeschrieben else f'Abgeschlossen am {esc(inventur["abgeschlossen"])}. Das Team kann nichts mehr ändern.')}</p>
         </section>"""
         body = f"""
         {admin_meldungen(self.query_text(query, 'msg'), self.query_text(query, 'error'))}
@@ -12332,11 +12577,11 @@ class App(BaseHTTPRequestHandler):
             <div class="inv-druck-titel"><h2>Inventurdokument – {esc(inventur['titel'])}</h2><p>Opa Peters · Stichtag {stichtag}{'' if offen else ' · abgeschlossen ' + esc(inventur['abgeschlossen'])}</p></div>
             <h3>Zusammenfassung</h3>
             <div class="vw-tabelle-wrap"><table class="vw-tabelle inv-tabelle">
-                <tr><th>Standort</th><th class="zahl">Positionen</th><th class="zahl">Warenwert (EK netto)</th></tr>
+                <tr><th>Standort</th><th class="zahl">Positionen</th>{'<th class="zahl">Warenwert (EK netto)</th>' if zeigt else ''}</tr>
                 {uebersicht}
-                <tr class="inv-summe"><th>Gesamt</th><th></th><th class="zahl">{inventur_euro(gesamt)}</th></tr>
+                {f'<tr class="inv-summe"><th>Gesamt</th><th></th><th class="zahl">{eur(gesamt)}</th></tr>' if zeigt else ''}
             </table></div>
-            <p class="vw-klein">Warenwert = gezählte Menge × Einkaufspreis je Gebinde aus der Kalkulation{'' if not offen else ' (aktueller Stand – wird beim Abschließen festgeschrieben)'}.</p>
+            {f"""<p class="vw-klein">Warenwert = gezählte Menge × Einkaufspreis je Gebinde (netto){' – aktueller Stand, wird beim Abschließen festgeschrieben' if offen else ', festgeschrieben am ' + esc(inventur['abgeschlossen']) if festgeschrieben else ''}.</p>""" if zeigt else '<p class="vw-klein">Preise und Werte sehen nur Benutzer mit der Berechtigung für Einkaufspreise.</p>'}
         </section>
         <section class="vw-karte inv-nicht-drucken">
             {suchfeld("invSuche", "Artikel suchen – auch Teilwort, Zahl oder mit Tippfehler", ".inv-tabelle tr[data-suche]",
@@ -12374,8 +12619,8 @@ class App(BaseHTTPRequestHandler):
         if not orte:
             return self.redirect("/admin/inventur?error=" + quote_plus("Bitte mindestens einen Standort auswählen."))
         con = db()
-        iid = con.execute("INSERT INTO inventuren (titel, stichtag, standorte, notiz, erstellt) VALUES (?, ?, ?, ?, ?)",
-                          (titel, stichtag, ",".join(orte), self.form_value(form, "notiz").strip()[:400], inventur_jetzt())).lastrowid
+        iid = con.execute("INSERT INTO inventuren (titel, stichtag, standorte, notiz, erstellt, unternehmen_id) VALUES (?, ?, ?, ?, ?, ?)",
+                          (titel, stichtag, ",".join(orte), self.form_value(form, "notiz").strip()[:400], inventur_jetzt(), unternehmen_jetzt())).lastrowid
         con.commit()
         con.close()
         self.redirect(f"/admin/inventur/ansicht?id={iid}&msg=" + quote_plus("Inventur gestartet. Die Standorte sehen jetzt „Inventur“ und können zählen."))
@@ -12388,27 +12633,84 @@ class App(BaseHTTPRequestHandler):
         aktion = self.form_value(form, "aktion")
         if not iid.isdigit():
             return self.redirect("/admin/inventur")
+        uid = unternehmen_jetzt()
+        inventur = inventur_holen(int(iid))
+        if not inventur:
+            return self.redirect("/admin/inventur?error=" + quote_plus("Inventur nicht gefunden."))
         con = db()
-        if aktion == "loeschen":
-            con.execute("DELETE FROM inventur_posten WHERE inventur_id=?", (int(iid),))
-            con.execute("DELETE FROM inventur_meldungen WHERE inventur_id=?", (int(iid),))
-            con.execute("DELETE FROM inventuren WHERE id=?", (int(iid),))
-            con.commit()
+        try:
+            if aktion == "loeschen":
+                if invm.ist_festgeschrieben(inventur):
+                    return self.redirect(f"/admin/inventur/ansicht?id={iid}&error=" + quote_plus("Eine abgeschlossene, festgeschriebene Inventur wird nie gelöscht."))
+                con.execute("DELETE FROM inventur_posten WHERE inventur_id=? AND unternehmen_id=?", (int(iid), uid))
+                con.execute("DELETE FROM inventur_meldungen WHERE inventur_id=? AND unternehmen_id=?", (int(iid), uid))
+                con.execute("DELETE FROM inventuren WHERE id=? AND unternehmen_id=?", (int(iid), uid))
+                con.commit()
+                return self.redirect("/admin/inventur?msg=" + quote_plus("Inventur gelöscht."))
+            if aktion == "abschliessen":
+                if inventur["status"] == "abgeschlossen":
+                    return self.redirect(f"/admin/inventur/ansicht?id={iid}&error=" + quote_plus("Die Inventur ist schon abgeschlossen."))
+                # AP09: Prüfung vor dem Abschluss; offene Punkte nur mit ausdrücklicher Bestätigung
+                befund = invm.pruefung(con, uid, inventur, inventur_produkte)
+                if befund["probleme"] and self.form_value(form, "bestaetigt") != "1":
+                    return self.redirect(f"/admin/inventur/pruefung?id={iid}&error=" + quote_plus("Bitte die offenen Punkte bestätigen, um trotzdem abzuschließen."))
+                with dbk.transaktion(con):
+                    invm.einfrieren(con, uid, int(iid), self.ap02_wer(), inventur_jetzt())
+                text = "Inventur abgeschlossen. Mengen, Einkaufspreise und Werte sind jetzt festgeschrieben."
+            else:
+                if invm.ist_festgeschrieben(inventur):
+                    return self.redirect(f"/admin/inventur/ansicht?id={iid}&error=" + quote_plus("Eine festgeschriebene Inventur lässt sich nicht wieder öffnen. Starten Sie bei Bedarf eine neue Inventur."))
+                con.execute("UPDATE inventuren SET status='offen', abgeschlossen='' WHERE id=? AND unternehmen_id=?", (int(iid), uid))
+                con.commit()
+                text = "Inventur wieder geöffnet – das Team kann wieder zählen."
+        except (sqlite3.IntegrityError, invm.InvFehler) as fehler:
+            return self.redirect(f"/admin/inventur/ansicht?id={iid}&error=" + quote_plus(str(fehler) or "Nicht möglich."))
+        finally:
             con.close()
-            return self.redirect("/admin/inventur?msg=" + quote_plus("Inventur gelöscht."))
-        if aktion == "abschliessen":
-            # Einkaufspreise auf den heutigen Stand festschreiben
-            con.execute("UPDATE inventur_posten SET einkaufspreis=(SELECT einkaufspreis FROM products WHERE products.id=inventur_posten.product_id AND products.unternehmen_id=inventur_posten.unternehmen_id) "
-                        "WHERE inventur_id=? AND unternehmen_id=? AND product_id IS NOT NULL AND COALESCE(preis_manuell, 0) != 1 "
-                        "AND (SELECT einkaufspreis FROM products WHERE products.id=inventur_posten.product_id AND products.unternehmen_id=inventur_posten.unternehmen_id) IS NOT NULL", (int(iid), unternehmen_jetzt()))
-            con.execute("UPDATE inventuren SET status='abgeschlossen', abgeschlossen=? WHERE id=?", (inventur_jetzt(), int(iid)))
-            text = "Inventur abgeschlossen."
-        else:
-            con.execute("UPDATE inventuren SET status='offen', abgeschlossen='' WHERE id=?", (int(iid),))
-            text = "Inventur wieder geöffnet – das Team kann wieder zählen."
-        con.commit()
-        con.close()
         self.redirect(f"/admin/inventur/ansicht?id={iid}&msg=" + quote_plus(text))
+
+    def show_admin_inventur_pruefung(self, query=None):
+        """AP09: Was ist vor dem Abschluss noch offen? Der Abschluss geschieht erst hier, mit Bestätigung."""
+        if not self.is_admin():
+            return self.redirect("/admin/login")
+        query = query or {}
+        iid = self.query_text(query, "id")
+        inventur = inventur_holen(int(iid)) if iid.isdigit() else None
+        if not inventur:
+            return self.redirect("/admin/inventur?error=" + quote_plus("Inventur nicht gefunden."))
+        if inventur["status"] == "abgeschlossen":
+            return self.redirect(f"/admin/inventur/ansicht?id={iid}")
+        con = db()
+        befund = invm.pruefung(con, unternehmen_jetzt(), inventur, inventur_produkte)
+        con.close()
+        zeigt_preise = self.darf("einkaufspreise.sehen")
+        karten = []
+        for lid, z in befund["standorte"].items():
+            punkte = []
+            punkte.append(f'<li>{"✅" if z["fertig_gemeldet"] else "⚠️"} Standort hat {"fertig gemeldet" if z["fertig_gemeldet"] else "noch nicht fertig gemeldet"}</li>')
+            punkte.append(f'<li>{"✅" if not z["nicht_gezaehlt"] else "⚠️"} {z["gezaehlt"]} von {z["sortiment"]} Artikeln gezählt'
+                          + (f' – nicht gezählt: {esc(", ".join(z["nicht_gezaehlt"][:12]))}{"…" if len(z["nicht_gezaehlt"]) > 12 else ""}' if z["nicht_gezaehlt"] else "") + "</li>")
+            if zeigt_preise:
+                punkte.append(f'<li>{"✅" if not z["ohne_preis"] else "⚠️"} '
+                              + ("alle gezählten Artikel haben einen Einkaufspreis" if not z["ohne_preis"] else
+                                 f'{len(z["ohne_preis"])} gezählte Artikel ohne Einkaufspreis (zählen nicht zum Warenwert): {esc(", ".join(z["ohne_preis"][:12]))}') + "</li>")
+            karten.append(f'<section class="vw-karte"><h3>{esc(location_label(lid))}</h3><ul>{"".join(punkte)}</ul></section>')
+        if befund["probleme"]:
+            bestaetigung = ('<label class="vw-schalter"><input type="checkbox" name="bestaetigt" value="1" required><span>Ich habe die offenen Punkte gesehen und schließe trotzdem ab.</span></label>')
+            text = "Es gibt offene Punkte. Sie können zurückgehen und nachzählen oder bewusst abschließen."
+        else:
+            bestaetigung = '<input type="hidden" name="bestaetigt" value="1">'
+            text = "Alles ist gezählt und bewertet."
+        form_html = (f'<section class="vw-karte"><p>{text}</p><p class="vw-klein">Beim Abschluss werden Mengen, Einkaufspreise und Werte <b>dauerhaft festgeschrieben</b>. '
+                     f'Spätere Preisänderungen verändern diese Inventur nicht mehr, und sie lässt sich nicht wieder öffnen.</p>'
+                     f'<form method="post" action="/admin/inventur/status" class="vw-formular"><input type="hidden" name="inventur_id" value="{inventur["id"]}">'
+                     f'<input type="hidden" name="aktion" value="abschliessen">{bestaetigung}'
+                     f'<div class="vw-knopfreihe"><button class="primary" type="submit">Inventur jetzt abschließen</button> '
+                     f'<a class="button" href="/admin/inventur/ansicht?id={inventur["id"]}">Zurück zur Inventur</a></div></form></section>')
+        body = (f'{admin_meldungen(self.query_text(query, "msg"), self.query_text(query, "error"))}'
+                f'{admin_kopf("Vor dem Abschluss: " + inventur["titel"], "Prüfung der Zählung", "")}'
+                f'<div class="vw-raster-3">{"".join(karten)}</div>{form_html}')
+        self.admin_seite("Inventur abschließen", body)
 
     def handle_admin_inventur_preise(self):
         """EK je Gebinde direkt im Inventurdokument eintragen (gilt nur fuer diese Inventur)."""
@@ -12419,6 +12721,8 @@ class App(BaseHTTPRequestHandler):
         if not iid.isdigit():
             return self.redirect("/admin/inventur")
         inventur = inventur_holen(int(iid))
+        if inventur and not self.darf("einkaufspreise.sehen"):
+            return self.redirect(f"/admin/inventur/ansicht?id={iid}&error=" + quote_plus("Für Einkaufspreise fehlt die Berechtigung."))
         if not inventur or inventur["status"] == "abgeschlossen":
             return self.redirect(f"/admin/inventur/ansicht?id={iid}&error="
                                  + quote_plus("Die Inventur ist abgeschlossen – Preise lassen sich nicht mehr ändern."))
@@ -12442,7 +12746,7 @@ class App(BaseHTTPRequestHandler):
                     continue
                 # Feld geleert -> wieder der Preis aus dem Sortiment (oder gar keiner)
                 if posten["preis_manuell"]:
-                    con.execute("UPDATE inventur_posten SET einkaufspreis=NULL, preis_manuell=0 WHERE id=?", (posten_id,))
+                    con.execute("UPDATE inventur_posten SET einkaufspreis=NULL, preis_manuell=0 WHERE id=? AND unternehmen_id=?", (posten_id, unternehmen_jetzt()))
                     geloescht += 1
                 continue
             if preis < 0:
@@ -12450,7 +12754,7 @@ class App(BaseHTTPRequestHandler):
                 continue
             if posten["preis_manuell"] and posten["einkaufspreis"] == preis:
                 continue
-            con.execute("UPDATE inventur_posten SET einkaufspreis=?, preis_manuell=1 WHERE id=?", (preis, posten_id))
+            con.execute("UPDATE inventur_posten SET einkaufspreis=?, preis_manuell=1 WHERE id=? AND unternehmen_id=?", (preis, posten_id, unternehmen_jetzt()))
             gesetzt += 1
         con.commit()
         con.close()
@@ -12473,13 +12777,18 @@ class App(BaseHTTPRequestHandler):
         inventur = inventur_holen(int(iid)) if iid.isdigit() else None
         if not inventur:
             return self.redirect("/admin/inventur")
+        zeigt = self.darf("einkaufspreise.sehen")      # AP09: ohne dieses Recht gibt es keine Preise und Werte im Export
         import csv
         import io as _io
         puffer = _io.StringIO()
         w = csv.writer(puffer, delimiter=";")
-        w.writerow(["Inventur", inventur["titel"], "Stichtag", datetime.strptime(inventur["stichtag"], "%Y-%m-%d").strftime("%d.%m.%Y")])
+        w.writerow(["Inventur", inventur["titel"], "Stichtag", datetime.strptime(inventur["stichtag"], "%Y-%m-%d").strftime("%d.%m.%Y"),
+                    "Stand", "festgeschrieben" if invm.ist_festgeschrieben(inventur) else ("abgeschlossen" if inventur["status"] == "abgeschlossen" else "läuft noch")])
         w.writerow([])
-        w.writerow(["Standort", "Warengruppe", "Artikel", "Gebinde", "Menge", "EK je Gebinde", "Wert", "gezählt von", "geändert"])
+        kopf = ["Standort", "Warengruppe", "Artikel", "Gebinde (Einheit)", "Menge in Gebinden", "ganze Gebinde", "lose Menge"]
+        if zeigt:
+            kopf += ["EK je Gebinde netto", "Bewertungsgrundlage", "Wert netto"]
+        w.writerow(kopf + ["gezählt von", "geändert"])
 
         def de(z):
             return "" if z is None else f"{z:.2f}".replace(".", ",")
@@ -12489,11 +12798,17 @@ class App(BaseHTTPRequestHandler):
                 if not (p["menge"] or 0) > 0:
                     continue
                 wert = (p["menge"] or 0) * p["einkaufspreis"] if p["einkaufspreis"] is not None else None
-                w.writerow([location_label(lid), p["kategorie"], p["name"], p["gebinde"], inventur_menge_text(p["menge"]), de(p["einkaufspreis"]), de(wert), p["gezaehlt_von"], p["geaendert"]])
-            w.writerow([f"Summe {location_label(lid)}", "", "", "", "", "", de(z["wert"])])
+                zeile = [location_label(lid), p["kategorie"], p["name"], p["gebinde"], inventur_menge_text(p["menge"]),
+                         inventur_menge_text(p["gebinde_ganz"]) if p["gebinde_ganz"] is not None else "", inventur_menge_text(p["lose_menge"]) if p["lose_menge"] else ""]
+                if zeigt:
+                    zeile += [de(p["einkaufspreis"]), invm.grundlage_text(p), de(wert)]
+                w.writerow(zeile + [p["gezaehlt_von"], p["geaendert"]])
+            if zeigt:
+                w.writerow([f"Summe {location_label(lid)}", "", "", "", "", "", "", "", "", de(z["wert"])])
             gesamt += z["wert"]
-        w.writerow(["Gesamt", "", "", "", "", "", de(gesamt)])
-        daten = ("﻿" + puffer.getvalue()).encode("utf-8")
+        if zeigt:
+            w.writerow(["Gesamt", "", "", "", "", "", "", "", "", de(gesamt)])
+        daten = ("\ufeff" + puffer.getvalue()).encode("utf-8")
         name = re.sub(r"[^A-Za-z0-9_-]+", "_", f"Inventur_{inventur['stichtag']}_{inventur['titel']}")[:80] + ".csv"
         self.send_response(200)
         self.send_header("Content-Type", "text/csv; charset=utf-8")
@@ -12555,9 +12870,16 @@ class App(BaseHTTPRequestHandler):
         try:
             if path == "/login":
                 return self.handle_buyer_login()
+            if path.startswith("/admin") and self.ap09_rechte_fehlen(path):
+                return self.redirect("/admin?error=" + quote_plus("Dafür fehlt die Berechtigung."))
             benoetigt = self.ap05_recht_fuer(path)
             if benoetigt and self.is_admin() and not self.darf(benoetigt):
                 return self.redirect("/admin?error=" + quote_plus("Dafür fehlt die Berechtigung."))
+            if path in vap.AKTIONEN:                 # AP09
+                if not self.is_admin():
+                    return self.redirect("/admin/login")
+                ziel, msg, fehler = vap.aktion(self, path, self.read_form(), self.ap02_wer())
+                return self.ap02_zurueck(ziel, msg, fehler)
             if path in vbw.AKTIONEN:
                 return self.ap05_aktion(path)
             if path.startswith("/api/shop/"):        # AP06: öffentlich, durch Herkunftsprüfung, Marke und Ratenbegrenzung geschützt
@@ -12765,6 +13087,10 @@ class App(BaseHTTPRequestHandler):
                 return self.handle_kalk_rezept("speichern")
             if path == "/admin/kalkulation/rezept/loeschen":
                 return self.handle_kalk_rezept("loeschen")
+            if path == "/admin/kalkulation/rezept/preis":
+                return self.handle_kalk_rezept("preis")
+            if path == "/admin/kalkulation/rezept/shop":
+                return self.handle_kalk_rezept("shop")
             if path == "/admin/kalkulation/zutat/speichern":
                 return self.handle_kalk_zutat("speichern")
             if path == "/admin/kalkulation/zutat/loeschen":
@@ -14587,6 +14913,7 @@ def main():
     stam.init(DB_PATH)                 # AP04: Stammdaten-Struktur und kontrollierte Übernahme des Altbestands
     kalk.init(DB_PATH)                 # AP09: Kalkulation (Unterrezepte, Stände, Auswirkungen)
     kalk.einstellungen_anschluss(load_settings)
+    invm.init(DB_PATH)                 # AP09: Spalten und Schreibschutz für festgeschriebene Inventuren
     vst.init({"esc": esc, "page": page, "admin_kopf": admin_kopf, "db": db, "get_locations": get_locations,
               "unternehmen": unternehmen_jetzt, "product_visible_location_keys": product_visible_location_keys,
               "product_has_category": product_has_category, "get_all_categories": get_all_categories,
@@ -14610,6 +14937,10 @@ def main():
                         "alt_jobs": alt_produktionsjobs_fuer_uebernahme, "manuelle_arten": produktion_manuelle_arten}, aut)     # AP08: Produktionsplanung (hängt sich in die Warteschlange der Aufträge)
     vpr.init({"esc": esc, "admin_kopf": admin_kopf, "admin_meldungen": admin_meldungen, "get_locations": get_locations, "sich": sich})
     mab.init(DB_PATH, os.path.join(DATA_DIR, "ablage"), {"unternehmen": unternehmen_jetzt})
+    rg.init(DB_PATH, {"artikel_anlegen": ap09_artikel_anlegen})        # AP09: Rechnungen (nutzt die gemeinsame Dokumentablage)
+    vap.init({"esc": esc, "admin_kopf": admin_kopf, "admin_meldungen": admin_meldungen, "get_locations": get_locations, "sich": sich,
+              "ASSET_VERSION": ASSET_VERSION, "postfach": vau.postfach_aus_konfiguration,
+              "db": db, "unternehmen": unternehmen_jetzt})
     vau.init({"esc": esc, "admin_kopf": admin_kopf, "admin_meldungen": admin_meldungen, "get_locations": get_locations,
               "postfach": vau.postfach_aus_konfiguration})
     sho.init({"esc": esc, "unternehmen": unternehmen_jetzt, "get_locations": get_locations, "ASSET_VERSION": ASSET_VERSION,

@@ -257,12 +257,15 @@ def main():
         con = sqlite3.connect(os.path.join(daten, "bestellsystem.db"))
         tabellen = ["stamm_lieferanten", "einkaufspreis_historie", "sich_benutzer", "unternehmen", "kb_bestellungen",
                     "kb_posten", "kb_dokumente", "shop_produkte", "shop_reservierungen", "prod_aufgaben", "prod_verlauf",
-                    "mail_versand", "auf_aenderungen"]
+                    "mail_versand", "auf_aenderungen",
+                    "ap09_kalk_auswirkungen", "ap09_kalk_vk_historie", "ap09_rg_rechnungen", "ap09_rg_positionen", "ap09_inventur_posten"]
         for t in tabellen:
             con.execute(f"CREATE TABLE IF NOT EXISTS {t} (x TEXT)")
             con.execute(f"INSERT INTO {t} VALUES (?)", (MARKE,))
+        # AP09: der Schreibschutz festgeschriebener Inventuren (Auslöser in der Datenbank) muss mitgesichert werden
+        con.execute("CREATE TRIGGER IF NOT EXISTS trg_ap09_probe BEFORE UPDATE ON ap09_inventur_posten BEGIN SELECT RAISE(ABORT,'festgeschrieben'); END")
         con.commit(); con.close()
-        ordner_test = ["uploads/shop", "ablage/auftrag", "orders", "order_images", "importe", "time_exports"]
+        ordner_test = ["uploads/shop", "ablage/auftrag", "ablage/buchhaltung", "orders", "order_images", "importe", "time_exports"]
         for rel in ordner_test:
             os.makedirs(os.path.join(daten, rel), exist_ok=True)
             open(os.path.join(daten, rel, "probe.bin"), "wb").write(MARKE.encode() + rel.encode())
@@ -293,8 +296,15 @@ def main():
                 n = 0
             if n != 1:
                 fehl_t.append(t)
+        trigger_da = con2.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name='trg_ap09_probe'").fetchone()[0]
+        try:
+            con2.execute("UPDATE ap09_inventur_posten SET x='y'")
+            trigger_wirkt = False
+        except sqlite3.DatabaseError:
+            trigger_wirkt = True
         con2.close()
-        melde("S13d", "Alle geprüften Tabellen aus AP03–AP08 sind mit ihren Zeilen im Paket", not fehl_t, str(fehl_t))
+        melde("S13d", "Alle geprüften Tabellen aus AP03–AP09 sind mit ihren Zeilen im Paket", not fehl_t, str(fehl_t))
+        melde("S13d2", "AP09: der Schreibschutz festgeschriebener Inventuren (Datenbank-Auslöser) steckt im Paket und wirkt", trigger_da == 1 and trigger_wirkt)
         vollst = [p_ for p_ in bv["pruefungen"] if p_[0].startswith("Dokumente, Bilder")]
         melde("S13e", "Die Prüfwiederherstellung vergleicht die Dateizahlen je Ordner (inklusive Ablage) und bestätigt sie",
               bool(vollst) and vollst[0][1] and "keine Vergleichszahlen" not in vollst[0][2], str(vollst)[:90])

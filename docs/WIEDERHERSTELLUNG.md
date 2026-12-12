@@ -258,3 +258,8 @@ Ergänzung 12.12.2026: Jede Sicherung hat eine dauerhaft eindeutige Kennung; Auf
 * **Externe Sicherung:** scheitert sie, zeigt die Verwaltung „externe Sicherung fehlgeschlagen“ mit Fehlertext, auch wenn die lokale Sicherung gelang. Der zweite Ort hat keine Aufbewahrungsgrenze (S15) und muss vom Betreiber aufgeräumt werden.
 * Die Wiederherstellungsprüfung entschlüsselt in einen Prüfstand und **löscht ihn danach**.
 * Noch nicht praktisch geprüft: die vollständige Wiederherstellung auf dem Server mit Programmstart und Funktionstests (O-5 in `FORTSCHRITT.md`).
+
+
+## AP09 – Was zusätzlich gesichert und zurückgespielt wird
+
+Die neuen Tabellen (`kalk_*`, `rg_*`) und Spalten liegen in `bestellsystem.db` und sind damit in jeder Sicherung. Die Originalrechnungen liegen in `ablage/buchhaltung` (gehört zum gesicherten Ordner `ablage`). Die Datenbank-Auslöser, die festgeschriebene Inventuren schützen, sind Teil der Datenbank und werden mit zurückgespielt (geprüft in `sicherungstest.py`, S13d2). Beim Einspielen einer älteren Sicherung gehen neuere Rechnungen, Preisfreigaben und Inventurabschlüsse verloren – vorher `werkzeuge/verlustvorschau.py` ansehen.

@@ -382,6 +382,13 @@ def stand_sicherstellen(con, uid, rezept_id, einstellungen=None):
             _stand_schreiben(con, uid, rezept_id, erg)
 
 
+def stand_aktualisieren(con, uid, rezept_id, einstellungen=None):
+    """Nach einer Änderung am Rezept selbst (Zutat, Menge, Faktor): neuer Ausgangsstand für spätere Preisänderungen."""
+    erg = rechnen(con, uid, rezept_id, einstellungen if einstellungen is not None else _EINSTELLUNGEN["holen"]())
+    if erg is not None:
+        _stand_schreiben(con, uid, rezept_id, erg)
+
+
 _EINSTELLUNGEN = {"holen": lambda: {}}
 
 
@@ -458,6 +465,10 @@ def auswirkung_erledigen(con, uid, auswirkung_id, benutzer, status="gesehen"):
                       "WHERE id=? AND unternehmen_id=? AND status='offen'", (status, benutzer, jetzt(), auswirkung_id, uid))
     if cur.rowcount != 1:
         raise KalkFehler("Diese Meldung ist schon erledigt oder gehört nicht zu diesem Unternehmen.")
+
+
+def kennzahlen_offen(con, uid):
+    return con.execute("SELECT COUNT(*) FROM kalk_auswirkungen WHERE unternehmen_id=? AND status='offen'", (uid,)).fetchone()[0]
 
 
 def kennzahlen(con, uid):

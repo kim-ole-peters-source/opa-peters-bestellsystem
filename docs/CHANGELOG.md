@@ -14,6 +14,34 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 12.12.2026 – AP09: Rezepturen, Kalkulation, Rechnungserkennung und Inventur
+
+**Branch:** `ap09-kalkulation-inventur` (aufbauend auf `ap08-nachbesserung`) · **Datenbank:** nur additive Änderungen, beim Programmstart selbst eingerichtet, mehrfach ausführbar. Neue Tabellen `kalk_staende`, `kalk_auswirkungen`, `kalk_vk_historie`, `rg_rechnungen`, `rg_positionen`, `rg_zuordnungen`, `rg_gesehen`; neue Spalten an `inventuren` (`eingefroren_am`, `eingefroren_von`, `summe_wert`) und `inventur_posten` (`preis_quelle`, `preis_stand`, `inhalt_menge`, `inhalt_einheit`, `gebinde_ganz`, `lose_menge`, `wert`); Datenbank-Auslöser, die festgeschriebene Inventuren schützen. Keine alte Tabelle wird gelöscht oder umgebaut. **Rückrollen:** `./update.sh zurueck` – die neuen Tabellen und Spalten bleiben ungenutzt liegen und stören das alte Programm nicht; alte Inventuren sind unverändert.
+
+#### Neu
+
+| Datei | Inhalt |
+|---|---|
+| `kalkulation.py` | Rechenkern: Warenkosten je Rezept aus den wirksamen Netto-Einkaufspreisen (Einheitenumrechnung aus AP04), Unterrezepte, Faktor, empfohlener Preis, Neuberechnung bei jeder Preisänderung (auch über Unterrezepte), Preisauswirkungen, bewusste Preisübernahme mit Änderungsverlauf |
+| `rechnungen.py` | Lieferantenrechnungen lesen (PDF mit Text, E-Rechnung XML/ZUGFeRD, Scan nur mit lokaler Texterkennung), Rabatte ohne Doppelabzug, Pfand/Fracht nie als Artikelpreis, Zuordnung, Doppelschutz, Schutz vor älteren Rechnungen |
+| `inventur.py` | Festschreiben, Prüfung vor dem Abschluss, Umrechnung ganze Gebinde + lose Menge, Schreibschutz in der Datenbank |
+| `verwaltung_ap09.py` | Seiten `/admin/rechnungen*`, `/admin/kalkulation/auswirkungen`, Dashboard-Karte |
+| `werkzeuge/ap09test.py`, `werkzeuge/ap09test_web.py`, `werkzeuge/rechnungsdateien.py` | Tests und künstliche Testrechnungen |
+
+#### Geändert
+
+| Datei | Änderung |
+|---|---|
+| `stammdaten.py` | Haken vor und nach einer Preisänderung; `beleg_bezug` im Preisverlauf (nur über `bezugszeile_speichern`) |
+| `onlineshop.py` | `preis_setzen` für die bewusste Übernahme in das Shop-Produkt (keine Veröffentlichung auf WordPress) |
+| `mailbasis.py` | `.xml`-Anhänge im Bereich Buchhaltung erlaubt |
+| `app.py` | Rezeptseiten (Mandantenprüfung, Empfehlung, Unterrezepte), Inventur (Mandantenprüfung, Festschreiben, Prüfseite, Gebinde + lose Menge, Fortschritt, Filter, Export), Rechtsprüfung der neuen Adressen, `read_form` mit mehreren Werten je Feld |
+| `static/style.css`, `static/service-worker.js` | neue Regeln; Cache-Kennung `v93-ap09` |
+
+#### Sicherheit
+
+Rechnungen, Rezepte, Preisauswirkungen und Inventurwerte sind serverseitig an Rechte gebunden (`buchhaltung.verwalten`/`kalkulation.verwalten` jeweils zusammen mit `einkaufspreise.sehen`, `inventur.verwalten`) und nach Unternehmen getrennt. Standorte erreichen die Verwaltungsseiten nicht. Ohne Recht `einkaufspreise.sehen` enthalten Inventurseite, Export und Quelltext keine Preise oder Werte. **Offen:** die alten Seiten `/admin/buchhaltung*` sind noch nicht rechtegebunden (gehört zu AP10).
+
 ### 12.12.2026 – AP08-Nachbesserung 1: Datensicherung (Ursache der Zufallsfehler behoben)
 
 **Branch:** `ap08-nachbesserung` · **Datenbank:** keine Änderung. Rückrollen: `./update.sh zurueck` (alte Pakete und Historie bleiben lesbar; neue Historieneinträge haben zusätzliche Felder `nr`, `entfernt`).

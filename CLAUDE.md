@@ -113,7 +113,7 @@ also **keinen** dauerhaften Technologie-Stack fest.
 Einheitliches OPA PETERS Firmendesign, optimiert für Computer, MacBook, iPhone,
 iPad und Standort-Tablets.
 
-## 8a. Wo was liegt (Stand nach AP08)
+## 8a. Wo was liegt (Stand nach AP09)
 
 | Datei | Zuständig für |
 |---|---|
@@ -139,6 +139,10 @@ iPad und Standort-Tablets.
 | `verwaltung_auftraege.py` | AP07: Seiten `/admin/auftraege*`, `/standort/auftraege` |
 | `produktion.py` | AP08: Produktionsaufgaben (automatisch aus Aufträgen und manuell), Abgleich, Übernahme der Aufträge und des alten Plans, Rückgaben, Kalenderereignisse, Kennzahlen |
 | `verwaltung_produktion.py` | AP08: Seiten `/admin/produktion*` (auch Neu, Auftrag, Rückgaben), `/admin/kalender`, `/standort/produktion` |
+| `kalkulation.py` | AP09: Warenkosten, Faktor, empfohlener Preis, Neuberechnung bei Preisänderung, Preisauswirkungen, bewusste Preisübernahme |
+| `rechnungen.py` | AP09: Lieferantenrechnungen lesen, zuordnen, Doppelschutz, Übernahme über die zentrale Preisfunktion |
+| `inventur.py` | AP09: Festschreiben, Abschlussprüfung, Gebinde + lose Menge |
+| `verwaltung_ap09.py` | AP09: Seiten `/admin/rechnungen*`, `/admin/kalkulation/auswirkungen`, Rechtetabelle der neuen Adressen |
 | `buchhaltung.py`, `kundenbestellungen.py` | Kundenbestellungen jetzt mandantengetrennt, sonst unverändert |
 
 Neues wächst in eigenen Dateien, nicht in `app.py`. Eine Datenbankverbindung
@@ -175,6 +179,7 @@ Anleitung für den Betreiber: `docs/TESTUMGEBUNG.md`.
 | `werkzeuge/bestellmessung.py` | AP05: Ladezeiten der Bestellseiten bei 2.000 Bestellungen (`--code <Ordner>`) |
 | `werkzeuge/produktionstest.py`, `werkzeuge/produktionstest_web.py` | AP08: Logik und Web (Rechte, Standort, Mandanten, Kalender, Handy; `--fotos <Ordner>`) |
 | `werkzeuge/nachbesserungstest.py` | AP07-Nachbesserungen: Gleichzeitigkeit, Warteschlange, Mailversand |
+| `werkzeuge/ap09test.py`, `werkzeuge/ap09test_web.py`, `werkzeuge/rechnungsdateien.py` | AP09: Kalkulation, Rechnungslesen, Inventur, Rechte, Mandanten (`--fotos <Ordner>`); künstliche Testrechnungen |
 | `werkzeuge/sicherungstest.py`, `werkzeuge/sicherheitstest.py` | gezielte Tests von Sicherung und Zugang |
 | `werkzeuge/oberflaechentest.py` | Browsertest der Oberfläche mit Bildschirmfotos (`--fotos <Ordner>`) |
 | `werkzeuge/lasttest.py` | Mehrbenutzertests mit realistischen Datenmengen, eigene Instanz, eigener Port |
@@ -193,6 +198,7 @@ python -m py_compile app.py buchhaltung.py kundenbestellungen.py \
   stammdaten.py verwaltung_stammdaten.py bestellwesen.py verwaltung_bestellungen.py mitarbeiter.py \
   termine.py onlineshop.py verwaltung_onlineshop.py shop_oeffentlich.py \
   auftraege.py mailbasis.py verwaltung_auftraege.py produktion.py verwaltung_produktion.py \
+  kalkulation.py rechnungen.py inventur.py verwaltung_ap09.py \
   werkzeuge/*.py
 bash -n update.sh
 bash -n testumgebung.sh
@@ -270,4 +276,4 @@ Code werden **markiert, nicht stillschweigend überschrieben**. Sie stehen in
 
 ---
 
-*Stand: 12.12.2026 · AP01 abgenommen, AP02–AP07 bedingt abgenommen, AP08 zur Abnahme. AP09 erst nach Freigabe.*
+*Stand: 12.12.2026 · AP01 abgenommen, AP02–AP08 bedingt abgenommen, AP09 zur Abnahme. AP10 erst nach Freigabe.*

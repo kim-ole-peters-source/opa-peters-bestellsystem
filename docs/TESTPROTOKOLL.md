@@ -803,3 +803,27 @@ Nicht geprüft: Wiederherstellung auf dem echten Server (O-5), Sicherung auf ein
 
 Nicht ausgeführt: echte IMAP/SMTP-Verbindung zu STRATO; Gesendet-Ordner-Verhalten; WordPress-Reservierungsplugin; praktische Prüfung auf dem Server; Prüfung auf echten Geräten; Ausblenden übernommener Aufträge im alten Cockpit nur im Code geprüft (Cockpit lädt in `produktionstest_web.py`), nicht mit Bildschirmfoto; Lastprobe `stammdatentest.py --gross`.
 
+
+## T-2026-12-12-AP09 – Rezepturen, Kalkulation, Rechnungserkennung, Inventur
+
+Alle Tests mit künstlichen Daten und künstlichen Rechnungen, Testmodus (kein Mailversand), eigene Instanz und Ports.
+
+| Test | Ergebnis |
+|---|---|
+| `ap09test.py` (Kalkulation, Neuberechnung auch über Unterrezepte, fehlende Preise, Faktor, Preisübernahme, Shop-Verknüpfung, Zyklus, Mandanten; Rechnungen: Text-PDF, Rabatte, Pfand/Fracht, ältere Rechnung, doppelter Upload, Zuordnung, XML/ZUGFeRD, Scan ohne Texterkennung, Mailimport simuliert, gemeinsame Ablage) | 85 von 85 |
+| `ap09test_web.py` (Rechte aller Rollen je Seite und Direktaufruf, Upload, Einzel- und Sammelübernahme, Preisauswirkungen, Rezeptseite, Inventur: Zählen mit Gebinde + lose Menge, Unterbrechung, gleichzeitige Eingaben, Prüfung, Abschluss, Festschreiben, Schreibschutz in der Datenbank, Export, alte Inventur unverändert, fremdes Unternehmen) | 116 von 116 |
+| `sicherungstest.py` (erweitert um AP09-Tabellen, Ordner `ablage/buchhaltung` und den Inventur-Auslöser) | 42 von 42 |
+| `stammdatentest.py --alt` (Hash-Vergleich berücksichtigt jetzt die rein additiven AP09-Spalten) | 85 von 85 |
+| `auftragstest.py` / `auftragstest_web.py` | 68 von 68 / 69 von 69 |
+| `shoptest.py` / `shoptest_web.py` | 122 von 122 / 71 von 71 |
+| `bestelltest.py --ohne-volumen` | 108 von 108 |
+| `sicherheitstest.py` | 31 von 31 |
+| `nachbesserungstest.py` | 42 von 42 |
+| `produktionstest.py` / `produktionstest_web.py` | 90 von 90 / 110 von 110 |
+| `lasttest.py` | 11 von 11 |
+| `oberflaechentest.py` | 16 von 16 |
+| Syntax: py_compile, node --check, bash -n | bestanden |
+
+Beim Webtest gefunden und behoben: Abstürze der Seite „Preisauswirkungen“ (falscher Spaltenname).
+
+**Nicht ausgeführt:** echte IMAP/SMTP-Verbindung zu STRATO; Gesendet-Ordner; Texterkennung für echte Scans (Scan-Pfad nur ohne Texterkennung geprüft); WordPress-Plugin; praktische Prüfung mit echten Rechnungen, Preisen und Inventurdaten auf dem Server; Prüfung auf echten Geräten (Tablet nur als Bildschirmfoto im Browser); Lastprobe `stammdatentest.py --gross`; Rechtebindung der alten Seiten `/admin/buchhaltung*` (AP10).
