@@ -45,3 +45,9 @@ Warengruppe („Zutaten“, „Eis“) führen, und das Anlegen in Unternehmen B
 - **R3 erfüllt:** Alte Sortimentsformulare verlangen `sortiment.verwalten` (GET und POST). Test: B13a/b.
 - **R11 erweitert:** Standorte öffnen nur PDFs der eigenen Bestellungen (B12) und keine Verwaltungsseiten (B13f).
 - Neu: PIN-Verwaltung verlangt `personal.verwalten` (B13c/d).
+
+## AP06 – Onlineshop
+- `/admin/shop*` (Produkte, Regeln, Geräte): Recht `sortiment.verwalten`; `/admin/shop/bestellungen` und „Erneut übergeben": `kundenauftraege.verwalten` (die Aktion braucht auf der Seite zusätzlich Zugang zur Verwaltung; ein Benutzer nur mit diesem Recht sieht die Liste, der Knopf wirkt nur, wenn er auch `sortiment.verwalten` hat – bewusst streng, ggf. in AP07 verfeinern). Test: shoptest_web W8a–e.
+- Öffentlich ohne Anmeldung: nur `/shop*`, `/shop-bild/*`, `/api/shop/*` (Lesen des Katalogs, Preis, Termine, Bestellen). Keine Einkaufspreise, Artikelnummern, Personal- oder Buchhaltungsdaten in Seiten und Antworten (W3c, W3j, W8f).
+- Schreibende öffentliche Aufrufe verlangen die Herkunftsprüfung (W5a/b) und die Formularmarke.
+

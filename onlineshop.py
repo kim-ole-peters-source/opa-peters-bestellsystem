@@ -119,6 +119,7 @@ def struktur():
                     name TEXT NOT NULL,
                     beschreibung TEXT NOT NULL DEFAULT '',
                     bild TEXT NOT NULL DEFAULT '',
+                    bild_url TEXT NOT NULL DEFAULT '',
                     bild_breite INTEGER NOT NULL DEFAULT 0,
                     bild_hoehe INTEGER NOT NULL DEFAULT 0,
                     preis_cent INTEGER NOT NULL DEFAULT 0,
@@ -376,6 +377,9 @@ def produkt_speichern(con, uid, daten, produkt_id=None):
         max_menge = max(min_menge, min(500, int(daten.get("max_menge") or MAX_MENGE_STANDARD)))
     except ValueError:
         raise Fehler("Mengen müssen ganze Zahlen sein.")
+    bild_url = str(daten.get("bild_url", "")).strip()
+    if bild_url and not re.fullmatch(r"https://(www\.)?opapeters\.de/[^\s\"'<>]{1,300}", bild_url):
+        raise Fehler("Die Bildadresse muss mit https://www.opapeters.de/ oder https://opapeters.de/ beginnen (Bild aus der Mediathek der Webseite).")
     groesse = str(daten.get("geraet_groesse", "")).strip()[:20]
     if art == term.ART_VITRINE and not groesse:
         raise Fehler("Für eine Eisvitrine bitte die Gerätegröße angeben (zum Beispiel 4).")
@@ -389,7 +393,7 @@ def produkt_speichern(con, uid, daten, produkt_id=None):
         "abholzeiten": str(daten.get("abholzeiten", "")).strip()[:200],
         "hinweis": str(daten.get("hinweis", "")).strip()[:600],
         "reihenfolge": int(daten.get("reihenfolge") or 100) if str(daten.get("reihenfolge") or "100").lstrip("-").isdigit() else 100,
-        "geraet_groesse": groesse, "min_menge": min_menge, "max_menge": max_menge,
+        "bild_url": bild_url, "geraet_groesse": groesse, "min_menge": min_menge, "max_menge": max_menge,
         "geaendert": jetzt().isoformat(sep=" "),
     }
     artikel = str(daten.get("artikel_id", "")).strip()
@@ -529,7 +533,11 @@ def sperrtag_loeschen(con, uid, sperr_id):
 
 def bild_speichern(con, uid, produkt_id, rohdaten):
     """Speichert ein Produktbild in zwei Größen mit unverändertem Seitenverhältnis (WebP)."""
-    from PIL import Image, ImageOps
+    try:
+        from PIL import Image, ImageOps
+    except ImportError:
+        raise Fehler("Bilder hochladen geht erst, wenn auf dem Server das Zusatzprogramm Pillow installiert ist (braucht Freigabe). "
+                     "Bis dahin kann bei „Bildadresse“ ein Bild aus der Mediathek von opapeters.de eingetragen werden.")
     if not rohdaten or len(rohdaten) > 12 * 1024 * 1024:
         raise Fehler("Das Bild ist leer oder größer als 12 MB.")
     try:
@@ -1110,7 +1118,7 @@ def oeffentlich(p, heute, cfg):
     return {
         "id": p["id"], "slug": p["slug"], "art": p["art"], "name": p["name"], "beschreibung": p["beschreibung"],
         "preis_cent": p["preis_cent"], "einheit": p["einheit"], "hinweis": p["hinweis"], "abholzeiten": p["abholzeiten"],
-        "bild": p["bild"], "bild_breite": p["bild_breite"], "bild_hoehe": p["bild_hoehe"],
+        "bild": p["bild"], "bild_url": p["bild_url"], "bild_breite": p["bild_breite"], "bild_hoehe": p["bild_hoehe"],
         "min_menge": p["min_menge"], "max_menge": p["max_menge"], "standorte": p["standorte"],
         "vorlauf_tage": term.vorlauf_tage(p["art"], p["vorlauf_tage"], vorlauf_je_art(cfg)),
         "zusatztag_cent": zusatztag_cent(cfg) if p["art"] == term.ART_VITRINE else 0,

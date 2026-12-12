@@ -338,3 +338,23 @@ Umgesetzt auf `ap05-bestellungen`: PIN-Bestellung, Tagesmarkierung, bewusste Wie
 
 ## AP05-Nachbesserungen – 12.12.2026
 Umgesetzt (siehe CHANGELOG und TESTPROTOKOLL T-2026-12-12-AP05b): Personenkennung, PIN-Pflicht, APP_SECRET-Erkennung, Lieferanten-PDF mit Kosten, Packliste, Warenkorb nach Unternehmen/Standort. **Wichtig für den Betrieb:** Ein Wechsel von APP_SECRET macht alle Bestell-PINs ungültig (die PIN-Seite zeigt das an, Neuvergabe nötig). Dasselbe gilt für Sicherungskennwörter nicht – diese sind unabhängig.
+
+
+---
+
+## AP06 – Stand 12.12.2026 (zur Abnahme)
+
+Umgesetzt auf `ap06-onlineshop`: zentrale Produktverwaltung, öffentlicher Shop (`/shop`), serverseitige Preise/Rabatte/Termine, Mietgeräte-Reservierung ohne Überbuchung, Weitergabe in die Kundenbestellungen, Bot-Schutz. Details: CHANGELOG, TESTPROTOKOLL (T-2026-12-12-AP06), ARCHITEKTUR (AP06).
+
+**Entscheidungen, die der Betreiber treffen oder kennen muss**
+1. **Bilder:** Der Upload braucht das Paket Pillow (kostenlos, aber eine neue Abhängigkeit → Freigabe nötig). Ohne Pillow lassen sich Bilder über die Adresse einer Datei von `opapeters.de` (WordPress-Mediathek) eintragen.
+2. **Zahlung:** nur „bei Abholung". Online-Zahlung ist nicht Teil von AP06 (Zahlungs-Plugins in WordPress sind deaktiviert).
+3. **Rechtstexte:** Datenschutz-Kästchen und Link sind leer, bis der Betreiber den bestätigten Text einträgt (Regeln & Termine). Es wurde nichts erfunden.
+4. **Mietgeräte:** Die Zentrale führt eigene Geräte. Der Bestand im WordPress-Reservierungs-Plugin ist nicht lesbar und wird nicht abgeglichen. **Solange beide Wege gleichzeitig offen sind, kann ein Gerät doppelt vergeben werden.** Lösung: Umschalten auf einen Weg oder gleichzeitige Handsperren.
+5. **Ein Abholtag und -ort je Bestellung;** gemischter Warenkorb folgt dem längsten Vorlauf.
+6. **Einbettung in WordPress:** nur als Link oder Rahmen vorbereitet; nichts an der Live-Seite geändert.
+
+**Beobachtungen außerhalb des Pakets (nicht geändert):** `kb_bestellungen` hat keine Unternehmensspalte (Mandantentrennung, vor einem zweiten Unternehmen nötig). Kontaktformulare in WordPress haben eigenen Schutz, nicht geprüft. Offene AP02-Punkte bleiben.
+
+**Nächster Schritt:** Abnahme AP06. AP07 erst nach ausdrücklicher Freigabe.
+

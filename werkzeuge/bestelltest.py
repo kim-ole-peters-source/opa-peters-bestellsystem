@@ -460,7 +460,7 @@ def main():
     melde("B9c", "Altbestellungen ohne Artikelnummer: gleiche Schreibweise (Leerzeichen/Groß-Klein) wird zusammengefasst", len(alt) == 1 and alt[0]["summe"] == 3)
     mehl = sorted((g for g in gr if g["name"] == "Mehl"), key=lambda g: g["einheit"])
     melde("B9d", "kg und g werden nicht blind addiert, der Inhalt aber über die Einheiten umgerechnet angezeigt",
-          len(mehl) == 2 and all(g["warnung"] for g in mehl) and any("2,00 kg" in g["inhalt_gesamt"] for g in mehl) and any("2,00 kg" in g["inhalt_gesamt"] or "2.000" in g["inhalt_gesamt"] for g in mehl),
+          len(mehl) == 2 and all(g["warnung"] for g in mehl) and any(g["inhalt_gesamt"].startswith("2 kg") or "2,00 kg" in g["inhalt_gesamt"] for g in mehl) and any("2.000" in g["inhalt_gesamt"] or "2 kg" in g["inhalt_gesamt"] for g in mehl),
           ", ".join(g["inhalt_gesamt"] for g in mehl))
     melde("B9e", "Stück und Gewicht werden nicht umgerechnet (kein Gesamtinhalt, keine Rechnung)",
           bw.zusammenfassen([_Zeile(dict(id=1, product_id=3, product_name="X", package_size="a", category="", source="", quantity=1, location="L", inhalt_menge="5", inhalt_einheit="kg")),

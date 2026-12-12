@@ -669,3 +669,15 @@ jeweils letzten Eintrags. Der Verlust ist damit vor der Entscheidung bekannt.
 
 ### AP05-Nachbesserung – Personenkennung
 `mitarbeiter.py` ist die einzige Grundlage für Personenbezüge: `time_employees` (Einstellungen) trägt `id` und `unternehmen_id`; PINs, Bestellungen (`orders.mitarbeiter_id`) und Arbeitszeiten (`time_entries.mitarbeiter_id`) verweisen darauf. Neue personenbezogene Funktionen (AP07, AP11) müssen die Kennung speichern, nicht den Namen. Der Warenkorb-Zwischenspeicher liegt in `cart_drafts_v2 (unternehmen_id, location_id)`.
+
+
+## AP06 – Onlineshop (12.12.2026)
+
+- **Wo:** `termine.py` (reine Datumsfunktionen, auch für AP08), `onlineshop.py` (Daten, Preise, Reservierung, Bestellung, Schutz), `verwaltung_onlineshop.py` (Verwaltung), `shop_oeffentlich.py` (öffentliche Seiten und Schnittstellen `/api/shop/*`), `static/onlineshop.css|js`.
+- **Daten:** Tabellen `shop_*` in der Hauptdatenbank, alle mit `unternehmen_id` (Produkte, Rabatte, Sperrtage, Einstellungen, Geräte, Bestellungen, Reservierungen). Geld in ganzen Cent.
+- **Fluss einer Bestellung:** Browser → `/api/shop/marke` (Formularmarke) → `/api/shop/bestellen` (Prüfung der Marke, Grenzen, Preis, Termin, Geräte; ein Schreibvorgang in einer Transaktion `BEGIN IMMEDIATE` legt Bestellung und Reservierung an) → nach dem Speichern Weitergabe an `kundenbestellungen.aufnehmen` (idempotent über Quelle und Bestellnummer `OPS-…`). Schlägt die Weitergabe fehl, bleibt die Bestellung als „offen/fehler" erhalten, die Kundin sieht die Bestätigung erst nach dem Speichern, die Verwaltung wiederholt per Knopf oder Neustart-Wiederholung.
+- **Vitrinen:** Gerät frei, wenn keine Reservierung (Status reserviert/blockiert) das Intervall ± 60 Minuten schneidet. Kein zweiter Buchungskalender: dieselbe Tabelle hält Kundenreservierungen und Handsperren.
+- **Preise/Termine** werden bei jedem Aufruf neu berechnet; das Warenkorb-Gedächtnis des Browsers enthält nur Auswahl, keine Preise.
+- **Öffentlicher Katalog:** zwischengespeichert, wird bei jeder Verwaltungsänderung geleert; ohne interne Felder.
+- **Offen:** Mandantentrennung von `kb_*` (keine Unternehmensspalte); Abgleich mit dem WordPress-Reservierungs-Plugin.
+

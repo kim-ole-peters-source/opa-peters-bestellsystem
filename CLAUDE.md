@@ -130,6 +130,10 @@ iPad und Standort-Tablets.
 | `mitarbeiter.py` | dauerhafte Personenkennung je Unternehmen – Grundlage für alle personenbezogenen Funktionen |
 | `bestellwesen.py` | AP05: PIN, Tagesmarkierung, Doppelschutz, Quellen, Einkaufslisten |
 | `verwaltung_bestellungen.py` | AP05: Übersicht & Quellen, Einkaufslisten, Standortlisten, PIN-Seite |
+| `termine.py` | AP06: gemeinsame Terminberechnung (Vorlauf, Produktionstage, Miettage) – auch für AP08 |
+| `onlineshop.py` | AP06: Shop-Produkte, Preise, Rabatte, Mietgeräte, Bestellannahme, Bot-Schutz |
+| `verwaltung_onlineshop.py` | AP06: Verwaltungsseiten `/admin/shop*` |
+| `shop_oeffentlich.py` | AP06: öffentlicher Shop `/shop*` und `/api/shop/*` |
 | `buchhaltung.py`, `kundenbestellungen.py` | unverändert |
 
 Neues wächst in eigenen Dateien, nicht in `app.py`. Eine Datenbankverbindung
@@ -180,6 +184,7 @@ Rückrollen noch funktioniert. Ein Rückrollen darf niemanden aussperren.
 python -m py_compile app.py buchhaltung.py kundenbestellungen.py \
   datenbank.py sicherheit.py sicherung.py mandanten.py verwaltung_sicherheit.py geheimnisse.py \
   stammdaten.py verwaltung_stammdaten.py bestellwesen.py verwaltung_bestellungen.py mitarbeiter.py \
+  termine.py onlineshop.py verwaltung_onlineshop.py shop_oeffentlich.py \
   werkzeuge/*.py
 bash -n update.sh
 bash -n testumgebung.sh
@@ -187,6 +192,7 @@ node --check static/app.js
 node --check static/verwaltung.js
 node --check static/shop.js
 node --check static/suche.js
+node --check static/onlineshop.js
 node --check static/service-worker.js
 ```
 
@@ -256,5 +262,4 @@ Code werden **markiert, nicht stillschweigend überschrieben**. Sie stehen in
 
 ---
 
-*Stand: 12.12.2026 · AP01 abgenommen, AP02–AP04 bedingt abgenommen, AP05 umgesetzt und wartet auf Abnahme. AP06 erst nach Freigabe.*
-AP03 erst nach Freigabe.*
+*Stand: 12.12.2026 · AP01 abgenommen, AP02–AP05 bedingt abgenommen, AP06 umgesetzt und wartet auf Abnahme. AP07 erst nach Freigabe.*

@@ -226,3 +226,11 @@ Wenn Sie mir etwas zeigen müssen, schwärzen Sie den Wert und schreiben nur,
 
 ## Bestell-PINs und APP_SECRET (AP05)
 Die Bestell-PINs der Mitarbeiter werden mit einem aus `APP_SECRET` abgeleiteten Schlüssel geprüft. **Wird `APP_SECRET` ausgetauscht, gelten alle Bestell-PINs nicht mehr.** Danach: Verwaltung › Bestellungen › Bestell-PINs › „Alte PINs verwerfen“, dann jeder Person eine neue PIN geben. Bis dahin kann an den Standorten nicht bestellt werden (kein Ausweg über den Namen). Vor dem Austausch also einen ruhigen Zeitpunkt wählen.
+
+
+## Onlineshop (AP06)
+Der öffentliche Shop braucht **keine neuen Geheimnisse**: Formularmarken werden mit `APP_SECRET` signiert (Wechsel macht offene Marken ungültig, Kundinnen laden die Seite dann neu). Die bestehende WordPress-Schnittstelle nutzt weiter `WEBSHOP_SECRET`.
+
+### Offener Zugang Z3 – WordPress (nicht vorhanden)
+Gelesen werden konnte nur über den WordPress.com-Lesezugang: Website, Plugin-Liste, Beitragsarten, Produkt- und Gerätetitel. **Nicht lesbar und deshalb nicht übernommen:** Preise und WooCommerce-Einstellungen, Plugin-Code des Reservierungssystems (Regeln, Bestände, Kapazitäten), Gerätebelegung, Zahlungseinstellungen. Benötigt vom Betreiber: (a) Export der Produkte mit Preisen (CSV), (b) Plugin-Ordner „OPA PETERS Bestell- & Reservierungssystem" oder dessen Regeln, (c) Entscheidung über Einbettung (Link/Rahmen) und Zeitpunkt der Umschaltung. Es wurde nichts an der Live-Seite geändert.
+

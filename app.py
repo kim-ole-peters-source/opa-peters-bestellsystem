@@ -32,6 +32,9 @@ import stammdaten as stam  # AP04: Einheiten, Lieferanten, Einkaufspreise
 import verwaltung_stammdaten as vst  # AP04: Artikel- und Lieferantenseiten
 import bestellwesen as bw  # AP05: PIN, Tagesmarkierung, Doppelschutz, Einkaufslisten
 import verwaltung_bestellungen as vbw  # AP05: Seiten der internen Bestellungen
+import onlineshop as ops  # AP06: Produkte, Preise, Termine, Reservierung, Bestellung des öffentlichen Shops
+import verwaltung_onlineshop as vos  # AP06: Verwaltungsseiten des Shops
+import shop_oeffentlich as sho  # AP06: öffentliche Seiten und Schnittstellen des Shops
 import mitarbeiter as mit  # AP05-Nachbesserung: dauerhafte Personenkennung (Grundlage für AP07/AP11)
 from difflib import SequenceMatcher
 from email.parser import BytesParser
@@ -3179,6 +3182,7 @@ ADMIN_NAV = [
     ("/admin", "Übersicht", "🏠", ["/admin"], False),
     ("/admin/orders", "Interne Bestellungen", "🧾", ["/admin/orders", "/admin/einkauf", "/admin/bestellungen", "/admin/bestellungen/standortliste", "/admin/bestellungen/pins"], False),
     ("/admin/kundenbestellungen", "Kundenaufträge", "🛒", ["/admin/kundenbestellungen", "/admin/kundenbestellung", "/admin/kundenbestellungen/kalender"], False),
+    ("/admin/shop", "Onlineshop", "🛍️", ["/admin/shop", "/admin/shop/produkt", "/admin/shop/regeln", "/admin/shop/geraete", "/admin/shop/bestellungen"], False),
     ("/admin/messages", "Nachrichten", "✉️", ["/admin/messages"], False),
     ("/admin/products", "Sortiment", "📦", ["/admin/products", "/admin/edit-product", "/admin/categories", "/admin/import", "/admin/preisliste", "/admin/artikel", "/admin/artikel/detail", "/admin/lieferanten", "/admin/lieferanten/detail", "/admin/stammdaten/pruefliste"], True),
     ("/admin/time", "Team", "👥", ["/admin/time", "/admin/employees", "/admin/aufgaben", "/admin/cockpit-content", "/admin/task-report"], False),
@@ -3326,6 +3330,7 @@ ICONS = {
     "/admin": "M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10",
     "/admin/orders": "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6",
     "/admin/kundenbestellungen": "M3 4h3l2 12h10l2-8H7M10 20a1 1 0 100-2 1 1 0 000 2zM17 20a1 1 0 100-2 1 1 0 000 2z",
+    "/admin/shop": "M5 8h14l-1 12H6zM9 8V6a3 3 0 016 0v2",
     "/admin/messages": "M4 5h16v11H9l-5 4zM8 9h8M8 12h5",
     "/admin/products": "M12 3l9 5v8l-9 5-9-5V8zM3 8l9 5 9-5M12 13v8",
     "/admin/time": "M9 11a3 3 0 100-6 3 3 0 000 6zM3 20c0-3 3-5 6-5s6 2 6 5M16 5a3 3 0 010 6M18 15c2 .5 3 2.200 3 5",
@@ -5209,6 +5214,14 @@ class App(BaseHTTPRequestHandler):
             return self.serve_file(os.path.join(STATIC_DIR, path[len("/static/"):]), None, STATIC_DIR)
         if path == "/cart-draft":
             return self.show_cart_draft()
+        if path == "/shop" or path.startswith("/shop/"):
+            ergebnis = sho.seite(self, path, parse_qs(parsed.query))
+            if ergebnis:
+                return sho.seite_senden(self, ergebnis[0], ergebnis[1])
+        if path.startswith("/shop-bild/"):
+            return sho.bild_senden(self, os.path.basename(path))
+        if path.startswith("/api/shop/"):
+            return sho.api_get(self, path, parse_qs(parsed.query))
         if path == "/push/config":
             return self.show_push_config()
         if path == "/admin/backup":
@@ -5364,6 +5377,10 @@ class App(BaseHTTPRequestHandler):
             if not self.is_admin():
                 return self.redirect("/admin/login")
             return self.send_html(page(vbw.TITEL.get(path, "Bestellungen"), vbw.SEITEN[path](self, parse_qs(parsed.query)), admin=True))
+        if path in vos.SEITEN:      # AP06
+            if not self.is_admin():
+                return self.redirect("/admin/login")
+            return self.send_html(page(vos.TITEL.get(path, "Onlineshop"), vos.SEITEN[path](self, parse_qs(parsed.query)), admin=True))
         if path in PREIS_SEITEN and self.is_admin() and not self.darf("einkaufspreise.sehen"):
             return self.send_html(page(
                 "Kein Zugriff",
@@ -6132,6 +6149,10 @@ class App(BaseHTTPRequestHandler):
         self.send_html(page("Zeiterfassung", body, buyer_key=buyer_key))
 
     def ap05_recht_fuer(self, path):
+        if path == "/admin/shop/bestellungen":
+            return "kundenauftraege.verwalten"
+        if path == "/admin/shop" or path.startswith("/admin/shop/"):
+            return "sortiment.verwalten"
         if path.startswith(BESTELL_VORSILBEN):
             return "bestellungen.verwalten"
         if path in SORTIMENT_PFADE:
@@ -12487,6 +12508,13 @@ class App(BaseHTTPRequestHandler):
                 return self.redirect("/admin?error=" + quote_plus("Dafür fehlt die Berechtigung."))
             if path in vbw.AKTIONEN:
                 return self.ap05_aktion(path)
+            if path.startswith("/api/shop/"):        # AP06: öffentlich, durch Herkunftsprüfung, Marke und Ratenbegrenzung geschützt
+                return sho.api_post(self, path)
+            if path in vos.AKTIONEN:                 # AP06
+                if not self.is_admin():
+                    return self.redirect("/admin/login")
+                ziel, msg, fehler = vos.aktion(self, path, self.read_form(), self.ap02_wer())
+                return self.ap02_zurueck(ziel, msg, fehler)
             if path == "/admin/ersteinrichtung":
                 return self.handle_ersteinrichtung()
             if path.startswith(AP02_VORSILBEN):
@@ -14483,6 +14511,11 @@ def main():
               "get_locations": get_locations, "admin_meldungen": admin_meldungen, "ASSET_VERSION": ASSET_VERSION,
               "STATIC_DIR": STATIC_DIR, "get_time_employees": get_time_employees,
               "normalize_text_key": normalize_text_key, "BESTELL_REITER": BESTELL_REITER, "sich": sich, "mitarbeiter": mit})
+    ops.init(DB_PATH, APP_SECRET, UPLOAD_DIR, kb)      # AP06: Tabellen des öffentlichen Shops (additiv)
+    vos.init({"esc": esc, "admin_kopf": admin_kopf, "admin_meldungen": admin_meldungen, "db": db, "unternehmen": unternehmen_jetzt,
+              "get_locations": get_locations, "ASSET_VERSION": ASSET_VERSION, "sich": sich})
+    sho.init({"esc": esc, "unternehmen": unternehmen_jetzt, "get_locations": get_locations, "ASSET_VERSION": ASSET_VERSION,
+              "log": lambda text: print(text, flush=True)})
     umgestellt = standort_passwoerter_hashen()
     if umgestellt:
         print(f"{umgestellt} Standort-Passwort/-Passwörter auf gehashte Speicherung umgestellt.")

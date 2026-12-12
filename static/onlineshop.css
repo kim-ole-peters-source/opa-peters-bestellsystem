@@ -1,0 +1,138 @@
+/* OPA PETERS Onlineshop (AP06) – Firmendesign, mobil zuerst. Keine externen Dateien, keine Bibliotheken. */
+@font-face { font-family: "Barlow Condensed"; font-style: normal; font-weight: 600; font-display: swap; src: url("/static/fonts/barlow-condensed-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Montserrat"; font-style: normal; font-weight: 400; font-display: swap; src: url("/static/fonts/montserrat-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Montserrat"; font-style: normal; font-weight: 600; font-display: swap; src: url("/static/fonts/montserrat-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Montserrat"; font-style: normal; font-weight: 700; font-display: swap; src: url("/static/fonts/montserrat-latin-700-normal.woff2") format("woff2"); }
+
+:root {
+  --creme: #F5EFED; --flaeche: #FBF8F7; --text: #1F1C1A; --grau: #645D54; --linie: #E4DDD3; --beige: #D9D2C6;
+  --rot: #C44D49; --rosa: #D8A69F; --gelb: #F0C072; --blau: #AABDCE; --dunkelblau: #5A7290;
+  --ok: #2F5A3A; --ok-bg: #E7EFE6; --fehler: #8E2F27; --fehler-bg: #F4E1DE; --warn-bg: #F6ECD6; --warn: #7A5313;
+  --kopfschrift: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --textschrift: "Montserrat", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --radius: 14px; --touch: 46px;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--creme); color: var(--text); font-family: var(--textschrift); font-size: 16px; line-height: 1.5; }
+body.op-offen { overflow: hidden; }
+a { color: inherit; }
+img { max-width: 100%; height: auto; display: block; }
+button, input, select, textarea { font: inherit; color: inherit; }
+h1, h2, h3 { font-family: var(--kopfschrift); font-weight: 600; letter-spacing: .02em; line-height: 1.1; margin: 0 0 .5em; }
+h1 { font-size: clamp(2rem, 6vw, 3rem); }
+h2 { font-size: 1.5rem; }
+:focus-visible { outline: 3px solid var(--dunkelblau); outline-offset: 2px; }
+
+.op-vorschau { background: var(--warn-bg); color: var(--warn); padding: 8px 14px; text-align: center; font-size: .85rem; font-weight: 600; }
+.op-kopf { position: sticky; top: 0; z-index: 30; background: var(--flaeche); border-bottom: 1px solid var(--linie); }
+.op-kopf::before { content: ""; display: block; height: 5px; background: linear-gradient(90deg, var(--rot) 0 20%, var(--rosa) 20% 40%, var(--gelb) 40% 60%, var(--blau) 60% 80%, var(--dunkelblau) 80% 100%); }
+.op-kopf-innen { max-width: 1180px; margin: 0 auto; padding: 8px 16px; display: flex; align-items: center; justify-content: space-between; }
+.op-marke { display: flex; align-items: center; gap: 10px; text-decoration: none; font-family: var(--kopfschrift); font-size: 1.4rem; letter-spacing: .06em; line-height: 1; }
+.op-marke small { display: block; font-family: var(--textschrift); font-size: .62rem; letter-spacing: .25em; color: var(--grau); text-transform: uppercase; margin-top: 3px; }
+.op-korb-knopf { position: relative; min-width: var(--touch); min-height: var(--touch); border: 1px solid var(--linie); background: #fff; border-radius: 999px; cursor: pointer; display: grid; place-items: center; }
+.op-korb-zahl { position: absolute; top: -4px; right: -4px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; background: var(--rot); color: #fff; font-size: .72rem; font-weight: 700; display: grid; place-items: center; }
+.op-haupt { max-width: 1180px; margin: 0 auto; padding: 20px 16px 64px; }
+.op-intro p { color: var(--grau); max-width: 60ch; }
+.op-leer { text-align: center; padding: 56px 0; }
+
+.op-raster { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 18px; margin-top: 20px; }
+.op-karte { display: flex; flex-direction: column; background: var(--flaeche); border: 1px solid var(--linie); border-radius: var(--radius); overflow: hidden; text-decoration: none; transition: transform .15s ease, box-shadow .15s ease; }
+.op-karte:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(31,28,26,.08); }
+.op-karte-bild { aspect-ratio: 4 / 3; background: #fff; display: grid; place-items: center; overflow: hidden; }
+.op-karte-bild img { width: 100%; height: 100%; object-fit: contain; }   /* nie verzerrt, nie beschnitten */
+.op-bildplatz { width: 100%; height: 100%; display: grid; place-items: center; background: var(--creme); }
+.op-bildplatz img { width: 96px; height: 96px; opacity: .5; }
+.op-karte-text { padding: 14px 16px 16px; }
+.op-karte-text h2 { margin: 0 0 4px; font-size: 1.35rem; }
+.op-preis { margin: 0; font-weight: 700; }
+.op-karte-art { display: inline-block; margin-top: 8px; font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; color: var(--grau); }
+
+.op-pfad { font-size: .85rem; color: var(--grau); margin-bottom: 14px; }
+.op-pfad a { text-decoration: none; }
+.op-detail { display: grid; gap: 28px; grid-template-columns: 1fr; }
+@media (min-width: 860px) { .op-detail { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; } .op-detail-bild { position: sticky; top: 90px; } }
+.op-detail-bild { background: #fff; border: 1px solid var(--linie); border-radius: var(--radius); overflow: hidden; }
+.op-detail-bild img { width: 100%; height: auto; }
+.op-beschreibung p { color: var(--grau); margin: 0 0 .7em; }
+.op-hinweis { background: var(--warn-bg); color: var(--warn); padding: 10px 14px; border-radius: 10px; font-size: .9rem; }
+
+.op-konfig fieldset { border: 0; padding: 0; margin: 18px 0 0; }
+.op-konfig legend { font-weight: 700; padding: 0; margin-bottom: 8px; }
+.op-wahl { display: flex; flex-wrap: wrap; gap: 8px; }
+.op-wahl label { position: relative; }
+.op-wahl input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.op-wahl span { display: inline-flex; align-items: center; gap: 6px; min-height: var(--touch); padding: 8px 16px; border: 1.5px solid var(--beige); border-radius: 999px; background: #fff; }
+.op-wahl input:checked + span { border-color: var(--text); background: var(--text); color: #fff; }
+.op-wahl input:focus-visible + span { outline: 3px solid var(--dunkelblau); outline-offset: 2px; }
+.op-wahl small { opacity: .75; }
+.op-menge { display: inline-flex; align-items: center; border: 1.5px solid var(--beige); border-radius: 999px; background: #fff; }
+.op-menge button { width: var(--touch); height: var(--touch); border: 0; background: none; font-size: 1.3rem; cursor: pointer; border-radius: 999px; }
+.op-menge output { min-width: 2.2em; text-align: center; font-weight: 700; }
+.op-summe { margin: 22px 0 10px; display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.op-summe strong { font-size: 1.6rem; }
+.op-summe del { color: var(--grau); }
+.op-vorteil { color: var(--ok); background: var(--ok-bg); padding: 8px 12px; border-radius: 10px; font-size: .9rem; margin: 8px 0; }
+.op-knopf { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: var(--touch); padding: 10px 24px; border: 0; border-radius: 999px; background: var(--text); color: #fff; font-weight: 700; cursor: pointer; text-decoration: none; }
+.op-knopf[disabled] { opacity: .45; cursor: not-allowed; }
+.op-knopf.hell { background: #fff; color: var(--text); border: 1.5px solid var(--beige); }
+.op-knopf.voll { width: 100%; }
+.op-fehler { background: var(--fehler-bg); color: var(--fehler); padding: 10px 14px; border-radius: 10px; margin: 10px 0; font-size: .92rem; }
+.op-info { background: var(--ok-bg); color: var(--ok); padding: 10px 14px; border-radius: 10px; margin: 10px 0; font-size: .92rem; }
+.op-klein { font-size: .82rem; color: var(--grau); }
+
+/* Warenkorb von rechts */
+.op-schleier { position: fixed; inset: 0; background: rgba(31,28,26,.45); z-index: 40; opacity: 0; transition: opacity .2s ease; }
+.op-schleier.sichtbar { opacity: 1; }
+.op-korb { position: fixed; top: 0; right: 0; bottom: 0; width: min(460px, 100vw); background: var(--flaeche); z-index: 50; transform: translateX(105%); transition: transform .25s ease; display: flex; flex-direction: column; box-shadow: -12px 0 40px rgba(31,28,26,.18); }
+.op-korb.offen { transform: none; }
+.op-korb.breit { width: min(560px, 100vw); }
+@media (prefers-reduced-motion: reduce) { .op-korb, .op-schleier, .op-karte { transition: none; } }
+.op-korb-kopf { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid var(--linie); }
+.op-korb-kopf h2 { margin: 0; }
+.op-zu { width: var(--touch); height: var(--touch); border: 0; background: none; font-size: 1.8rem; cursor: pointer; border-radius: 50%; }
+.op-korb-inhalt { flex: 1; overflow-y: auto; padding: 14px 18px 24px; -webkit-overflow-scrolling: touch; }
+.op-zeile { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; padding: 14px 0; border-bottom: 1px solid var(--linie); }
+.op-zeile h3 { font-size: 1.15rem; margin: 0; }
+.op-zeile p { margin: 0; font-size: .85rem; color: var(--grau); grid-column: 1 / -1; }
+.op-zeile .op-zeilen-preis { text-align: right; font-weight: 700; }
+.op-zeile .op-zeilen-preis del { display: block; color: var(--grau); font-weight: 400; font-size: .85rem; }
+.op-zeile-werkzeug { display: flex; align-items: center; gap: 12px; grid-column: 1 / -1; margin-top: 6px; }
+.op-text-knopf { background: none; border: 0; text-decoration: underline; color: var(--grau); cursor: pointer; min-height: 36px; }
+.op-summen { margin-top: 16px; display: grid; gap: 6px; }
+.op-summen div { display: flex; justify-content: space-between; }
+.op-summen .gesamt { font-size: 1.2rem; font-weight: 700; border-top: 2px solid var(--text); padding-top: 8px; margin-top: 4px; }
+
+/* Kalender */
+.op-kal { border: 1px solid var(--linie); border-radius: var(--radius); background: #fff; padding: 12px; }
+.op-kal-kopf { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-weight: 700; }
+.op-kal-kopf button { width: var(--touch); height: 40px; border: 0; background: none; font-size: 1.3rem; cursor: pointer; border-radius: 10px; }
+.op-kal-kopf button[disabled] { opacity: .3; cursor: default; }
+.op-kal-gitter { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.op-kal-gitter .tag-name { text-align: center; font-size: .72rem; color: var(--grau); padding: 4px 0; }
+.op-kal-gitter button { aspect-ratio: 1 / 1; min-height: 40px; border: 1.5px solid transparent; border-radius: 10px; background: var(--creme); cursor: pointer; font-weight: 600; }
+.op-kal-gitter button.frei { background: #fff; border-color: var(--beige); }
+.op-kal-gitter button.frei:hover { border-color: var(--text); }
+.op-kal-gitter button.gewaehlt { background: var(--text); color: #fff; border-color: var(--text); }
+.op-kal-gitter button.zu { color: #b3aca3; background: transparent; cursor: not-allowed; text-decoration: line-through; }
+.op-kal-gitter button.ausgebucht { color: var(--fehler); }
+.op-kal-gitter .leer { visibility: hidden; }
+
+/* Formular */
+.op-feld { display: block; margin: 12px 0; }
+.op-feld > span { display: block; font-weight: 600; font-size: .88rem; margin-bottom: 4px; }
+.op-feld input[type=text], .op-feld input[type=email], .op-feld input[type=tel], .op-feld select, .op-feld textarea { width: 100%; min-height: var(--touch); padding: 10px 14px; border: 1.5px solid var(--beige); border-radius: 12px; background: #fff; }
+.op-feld textarea { min-height: 84px; resize: vertical; }
+.op-haken { display: flex; gap: 10px; align-items: flex-start; margin: 12px 0; font-size: .9rem; }
+.op-haken input { width: 22px; height: 22px; margin-top: 2px; flex: none; }
+.op-honig { position: absolute !important; left: -9999px; top: auto; width: 1px; height: 1px; overflow: hidden; }
+.op-schritt { margin: 22px 0 8px; font-family: var(--kopfschrift); font-size: 1.3rem; letter-spacing: .03em; }
+.op-zurueck { margin-bottom: 8px; }
+.op-bestaetigung { text-align: center; padding: 16px 0; }
+.op-bestaetigung .nummer { display: inline-block; background: var(--creme); border: 1px dashed var(--beige); border-radius: 10px; padding: 8px 16px; font-weight: 700; letter-spacing: .06em; margin: 8px 0; }
+.op-melder { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 60; max-width: 92vw; }
+.op-melder div { background: var(--text); color: #fff; padding: 10px 18px; border-radius: 999px; font-size: .9rem; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
+.op-spinner { display: inline-block; width: 16px; height: 16px; border: 2.5px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: op-dreh .7s linear infinite; }
+@keyframes op-dreh { to { transform: rotate(360deg); } }
+
+.op-korb-zahl[hidden], .op-schleier[hidden] { display: none; }

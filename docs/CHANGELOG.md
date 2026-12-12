@@ -14,6 +14,22 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 12.12.2026 – AP06: Öffentlicher Onlineshop (zur Abnahme)
+
+**Branch:** `ap06-onlineshop` (aus `ap05-bestellungen`) · **Datenbank:** nur additiv. Zehn neue Tabellen mit Vorsilbe `shop_` (Produkte, Optionsgruppen, Optionen, Rabatte, Sperrtage, Einstellungen, Mietgeräte, Bestellungen, Reservierungen, Ereignisse für Missbrauchsgrenzen). Sie werden beim Start angelegt; bestehende Tabellen bleiben unberührt. **Rückrollen:** alter Stand ignoriert die Tabellen; der Shop ist dann nicht mehr erreichbar, schon eingegangene Bestellungen stehen in den Kundenbestellungen. Neue Umgebungsvariable: keine (nutzt `APP_SECRET` und `PUBLIC_BASE_URL`).
+
+**Neu**
+- `termine.py`: gemeinsame Terminberechnung (für AP06 und später AP08): Vorlauf je Produktart (Torte 3, Praline 3, Vitrine 3, Tonne 7 Kalendertage), Produktionstage Mo/Di/Do/Fr, Rückrechnen auf den vorherigen Produktionstag, gesperrte Tage, Miettage 1–3 mit 150 € je weiterem Tag, Abholung 12:00, Rückgabe 11:00, eine Stunde Puffer.
+- `onlineshop.py`: zentrale Produktverwaltung (Größen/Sorten/Extras, Mengenrabatte, Saisonangebote, Sichtbarkeit, Sperrtage), serverseitige Preis- und Rabattberechnung in Cent, Mietgeräte mit echter Bestandsführung, Bestellannahme mit Weitergabe an `kundenbestellungen.py`, Bot-Schutz.
+- `verwaltung_onlineshop.py`: Verwaltungsseiten Onlineshop (Produkte, Regeln & Termine, Mietgeräte, Shop-Bestellungen).
+- `shop_oeffentlich.py`, `static/onlineshop.css`, `static/onlineshop.js`: öffentlicher Shop unter `/shop` (Übersicht, Produktseite, von rechts öffnender Warenkorb ohne Neuladen, Kalender, Kasse). Einbettung in WordPress per Link oder Rahmen (`frame-ancestors` nur `opapeters.de`).
+- Vitrinen-Reservierung ohne Überbuchung (auch bei gleichzeitigen Bestellungen), Ausweichangebot bei ausgebuchter Größe, handgesperrte Geräte.
+- Bild-Upload (nur wenn Pillow vorhanden; sonst Bild-Adresse von `opapeters.de`), WebP in 480/960 px, Seitenverhältnis bleibt.
+
+**Sicherheit:** Honigtopf-Feld, signierte Einmal-Formularmarke (Mindestzeit 5 s), kleine Rechenaufgabe im Browser (keine Fremddienste, keine Kosten), Grenzen je Adresse/E-Mail/gesamt, Preise und Termine werden bei der Bestellung erneut serverseitig geprüft, Vorgangsnummer gegen Doppelsendung. Öffentliche Seiten und Schnittstellen enthalten keine Einkaufspreise, Personal- oder Buchhaltungsdaten. Weitere Unternehmen bleiben gesperrt.
+
+**Nicht geändert:** `/api/webshop-bestellung` (WordPress-Schnittstelle), WordPress selbst, Zahlungswege. Zahlung im neuen Shop ausschließlich „bei Abholung".
+
 ### 12.12.2026 – AP05: Nachbesserungen zur bedingten Abnahme
 
 **Branch:** `ap05-bestellungen` · **Datenbank:** nur additiv. Neue Spalte `mitarbeiter_id` an `orders` und `time_entries` (wird beim Start aus den Namen nachgetragen), neue Tabellen `cart_drafts_v2` (Schlüssel: Unternehmen + Standort, mit Versionszähler) und `ap05_marken`. Die alte Tabelle `cart_drafts` bleibt unverändert bestehen. Einstellungen: Personen bekommen `id` und `unternehmen_id`; PINs liegen unter der Personenkennung. **Rückrollen:** alter Stand ignoriert die neuen Felder; der alte Stand liest dann wieder `cart_drafts` und die PINs müssten (nach Namen) neu vergeben werden.

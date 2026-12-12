@@ -496,6 +496,9 @@ Markiert, nicht stillschweigend überschrieben.
 | **W6** | Hosting: bisherige Notizen sprechen von einem eigenen Server mit SSH, `/opt/opa-peters`; der Masterauftrag nennt „Hosting und E-Mail: STRATO" | Kein echter Widerspruch – beides passt zu einem Server bei STRATO. Welches Produkt und welcher Tarif, ist offen (Z2) |
 | **W7** | Betriebsstruktur: bisherige Notizen nennen die Standorte Schwarzenbek, Büchen und Produktion; AP02 nennt die Unternehmen OPA PETERS Eis, OPA PETERS Feine Kost und OLIVICIO | Kein Widerspruch, zwei Ebenen. Offen bleibt, **welcher heutige Standort zu welchem Unternehmen gehört** – das entscheidet der Betreiber in AP02 (AP02-5), es wird nicht geraten |
 | **W8** | `pyproject.toml` nennt zwei Pakete, `requirements.txt` sieben | Für Vercel unvollständig. Betrifft nur den Testbetrieb, nicht den Produktivbetrieb. Als Beobachtung notiert, nicht jetzt geändert |
+| **W9** (AP06) | Das WordPress-Plugin „Bestell- & Reservierungssystem" kennt **Tageskapazitäten** für Produkte; AP06-9 verbietet allgemeine Tageslimits | Im neuen Shop gibt es keine Tageslimits. Das Plugin bleibt unverändert; die Kapazitäten dort gelten weiter, bis die Bestellung umgeschaltet ist |
+| **W10** (AP06) | Die bestehende Saisonregel in WordPress („Abholkalender Saisonkorrektur", Vitrinen-Saison, Dez/Jan-Sperre) widerspricht den neuen Produktionsregeln (Vorlauf 3/7 Tage, Mo/Di/Do/Fr) | Der neue Shop folgt allein den neuen Regeln (zentral einstellbar). Welche der alten Saisonsperren fachlich weiter gelten sollen, entscheidet der Betreiber (als Sperrtage eintragbar) |
+| **W11** (AP06) | Der Gerätebestand der Vitrinen liegt im WordPress-Plugin (`opr2_device`), AP06-10 verlangt „keine Doppelreservierung" | Mit nur lesendem Zugriff nicht abgleichbar. Die Zentrale führt eigene Geräte + Handsperren. Echte Überbuchungsfreiheit gilt nur, solange ein einziger Weg offen ist |
 
 ---
 

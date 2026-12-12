@@ -700,3 +700,32 @@ Alle Tests mit vollständig künstlichen Daten, eigene Instanz und eigener Port.
 
 `bestelltest.py` jetzt **118 von 118** (neu: N1 Personenkennung und Umbenennung, N2 Lieferanten-PDF und Rechte, N3 mehrseitige Packliste, N4 Warenkorb-Trennung und gleichzeitige Geräte, N5 Austausch von APP_SECRET, B1f0–B1h Übergang und PIN-Pflicht). Regression: lasttest 11/11, stammdatentest 85/85, sicherheitstest 31/31, sicherungstest 24/24, oberflächentest 16/16.
 **Nicht ausgeführt:** echte Mehr-Geräte-Prüfung mit zwei Tablets (nur gleichzeitige Anfragen mit demselben Anmeldecookie); die Anzeige „Seite n von N“ wurde im Text der PDF, nicht im Druck geprüft.
+
+
+---
+
+## T-2026-12-12-AP06 – Onlineshop
+
+Alle Tests mit vollständig künstlichen Daten, eigene Instanz, eigener Port, kein Zugriff auf die Live-Seite.
+
+| Werkzeug | Ergebnis | Inhalt |
+|---|---|---|
+| `werkzeuge/shoptest.py` | **85/85** | Terminlogik (Vorlauf, Produktionstage, Sperrtage), Produkte, Varianten, Preise, Rabatte, manipulierte Angaben, Kalender, Bestellung, Doppelsendung, Vitrinen (11:00/12:00, 1–3 Tage, 390 € bei 3 Tagen, Handsperre), 8 gleichzeitige Bestellungen → genau 1 Reservierung, fehlgeschlagene Weitergabe und Wiederholung, Bot-Schutz, Bilder (3:1 bleibt 3:1) |
+| `werkzeuge/shoptest_web.py` | **91/91** | echte Web-Anfragen: Verwaltung (Produkte mit Bildupload, Geräte, Rabatt, Regeln, Sperrtag), öffentlicher Shop, Rechte (403 ohne Recht, ohne Anmeldung Umleitung, Standort ohne Zugang), keine internen Felder in Seiten/Schnittstellen, Bildpfade (Pfadflucht), Herkunftsprüfung, 6 gleichzeitige Vitrinenbestellungen bei 2 Geräten → 2 angenommen, 6 gleichzeitige gleiche Vorgangsnummern → 1 Bestellung, Weitergabe/Wiederholung, bestehende WordPress-Schnittstelle (Signatur, Doppelsendung), Ladezeiten (Übersicht 63 Produkte, Preis, Kalender), Browser (Chrome, Handy 390 px und Computer): Warenkorb von rechts ohne Neuladen, Kasse mit Kalender, echte Bestellung bis zur Bestätigung, keine Skriptfehler |
+| `werkzeuge/bestelltest.py` | 118/118 | Regression AP05 (eine veraltete Erwartung „2,00 kg" → „2 kg" angepasst, Programm unverändert) |
+| `werkzeuge/stammdatentest.py` | 85/85 | Regression AP04 |
+| `werkzeuge/sicherheitstest.py` | 31/31 | Regression AP02 |
+| `werkzeuge/sicherungstest.py` | 24/24 | Regression AP02 |
+| `werkzeuge/oberflaechentest.py` | 16/16 | Regression AP03 |
+| `werkzeuge/lasttest.py` | 11/11 | Regression Mehrbenutzer |
+| `py_compile`, `bash -n`, `node --check` | bestanden | alle Dateien inkl. neuer |
+
+**Nicht geprüft (ausdrücklich):**
+- Einbettung in die **echte** WordPress-Seite (Rahmen/Link) – kein Zugriff auf Plugin-Code, Seiteneditor und Einstellungen.
+- Übernahme der echten Produkte und Preise aus WordPress (Preise sind über den Lesezugang nicht sichtbar).
+- Abgleich der Mietgeräte-Bestände mit dem WordPress-Reservierungs-Plugin (Bestand dort nicht lesbar).
+- Kontaktformulare auf WordPress (WPForms) – nicht angefasst, Schutz dort unverändert.
+- Ladezeiten auf dem echten Server hinter STRATO/Proxy, echte Handys (nur Chrome mit Handy-Maßen).
+- Bild-Upload ohne Pillow (Programmzweig nur auf Meldung geprüft).
+- Online-Zahlung (nicht gebaut; Zahlungs-Plugins in WordPress sind deaktiviert).
+
