@@ -1,6 +1,6 @@
 # Testprotokoll
 
-**Letzte Aktualisierung:** 8. Dezember 2026 (AP03)
+**Letzte Aktualisierung:** 12. Dezember 2026 (AP05)
 
 Jeder Test wird hier festgehalten: was geprüft wurde, womit, was herauskam –
 und was **nicht** geprüft wurde. Ein Arbeitspaket gilt erst als fertig, wenn
@@ -666,3 +666,31 @@ Alles mit vollständig künstlichen Daten, eigener Instanz; Altbestand mit dem S
 
 `werkzeuge/stammdatentest.py --alt <AP03-Stand>`: **85 von 85** bestanden (neu: K1–K6d). Geprüft: Standard bevorzugte Quelle (günstigere Quelle ändert die Kalkulation nicht), Methodenwechsel, manueller Preis, Ablehnung ungültiger Wahl, Altbestand 9,99 € unverändert mit Prüflisteneintrag, fremde Lieferantennummer wird nicht umgehängt, Zusammenführen erhält B-100 und B-ALT, fehlende Preise (Preis geleert, Warnung, Rezept gekennzeichnet, Verlauf erhalten, Wiederherstellung bei Reaktivierung).
 **Nicht ausgeführt:** Wirkung auf alle Kalkulationsansichten mit echten Rezepten.
+
+
+---
+
+## T-2026-12-12-AP05 – Internes Warenbestellsystem (Branch `ap05-bestellungen`)
+
+Alle Tests mit vollständig künstlichen Daten, eigene Instanz und eigener Port.
+
+| Test | Ergebnis |
+|---|---|
+| `werkzeuge/bestelltest.py` (PIN und Übergang, beide Standorte, Sortimente, Tagesmarkierung, bewusste Wiederholung, Doppelschutz nacheinander/gleichzeitig/zwei Geräte/Neuladen/ohne Vorgangsnummer/fremde Vorgangsnummer, Tageswechsel inkl. Sommer-/Winterzeit, Gebinde, Quellen, Einkaufsliste mit Kosten, fehlende Preise, Preisrecht, historische Daten, Standortliste und PDF, PDF-Zugriff je Standort, Rechte, Mandantentrennung, keine Produktionsaufgaben, wiederholbarer Start, 2.000 Bestellungen, 16 gleichzeitige Bestellungen) | **88 von 88** |
+| `lasttest.py` | 11 von 11 – L7 ist jetzt eine harte Prüfung: 2 gleichzeitige Absendungen → genau 1 Bestellung (vorher 2) |
+| `stammdatentest.py --alt` | 85 von 85 (Prüfsummen nehmen die von AP05 ergänzten Spalten aus) |
+| `sicherheitstest.py` | 31 von 31 |
+| `sicherungstest.py` | 24 von 24 |
+| `oberflaechentest.py` | 16 von 16 |
+| `py_compile` aller Module und Werkzeuge, `bash -n`, `node --check` aller Skripte | bestanden |
+
+**Messung** (`werkzeuge/bestellmessung.py`, 300 Artikel, 2.000 offene Bestellungen mit je 3 Positionen, Median aus 3 Läufen):
+
+| Seite | vorher | nachher |
+|---|---|---|
+| Offene Bestellungen | 2,07 s · 6.418 KB | 0,04 s · 137 KB |
+| Einkaufsliste | 0,14 s · 405 KB | 0,09 s · 507 KB (mehr Angaben je Artikel) |
+| Übersicht (`/admin`) | 0,08 s | 0,11 s |
+| Shop Schwarzenbek | 0,02 s | 0,02 s |
+
+**Nicht ausgeführt / Grenzen:** kein Test auf dem echten STRATO-Server und mit echten Daten; Test mit echten Handys/iPads nur über die Browser-Engine (Bildschirmfotos), nicht auf Geräten; die PDF-Prüfung liest Text (pdftotext), nicht das Druckbild; PIN-Eingabe wurde nur über HTTP geprüft, nicht mit Bildschirmtastatur.

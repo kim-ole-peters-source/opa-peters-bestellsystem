@@ -14,6 +14,25 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 12.12.2026 – AP05: Internes Warenbestellsystem
+
+**Branch:** `ap05-bestellungen` (aus `ap04-stammdaten`) · **Datenbank:** nur additiv, beim Start wiederholbar. `orders`: `vorgang_id`, `tag`, `bestellt_am`, `inhalt_pruefsumme`, `bewusst_wiederholt`. `order_items`: `lieferant_id`, `bezug_id`, `inhalt_menge`, `inhalt_einheit`, `quelle_urspruenglich`, `quelle_geaendert_am`, `quelle_geaendert_von`. Neue Indizes (u. a. eindeutig je Unternehmen und Vorgangsnummer). Bestehende Bestellungen bekommen ihren Berliner Kalendertag aus dem alten Zeitstempel nachgetragen. **Rückrollen:** alten Stand einspielen (`./update.sh zurueck`); die zusätzlichen Spalten stören den alten Stand nicht. Persönliche PINs liegen als Prüfwerte (nicht im Klartext) in den Einstellungen unter `mitarbeiter_pins`; der alte Stand ignoriert sie.
+
+**Neu**
+- Bestellung am Standort mit persönlicher PIN; Markierung „Heute schon bestellt" (grün) mit Menge, Einheit, Uhrzeit und Person; bewusste Wiederholung nur nach Bestätigung.
+- Schutz vor Doppelbestellung auf dem Server (Vorgangsnummer, Datenbanktransaktion, eindeutiger Index, Inhaltsvergleich als Rückfall). Behebt Befund L7.
+- Verwaltung: Übersicht & Quellen (Filter, Gruppierung, Teilmengen je Standort), Quelle je Bestellposition bewusst änderbar (bevorzugte Quelle des Artikels bleibt), Einkaufslisten mit Kostenschätzung (volle Gebinde, Überschuss, fehlende Preise nicht als 0 €), Standortlisten als A4-PDF und Druckansicht, PIN-Verwaltung.
+- Neue Dateien: `bestellwesen.py`, `verwaltung_bestellungen.py`, `werkzeuge/bestelltest.py`, `werkzeuge/bestellmessung.py`.
+
+**Geändert**
+- „Offene Bestellungen": Seitenwahl, Suche und Filter im Server, keine PDF-Daten mehr in der Liste (2.000 Bestellungen: 2,07 s → 0,04 s).
+- Warenkorb im Browser wird erst nach erfolgreicher Bestellung geleert (nicht bei falscher PIN oder Verbindungsabbruch).
+- Alle 15 AP05-Mandantenabfragen mit `unternehmen_id` (jetzt 0 offen).
+
+**Sicherheit**
+- Bestell- und alte Sortimentsseiten verlangen serverseitig `bestellungen.verwalten` bzw. `sortiment.verwalten` (Seitenaufruf und POST). Standorte öffnen nur PDFs der eigenen Bestellungen.
+- PIN-Raten wird gebremst (8 Fehlversuche in 15 Minuten je Standort).
+
 ### 12.12.2026 – AP04: Nachbesserungen zur bedingten Abnahme
 
 **Branch:** `ap04-stammdaten` · **Datenbank:** nur additiv – neue Spalten an `products`: `kalk_methode`, `bevorzugt_bezug_id`, `kalk_preis_manuell`, `kalk_status`, `kalk_grund`. Die Übernahme setzt sie beim Start einmalig (wiederholbar) **ohne einen vorhandenen Kalkulationspreis zu ändern**. **Rückrollen:** wie AP04.

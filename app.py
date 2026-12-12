@@ -30,6 +30,8 @@ import geheimnisse                # AP02: Prüfung schwacher Zugangswerte
 import verwaltung_sicherheit as vws  # AP02: die neuen Verwaltungsseiten
 import stammdaten as stam  # AP04: Einheiten, Lieferanten, Einkaufspreise
 import verwaltung_stammdaten as vst  # AP04: Artikel- und Lieferantenseiten
+import bestellwesen as bw  # AP05: PIN, Tagesmarkierung, Doppelschutz, Einkaufslisten
+import verwaltung_bestellungen as vbw  # AP05: Seiten der internen Bestellungen
 from difflib import SequenceMatcher
 from email.parser import BytesParser
 from email.policy import default as email_policy
@@ -204,7 +206,7 @@ DEFAULT_SETTINGS = {
 APP_NAME = "Opa Peters Bestellung"
 APP_SHORT_NAME = "OP Bestellung"
 THEME_COLOR = "#1e3a8a"
-ASSET_VERSION = "2026-12-08-ap03-design"
+ASSET_VERSION = "2026-12-12-ap05-bestellungen"
 BACKGROUND_COLOR = "#f6f7fb"
 MAX_FORM_BYTES = 12 * 1024 * 1024
 MAX_CART_DRAFT_BYTES = 220 * 1024
@@ -213,6 +215,7 @@ MAX_IMAGE_BYTES = 6 * 1024 * 1024
 MAX_ORDER_IMAGE_BYTES = 10 * 1024 * 1024
 MAX_IMPORT_BYTES = 5 * 1024 * 1024
 MAX_ORDER_QUANTITY = 9999
+ORDERS_PRO_SEITE = 40  # AP05: Bestellungen je Seite in der Verwaltung
 
 # AP02, Festlegung FB9: Lesen läuft ab jetzt parallel, Schreiben nicht.
 # Begründung: viele Schreibvorgänge lesen die Einstellungen, ändern sie und
@@ -1821,7 +1824,12 @@ def order_created_sort_key(order):
 
 def get_orders():
     con = db()
-    rows = con.execute("SELECT * FROM orders").fetchall()
+    # AP05: nur das eigene Unternehmen und ohne das PDF-Bündel (pdf_data) – die Liste
+    # braucht es nicht, und es machte die Seite bei vielen Bestellungen langsam.
+    rows = con.execute(
+        "SELECT id, order_number, location, ordered_by, buyer_group, note, pdf_filename, order_image_filename, "
+        "completed_at, created_at, tag, bestellt_am FROM orders WHERE unternehmen_id=?", (unternehmen_jetzt(),)
+    ).fetchall()
     con.close()
     rows = sorted(rows, key=order_created_sort_key, reverse=True)
     return rows
@@ -1872,9 +1880,10 @@ def get_open_order_product_quantities(location_name):
           AND oi.completed_at IS NULL
           AND oi.deleted_at IS NULL
           AND o.location = ?
+          AND o.unternehmen_id = ?
         GROUP BY oi.product_id
         """,
-        (location_name or "",),
+        (location_name or "", unternehmen_jetzt()),
     ).fetchall()
     con.close()
     return {
@@ -1891,7 +1900,7 @@ def set_orders_completed(order_ids, completed=True):
     placeholders = ",".join("?" for _ in order_ids)
     completed_at = berlin_now().strftime("%d.%m.%Y %H:%M") if completed else None
     con = db()
-    con.execute(f"UPDATE orders SET completed_at=? WHERE id IN ({placeholders})", [completed_at] + order_ids)
+    con.execute(f"UPDATE orders SET completed_at=? WHERE unternehmen_id=? AND id IN ({placeholders})", [completed_at, unternehmen_jetzt()] + order_ids)
     con.commit()
     changed = con.total_changes
     con.close()
@@ -1906,8 +1915,9 @@ def set_order_items_completed(item_ids, completed=True):
     completed_at = berlin_now().strftime("%d.%m.%Y %H:%M") if completed else None
     con = db()
     con.execute(
-        f"UPDATE order_items SET completed_at=? WHERE id IN ({placeholders}) AND deleted_at IS NULL",
-        [completed_at] + item_ids,
+        f"UPDATE order_items SET completed_at=? WHERE id IN ({placeholders}) AND deleted_at IS NULL "
+        "AND order_id IN (SELECT id FROM orders WHERE unternehmen_id=?)",
+        [completed_at] + item_ids + [unternehmen_jetzt()],
     )
     con.commit()
     changed = con.total_changes
@@ -1922,8 +1932,9 @@ def delete_order_items_by_ids(item_ids):
     placeholders = ",".join("?" for _ in item_ids)
     con = db()
     con.execute(
-        f"UPDATE order_items SET deleted_at=? WHERE id IN ({placeholders}) AND deleted_at IS NULL",
-        [berlin_now().isoformat(timespec="seconds")] + item_ids,
+        f"UPDATE order_items SET deleted_at=? WHERE id IN ({placeholders}) AND deleted_at IS NULL "
+        "AND order_id IN (SELECT id FROM orders WHERE unternehmen_id=?)",
+        [berlin_now().isoformat(timespec="seconds")] + item_ids + [unternehmen_jetzt()],
     )
     con.commit()
     changed = con.total_changes
@@ -1934,8 +1945,9 @@ def delete_order_items_by_ids(item_ids):
 def get_order_items(order_id):
     con = db()
     rows = con.execute(
-        "SELECT * FROM order_items WHERE order_id=? AND deleted_at IS NULL ORDER BY category, product_name",
-        (order_id,),
+        "SELECT i.* FROM order_items i JOIN orders o ON o.id = i.order_id "
+        "WHERE i.order_id=? AND o.unternehmen_id=? AND i.deleted_at IS NULL ORDER BY i.category, i.product_name",
+        (order_id, unternehmen_jetzt()),
     ).fetchall()
     con.close()
     return rows
@@ -1980,7 +1992,7 @@ def get_cart_draft(location_id):
     if not location_id:
         return empty_cart_state(), ""
     con = db()
-    row = con.execute("SELECT cart_json, updated_at FROM cart_drafts WHERE location_id=?", (location_id,)).fetchone()
+    row = con.execute("SELECT cart_json, updated_at FROM cart_drafts WHERE location_id=? AND unternehmen_id=?", (location_id, unternehmen_jetzt())).fetchone()
     con.close()
     if not row:
         return empty_cart_state(), ""
@@ -2000,14 +2012,14 @@ def save_cart_draft(location_id, state):
         updated_at = berlin_now().isoformat(timespec="seconds")
         con.execute(
             """
-            INSERT INTO cart_drafts (location_id, cart_json, updated_at)
-            VALUES (?, ?, ?)
+            INSERT INTO cart_drafts (location_id, cart_json, updated_at, unternehmen_id)
+            VALUES (?, ?, ?, ?)
             ON CONFLICT(location_id) DO UPDATE SET cart_json=excluded.cart_json, updated_at=excluded.updated_at
             """,
-            (location_id, json.dumps(state, ensure_ascii=False), updated_at),
+            (location_id, json.dumps(state, ensure_ascii=False), updated_at, unternehmen_jetzt()),
         )
     else:
-        con.execute("DELETE FROM cart_drafts WHERE location_id=?", (location_id,))
+        con.execute("DELETE FROM cart_drafts WHERE location_id=? AND unternehmen_id=?", (location_id, unternehmen_jetzt()))
     con.commit()
     con.close()
 
@@ -2016,7 +2028,7 @@ def delete_cart_draft(location_id):
     if not location_id:
         return
     con = db()
-    con.execute("DELETE FROM cart_drafts WHERE location_id=?", (location_id,))
+    con.execute("DELETE FROM cart_drafts WHERE location_id=? AND unternehmen_id=?", (location_id, unternehmen_jetzt()))
     con.commit()
     con.close()
 
@@ -2236,7 +2248,7 @@ def cockpit_invoice_orders():
 
 def get_order_by_pdf_filename(pdf_filename):
     con = db()
-    row = con.execute("SELECT * FROM orders WHERE pdf_filename=?", (pdf_filename,)).fetchone()
+    row = con.execute("SELECT * FROM orders WHERE pdf_filename=? AND unternehmen_id=?", (pdf_filename, unternehmen_jetzt())).fetchone()
     con.close()
     return row
 
@@ -2245,11 +2257,11 @@ def store_pdf_file(filename, data):
     con = db()
     con.execute(
         """
-        INSERT INTO pdf_files (filename, pdf_data, created_at)
-        VALUES (?, ?, ?)
+        INSERT INTO pdf_files (filename, pdf_data, created_at, unternehmen_id)
+        VALUES (?, ?, ?, ?)
         ON CONFLICT(filename) DO UPDATE SET pdf_data=excluded.pdf_data, created_at=excluded.created_at
         """,
-        (filename, data, berlin_now().strftime("%d.%m.%Y %H:%M")),
+        (filename, data, berlin_now().strftime("%d.%m.%Y %H:%M"), unternehmen_jetzt()),
     )
     con.commit()
     con.close()
@@ -2257,7 +2269,7 @@ def store_pdf_file(filename, data):
 
 def get_cached_pdf_file(filename):
     con = db()
-    row = con.execute("SELECT pdf_data FROM pdf_files WHERE filename=?", (filename,)).fetchone()
+    row = con.execute("SELECT pdf_data FROM pdf_files WHERE filename=? AND unternehmen_id=?", (filename, unternehmen_jetzt())).fetchone()
     con.close()
     return bytes(row["pdf_data"]) if row and row["pdf_data"] else None
 
@@ -2268,7 +2280,10 @@ def get_orders_by_ids(order_ids):
         return []
     placeholders = ",".join("?" for _ in order_ids)
     con = db()
-    rows = con.execute(f"SELECT * FROM orders WHERE id IN ({placeholders}) ORDER BY created_at, id", order_ids).fetchall()
+    rows = con.execute(
+        f"SELECT * FROM orders WHERE unternehmen_id=? AND id IN ({placeholders}) ORDER BY created_at, id",
+        [unternehmen_jetzt()] + order_ids,
+    ).fetchall()
     con.close()
     return rows
 
@@ -2280,11 +2295,12 @@ def delete_orders_by_ids(order_ids):
     orders = get_orders_by_ids(order_ids)
     if not orders:
         return 0
+    order_ids = [str(order["id"]) for order in orders]  # AP05: nur Bestellungen des eigenen Unternehmens
     placeholders = ",".join("?" for _ in order_ids)
     con = db()
     try:
         con.execute(f"DELETE FROM order_items WHERE order_id IN ({placeholders})", order_ids)
-        con.execute(f"DELETE FROM orders WHERE id IN ({placeholders})", order_ids)
+        con.execute(f"DELETE FROM orders WHERE id IN ({placeholders}) AND unternehmen_id=?", order_ids + [unternehmen_jetzt()])
         pdf_names = [order["pdf_filename"] for order in orders if order["pdf_filename"]]
         if pdf_names:
             pdf_placeholders = ",".join("?" for _ in pdf_names)
@@ -3089,7 +3105,7 @@ def create_combined_order_pdf(orders):
 ADMIN_NAV = [
     # (Adresse, Name, Symbol, zugehörige Seiten, nur am PC)
     ("/admin", "Übersicht", "🏠", ["/admin"], False),
-    ("/admin/orders", "Interne Bestellungen", "🧾", ["/admin/orders", "/admin/einkauf"], False),
+    ("/admin/orders", "Interne Bestellungen", "🧾", ["/admin/orders", "/admin/einkauf", "/admin/bestellungen", "/admin/bestellungen/standortliste", "/admin/bestellungen/pins"], False),
     ("/admin/kundenbestellungen", "Kundenaufträge", "🛒", ["/admin/kundenbestellungen", "/admin/kundenbestellung", "/admin/kundenbestellungen/kalender"], False),
     ("/admin/messages", "Nachrichten", "✉️", ["/admin/messages"], False),
     ("/admin/products", "Sortiment", "📦", ["/admin/products", "/admin/edit-product", "/admin/categories", "/admin/import", "/admin/preisliste", "/admin/artikel", "/admin/artikel/detail", "/admin/lieferanten", "/admin/lieferanten/detail", "/admin/stammdaten/pruefliste"], True),
@@ -3218,9 +3234,12 @@ TEAM_REITER = [
 ]
 BESTELL_REITER = [
     ("offen", "Offen", "/admin/orders"),
-    ("einkauf", "Einkaufsliste nach Händler", "/admin/einkauf"),
+    ("einkauf", "Einkaufslisten", "/admin/einkauf"),
+    ("uebersicht", "Übersicht & Quellen", "/admin/bestellungen"),
+    ("standortlisten", "Standortlisten", "/admin/bestellungen/standortliste"),
     ("erledigt", "Erledigt", "/admin/orders?ansicht=erledigt"),
     ("rechnung", "Rechnungsstellung", "/admin/orders?ansicht=rechnung"),
+    ("pins", "PINs", "/admin/bestellungen/pins"),
 ]
 
 
@@ -3585,7 +3604,9 @@ WOCHENTAGE = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samsta
 def bestellungen_vom_tag(tag):
     """Alle Bestellungen eines Kalendertags (tag = date), älteste zuerst."""
     con = db()
-    zeilen = con.execute("SELECT id, order_number, location, ordered_by, buyer_group, note, pdf_filename, order_image_filename, created_at FROM orders").fetchall()
+    zeilen = con.execute(
+        "SELECT id, order_number, location, ordered_by, buyer_group, note, pdf_filename, order_image_filename, created_at "
+        "FROM orders WHERE unternehmen_id=?", (unternehmen_jetzt(),)).fetchall()
     con.close()
     treffer = [o for o in zeilen if parse_order_created_at(o["created_at"]).date() == tag]
     return sorted(treffer, key=lambda o: parse_order_created_at(o["created_at"]))
@@ -3628,7 +3649,7 @@ def tageszusammenfassung_bauen(tag):
                 daten = f.read()
         else:
             con = db()
-            r = con.execute("SELECT pdf_data FROM orders WHERE id=?", (o["id"],)).fetchone()
+            r = con.execute("SELECT pdf_data FROM orders WHERE id=? AND unternehmen_id=?", (o["id"], unternehmen_jetzt())).fetchone()
             con.close()
             daten = r["pdf_data"] if r and r["pdf_data"] else None
         liste = [(o["pdf_filename"], daten, "application", "pdf")] if daten else []
@@ -4349,10 +4370,13 @@ def bestell_positionen(order_ids, nur_offene=True):
         return []
     placeholders = ",".join("?" for _ in order_ids)
     con = db()
-    query = f"SELECT * FROM order_items WHERE deleted_at IS NULL AND order_id IN ({placeholders})"
+    query = (
+        "SELECT oi.* FROM order_items oi JOIN orders o ON o.id = oi.order_id "
+        f"WHERE o.unternehmen_id=? AND oi.deleted_at IS NULL AND oi.order_id IN ({placeholders})"
+    )
     if nur_offene:
-        query += " AND completed_at IS NULL"
-    rows = con.execute(query, order_ids).fetchall()
+        query += " AND oi.completed_at IS NULL"
+    rows = con.execute(query, [unternehmen_jetzt()] + order_ids).fetchall()
     con.close()
     return rows
 
@@ -4390,10 +4414,11 @@ def bestellungen_automatisch_erledigen():
     rows = con.execute(
         """
         SELECT o.id FROM orders o
-        WHERE o.completed_at IS NULL
-          AND EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.deleted_at IS NULL)
-          AND NOT EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.deleted_at IS NULL AND i.completed_at IS NULL)
-        """
+        WHERE o.unternehmen_id = ? AND o.completed_at IS NULL
+          AND EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.unternehmen_id = o.unternehmen_id AND i.deleted_at IS NULL)
+          AND NOT EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.unternehmen_id = o.unternehmen_id AND i.deleted_at IS NULL AND i.completed_at IS NULL)
+        """,
+        (unternehmen_jetzt(),),
     ).fetchall()
     con.close()
     ids = [str(row["id"]) for row in rows]
@@ -4713,6 +4738,14 @@ AP02_SEITEN = {
 }
 # AP04: Artikel, Lieferanten und Prüfliste (eigene Datei verwaltung_stammdaten.py)
 AP04_RECHT = "sortiment.verwalten"
+# AP05 (RECHTEPRUEFUNG R2/R3): Bestellseiten brauchen "bestellungen.verwalten", die alten Sortimentsformulare "sortiment.verwalten".
+BESTELL_VORSILBEN = ("/admin/orders", "/admin/einkauf", "/admin/bestellungen", "/admin/order-items")
+SORTIMENT_PFADE = (
+    "/admin/products", "/admin/edit-product", "/admin/categories", "/admin/import", "/admin/import-template.csv",
+    "/admin/add-product", "/admin/update-product", "/admin/delete-product", "/admin/bulk-products",
+    "/admin/add-category", "/admin/rename-category", "/admin/delete-category", "/admin/import-confirm",
+    "/admin/import-products",
+)
 PREIS_SEITEN = ("/admin/preisliste", "/admin/preisliste/vorschau", "/admin/kalkulation/preise")
 AP04_VORSILBEN = ("/admin/artikel/", "/admin/lieferanten/", "/admin/stammdaten/")
 AP02_VORSILBEN = ("/admin/sicherung/", "/admin/benutzer/", "/admin/zwei-faktor/",
@@ -5118,7 +5151,7 @@ class App(BaseHTTPRequestHandler):
             if not (self.is_admin() or self.current_buyer_key()):
                 return self.redirect("/login")
             pdf_name = os.path.basename(path.replace("/orders-download/", "", 1))
-            pdf_data = read_order_pdf_data(pdf_name)
+            pdf_data = read_order_pdf_data(pdf_name) if self.pdf_zugriff(pdf_name) else None
             if not pdf_data:
                 self.send_error(404, "PDF wurde nicht gefunden.")
                 return
@@ -5134,7 +5167,7 @@ class App(BaseHTTPRequestHandler):
             if not (self.is_admin() or self.current_buyer_key()):
                 return self.redirect("/login")
             pdf_name = os.path.basename(path.replace("/orders/", "", 1))
-            pdf_data = read_order_pdf_data(pdf_name)
+            pdf_data = read_order_pdf_data(pdf_name) if self.pdf_zugriff(pdf_name) else None
             if not pdf_data:
                 self.send_error(404, "PDF wurde nicht gefunden.")
                 return
@@ -5241,6 +5274,20 @@ class App(BaseHTTPRequestHandler):
             return self.show_bh_export_zip(query=parse_qs(parsed.query))
         if path == "/beleg":
             return self.show_beleg_foto(query=parse_qs(parsed.query))
+        benoetigt = self.ap05_recht_fuer(path)
+        if benoetigt and self.is_admin() and not self.darf(benoetigt):
+            return self.send_html(page(
+                "Kein Zugriff",
+                "<div class='error box narrow'><p>Für diesen Bereich fehlt die Berechtigung "
+                f"„{esc(dict(sich.RECHTE).get(benoetigt, benoetigt))}“.</p>"
+                "<p><a class=\"button\" href=\"/admin\">Zurück</a></p></div>",
+                admin=True), 403)
+        if path in vbw.PDF_SEITEN:
+            return self.ap05_pdf(path, parse_qs(parsed.query))
+        if path in vbw.SEITEN:
+            if not self.is_admin():
+                return self.redirect("/admin/login")
+            return self.send_html(page(vbw.TITEL.get(path, "Bestellungen"), vbw.SEITEN[path](self, parse_qs(parsed.query)), admin=True))
         if path in PREIS_SEITEN and self.is_admin() and not self.darf("einkaufspreise.sehen"):
             return self.send_html(page(
                 "Kein Zugriff",
@@ -5267,8 +5314,6 @@ class App(BaseHTTPRequestHandler):
             return self.show_edit_product(query=parse_qs(parsed.query))
         if path == "/admin/orders":
             return self.show_admin_orders(query=parse_qs(parsed.query))
-        if path == "/admin/einkauf":
-            return self.show_einkauf(query=parse_qs(parsed.query))
         if path == "/admin/cockpit-content":
             return self.redirect("/admin/aufgaben")
         if path == "/admin/aufgaben":
@@ -6010,12 +6055,51 @@ class App(BaseHTTPRequestHandler):
         """
         self.send_html(page("Zeiterfassung", body, buyer_key=buyer_key))
 
+    def ap05_recht_fuer(self, path):
+        if path.startswith(BESTELL_VORSILBEN):
+            return "bestellungen.verwalten"
+        if path in SORTIMENT_PFADE:
+            return "sortiment.verwalten"
+        return ""
+
+    def ap05_pdf(self, path, query):
+        if not self.is_admin():
+            return self.redirect("/admin/login")
+        try:
+            daten, dateiname = vbw.PDF_SEITEN[path](self, query)
+        except vbw.Fehler as exc:
+            return self.redirect("/admin/bestellungen?error=" + quote_plus(str(exc)))
+        return self.send_bytes(daten, "application/pdf", dateiname, inline=True)
+
+    def ap05_aktion(self, path):
+        if not self.is_admin():
+            return self.redirect("/admin/login")
+        form = self.read_form()
+        ziel, msg, fehler = vbw.aktion(self, path, form, self.ap02_wer())
+        return self.ap02_zurueck(ziel, msg, fehler)
+
+    def pdf_zugriff(self, pdf_name):
+        """AP05: Ein Standort darf nur die PDFs seiner eigenen Bestellungen sehen (nicht die anderer Standorte)."""
+        if self.is_admin():
+            return True
+        schluessel = self.current_buyer_key()
+        standort = find_location(schluessel) if schluessel else None
+        if not standort:
+            return False
+        con = db()
+        try:
+            zeile = con.execute("SELECT 1 FROM orders WHERE pdf_filename=? AND unternehmen_id=? AND location=?",
+                                (pdf_name, unternehmen_jetzt(), standort["name"])).fetchone()
+        finally:
+            con.close()
+        return bool(zeile)
+
     def show_pdf_viewer(self, query=None):
         if not (self.is_admin() or self.current_buyer_key()):
             return self.redirect("/login")
         query = query or {}
         pdf_name = os.path.basename((query.get("file", [""])[0] or "").strip())
-        if not pdf_name or not read_order_pdf_data(pdf_name):
+        if not pdf_name or not self.pdf_zugriff(pdf_name) or not read_order_pdf_data(pdf_name):
             self.send_error(404, "PDF wurde nicht gefunden.")
             return
         close_href = "/admin/orders" if self.is_admin() else "/"
@@ -6066,7 +6150,12 @@ class App(BaseHTTPRequestHandler):
         all_order_products = get_products(True, buyer_key=buyer_key, sort=sort)
         categories = get_categories_for_buyer(buyer_key)
         location_name = location_data["name"] if location_data else buyer_label(buyer_key)
-        open_order_product_quantities = get_open_order_product_quantities(location_name)
+        # AP05: „heute schon bestellt“ nach Berliner Kalendertag (statt aller offenen Mengen)
+        _con = db()
+        heute_bestellt = bw.heute_bestellt(_con, unternehmen_jetzt(), location_name)
+        _con.close()
+        vorgang_id = bw.neue_vorgang_id()
+        pin_modus = bool(bw.pins_lesen())
         contact_name = (location_data or {}).get("contact_name", "").strip()
         role_text = role_label((location_data or {}).get("role"))
         greeting = f"Moin Moin, {esc(contact_name)}" if contact_name else "Moin Moin"
@@ -6121,9 +6210,12 @@ class App(BaseHTTPRequestHandler):
             bild = f'<span aria-hidden="true">{zeichen.get(gruppe.lower(), "📦")}</span>'
             if p["image_filename"]:
                 bild += f'<img src="/uploads/{esc(p["image_filename"])}" alt="" loading="lazy" onerror="this.remove()">'
-            open_quantity = open_order_product_quantities.get(str(p["id"]), 0)
-            status_badge = f'<div class="ordered-open-badge">Bereits offen bestellt: {open_quantity}</div>' if open_quantity > 0 else ""
-            card_class = "product-card ordered-open-product" if open_quantity > 0 else "product-card"
+            heute_eintrag = heute_bestellt.get(p["id"])
+            status_badge = (
+                f'<div class="heute-bestellt-badge" role="status"><b>✓ {esc(bw.markierung_text(heute_eintrag))}</b></div>'
+                if heute_eintrag else ""
+            )
+            card_class = "product-card heute-bestellt" if heute_eintrag else "product-card"
             suchtext = f"{p['name']} {p['package_size']} {' '.join(cats)} {p['source'] or ''}"
             return f"""
             <article class="{card_class}" data-product-id="{p['id']}" data-product-name="{esc(p['name'])}" data-product-package="{esc(p['package_size'])}" data-kategorien="{esc('|'.join(cats))}" data-suche="{esc(suchtext)}">
@@ -6170,6 +6262,15 @@ class App(BaseHTTPRequestHandler):
             abschnitte = '<p class="shop-leer">Für diesen Standort sind noch keine Produkte sichtbar.</p>'
 
         streifen = "".join(f'<i style="background:{c}"></i>' for c in logo_farben)
+        if pin_modus:
+            pin_feld_html = (
+                '<label>Deine persönliche PIN *<input name="pin" type="password" inputmode="numeric" pattern="[0-9]*" '
+                'minlength="4" maxlength="6" autocomplete="off" required placeholder="PIN eingeben" class="pin-eingabe"></label>'
+                '<p class="muted">Mit der PIN erkennt das System, wer bestellt. Die PIN bekommst du vom Chef.</p>'
+            )
+        else:
+            # Übergang: solange noch keine PIN vergeben ist, bleibt die Namenseingabe wie bisher.
+            pin_feld_html = '<label>Name des Bestellers *<input name="ordered_by" required placeholder="Name eingeben"></label>'
         body = f"""
         {f'<div class="error">{esc(error)}</div>' if error else ''}
         <div class="shop" data-start-suche="{esc(search_text)}" data-start-gruppe="{esc(category_filter)}">
@@ -6187,6 +6288,7 @@ class App(BaseHTTPRequestHandler):
             <form method="post" action="/order" enctype="multipart/form-data">
                 {hidden_qty_inputs}
                 <input type="hidden" name="location" value="{esc(buyer_key)}">
+                <input type="hidden" name="vorgang_id" value="{vorgang_id}">
                 {min_stock_html}
                 <div class="shop-flaeche">
                     <div class="shop-produkte" id="shopProdukte">
@@ -6214,7 +6316,7 @@ class App(BaseHTTPRequestHandler):
                         <div id="cartItems"></div>
                         <section class="cart-details">
                             <h3>Bestelldaten</h3>
-                            <label>Name des Bestellers *<input name="ordered_by" required placeholder="Name eingeben"></label>
+                            {pin_feld_html}
                             <label>Bemerkung / Freitext<textarea name="note" rows="3" placeholder="Optionale Hinweise"></textarea></label>
                             <fieldset class="visibility-box">
                                 <legend>Bild zur Bestellung</legend>
@@ -6277,7 +6379,7 @@ class App(BaseHTTPRequestHandler):
             teile.append("msg=" + quote_plus(msg))
         if fehler:
             teile.append("error=" + quote_plus(fehler))
-        return self.redirect(ziel + ("?" + "&".join(teile) if teile else ""))
+        return self.redirect(ziel + (("&" if "?" in ziel else "?") + "&".join(teile) if teile else ""))
 
     def ap02_wer(self):
         person = self.angemeldeter_benutzer()
@@ -7864,15 +7966,17 @@ class App(BaseHTTPRequestHandler):
     # =================================================================
     #   Bestellungen: Offen · Einkaufsliste · Erledigt · Rechnungsstellung
     # =================================================================
-    def bestell_karte(self, order, ansicht):
-        items = get_order_items(order["id"])
+    def bestell_karte(self, order, ansicht, items=None):
+        if items is None:
+            items = get_order_items(order["id"])
         offen_items = [i for i in items if not i["completed_at"]]
         erledigt = bool(order["completed_at"])
         zeilen = "".join(
             f'<tr class="{"ist-erledigt" if i["completed_at"] else ""}">'
             f'<td><label class="vw-auswahl"><input type="checkbox" name="item_{i["id"]}" value="1" form="positionen-{order["id"]}" aria-label="{esc(i["product_name"])} auswählen"></label></td>'
             f'<td><b>{esc(i["product_name"])}</b><small class="vw-klein-block">{esc(i["category"] or "")}</small></td>'
-            f'<td>{esc(i["package_size"])}</td><td>{esc(i["source"])}</td>'
+            f'<td>{esc(i["package_size"])}</td><td>{esc(i["source"])}'
+            f'{("<small class=vw-klein-block>geändert, ursprünglich: " + esc(i["quelle_urspruenglich"]) + "</small>") if ("quelle_urspruenglich" in i.keys() and i["quelle_urspruenglich"]) else ""}</td>'
             f'<td class="zahl"><b>{esc(i["quantity"])}</b></td>'
             f'<td>{ERLEDIGT_MARKE if i["completed_at"] else ""}</td></tr>'
             for i in sorted(items, key=lambda i: ((i["source"] or "").lower(), (i["product_name"] or "").lower()))
@@ -7916,6 +8020,13 @@ class App(BaseHTTPRequestHandler):
         </details>
         </div>"""
 
+    def seitenwahl(self, basis, seite, gesamt):
+        if gesamt <= 1:
+            return ""
+        zurueck = f'<a class="button" href="{esc(basis)}&seite={seite - 1}">← Vorherige</a>' if seite > 1 else ""
+        weiter = f'<a class="button" href="{esc(basis)}&seite={seite + 1}">Nächste →</a>' if seite < gesamt else ""
+        return f'<nav class="vw-knopfreihe" aria-label="Seiten">{zurueck}<span class="vw-klein">Seite {seite} von {gesamt}</span>{weiter}</nav>'
+
     def pdf_meldung(self, pdf):
         if not pdf:
             return ""
@@ -7933,13 +8044,20 @@ class App(BaseHTTPRequestHandler):
         if ansicht not in ("offen", "erledigt", "rechnung"):
             ansicht = "offen"
         standort = self.query_text(query, "standort")
-        alle = get_orders()
-        offene = [o for o in alle if not o["completed_at"]]
+        suche = self.query_text(query, "q").strip()
+        try:
+            seite = max(1, int(self.query_text(query, "seite") or 1))
+        except ValueError:
+            seite = 1
+        uid = unternehmen_jetzt()
+        con = db()
+        offene_anzahl, alle_anzahl = bw.bestell_zahlen(con, uid)
+        con.close()
         kopf = admin_kopf(
             "Bestellungen",
-            f"{len(offene)} offen · {len(alle)} insgesamt",
+            f"{offene_anzahl} offen · {alle_anzahl} insgesamt",
             "",
-            [(k, (f"{l} ({len(offene)})" if k == "offen" else l), h) for k, l, h in BESTELL_REITER],
+            [(k, (f"{l} ({offene_anzahl})" if k == "offen" else l), h) for k, l, h in BESTELL_REITER],
             ansicht,
         )
         meldungen = admin_meldungen(self.query_text(query, "msg"), self.query_text(query, "error")) + self.pdf_meldung(self.query_text(query, "pdf"))
@@ -7957,24 +8075,22 @@ class App(BaseHTTPRequestHandler):
             <p class="vw-klein">Kundenaufträge legst du unter <a href="/admin/aufgaben?art=auftraege">Team › Aufgaben &amp; Aufträge</a> an.</p>"""
             return self.admin_seite("Rechnungsstellung", body)
 
-        if ansicht == "erledigt":
-            monat = self.query_text(query, "monat") or current_month()
-            liste = [o for o in alle if o["completed_at"]]
-            monate = sorted({parse_order_created_at(o["created_at"]).strftime("%Y-%m") for o in liste if parse_order_created_at(o["created_at"]) != datetime.min}, reverse=True)
-            if monat != "alle":
-                liste = [o for o in liste if parse_order_created_at(o["created_at"]).strftime("%Y-%m") == monat]
-        else:
-            liste = offene
-            monate = []
-            monat = ""
-        standorte_in_liste = sorted({o["location"] or "" for o in liste}, key=str.lower)
-        if standort:
-            liste = [o for o in liste if (o["location"] or "") == standort]
+        erledigt_ansicht = ansicht == "erledigt"
+        monat = (self.query_text(query, "monat") or current_month()) if erledigt_ansicht else ""
+        con = db()
+        # AP05: Filter, Seitenwahl und Zählung im Server – nie alle Bestellungen auf einmal laden
+        liste, gesamt = bw.bestellliste(con, uid, erledigt_ansicht, standort, monat, suche, seite, ORDERS_PRO_SEITE)
+        positionen_je = bw.positionen_zu(con, uid, [o["id"] for o in liste])
+        standorte_in_liste = bw.bestell_standorte(con, uid, erledigt_ansicht)
+        monate = bw.bestell_monate(con, uid) if erledigt_ansicht else []
+        con.close()
+        seiten_gesamt = max(1, -(-gesamt // ORDERS_PRO_SEITE))
+        basis_link = f"/admin/orders?ansicht={ansicht}&monat={quote_plus(monat)}&q={quote_plus(suche)}"
         chips = "".join(
-            f'<a class="vw-chip" aria-pressed="{"true" if s == standort else "false"}" href="/admin/orders?ansicht={ansicht}&monat={quote_plus(monat)}&standort={quote_plus(s)}">{esc(s)}</a>'
+            f'<a class="vw-chip" aria-pressed="{"true" if s == standort else "false"}" href="{basis_link}&standort={quote_plus(s)}">{esc(s)}</a>'
             for s in standorte_in_liste
         )
-        chips = (f'<a class="vw-chip" aria-pressed="{"false" if standort else "true"}" href="/admin/orders?ansicht={ansicht}&monat={quote_plus(monat)}">Alle Standorte</a>' + chips) if len(standorte_in_liste) > 1 else ""
+        chips = (f'<a class="vw-chip" aria-pressed="{"false" if standort else "true"}" href="{basis_link}">Alle Standorte</a>' + chips) if len(standorte_in_liste) > 1 else ""
         monat_auswahl = ""
         if ansicht == "erledigt":
             optionen = '<option value="alle">Alle Monate</option>' + "".join(
@@ -7991,7 +8107,7 @@ class App(BaseHTTPRequestHandler):
             if ansicht == "erledigt" and tag != letzter_tag:
                 karten.append(f'<h3 class="vw-tag">{esc(freundliches_datum(order["created_at"], mit_zeit=False))}</h3>')
                 letzter_tag = tag
-            karten.append(self.bestell_karte(order, ansicht))
+            karten.append(self.bestell_karte(order, ansicht, positionen_je.get(order["id"], [])))
         if ansicht == "offen":
             leer = '<p class="vw-leer">Keine offenen Bestellungen. 👍</p>'
             sammel_knoepfe = (
@@ -7999,10 +8115,14 @@ class App(BaseHTTPRequestHandler):
                 '<button type="submit" class="vw-hell" formaction="/admin/orders/status" name="completed" value="1">✓ Erledigt</button>'
             )
             alle_pdf = ""
-            if offene:
-                alle_pdf = '<form method="post" action="/admin/orders/combined-pdf" class="vw-knopfreihe">' + "".join(
-                    f'<input type="hidden" name="order_{o["id"]}" value="1">' for o in liste
-                ) + f'<input type="hidden" name="return_location" value="offen"><button class="button" type="submit">{"Alle angezeigten" if standort else "Alle offenen"} als ein PDF</button><a class="button primary" href="/admin/einkauf">Einkaufsliste nach Händler</a></form>'
+            if offene_anzahl:
+                alle_pdf = (
+                    '<form method="post" action="/admin/orders/combined-pdf" class="vw-knopfreihe">'
+                    f'<input type="hidden" name="alle_offenen" value="1"><input type="hidden" name="standort" value="{esc(standort)}">'
+                    f'<input type="hidden" name="return_location" value="offen"><button class="button" type="submit">'
+                    f'{"Alle offenen dieses Standorts" if standort else "Alle offenen"} als ein PDF</button>'
+                    '<a class="button primary" href="/admin/einkauf">Einkaufsliste nach Händler</a></form>'
+                )
         else:
             leer = '<p class="vw-leer">In diesem Zeitraum gibt es keine erledigten Bestellungen.</p>'
             sammel_knoepfe = (
@@ -8015,8 +8135,14 @@ class App(BaseHTTPRequestHandler):
         {monat_auswahl}
         {f'<div class="vw-chips">{chips}</div>' if chips else ''}
         {alle_pdf}
-        {suchfeld("bestellSuche", "Bestellung suchen – Standort, Nummer, Name oder Produkt", ".vw-bestellung-wrap", einheit="Bestellungen", ueberschriften="h3.vw-tag") if len(liste) > 2 else ""}
+        <form method="get" action="/admin/orders" class="vw-werkzeug">
+            <input type="hidden" name="ansicht" value="{esc(ansicht)}"><input type="hidden" name="monat" value="{esc(monat)}"><input type="hidden" name="standort" value="{esc(standort)}">
+            <input type="search" name="q" value="{esc(suche)}" placeholder="Bestellung suchen – Nummer, Name, Standort oder Produkt" aria-label="Bestellung suchen">
+            <button class="button" type="submit">Suchen</button>
+        </form>
+        <p class="vw-klein">{gesamt} Bestellung(en){f" · Seite {seite} von {seiten_gesamt}" if seiten_gesamt > 1 else ""}</p>
         <div class="vw-bestellliste">{''.join(karten) or leer}</div>
+        {self.seitenwahl(basis_link + f"&standort={quote_plus(standort)}", seite, seiten_gesamt)}
         <form id="sammelForm" method="post" action="/admin/orders/combined-pdf">
             <input type="hidden" name="return_location" value="{ansicht}">
             <div class="vw-massenleiste" id="vwSammelLeiste" hidden>
@@ -8026,48 +8152,7 @@ class App(BaseHTTPRequestHandler):
         <script src="/static/verwaltung.js?v={ASSET_VERSION}" defer></script>"""
         self.admin_seite("Bestellungen", body)
 
-    # ---------------------------------------------------------- Einkaufsliste
-    def show_einkauf(self, query=None):
-        if not self.is_admin():
-            return self.redirect("/admin/login")
-        query = query or {}
-        haendler = einkaufsliste_offen()
-        offene = offene_bestellungen()
-        kopf = admin_kopf(
-            "Bestellungen",
-            "Alles, was offen ist – zusammengezählt und nach Händler sortiert.",
-            "",
-            [(k, (f"{l} ({len(offene)})" if k == "offen" else l), h) for k, l, h in BESTELL_REITER],
-            "einkauf",
-        )
-        bloecke = []
-        for quelle in sorted(haendler, key=lambda q: (-len(haendler[q]), q.lower())):
-            eintraege = sorted(haendler[quelle].values(), key=lambda e: (e["category"].lower(), e["product_name"].lower()))
-            gebinde = sum(e["total"] for e in eintraege)
-            zeilen = "".join(
-                f'<tr><td><b>{esc(e["product_name"])}</b><small class="vw-klein-block">{esc(e["category"])}</small></td><td>{esc(e["package_size"])}</td>'
-                f'<td class="zahl vw-gross">{e["total"]}</td>'
-                f'<td>{"".join(f"<span class=vw-standort-menge>{esc(loc)} <b>{qty}</b></span>" for loc, qty in sorted(e["by_location"].items()))}</td>'
-                f'<td><form method="post" action="/admin/einkauf/erledigt">{"".join(f"<input type=hidden name=item_{i} value=1>" for i in e["item_ids"])}'
-                f'<button class="button vw-haken" type="submit" title="Abhaken" aria-label="{esc(e["product_name"])} abhaken">✓</button></form></td></tr>'
-                for e in eintraege
-            )
-            schluessel = normalize_text_key(quelle) or "ohne"
-            bloecke.append(f"""
-            <details class="vw-haendler" open data-merken="einkauf-{esc(schluessel)}">
-                <summary><span><b>{esc(quelle)}</b><small>{len(eintraege)} Produkte · {gebinde} Gebinde</small></span></summary>
-                <div class="vw-tabelle-wrap"><table class="vw-tabelle"><tr><th>Produkt</th><th>Gebinde</th><th class="zahl">Menge</th><th>Für</th><th></th></tr>{zeilen}</table></div>
-                <div class="vw-knopfreihe">
-                    <form method="post" action="/admin/einkauf/pdf"><input type="hidden" name="source" value="{esc(quelle)}"><button class="button" type="submit">PDF für {esc(quelle)}</button></form>
-                    <form method="post" action="/admin/einkauf/erledigt" data-vw-confirm="Alle {len(eintraege)} Produkte von {esc(quelle)} als bestellt abhaken?"><input type="hidden" name="source" value="{esc(quelle)}"><button class="primary" type="submit">✓ Alles von {esc(quelle)} abhaken</button></form>
-                </div>
-            </details>""")
-        body = f"""{admin_meldungen(self.query_text(query, 'msg'), self.query_text(query, 'error'))}{self.pdf_meldung(self.query_text(query, 'pdf'))}{kopf}
-        <p class="vw-klein">Abgehakte Produkte verschwinden aus der Liste. Sind alle Produkte einer Bestellung abgehakt, wandert sie automatisch zu „Erledigt“.</p>
-        {''.join(bloecke) or '<p class="vw-leer">Nichts offen – alles bestellt. 👍</p>'}
-        <script src="/static/verwaltung.js?v={ASSET_VERSION}" defer></script>"""
-        self.admin_seite("Einkaufsliste", body)
-
+    # Die Einkaufslisten zeigt seit AP05 verwaltung_bestellungen.seite_einkauf (mit Kostenschätzung).
     def handle_einkauf_pdf(self):
         if not self.is_admin():
             return self.redirect("/admin/login")
@@ -9814,7 +9899,7 @@ class App(BaseHTTPRequestHandler):
         if beleg["art"] != "ER" or not beleg["lieferant"] or not beleg["datum"]:
             return None
         con = db()
-        quellen = [r[0] for r in con.execute("SELECT DISTINCT source FROM order_items WHERE deleted_at IS NULL AND source != ''")]
+        quellen = [r[0] for r in con.execute("SELECT DISTINCT source FROM order_items WHERE deleted_at IS NULL AND source != '' AND unternehmen_id=?", (unternehmen_jetzt(),))]
         con.close()
         passend = [q for q in quellen if bh.gleicher_lieferant(q, beleg["lieferant"])]
         if not passend:
@@ -9825,7 +9910,7 @@ class App(BaseHTTPRequestHandler):
             return None
         von, bis = rechnungstag - timedelta(days=21), rechnungstag + timedelta(days=3)
         con = db()
-        alle = con.execute("SELECT id, location, created_at FROM orders").fetchall()
+        alle = con.execute("SELECT id, location, created_at FROM orders WHERE unternehmen_id=?", (unternehmen_jetzt(),)).fetchall()
         con.close()
         orders = [o for o in alle if von <= parse_order_created_at(o["created_at"]) <= bis]
         bestellt = {}
@@ -12328,6 +12413,11 @@ class App(BaseHTTPRequestHandler):
         try:
             if path == "/login":
                 return self.handle_buyer_login()
+            benoetigt = self.ap05_recht_fuer(path)
+            if benoetigt and self.is_admin() and not self.darf(benoetigt):
+                return self.redirect("/admin?error=" + quote_plus("Dafür fehlt die Berechtigung."))
+            if path in vbw.AKTIONEN:
+                return self.ap05_aktion(path)
             if path == "/admin/ersteinrichtung":
                 return self.handle_ersteinrichtung()
             if path.startswith(AP02_VORSILBEN):
@@ -13094,6 +13184,10 @@ class App(BaseHTTPRequestHandler):
         return_location = self.form_value(form, "return_location").strip()
         return_day = self.form_value(form, "return_day").strip()
         order_ids = [key.replace("order_", "", 1) for key, value in form.items() if key.startswith("order_") and value]
+        if self.form_value(form, "alle_offenen") == "1":
+            con = db()
+            order_ids = bw.offene_ids(con, unternehmen_jetzt(), self.form_value(form, "standort").strip())
+            con.close()
         orders = get_orders_by_ids(order_ids)
         if len(orders) < 1:
             return self.redirect(admin_orders_return_url(error="Bitte mindestens eine Bestellung auswählen.", open_location=return_location, open_day=return_day))
@@ -13759,6 +13853,16 @@ class App(BaseHTTPRequestHandler):
         return self.redirect(f"/admin/time?month={quote_plus(month)}&error=" + quote_plus("Zeiteintrag wurde nicht gefunden."))
 
     def handle_order(self):
+        """Interne Bestellung eines Standorts (AP05).
+
+        Reihenfolge – jede Stufe ist serverseitig, ein gesperrter Knopf im Browser ersetzt nichts davon:
+        1. Vorgangsnummer schon verbraucht?  -> die vorhandene Bestellung zeigen, nichts neu anlegen
+        2. Wer bestellt?  persönliche PIN (Übergang: Name, solange noch keine PIN vergeben ist)
+        3. Positionen lesen (nur Produkte dieses Standorts)
+        4. Heute schon bestellt?  -> ausdrückliche Bestätigung verlangen
+        5. Gleicher Warenkorb vor wenigen Sekunden?  -> als Doppelsendung erkennen
+        6. Anlegen in EINER Transaktion; die Datenbank lässt eine Vorgangsnummer nur einmal zu
+        """
         buyer_key = self.current_buyer_key()
         if not buyer_key:
             return self.redirect("/login")
@@ -13768,35 +13872,81 @@ class App(BaseHTTPRequestHandler):
         if not location_can_order(location_data):
             return self.redirect("/time" if location_can_time(location_data) else "/choose")
         location = location_data["name"] if location_data else ""
-        ordered_by = self.form_value(form, "ordered_by").strip()
-        note = self.form_value(form, "note").strip()
-        if not location or not ordered_by:
+        if not location:
             return self.show_order_form("Bitte Standort und Namen des Bestellers ausfüllen.")
+        uid = unternehmen_jetzt()
+        vorgang_id = self.form_value(form, "vorgang_id").strip().lower()
+        note = self.form_value(form, "note").strip()
 
+        # 1. Vorgangsnummer
+        con = db()
+        try:
+            vorhanden = bw.bestellung_zu_vorgang(con, uid, location, vorgang_id)
+        finally:
+            con.close()
+        if vorhanden is not None:
+            return self.bestellung_bestaetigung(buyer_key, vorhanden["id"], doppelt=True)
+
+        # 2. Wer bestellt?
+        if bw.pins_lesen():
+            ordered_by, fehler, _ = bw.pin_zuordnen(self.form_value(form, "pin"), buyer_key)
+            if not ordered_by:
+                return self.show_order_form(fehler)
+        else:
+            ordered_by = self.form_value(form, "ordered_by").strip()
+            if not ordered_by:
+                return self.show_order_form("Bitte Standort und Namen des Bestellers ausfüllen.")
+
+        # 3. Positionen
         products = get_products(True, buyer_key=buyer_key)
+        con = db()
         items = []
-        for p in products:
-            raw = self.form_value(form, f"qty_{p['id']}", "0").strip() or "0"
-            try:
-                qty = int(raw)
-            except ValueError:
-                qty = 0
-            qty = min(qty, MAX_ORDER_QUANTITY)
-            if qty > 0:
-                items.append(
-                    {
-                        "product_id": p["id"],
-                        "product_name": p["name"],
-                        "package_size": p["package_size"],
-                        "category": category_text(product_categories(p)),
-                        "source": p["source"],
-                        "quantity": qty,
-                    }
-                )
-        if not items:
-            return self.show_order_form("Bitte bei mindestens einem Produkt eine Menge eintragen.")
+        try:
+            for p in products:
+                raw = self.form_value(form, f"qty_{p['id']}", "0").strip() or "0"
+                try:
+                    qty = int(raw)
+                except ValueError:
+                    qty = 0
+                qty = min(qty, MAX_ORDER_QUANTITY)
+                if qty > 0:
+                    quelle = bw.standard_quelle(con, uid, p)
+                    items.append(
+                        {
+                            "product_id": p["id"],
+                            "product_name": p["name"],
+                            "package_size": p["package_size"],
+                            "category": category_text(product_categories(p)),
+                            "source": quelle["name"],
+                            "quantity": qty,
+                            "lieferant_id": quelle["lieferant_id"],
+                            "bezug_id": quelle["bezug_id"],
+                            "inhalt_menge": quelle["inhalt_menge"],
+                            "inhalt_einheit": quelle["inhalt_einheit"],
+                        }
+                    )
+            if not items:
+                return self.show_order_form("Bitte bei mindestens einem Produkt eine Menge eintragen.")
+
+            # 4. Heute schon bestellt? Dann nur mit ausdrücklicher Bestätigung.
+            bestaetigt = self.form_value(form, "wiederholung_bestaetigt") == "1"
+            schon = bw.heute_bestellt(con, uid, location, produkt_ids=[i["product_id"] for i in items])
+            if schon and not bestaetigt:
+                return self.zeige_wiederholung_nachfrage(buyer_key, location, items, schon, vorgang_id, note,
+                                                         self.form_value(form, "bild_vorab"), form)
+            # 5. Gleicher Warenkorb gerade eben (zweites Gerät, Wiederholung nach Abbruch)?
+            if not bestaetigt:
+                gleich = bw.kuerzlich_gleich(con, uid, location, bw.inhalt_pruefsumme(location, items))
+                if gleich is not None:
+                    return self.bestellung_bestaetigung(buyer_key, gleich["id"], doppelt=True)
+        finally:
+            con.close()
 
         order_image_filename = None
+        vorab = self.form_value(form, "bild_vorab").strip()
+        if vorab and re.fullmatch(r"[A-Za-z0-9_-]+-[0-9a-f]{10}\.(jpg|jpeg|png|gif|webp|heic|heif)", vorab) \
+                and os.path.exists(os.path.join(ORDER_IMAGE_DIR, vorab)):
+            order_image_filename = vorab
         for image_field in ["order_image", "order_image_camera", "order_image_gallery"]:
             uploaded_image = form.get(image_field)
             if isinstance(uploaded_image, UploadedFile) and uploaded_image.filename and uploaded_image.content:
@@ -13809,12 +13959,11 @@ class App(BaseHTTPRequestHandler):
 
         order_number = berlin_now().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:4].upper()
         created_at = berlin_now().strftime("%d.%m.%Y %H:%M")
-        buyer_group = location
         order = {
             "order_number": order_number,
             "location": location,
             "ordered_by": ordered_by,
-            "buyer_group": buyer_group,
+            "buyer_group": location,
             "note": note,
             "order_image_filename": order_image_filename,
             "created_at": created_at,
@@ -13823,39 +13972,60 @@ class App(BaseHTTPRequestHandler):
             pdf_filename = create_pdf(order, items)
             with open(os.path.join(ORDER_DIR, pdf_filename), "rb") as f:
                 pdf_data = f.read()
-            store_pdf_file(pdf_filename, pdf_data)
         except Exception as exc:
             print(f"PDF-Erstellung fehlgeschlagen: {exc}")
             return self.show_order_form("Die PDF zur Bestellung konnte nicht erstellt werden. Bitte prüfe die Eingaben und versuche es erneut.")
         # Keine Mail pro Bestellung mehr – die Bestellungen kommen gesammelt um 6 Uhr am nächsten Morgen (tagesmail_uhr_starten).
         con = db()
-        cur = con.cursor()
-        cur.execute(
-            "INSERT INTO orders (order_number, location, ordered_by, buyer_group, note, pdf_filename, pdf_data, order_image_filename, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (order_number, location, ordered_by, buyer_group, note, pdf_filename, pdf_data, order_image_filename, created_at),
-        )
-        order_id = cur.lastrowid
-        for item in items:
-            cur.execute(
-                "INSERT INTO order_items (order_id, product_id, product_name, package_size, category, source, quantity) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (order_id, item["product_id"], item["product_name"], item["package_size"], item["category"], item["source"], item["quantity"]),
-            )
-        con.commit()
-        con.close()
+        try:
+            order_id, neu = bw.bestellung_anlegen(con, uid, {
+                "order_number": order_number, "location": location, "ordered_by": ordered_by,
+                "buyer_group": location, "note": note, "pdf_filename": pdf_filename, "pdf_data": pdf_data,
+                "order_image_filename": order_image_filename, "vorgang_id": vorgang_id,
+                "bewusst_wiederholt": bestaetigt,
+            }, items)
+        except sqlite3.IntegrityError:
+            con.close()
+            return self.show_order_form("Diese Bestellung konnte nicht gesendet werden. Bitte die Seite neu laden und noch einmal senden.")
+        finally:
+            try:
+                con.close()
+            except Exception:
+                pass
+        if not neu:
+            # Zwei gleichzeitige Sendungen: die andere war schneller. Die überzählige PDF wird entfernt.
+            try:
+                os.remove(os.path.join(ORDER_DIR, pdf_filename))
+            except OSError:
+                pass
+            return self.bestellung_bestaetigung(buyer_key, order_id, doppelt=True)
+        store_pdf_file(pdf_filename, pdf_data)
         try:
             send_order_push(order_number, location, ordered_by, items, note)
         except Exception as exc:
             print(f"Push-Benachrichtigung für Bestellung fehlgeschlagen: {exc}")
         delete_cart_draft(location_id)
-        order_for_links = dict(order)
-        order_for_links["pdf_filename"] = pdf_filename
-        order_for_links["base_url"] = self.base_url()
-        wa_link = whatsapp_order_link(order_for_links)
+        return self.bestellung_bestaetigung(buyer_key, order_id, doppelt=False)
+
+    def bestellung_bestaetigung(self, buyer_key, order_id, doppelt=False):
+        """Bestätigungsseite. Wird auch beim Neuladen oder bei einer Wiederholung gezeigt – ohne etwas neu anzulegen."""
+        con = db()
+        try:
+            order = con.execute(
+                "SELECT id, order_number, location, ordered_by, buyer_group, note, pdf_filename, order_image_filename, created_at "
+                "FROM orders WHERE id=? AND unternehmen_id=?", (order_id, unternehmen_jetzt())).fetchone()
+        finally:
+            con.close()
+        if order is None:
+            return self.redirect("/")
+        order = dict(order)
+        order["base_url"] = self.base_url()
+        wa_link = whatsapp_order_link(order)
         whatsapp_button = f'<a class="button" target="_blank" rel="noopener" href="{esc(wa_link)}">Per WhatsApp senden</a>' if wa_link else ''
         cart_cleanup_script = f"""
         <script>
         (function () {{
-          var locationKey = {json.dumps(location_id)};
+          var locationKey = {json.dumps(buyer_key)};
           try {{
             window.localStorage.removeItem('opaPetersCart:' + locationKey);
             window.localStorage.removeItem('opaPetersCartBackup:' + locationKey);
@@ -13869,16 +14039,63 @@ class App(BaseHTTPRequestHandler):
         }})();
         </script>
         """
+        hinweis = ("<p><b>Diese Bestellung war schon gesendet.</b> Es wurde nichts doppelt angelegt.</p>" if doppelt else "")
         body = f"""
         <section class="box narrow success">
             <h2>Bestellung gesendet</h2>
-            <p>Die Bestellung <strong>{esc(order_number)}</strong> wurde erstellt.</p>
+            {hinweis}
+            <p>Die Bestellung <strong>{esc(order['order_number'])}</strong> von {esc(order['ordered_by'])} wurde erstellt.</p>
             <p>Deine Bestellung wurde erfolgreich übermittelt. Vielen Dank.</p>
-            {f'<p>Das Bild zur Bestellung wurde mitgespeichert.</p>' if order_image_filename else ''}
+            {f'<p>Das Bild zur Bestellung wurde mitgespeichert.</p>' if order['order_image_filename'] else ''}
             <p>Die PDF wurde erstellt und kann direkt geöffnet oder gedruckt werden.</p>
-            <p><a class="button" href="/">Neue Bestellung erfassen</a> <a class="button primary" href="{esc(pdf_viewer_href(pdf_filename))}">PDF öffnen / drucken</a> {whatsapp_button}</p>
+            <p><a class="button" href="/">Neue Bestellung erfassen</a> <a class="button primary" href="{esc(pdf_viewer_href(order['pdf_filename']))}">PDF öffnen / drucken</a> {whatsapp_button}</p>
         </section>{cart_cleanup_script}"""
         self.send_html(page("Bestellung gesendet", body, buyer_key=buyer_key))
+
+    def zeige_wiederholung_nachfrage(self, buyer_key, location, items, schon, vorgang_id, note, bild_vorab, form):
+        """Heute wurde etwas davon schon bestellt: ausdrücklich bestätigen lassen (serverseitig durchgesetzt)."""
+        zeilen = "".join(
+            f'<tr class="heute-bestellt"><td><b>{esc(i["product_name"])}</b><small class="vw-klein-block">{esc(i["package_size"])}</small></td>'
+            f'<td class="zahl">{i["quantity"]}</td>'
+            f'<td>{esc(bw.markierung_text(schon[i["product_id"]])) if i["product_id"] in schon else "–"}</td></tr>'
+            for i in items
+        )
+        versteckt = "".join(f'<input type="hidden" name="qty_{i["product_id"]}" value="{i["quantity"]}">' for i in items)
+        bild_vorab = (bild_vorab or "").strip()
+        if not re.fullmatch(r"[A-Za-z0-9_-]+-[0-9a-f]{10}\.(jpg|jpeg|png|gif|webp|heic|heif)", bild_vorab):
+            bild_vorab = ""
+        for image_field in ["order_image", "order_image_camera", "order_image_gallery"]:
+            uploaded_image = form.get(image_field)
+            if isinstance(uploaded_image, UploadedFile) and uploaded_image.filename and uploaded_image.content \
+                    and len(uploaded_image.content) <= MAX_ORDER_IMAGE_BYTES:
+                bild_vorab = slug_filename(uploaded_image.filename)
+                with open(os.path.join(ORDER_IMAGE_DIR, bild_vorab), "wb") as f:
+                    f.write(uploaded_image.content)
+                break
+        if bw.pins_lesen():
+            wer_feld = ('<label>Deine PIN zur Bestätigung *<input name="pin" type="password" inputmode="numeric" pattern="[0-9]*" '
+                        'minlength="4" maxlength="6" autocomplete="off" required class="pin-eingabe"></label>')
+        else:
+            wer_feld = f'<input type="hidden" name="ordered_by" value="{esc(self.form_value(form, "ordered_by"))}">'
+        body = f"""
+        <section class="box narrow wiederholung">
+            <h2>Heute schon bestellt</h2>
+            <p>Für <b>{esc(location)}</b> wurde heute schon etwas davon bestellt. Willst du es <b>bewusst noch einmal</b> bestellen?</p>
+            <div class="vw-tabelle-wrap"><table class="vw-tabelle"><tr><th>Produkt</th><th class="zahl">jetzt</th><th>heute schon</th></tr>{zeilen}</table></div>
+            <form method="post" action="/order" class="wiederholung-form">
+                {versteckt}
+                <input type="hidden" name="vorgang_id" value="{esc(vorgang_id)}">
+                <input type="hidden" name="note" value="{esc(note)}">
+                <input type="hidden" name="bild_vorab" value="{esc(bild_vorab)}">
+                <input type="hidden" name="wiederholung_bestaetigt" value="1">
+                {wer_feld}
+                <div class="cart-actions">
+                    <a class="button" href="/">Nein, zurück zur Bestellung</a>
+                    <button class="button-yellow" type="submit">Ja, bewusst nochmals bestellen</button>
+                </div>
+            </form>
+        </section>"""
+        self.send_html(page("Heute schon bestellt", body, buyer_key=buyer_key))
 
 
     # ------------------------------------------------------------------
@@ -14179,6 +14396,14 @@ def main():
               "unternehmen": unternehmen_jetzt, "product_visible_location_keys": product_visible_location_keys,
               "product_has_category": product_has_category, "get_all_categories": get_all_categories,
               "ALL_LOCATIONS_KEY": ALL_LOCATIONS_KEY, "NO_LOCATIONS_KEY": NO_LOCATIONS_KEY})
+    bw.init({"geheimnis": APP_SECRET, "normalize_text_key": normalize_text_key, "load_settings": load_settings,
+             "save_settings": save_settings, "get_time_employee_names": get_time_employee_names,
+             "sich": sich, "unternehmen": unternehmen_jetzt})
+    bw.starten(DB_PATH)                # AP05: Spalten und Indizes der internen Bestellungen, Kalendertag für Altbestellungen
+    vbw.init({"esc": esc, "page": page, "admin_kopf": admin_kopf, "db": db, "unternehmen": unternehmen_jetzt,
+              "get_locations": get_locations, "admin_meldungen": admin_meldungen, "ASSET_VERSION": ASSET_VERSION,
+              "STATIC_DIR": STATIC_DIR, "get_time_employees": get_time_employees,
+              "normalize_text_key": normalize_text_key, "BESTELL_REITER": BESTELL_REITER, "sich": sich})
     umgestellt = standort_passwoerter_hashen()
     if umgestellt:
         print(f"{umgestellt} Standort-Passwort/-Passwörter auf gehashte Speicherung umgestellt.")

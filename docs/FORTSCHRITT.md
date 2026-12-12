@@ -1,6 +1,6 @@
 # Fortschritt – aktueller Entwicklungsstand
 
-**Letzte Aktualisierung:** 8. Dezember 2026 (AP03 umgesetzt, wartet auf Abnahme)
+**Letzte Aktualisierung:** 12. Dezember 2026 (AP05 umgesetzt, wartet auf Abnahme)
 
 Einstieg in einem neuen Chat: Hier steht, wo wir stehen, was blockiert und was
 als Nächstes kommt.
@@ -32,7 +32,7 @@ als Nächstes kommt.
 | AP02 Unternehmen, Rechte, Sicherheit, Sicherung | **bedingt abgenommen** 08.12.2026 | Korrekturen erledigt (T-15). Die praktischen Serverprüfungen bleiben verbindlich offen und sind vor jeder produktiven Veröffentlichung zu erledigen |
 | AP03 Design, Navigation, Dashboards | **umgesetzt, wartet auf Abnahme** (Branch `ap03-design`) | Calder-Schrift fehlt weiterhin (Z7), Ersatzschrift aktiv |
 | AP04 Artikel- und Lieferantenstammdaten | **umgesetzt, wartet auf Abnahme** (Branch `ap04-stammdaten`) | Nichts veröffentlicht, keine Produktivmigration. Offen: praktische Prüfung mit echten Daten in der Testumgebung, Bestätigung der geratenen Gebindegrößen durch den Betreiber |
-| AP05 Interne Warenbestellungen | offen | |
+| AP05 Interne Warenbestellungen | **umgesetzt, wartet auf Abnahme** (Branch `ap05-bestellungen`) | Tests siehe TESTPROTOKOLL T-2026-12-12-AP05 |
 | AP06 Öffentlicher Onlineshop | offen | **blockiert** ohne WordPress-Zugang (Z3) |
 | AP07 Kundenaufträge, Abholung, E-Mail | offen | Echtbetrieb blockiert ohne Mailzugänge (Z4) |
 | AP08 Produktionsplanung und Kalender | offen | |
@@ -58,7 +58,7 @@ sind. Sie müssen tatsächlich ausgeführt werden, bevor irgendetwas veröffentl
 | O-5 | vollständige Wiederherstellung einschließlich Programmstart und Funktionstests | Betreiber/Entwicklung |
 | O-6 | alte Zugangsdaten sicher austauschen (`ZUGANGSDATEN.md`) | Betreiber |
 | O-7 | vollständige Mandantentrennung (213 Abfragen, B-5); Anlage weiterer Unternehmen **bleibt gesperrt**, verwaltet wird nur OPA PETERS Eis mit Schwarzenbek und Büchen | AP03 bis AP11 |
-| O-8 | Schutz vor versehentlich doppelt abgesendeten Bestellungen | AP05 |
+| O-8 | Schutz vor versehentlich doppelt abgesendeten Bestellungen | **erledigt in AP05** (Test L7, B6a–g) |
 | O-9 | geschützte Mitarbeiterdaten (Löhne bis dahin in `settings.json`, durch Dateirechte geschützt, S9) | AP11 |
 
 **Herkunft der Testdaten (Klarstellung).** Im Abschlussbericht zu AP02 war von
@@ -319,3 +319,18 @@ automatisches Verfahren gibt (Risiko R1).
 | B14 | Doppelte Bestellung aus zwei gleichzeitigen Absenden wird nicht verhindert (T-11, L7) | AP05 |
 | B15 | Löhne stehen weiterhin im Klartext in `settings.json` (Befund S9) | AP11 |
 | B16 | 213 Abfragen ohne Mandantenbezug, verteilt auf AP03 bis AP12; davon 122 in der Buchhaltung | je Arbeitspaket |
+
+
+---
+
+## AP05 – Stand 12.12.2026 (zur Abnahme)
+
+Umgesetzt auf `ap05-bestellungen`: PIN-Bestellung, Tagesmarkierung, bewusste Wiederholung, serverseitiger Doppelschutz, Übersicht & Quellen, Einkaufslisten mit Kostenschätzung, Standortlisten (PDF), PIN-Verwaltung, schnellere Bestellliste.
+
+**Entscheidungen, die der Betreiber kennen muss**
+- **Übergangsmodus:** Solange noch keine einzige PIN vergeben ist, tragen die Standorte wie bisher ihren Namen ein. Sobald die erste PIN existiert, braucht jede Bestellung eine PIN – erst allen Bestellenden eine PIN geben.
+- PINs sind 4–6 Ziffern, ohne Zahlenreihen und gleiche Ziffern, nie doppelt vergeben. Wird eine Person im Team umbenannt, geht ihre PIN verloren und muss neu vergeben werden.
+- Der Warenkorb-Zwischenspeicher (`cart_drafts`) hat als Schlüssel nur den Standort. Vor einem zweiten Unternehmen muss er um die Unternehmensnummer erweitert werden (Mandantenfähigkeit, AP02-Restpunkt).
+- Der PDF-Download je Lieferant enthält keine Kosten (die Kosten stehen nur in der Verwaltungsansicht mit Preisrecht).
+
+**Beobachtungen außerhalb des Pakets (nicht geändert):** Die Einkaufsliste lädt etwas mehr Daten (507 statt 405 KB), weil mehr Angaben je Artikel dazukamen. Alle offenen AP02-Punkte (STRATO-Testumgebung, praktischer 2FA-Test, externe Sicherung, vollständige Wiederherstellung, Tausch alter Zugangsdaten, vollständige Mandantentrennung, geschützte Personaldaten) bleiben bestehen.

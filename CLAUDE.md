@@ -127,6 +127,8 @@ iPad und Standort-Tablets.
 | `geheimnisse.py` | Stärkeprüfung für Notfallzugang und Sicherungskennwörter |
 | `verwaltung_sicherheit.py` | die Verwaltungsseiten aus AP02 |
 | `static/design.css` | das gesamte Firmendesign (nach `style.css` geladen) |
+| `bestellwesen.py` | AP05: PIN, Tagesmarkierung, Doppelschutz, Quellen, Einkaufslisten |
+| `verwaltung_bestellungen.py` | AP05: Übersicht & Quellen, Einkaufslisten, Standortlisten, PIN-Seite |
 | `buchhaltung.py`, `kundenbestellungen.py` | unverändert |
 
 Neues wächst in eigenen Dateien, nicht in `app.py`. Eine Datenbankverbindung
@@ -159,6 +161,8 @@ Anleitung für den Betreiber: `docs/TESTUMGEBUNG.md`.
 | `werkzeuge/anonymisieren.py` | ersetzt alles außer ausdrücklich Unbedenklichem, prüft sich selbst |
 | `werkzeuge/testdaten.py`, `werkzeuge/anonymisierung_pruefen.py` | künstliche Testdaten mit Marken und unabhängige Restsuche |
 | `werkzeuge/stammdatentest.py` | AP04: Übernahme auf Altdatenbank, Einheiten, Preise, Rechte, Mandanten, Gleichzeitigkeit (`--alt <Ordner mit Vorstand> [--gross] [--fotos <Ordner>]`) |
+| `werkzeuge/bestelltest.py` | AP05: Bestellweg, Doppelschutz, Rechte, Mandanten, Datenmenge (`--fotos <Ordner>`, `--ohne-volumen`) |
+| `werkzeuge/bestellmessung.py` | AP05: Ladezeiten der Bestellseiten bei 2.000 Bestellungen (`--code <Ordner>`) |
 | `werkzeuge/sicherungstest.py`, `werkzeuge/sicherheitstest.py` | gezielte Tests von Sicherung und Zugang |
 | `werkzeuge/oberflaechentest.py` | Browsertest der Oberfläche mit Bildschirmfotos (`--fotos <Ordner>`) |
 | `werkzeuge/lasttest.py` | Mehrbenutzertests mit realistischen Datenmengen, eigene Instanz, eigener Port |
@@ -174,7 +178,7 @@ Rückrollen noch funktioniert. Ein Rückrollen darf niemanden aussperren.
 ```bash
 python -m py_compile app.py buchhaltung.py kundenbestellungen.py \
   datenbank.py sicherheit.py sicherung.py mandanten.py verwaltung_sicherheit.py geheimnisse.py \
-  stammdaten.py verwaltung_stammdaten.py \
+  stammdaten.py verwaltung_stammdaten.py bestellwesen.py verwaltung_bestellungen.py \
   werkzeuge/*.py
 bash -n update.sh
 bash -n testumgebung.sh
@@ -251,5 +255,5 @@ Code werden **markiert, nicht stillschweigend überschrieben**. Sie stehen in
 
 ---
 
-*Stand: 08.12.2026 · AP01 abgenommen, AP02 samt Nachbesserung zur Abnahme.
+*Stand: 12.12.2026 · AP01 abgenommen, AP02–AP04 bedingt abgenommen, AP05 umgesetzt und wartet auf Abnahme. AP06 erst nach Freigabe.*
 AP03 erst nach Freigabe.*

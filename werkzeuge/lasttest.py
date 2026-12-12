@@ -463,7 +463,10 @@ def probe_doppelte_bestellung(cookies):
     _, text, _ = ruf("/", cookie=cookie)
     tok = merkmal(text)
     ids = re.findall(r'data-product-id="(\d+)"', text)[:2]
-    daten = {"ordered_by": "Doppeltest", "note": "doppelt", "op_merkmal": tok}
+    vorgang = re.search(r'name="vorgang_id" value="([0-9a-f]{32})"', text)
+    # Die Artikel wurden in L1 heute schon bestellt: die Wiederholung wird bewusst bestätigt (AP05).
+    daten = {"ordered_by": "Doppeltest", "note": "doppelt", "op_merkmal": tok, "wiederholung_bestaetigt": "1",
+             "vorgang_id": vorgang.group(1) if vorgang else ""}
     for pid in ids:
         daten[f"qty_{pid}"] = "3"
     ergebnis = []
@@ -484,10 +487,8 @@ def probe_doppelte_bestellung(cookies):
     anzahl = con.execute(
         "SELECT COUNT(*) FROM orders WHERE ordered_by='Doppeltest'").fetchone()[0]
     con.close()
-    melde("L7", "Doppelte Bestellung: heutiges Verhalten festgehalten", True,
-          f"{anzahl} Bestellungen aus 2 gleichzeitigen Absenden – "
-          + ("kein Schutz, zuständig ist AP05-5" if anzahl > 1
-             else "nur eine angelegt"))
+    melde("L7", "Doppelte Bestellung: zwei gleichzeitige Absendungen ergeben genau eine Bestellung (AP05)", anzahl == 1,
+          f"{anzahl} Bestellung(en) aus 2 gleichzeitigen Absendungen")
 
 
 # ---------------------------------------------------------------- Ablauf

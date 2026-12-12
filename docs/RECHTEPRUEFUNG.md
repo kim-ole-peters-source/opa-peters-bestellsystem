@@ -37,3 +37,11 @@ Warengruppe („Zutaten“, „Eis“) führen, und das Anlegen in Unternehmen B
 * Zuständig: eigener Schritt „Mandantenfreigabe“, spätestens AP13; zusammen mit der leeren
   Mandantenliste (`docs/MANDANTEN_ABFRAGEN.md`) und den Zugriffstests als Bedingung.
 * Status: **offen, verbindlich**.
+
+
+## Fortschreibung AP05 (12.12.2026)
+
+- **R2 erfüllt:** `/admin/orders*`, `/admin/order-items*`, `/admin/einkauf*`, `/admin/bestellungen*` verlangen `bestellungen.verwalten` – Seitenaufruf (403) und POST. Kosten, Preise und Kostenschätzung nur mit `einkaufspreise.sehen`; ohne dieses Recht wird der Preis nicht einmal aus der Datenbank gelesen. Test: bestelltest B10f/g, B13a–f.
+- **R3 erfüllt:** Alte Sortimentsformulare verlangen `sortiment.verwalten` (GET und POST). Test: B13a/b.
+- **R11 erweitert:** Standorte öffnen nur PDFs der eigenen Bestellungen (B12) und keine Verwaltungsseiten (B13f).
+- Neu: PIN-Verwaltung verlangt `personal.verwalten` (B13c/d).

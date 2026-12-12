@@ -51,6 +51,11 @@
     if (form.hasAttribute && form.hasAttribute('data-vw-confirm') && !window.confirm(form.getAttribute('data-vw-confirm'))) e.preventDefault();
   }, true);
 
+  /* ---------- Drucken ---------- */
+  document.addEventListener('click', function (e) {
+    if (e.target.closest && e.target.closest('[data-drucken]')) window.print();
+  });
+
   /* ---------- Auswahlfeld schickt Formular sofort ab ---------- */
   document.addEventListener('change', function (e) {
     if (e.target.matches && e.target.matches('[data-auto-submit]')) e.target.form.submit();

@@ -574,19 +574,11 @@
   }
 
   function markOrderSubmittedAndClearCart() {
+    // AP05: Der Warenkorb bleibt gespeichert, bis die Bestätigungsseite da ist (sie räumt auf).
+    // So geht bei Verbindungsabbruch, falscher PIN oder der Nachfrage "heute schon bestellt" nichts verloren.
     orderWasSubmitted = true;
     if (serverSaveTimer) window.clearTimeout(serverSaveTimer);
     serverSaveTimer = null;
-    try {
-      window.localStorage.removeItem(cartStorageKey);
-      window.localStorage.removeItem(cartStorageBackupKey);
-    } catch (error) {}
-    try {
-      var xhr = new XMLHttpRequest();
-      xhr.open('POST', '/cart-draft', false);
-      xhr.setRequestHeader('Content-Type', 'application/json; charset=utf-8');
-      xhr.send(JSON.stringify({ action: 'clear' }));
-    } catch (error) {}
   }
 
   function restoreStoredCart() {
@@ -774,6 +766,10 @@
           if (orderForm.reportValidity) orderForm.reportValidity();
           return;
         }
+        if (cartSubmit.getAttribute('data-gesendet') === '1') return;
+        cartSubmit.setAttribute('data-gesendet', '1');
+        cartSubmit.disabled = true;
+        window.setTimeout(function () { cartSubmit.disabled = false; cartSubmit.removeAttribute('data-gesendet'); }, 8000);
         document.documentElement.classList.remove('modal-open');
         markOrderSubmittedAndClearCart();
         if (orderForm.requestSubmit) {

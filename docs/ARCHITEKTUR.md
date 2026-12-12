@@ -656,3 +656,12 @@ jeweils letzten Eintrags. Der Verlust ist damit vor der Entscheidung bekannt.
 - **Übernahme:** `stammdaten.init` beim Start; Lieferanten nur bei gleichem normalisiertem Namen vereint, Ähnliches nur als Vorschlag; Verlauf beginnt mit dem letzten bekannten Stand (Herkunft `migration`).
 - **Gleichzeitigkeit:** Bezugszeilen tragen einen Änderungszähler (`revision`); veraltete Formulare werden abgewiesen. Schreibvorgänge laufen serialisiert.
 - **Mandanten:** alle neuen Tabellen mit `unternehmen_id`; Lieferantennamen eindeutig je Unternehmen.
+
+
+## AP05 – Bestellwesen (12.12.2026)
+
+- `bestellwesen.py`: Fachlogik (Berliner Kalendertag, PIN, Tagesmarkierung, Vorgangsnummer und Doppelschutz, Anlegen der Bestellung in EINER Transaktion, Quellen mit Schnappschuss je Position, Zusammenfassen mit Gebindeumrechnung über `stammdaten.umrechnen`, Einkaufslisten mit Kostenschätzung).
+- `verwaltung_bestellungen.py`: Seiten und Aktionen (`/admin/bestellungen`, `/admin/einkauf`, Standortlisten und PDF, PIN-Verwaltung, Quelle ändern).
+- Ablauf einer Bestellung: Vorgangsnummer bekannt? → Originalbestätigung. PIN → Person. Heute schon bestellt? → Nachfrage. Inhaltsvergleich (120 s). Transaktion mit eindeutigem Index `(unternehmen_id, vorgang_id)`.
+- Bestellpositionen speichern Quelle, Bezugszeile und Gebindeinhalt zum Bestellzeitpunkt; spätere Preisänderungen verändern sie nicht, Kosten werden bei Anzeige mit aktuellen Preisen geschätzt.
+- Keine automatischen Produktionsaufgaben und keine Rohstoffbedarfsrechnung (Test B15).

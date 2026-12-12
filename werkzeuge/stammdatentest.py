@@ -52,7 +52,12 @@ def verbinden():
 def pruefsumme(tabelle, spalten=None):
     con = verbinden()
     try:
-        namen = [r[1] for r in con.execute(f"PRAGMA table_info({tabelle})")]
+        # Spalten, die AP05 ergänzt (Kalendertag, Vorgangsnummer, Quellenschnappschuss), gehören nicht
+        # zum historischen Bestand der Fachdaten und werden beim Start nachgetragen.
+        ap05 = {"vorgang_id", "tag", "bestellt_am", "inhalt_pruefsumme", "bewusst_wiederholt", "lieferant_id", "bezug_id",
+                "inhalt_menge", "inhalt_einheit", "quelle_urspruenglich", "quelle_geaendert_am", "quelle_geaendert_von"}
+        namen = [r[1] for r in con.execute(f"PRAGMA table_info({tabelle})")
+                 if not (tabelle in ("orders", "order_items") and r[1] in ap05)]
         if spalten:
             namen = [n for n in namen if n in spalten]
         h = hashlib.sha256()
