@@ -440,7 +440,7 @@ def _kalk_setzen(con, unternehmen_id, product_id, zeile, status, grund, preis=No
                     (preis, menge, einheit, stand, status, grund, product_id, unternehmen_id))
 
 
-def wirksamen_preis_neu(con, unternehmen_id, product_id):
+def _wirksamen_preis_neu_intern(con, unternehmen_id, product_id):
     """Bestimmt den Kalkulationspreis des Artikels nach der gewählten Methode.
 
     * ``bevorzugt`` (Standard): Preis der bevorzugten Bezugsquelle. Eine günstigere
@@ -532,6 +532,32 @@ def wirksamen_preis_neu(con, unternehmen_id, product_id):
     return bevorzugt
 
 
+# AP09: Rückrufe für die Kalkulation. Vorher: Stand der betroffenen Rezepte festhalten. Nachher: neu rechnen.
+VOR_PREISAENDERUNG = []
+NACH_PREISAENDERUNG = []
+
+
+def _preisstand(con, unternehmen_id, product_id):
+    z = con.execute("SELECT einkaufspreis, inhalt_menge, inhalt_einheit, kalk_status FROM products WHERE id=? AND unternehmen_id=?",
+                    (product_id, unternehmen_id)).fetchone()
+    return tuple(z) if z else None
+
+
+def wirksamen_preis_neu(con, unternehmen_id, product_id, benutzer=""):
+    """Bestimmt den Kalkulationspreis des Artikels neu (siehe ``_wirksamen_preis_neu_intern``).
+
+    Ändert sich dabei der wirksame Preis, rechnen alle betroffenen Rezepte neu (AP09, ``kalkulation.py``)."""
+    for rueckruf in VOR_PREISAENDERUNG:
+        rueckruf(con, unternehmen_id, product_id)
+    vorher = _preisstand(con, unternehmen_id, product_id)
+    ergebnis = _wirksamen_preis_neu_intern(con, unternehmen_id, product_id)
+    if vorher != _preisstand(con, unternehmen_id, product_id):
+        for rueckruf in NACH_PREISAENDERUNG:
+            rueckruf(con, unternehmen_id, product_id, benutzer)
+    return ergebnis
+
+
+
 def alternativen(produkt, zeilen):
     """Aktive Bezugsquellen, die je Kalkulationseinheit günstiger sind als der verwendete Preis.
 
@@ -613,7 +639,7 @@ def historie_schreiben(con, unternehmen_id, product_id, zeile, alter_preis, benu
 def bezugszeile_speichern(con, unternehmen_id, product_id, lieferant_name, artikelnummer=None, preis=None,
                           inhalt_menge=None, inhalt_einheit=None, bestelleinheit=None, benutzer="",
                           herkunft="manuell", stand=None, bemerkung="", zeile_id=None, aktiv=None,
-                          gebinde_bestaetigt=None, lieferant_id=None, neue_zeile=False):
+                          gebinde_bestaetigt=None, lieferant_id=None, neue_zeile=False, beleg_bezug=""):
     """Legt eine Bezugszeile (Lieferant – Artikel) an oder ändert sie.
 
     Das ist der **einzige** Weg, einen Einkaufspreis zu ändern. Er prüft die
@@ -707,7 +733,7 @@ def bezugszeile_speichern(con, unternehmen_id, product_id, lieferant_name, artik
         geaendert = (neu_preis != alt_preis) or (neu_menge != alt_menge) or (neu_einh != alt_einh)
         neu = con.execute("SELECT * FROM produkt_haendler WHERE id=?", (zeile["id"],)).fetchone()
         if geaendert:
-            historie_schreiben(con, unternehmen_id, product_id, neu, alt_preis, benutzer, herkunft, bemerkung)
+            historie_schreiben(con, unternehmen_id, product_id, neu, alt_preis, benutzer, herkunft, bemerkung, beleg_bezug)
     else:
         cur = con.execute(
             "INSERT INTO produkt_haendler (unternehmen_id, product_id, lieferant_id, haendler, artikelnummer, "
@@ -719,7 +745,7 @@ def bezugszeile_speichern(con, unternehmen_id, product_id, lieferant_name, artik
              1 if aktiv is None else int(bool(aktiv)), int(bool(gebinde_bestaetigt)), jetzt()))
         neu = con.execute("SELECT * FROM produkt_haendler WHERE id=?", (cur.lastrowid,)).fetchone()
         geaendert = True
-        historie_schreiben(con, unternehmen_id, product_id, neu, None, benutzer, herkunft, bemerkung)
+        historie_schreiben(con, unternehmen_id, product_id, neu, None, benutzer, herkunft, bemerkung, beleg_bezug)
     prod = con.execute("SELECT bevorzugt_bezug_id FROM products WHERE id=?", (product_id,)).fetchone()
     if prod and not con.execute("SELECT 1 FROM produkt_haendler WHERE id=? AND product_id=? AND aktiv=1",
                                 (prod["bevorzugt_bezug_id"], product_id)).fetchone() \

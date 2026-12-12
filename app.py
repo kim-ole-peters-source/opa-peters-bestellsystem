@@ -36,6 +36,7 @@ import onlineshop as ops  # AP06: Produkte, Preise, Termine, Reservierung, Beste
 import verwaltung_onlineshop as vos  # AP06: Verwaltungsseiten des Shops
 import auftraege as aut  # AP07: Kundenauftragsverwaltung (Logik)
 import mailbasis as mab  # AP07: E-Mail- und Dokumentgrundlage
+import kalkulation as kalk  # AP09: Rezepte, Neuberechnung, Preisvorschläge
 import verwaltung_auftraege as vau  # AP07: Seiten der Auftragsverwaltung
 import produktion as prod  # AP08: automatische Produktionsplanung (Logik)
 import verwaltung_produktion as vpr  # AP08: Seiten Produktion und Unternehmenskalender
@@ -3971,118 +3972,32 @@ def produkt_basispreis(produkt):
 
 
 def rezept_laden(rezept_id):
+    """AP09: Rezept und Zutaten des aktuellen Unternehmens (Logik in ``kalkulation.py``)."""
     con = db()
-    rezept = con.execute("SELECT * FROM rezepte WHERE id=?", (rezept_id,)).fetchone()
-    if not rezept:
+    try:
+        rezept = kalk.rezept_holen(con, unternehmen_jetzt(), rezept_id)
+        if not rezept:
+            return None, []
+        return rezept, kalk.zutaten_holen(con, unternehmen_jetzt(), rezept_id)
+    finally:
         con.close()
-        return None, []
-    zutaten = con.execute(
-        """SELECT z.*, p.name AS produkt_name, p.package_size, p.source,
-                  p.einkaufspreis, p.inhalt_menge, p.inhalt_einheit, p.kalk_status, p.kalk_grund
-           FROM rezept_zutaten z LEFT JOIN products p ON p.id = z.product_id
-           WHERE z.rezept_id=? ORDER BY z.id""",
-        (rezept_id,),
-    ).fetchall()
-    con.close()
-    return rezept, zutaten
 
 
 def rezept_rechnen(rezept, zutaten, standardfaktor=None):
-    """Rechnet eine Sorte durch. Gibt alles zurück, was die Seite anzeigen muss."""
-    standardfaktor = standardfaktor if standardfaktor else kalk_standardfaktor()
-    ziel_faktor = rezept["faktor"] if rezept["faktor"] else standardfaktor
-    posten, wareneinsatz, probleme = [], 0.0, []
-    for z in zutaten:
-        zeile = {
-            "id": z["id"], "produkt_id": z["product_id"], "name": z["produkt_name"] or "– gelöschtes Produkt –",
-            "menge": z["menge"], "einheit": z["einheit"], "gebinde": z["package_size"] or "",
-            "kosten": None, "hinweis": "",
-        }
-        basis_zutat, menge_basis = menge_in_basis(z["menge"], z["einheit"])
-        if not z["product_id"]:
-            zeile["hinweis"] = "Produkt fehlt"
-        elif z["einkaufspreis"] is None:
-            zeile["hinweis"] = ("Einkaufspreis fehlt: keine gültige Bezugsquelle mehr (letzter bekannter Preis nur im Preisverlauf)"
-                                if z["kalk_status"] == "fehlt" else "kein Einkaufspreis hinterlegt")
-        elif not (z["inhalt_menge"] or 0) > 0 or not z["inhalt_einheit"]:
-            zeile["hinweis"] = "Inhalt je Gebinde fehlt"
-        elif not basis_zutat:
-            zeile["hinweis"] = f"Einheit „{z['einheit']}“ unbekannt"
-        elif basis_zutat != (z["inhalt_einheit"] or "").lower():
-            zeile["hinweis"] = f"Einheit passt nicht zum Gebinde ({BASIS_NAME.get(z['inhalt_einheit'], z['inhalt_einheit'])})"
-        else:
-            je_basis = z["einkaufspreis"] / z["inhalt_menge"]
-            zeile["kosten"] = je_basis * menge_basis
-            wareneinsatz += zeile["kosten"]
-        if zeile["hinweis"]:
-            probleme.append(f"{zeile['name']}: {zeile['hinweis']}")
-        posten.append(zeile)
-
-    # Hergestellte Menge aus den Zutaten: kg und Liter werden 1:1 addiert,
-    # Stueck-Zutaten (Tueten, Becher, Deckel) zaehlen nicht zur Masse.
-    menge_aus_zutaten = 0.0
-    menge_offen = []
-    for z in zutaten:
-        basis, in_basis = menge_in_basis(z["menge"], z["einheit"])
-        if basis in ("kg", "l"):
-            menge_aus_zutaten += in_basis
-        elif basis == "st":
-            menge_offen.append(f"{z['produkt_name'] or 'Zutat'} ({BASIS_NAME['st']})")
-        else:
-            menge_offen.append(f"{z['produkt_name'] or 'Zutat'} (Einheit unbekannt)")
-    auto_menge = bool(rezept["menge_auto"]) if "menge_auto" in rezept.keys() else False
-    menge = menge_aus_zutaten if (auto_menge and menge_aus_zutaten > 0) else (rezept["menge"] or 0)
-
-    portionen = rezept["portionen"] or 0
-    je_portion = (wareneinsatz / portionen) if portionen > 0 else None
-    mwst = rezept["mwst"] if rezept["mwst"] is not None else 7.0
-    vk_brutto = rezept["verkaufspreis"] or 0
-    vk_netto = vk_brutto / (1 + mwst / 100) if vk_brutto else 0.0
-    ist_faktor = (vk_netto / je_portion) if (je_portion and je_portion > 0 and vk_netto) else None
-    mindest_netto = je_portion * ziel_faktor if je_portion else None
-    mindest_brutto = mindest_netto * (1 + mwst / 100) if mindest_netto is not None else None
-
-    # Verkaufspreis je Einheit (Liter/kg) direkt aus dem Zielfaktor
-    einsatz_je_einheit = (wareneinsatz / menge) if menge > 0 else None
-    vk_einheit_netto = einsatz_je_einheit * ziel_faktor if einsatz_je_einheit is not None else None
-    vk_einheit_brutto = vk_einheit_netto * (1 + mwst / 100) if vk_einheit_netto is not None else None
-    # und was der eingetragene Portionspreis je Einheit tatsaechlich bringt
-    ist_einheit_brutto = ((vk_brutto * portionen) / menge) if (vk_brutto and portionen > 0 and menge > 0) else None
-    if probleme:
-        status = "unvollstaendig"
-    elif ist_faktor is None:
-        status = "offen"
-    elif ist_faktor + 0.001 < ziel_faktor:
-        status = "unter_ziel"
-    else:
-        status = "ok"
-    return {
-        "posten": posten, "wareneinsatz": wareneinsatz, "je_portion": je_portion,
-        "vk_brutto": vk_brutto, "vk_netto": vk_netto, "mwst": mwst,
-        "ziel_faktor": ziel_faktor, "ist_faktor": ist_faktor,
-        "menge": menge, "menge_aus_zutaten": menge_aus_zutaten, "menge_auto": auto_menge,
-        "menge_offen": menge_offen,
-        "einsatz_je_einheit": einsatz_je_einheit,
-        "vk_einheit_netto": vk_einheit_netto, "vk_einheit_brutto": vk_einheit_brutto,
-        "ist_einheit_brutto": ist_einheit_brutto,
-        "mindest_netto": mindest_netto, "mindest_brutto": mindest_brutto,
-        "status": status, "probleme": probleme,
-        "luecke_brutto": (mindest_brutto - vk_brutto) if (mindest_brutto is not None and vk_brutto and mindest_brutto > vk_brutto) else None,
-        "teuerste": max([p for p in posten if p["kosten"] is not None], key=lambda p: p["kosten"], default=None),
-    }
+    """Rechnet eine Sorte durch (``kalkulation.rechnen_aus``): zentrale Einheitenumrechnung, netto, ohne 0-€-Preise."""
+    con = db()
+    try:
+        return kalk.rechnen_aus(con, unternehmen_jetzt(), rezept, zutaten, standardfaktor if standardfaktor else kalk_standardfaktor())
+    finally:
+        con.close()
 
 
 def alle_rezepte_rechnen(nur_aktive=False):
     con = db()
-    wo = " WHERE aktiv=1" if nur_aktive else ""
-    rezepte = con.execute("SELECT * FROM rezepte" + wo + " ORDER BY name COLLATE NOCASE").fetchall()
-    con.close()
-    standard = kalk_standardfaktor()
-    ergebnis = []
-    for r in rezepte:
-        _, zutaten = rezept_laden(r["id"])
-        ergebnis.append((r, rezept_rechnen(r, zutaten, standard)))
-    return ergebnis
+    try:
+        return kalk.alle_rechnen(con, unternehmen_jetzt(), load_settings(), nur_aktive)
+    finally:
+        con.close()
 
 
 def preisliste_zeilen_lesen(uploaded_file):
@@ -4223,6 +4138,17 @@ def hausnummer_erzeugen(con):
         if not con.execute("SELECT 1 FROM products WHERE artikelnummer=? AND unternehmen_id=?", (nummer, unternehmen_jetzt())).fetchone():
             return nummer
     return HAUSNUMMER_PRAEFIX + uuid.uuid4().hex[:8].upper()
+
+
+def ap09_artikel_anlegen(con, uid, name, package_size, kategorie, lieferant, benutzer):
+    """AP09: neuer Artikel aus einer Rechnungsposition. Unsichtbar für Standorte, bis die Verwaltung ihn freigibt.
+    Der Preis kommt erst beim bewussten Übernehmen (über ``stammdaten.bezugszeile_speichern``)."""
+    menge, einheit = gebinde_aus_text(package_size)
+    cur = con.execute(
+        "INSERT INTO products (name, package_size, category, source, visible_to, created_at, inhalt_menge, inhalt_einheit, artikelnummer, unternehmen_id, active) "
+        "VALUES (?, ?, ?, ?, '', ?, ?, ?, ?, ?, 1)",
+        (name, package_size, kategorie, lieferant, datetime.now().isoformat(timespec="seconds"), menge, einheit or "kg", hausnummer_erzeugen(con), uid))
+    return cur.lastrowid
 
 
 def ist_hausnummer(nummer):
@@ -14659,6 +14585,8 @@ def main():
     mand.init(DB_PATH, BH_DB_PATH)
     mand.standorte_uebernehmen(location_ids(), mand.STAMM_UNTERNEHMEN)
     stam.init(DB_PATH)                 # AP04: Stammdaten-Struktur und kontrollierte Übernahme des Altbestands
+    kalk.init(DB_PATH)                 # AP09: Kalkulation (Unterrezepte, Stände, Auswirkungen)
+    kalk.einstellungen_anschluss(load_settings)
     vst.init({"esc": esc, "page": page, "admin_kopf": admin_kopf, "db": db, "get_locations": get_locations,
               "unternehmen": unternehmen_jetzt, "product_visible_location_keys": product_visible_location_keys,
               "product_has_category": product_has_category, "get_all_categories": get_all_categories,

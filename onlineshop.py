@@ -423,6 +423,21 @@ def standorte_aus_form(text):
     return json.dumps([t.strip() for t in re.split(r"[,\n]", str(text or "")) if t.strip()], ensure_ascii=False)
 
 
+def preis_setzen(con, uid, produkt_id, preis_cent):
+    """AP09: ändert ausschließlich den Verkaufspreis eines Shop-Produkts (zentrale Produktverwaltung). -> alter Preis in Cent.
+
+    Wird nur auf ausdrückliche Übernahme einer Preisempfehlung aufgerufen; nach WordPress wird nichts veröffentlicht."""
+    z = con.execute("SELECT preis_cent FROM shop_produkte WHERE id=? AND unternehmen_id=?", (produkt_id, uid)).fetchone()
+    if not z:
+        raise Fehler("Dieses Produkt gibt es nicht.")
+    if not isinstance(preis_cent, int) or preis_cent < 0 or preis_cent > 10_000_000:
+        raise Fehler("Ungültiger Preis.")
+    con.execute("UPDATE shop_produkte SET preis_cent=?, geaendert=? WHERE id=? AND unternehmen_id=?",
+                (preis_cent, jetzt().isoformat(sep=" "), produkt_id, uid))
+    cache_leeren()
+    return z["preis_cent"]
+
+
 def produkt_speichern(con, uid, daten, produkt_id=None):
     """Legt ein Produkt an oder ändert es. ``daten`` kommt aus dem Verwaltungsformular (alles Text)."""
     name = str(daten.get("name", "")).strip()[:120]

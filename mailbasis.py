@@ -369,7 +369,8 @@ def nachricht_einlesen(roh, konto, bereich="auftrag", richtung="ein"):
             for teil in msg.iter_attachments():
                 daten = teil.get_payload(decode=True) or b""
                 name = _sauberer_name(teil.get_filename() or "anhang")
-                if not daten or os.path.splitext(name.lower())[1] not in ERLAUBTE_ENDUNGEN or len(daten) > MAX_ANHANG:
+                endung = os.path.splitext(name.lower())[1]
+                if not daten or (endung not in ERLAUBTE_ENDUNGEN and not (bereich == "buchhaltung" and endung == ".xml")) or len(daten) > MAX_ANHANG:
                     continue
                 did, _ = dokument_ablegen(bereich, daten, name, teil.get_content_type(), con=con)
                 con.execute("INSERT INTO mail_anhaenge (nachricht_id, dokument_id, dateiname, typ, groesse) VALUES (?,?,?,?,?)",
