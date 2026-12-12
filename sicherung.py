@@ -41,9 +41,12 @@ Betreibers (docs/WIEDERHERSTELLUNG.md, docs/ZUGANGSDATEN.md).
 Dateirechte: Ordner nur für den Dienstbenutzer (0700), Dateien 0600.
 """
 
+import contextlib
+import fcntl
 import io
 import json
 import os
+import uuid
 import shutil
 import tarfile
 import threading
@@ -117,6 +120,7 @@ ERWARTETE_VARIABLEN = [
 # Ordner mit Dokumenten und Bildern, relativ zum Datenverzeichnis
 DATEN_ORDNER = [
     "uploads", "orders", "order_images", "time_exports", "importe",
+    "ablage",   # AP07: gemeinsame Dokumentenablage (Mail-Anhänge, Rechnungen) – fehlte bisher in der Sicherung
     os.path.join("buchhaltung", "archiv"),
     os.path.join("buchhaltung", "uebersprungen"),
 ]
@@ -126,6 +130,33 @@ NIE_MITSICHERN = {os.path.join("buchhaltung", "zugang.key")}
 
 _lauf_lock = threading.Lock()
 _historie_lock = threading.Lock()
+
+
+@contextlib.contextmanager
+def _prozesssperre(name, exklusiv=True, warten=True):
+    """Sperre über Dateien, damit sie auch zwischen Prozessen (Programm, Update-Skript, zweiter Start) hält.
+
+    ``name``: "lauf" (nur eine Sicherung zur Zeit, auch beim Aufräumen), "historie" (Lesen-Ändern-Schreiben der Historie),
+    "paket" (Pakete in Benutzung: Lesen teilt sich die Sperre, Löschen braucht sie allein).
+    Gibt ``True`` zurück, wenn die Sperre erlangt wurde, sonst ``False`` (nur bei ``warten=False``).
+    """
+    pfad = os.path.join(BASIS, f".sperre_{name}")
+    fd = os.open(pfad, os.O_RDWR | os.O_CREAT, 0o600)
+    art = (fcntl.LOCK_EX if exklusiv else fcntl.LOCK_SH) | (0 if warten else fcntl.LOCK_NB)
+    erlangt = True
+    try:
+        try:
+            fcntl.flock(fd, art)
+        except OSError:
+            erlangt = False
+        yield erlangt
+    finally:
+        if erlangt:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+            except OSError:
+                pass
+        os.close(fd)
 # Sperre der Anwendung für Schreibvorgänge. Wird beim Einrichten übergeben und
 # während des Kopierens der Dateien gehalten, damit niemand mitten im Kopieren
 # die Einstellungen ändert.
@@ -179,11 +210,19 @@ def _historie_schreiben(eintraege):
 
 
 def _historie_ergaenzen(eintrag):
-    with _historie_lock:
+    with _historie_lock, _prozesssperre("historie"):
         eintraege = _historie_lesen()
         eintraege.append(eintrag)
         _historie_schreiben(eintraege)
     return eintrag
+
+
+def _historie_aendern(aenderung):
+    """Ändert Einträge der Historie atomar. ``aenderung(eintraege)`` verändert die Liste an Ort und Stelle."""
+    with _historie_lock, _prozesssperre("historie"):
+        eintraege = _historie_lesen()
+        aenderung(eintraege)
+        _historie_schreiben(eintraege)
 
 
 def liste(nur_erfolgreiche=False):
@@ -191,14 +230,15 @@ def liste(nur_erfolgreiche=False):
     eintraege = _historie_lesen()
     if nur_erfolgreiche:
         eintraege = [e for e in eintraege if e.get("erfolg")]
-    return sorted(eintraege, key=lambda e: e.get("zeit", ""), reverse=True)
+    # Gleiche Zeit (Altbestand mit Sekundenstempel) darf die Reihenfolge nicht dem Zufall überlassen:
+    # die laufende Nummer entscheidet, bei Altbeständen die Einfügereihenfolge.
+    reihe = sorted(enumerate(eintraege), key=lambda p: (p[1].get("zeit", ""), p[1].get("nr", 0), p[0]), reverse=True)
+    return [e for _, e in reihe]
 
 
 def eintrag(kennung):
-    for e in _historie_lesen():
-        if e.get("id") == kennung:
-            return e
-    return None
+    treffer = [e for e in _historie_lesen() if e.get("id") == kennung]
+    return treffer[-1] if treffer else None
 
 
 def status():
@@ -322,15 +362,16 @@ def erzeugen(art="manuell", durch=""):
     """
     if not BASIS:
         raise RuntimeError("Die Sicherung ist nicht eingerichtet (init fehlt).")
-    with _lauf_lock:
+    with _lauf_lock, _prozesssperre("lauf"):
         begonnen = time.time()
         stempel = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
-        kennung = f"{stempel}_{art}"
+        kennung = _neue_kennung(stempel, art)
         arbeits_ordner = os.path.join(BASIS, f".arbeit_{kennung}")
         paket_pfad = os.path.join(PAKETE, f"opa-peters_{kennung}.tar.gz")
         eintrag_neu = {
             "id": kennung,
-            "zeit": datetime.now().isoformat(timespec="seconds"),
+            "zeit": datetime.now().isoformat(timespec="microseconds"),
+            "nr": _naechste_nummer(),
             "art": art,
             "durch": durch,
             "erfolg": False,
@@ -362,6 +403,7 @@ def erzeugen(art="manuell", durch=""):
                 zaehlstand = _datenbanken_sichern(arbeits_ordner)
                 _dateien_sichern(arbeits_ordner)
             _umgebung_sichern(arbeits_ordner, zaehlstand)
+            inhalt_zaehlung = _inhalt_zaehlen(arbeits_ordner)   # vor dem Verschlüsseln: danach ist das Paket nicht mehr lesbar
             _packen(arbeits_ordner, paket_pfad)
             # Immer verschlüsseln. Das unverschlüsselte Zwischenpaket wird in
             # _paket_verschluesseln entfernt, auch wenn es dabei scheitert.
@@ -370,7 +412,7 @@ def erzeugen(art="manuell", durch=""):
             eintrag_neu["datei"] = os.path.basename(paket_pfad)
             eintrag_neu["bytes"] = os.path.getsize(paket_pfad)
             eintrag_neu["zaehlstand"] = zaehlstand
-            eintrag_neu["inhalt"] = _inhalt_aus_json(paket_pfad)
+            eintrag_neu["inhalt"] = inhalt_zaehlung
             eintrag_neu["erfolg"] = True
             if EXTERN:
                 # Eigener Versuch: scheitert nur der zweite Ort, bleibt die
@@ -391,8 +433,53 @@ def erzeugen(art="manuell", durch=""):
             eintrag_neu["dauer_s"] = round(time.time() - begonnen, 1)
         _historie_ergaenzen(eintrag_neu)
         if eintrag_neu["erfolg"]:
-            aufraeumen()
+            _aufraeumen_intern()
+            extern_nachholen(_unter_lauf_sperre=True)
         return eintrag_neu
+
+
+def _neue_kennung(stempel, art):
+    """Dauerhaft eindeutig: Zeitstempel, Art und Zufallsanteil. Eine Kennung, die schon in der Historie
+    oder als Datei vorkommt, wird nie vergeben (auch nicht bei mehreren Sicherungen in derselben Sekunde)."""
+    vorhanden = {e.get("id") for e in _historie_lesen()}
+    while True:
+        kennung = f"{stempel}_{art}_{uuid.uuid4().hex[:8]}"
+        if kennung not in vorhanden and not os.path.exists(os.path.join(PAKETE, f"opa-peters_{kennung}.tar.gz.verschluesselt")):
+            return kennung
+
+
+def _naechste_nummer():
+    return max([int(e.get("nr", 0) or 0) for e in _historie_lesen()] + [0]) + 1
+
+
+def extern_nachholen(_unter_lauf_sperre=False):
+    """Versucht fehlgeschlagene oder offene Kopien an den zweiten Ort erneut (nur für noch vorhandene Pakete)."""
+    if not EXTERN:
+        return 0
+    def lauf():
+        n = 0
+        for e in _historie_lesen():
+            if not e.get("erfolg") or e.get("extern_status") not in ("fehlgeschlagen", "offen") or e.get("entfernt") or not e.get("datei"):
+                continue
+            pfad = os.path.join(PAKETE, e["datei"])
+            if not os.path.exists(pfad):
+                continue
+            try:
+                ziel = _extern_ablegen(pfad)
+                status = ("ok", ziel, "")
+            except Exception as fehler:
+                status = ("fehlgeschlagen", "", f"{type(fehler).__name__}: {fehler}")
+            def setzen(eintraege, kennung=e["id"], nr=e.get("nr"), status=status):
+                for x in eintraege:
+                    if x.get("id") == kennung and x.get("nr") == nr:
+                        x["extern_status"], x["extern"], x["extern_fehler"] = status
+            _historie_aendern(setzen)
+            n += 1 if status[0] == "ok" else 0
+        return n
+    if _unter_lauf_sperre:
+        return lauf()
+    with _lauf_lock, _prozesssperre("lauf"):
+        return lauf()
 
 
 def _inhalt_aus_json(paket_pfad):
@@ -572,41 +659,75 @@ def _pruefsumme(pfad):
 # ---------------------------------------------------------------- Aufräumen
 
 def aufraeumen():
-    """Alte Pakete nach den eingestellten Fristen entfernen.
+    """Alte Pakete nach den eingestellten Fristen entfernen (siehe ``_aufraeumen_intern``).
 
-    Behalten werden die letzten ``BEHALTEN_TAEGLICH`` Pakete sowie je Monat
-    das jüngste, für ``BEHALTEN_MONATLICH`` Monate. Diese Fristen ersetzen
-    keine gesetzlichen Belegaufbewahrungsfristen – Belege selbst liegen
-    weiterhin im Datenverzeichnis.
-    """
-    eintraege = [e for e in liste(nur_erfolgreiche=True) if e.get("datei")]
-    behalten = set()
-    for e in eintraege[:BEHALTEN_TAEGLICH]:
-        behalten.add(e["datei"])
-    je_monat = {}
-    for e in eintraege:
-        monat = str(e.get("zeit", ""))[:7]
-        if monat and monat not in je_monat:
-            je_monat[monat] = e["datei"]
-    for monat in sorted(je_monat, reverse=True)[:BEHALTEN_MONATLICH]:
-        behalten.add(je_monat[monat])
-    entfernt = []
-    for name in os.listdir(PAKETE):
-        if name in behalten:
-            continue
-        try:
-            os.remove(os.path.join(PAKETE, name))
-            entfernt.append(name)
-        except OSError:
-            pass
-    return entfernt
+    Nie gleichzeitig mit einer laufenden Sicherung, und nie ein Paket, das gerade gelesen wird
+    (Download, Prüfwiederherstellung): dann wird das Aufräumen auf das nächste Mal verschoben."""
+    with _lauf_lock, _prozesssperre("lauf"):
+        return _aufraeumen_intern()
+
+
+def _aufraeumen_intern():
+    """Behalten werden die letzten ``BEHALTEN_TAEGLICH`` vorhandenen Pakete sowie je Monat das jüngste,
+    für ``BEHALTEN_MONATLICH`` Monate. Diese Fristen ersetzen keine gesetzlichen Belegaufbewahrungsfristen –
+    Belege selbst liegen weiterhin im Datenverzeichnis. Entfernte Pakete bleiben in der Historie als „entfernt“
+    stehen (nachvollziehbar, nicht mehr wiederherstellbar). Unbekannte Dateien werden erst nach einem Tag angefasst."""
+    with _prozesssperre("paket", exklusiv=True, warten=False) as frei:
+        if not frei:
+            return []                                   # ein Paket ist in Benutzung: später aufräumen
+        eintraege = [e for e in liste(nur_erfolgreiche=True) if e.get("datei") and not e.get("entfernt")
+                     and os.path.exists(os.path.join(PAKETE, e["datei"]))]
+        behalten = set()
+        for e in eintraege[:BEHALTEN_TAEGLICH]:
+            behalten.add(e["datei"])
+        je_monat = {}
+        for e in eintraege:
+            monat = str(e.get("zeit", ""))[:7]
+            if monat and monat not in je_monat:
+                je_monat[monat] = e["datei"]
+        for monat in sorted(je_monat, reverse=True)[:BEHALTEN_MONATLICH]:
+            behalten.add(je_monat[monat])
+        bekannt = {e.get("datei") for e in _historie_lesen() if e.get("datei")}
+        entfernt = []
+        jetzt = time.time()
+        for name in os.listdir(PAKETE):
+            if name in behalten:
+                continue
+            pfad = os.path.join(PAKETE, name)
+            if name not in bekannt and jetzt - os.path.getmtime(pfad) < 86400:
+                continue                                # unbekannt und frisch: vielleicht gerade im Entstehen
+            try:
+                os.remove(pfad)
+                entfernt.append(name)
+            except OSError:
+                pass
+        if entfernt:
+            def markieren(eintraege_, weg=set(entfernt)):
+                for x in eintraege_:
+                    if x.get("datei") in weg:
+                        x["entfernt"] = True
+            _historie_aendern(markieren)
+        # Reste abgebrochener Läufe (Arbeitsordner, halbe Kopien) – wir halten die Laufsperre, es gibt keinen anderen Lauf
+        for name in os.listdir(BASIS):
+            pfad = os.path.join(BASIS, name)
+            if name.startswith(".arbeit_") and jetzt - os.path.getmtime(pfad) > 7200:
+                shutil.rmtree(pfad, ignore_errors=True)
+        if EXTERN and os.path.isdir(EXTERN):
+            for name in os.listdir(EXTERN):
+                pfad = os.path.join(EXTERN, name)
+                if name.endswith(".teil") and jetzt - os.path.getmtime(pfad) > 7200:
+                    try:
+                        os.remove(pfad)
+                    except OSError:
+                        pass
+        return entfernt
 
 
 # ---------------------------------------------------------------- Download
 
 def paket_pfad(kennung):
     e = eintrag(kennung)
-    if not e or not e.get("datei"):
+    if not e or not e.get("datei") or e.get("entfernt"):
         return None
     pfad = os.path.join(PAKETE, e["datei"])
     return pfad if os.path.exists(pfad) else None
@@ -622,11 +743,12 @@ def download_bytes(kennung, kennwort):
         raise ValueError(f"Das Kennwort für die Datei ist zu schwach: {grund}. "
                          f"Bitte mindestens {geheimnisse.MIN_DOWNLOAD} Zeichen, "
                          "am besten mehrere zufällige Wörter.")
-    pfad = paket_pfad(kennung)
-    if not pfad:
-        raise ValueError("Diese Sicherung ist nicht mehr vorhanden.")
-    with open(pfad, "rb") as f:
-        daten = f.read()
+    with _prozesssperre("paket", exklusiv=False):
+        pfad = paket_pfad(kennung)
+        if not pfad:
+            raise ValueError("Diese Sicherung ist nicht mehr vorhanden.")
+        with open(pfad, "rb") as f:
+            daten = f.read()
     if daten.startswith(b"OPSIC1\n"):
         if not KENNWORT_AUF_PLATTE:
             raise ValueError("Das Paket ist verschlüsselt, aber kein Kennwort eingerichtet.")
@@ -664,16 +786,17 @@ def _pruefwiederherstellung_intern(kennung, kennwort=""):
     e = eintrag(kennung)
     if not e:
         raise ValueError("Diese Sicherung steht nicht in der Historie.")
-    pfad = paket_pfad(kennung)
-    if not pfad:
-        raise ValueError("Die Paketdatei ist nicht mehr vorhanden.")
+    with _prozesssperre("paket", exklusiv=False):      # solange gelesen wird, wird nichts aufgeräumt
+        pfad = paket_pfad(kennung)
+        if not pfad:
+            raise ValueError("Die Paketdatei ist nicht mehr vorhanden.")
+        with open(pfad, "rb") as f:
+            daten = f.read()
 
     ziel = os.path.join(PRUEFSTAND, kennung)
     shutil.rmtree(ziel, ignore_errors=True)
     os.makedirs(ziel, exist_ok=True)
 
-    with open(pfad, "rb") as f:
-        daten = f.read()
     if daten.startswith(b"OPSIC1\n"):
         schluessel = kennwort or KENNWORT_AUF_PLATTE
         if not schluessel:

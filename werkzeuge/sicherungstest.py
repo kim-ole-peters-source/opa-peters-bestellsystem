@@ -7,6 +7,7 @@ temporären Verzeichnis. Aufruf aus dem Hauptverzeichnis:
     python3 werkzeuge/sicherungstest.py
 """
 import os
+import time
 import shutil
 import sqlite3
 import stat
@@ -173,6 +174,130 @@ def main():
         daten_dl, name = s.download_bytes(e["id"], "Tulpen-Gurke-4Zebra!Mond")
         melde("S9b", "Der Download ist verschlüsselt", MARKE.encode() not in daten_dl
               and name.endswith(".verschluesselt"), name[:40])
+
+        # 10 Eindeutige Kennungen: mehrere Sicherungen in derselben Sekunde (Ursache der früheren Zufallsfehler)
+        s.EXTERN = ""
+        s.KENNWORT_AUF_PLATTE = STARK
+        vorher = len([x for x in s.liste() if x.get("erfolg")])
+        folge = [s.erzeugen("test") for _ in range(6)]
+        kennungen = [x["id"] for x in folge]
+        melde("S10", "Sechs Sicherungen direkt hintereinander: alle erfolgreich, sechs verschiedene Kennungen",
+              all(x["erfolg"] for x in folge) and len(set(kennungen)) == 6, f"{len(set(kennungen))} verschiedene")
+        melde("S10b", "Jede Kennung hat ihre eigene Datei, keine wurde überschrieben",
+              len({x["datei"] for x in folge}) == 6
+              and all(os.path.exists(os.path.join(s.PAKETE, x["datei"])) for x in folge), "")
+        import threading
+        parallel, fehler_p = [], []
+        def lauf():
+            try:
+                parallel.append(s.erzeugen("test"))
+            except Exception as ex:
+                fehler_p.append(repr(ex))
+        faeden = [threading.Thread(target=lauf) for _ in range(6)]
+        [f.start() for f in faeden]
+        [f.join() for f in faeden]
+        melde("S10c", "Sechs gleichzeitig gestartete Sicherungen: keine Fehler, sechs eigene Kennungen und Dateien",
+              not fehler_p and len(parallel) == 6 and all(x["erfolg"] for x in parallel)
+              and len({x["id"] for x in parallel}) == 6 and len({x["datei"] for x in parallel}) == 6, str(fehler_p)[:80])
+        ids_hist = [x["id"] for x in s.liste()]
+        melde("S10d", "In der Historie kommt keine Kennung doppelt vor", len(ids_hist) == len(set(ids_hist)), "")
+        melde("S10e", "Jede dieser Sicherungen lässt sich prüfen und zurückspielen",
+              all(s.pruefwiederherstellung(x["id"])["id"] == x["id"] for x in folge[:2] + parallel[:2]), "")
+
+        # 11 Aufräumen: nur nach Frist, nie ein Paket in Benutzung, nichts Fremdes
+        s.BEHALTEN_TAEGLICH, s.BEHALTEN_MONATLICH = 3, 0
+        fremd = os.path.join(s.PAKETE, "fremd.txt")
+        open(fremd, "w").write("x")
+        entfernt = s.aufraeumen()
+        vorhanden = [x for x in s.liste(nur_erfolgreiche=True) if not x.get("entfernt")
+                     and os.path.exists(os.path.join(s.PAKETE, x["datei"]))]
+        melde("S11", "Aufräumen behält genau die eingestellte Zahl neuester Pakete", len(vorhanden) == 3,
+              f"{len(vorhanden)} behalten, {len(entfernt)} entfernt")
+        melde("S11b", "Entfernte Pakete bleiben in der Historie als ‚entfernt‘ stehen",
+              any(x.get("entfernt") for x in s.liste()), "")
+        melde("S11c", "Eine frische unbekannte Datei im Paketordner wird nicht angefasst", os.path.exists(fremd), "")
+        os.remove(fremd)
+        aelteste = vorhanden[-1]
+        with s._prozesssperre("paket", exklusiv=False):     # ein Paket wird gerade gelesen
+            e_weg = s.aufraeumen()
+        melde("S11d", "Wird gerade ein Paket gelesen, wird nichts gelöscht (Aufräumen wartet bis zum nächsten Mal)",
+              e_weg == [] and os.path.exists(os.path.join(s.PAKETE, aelteste["datei"])), "")
+        stoer = []
+        def pruefer():
+            try:
+                for _ in range(3):
+                    s.pruefwiederherstellung(vorhanden[0]["id"])
+            except Exception as ex:
+                stoer.append(repr(ex))
+        def aufraeumer():
+            for _ in range(10):
+                s.aufraeumen()
+        t1, t2 = threading.Thread(target=pruefer), threading.Thread(target=aufraeumer)
+        t1.start(); t2.start(); t1.join(); t2.join()
+        melde("S11e", "Aufräumen und Prüfwiederherstellung gleichzeitig: kein Fehler, das neueste Paket bleibt", not stoer, str(stoer)[:80])
+        s.BEHALTEN_TAEGLICH, s.BEHALTEN_MONATLICH = 30, 12
+
+        # 12 Abgebrochene Reste und ausgefallene externe Kopie
+        alt = os.path.join(s.BASIS, ".arbeit_alt_abgebrochen")
+        os.makedirs(alt)
+        os.utime(alt, (time.time() - 10 * 3600, time.time() - 10 * 3600))
+        s.aufraeumen()
+        melde("S12", "Der Rest eines abgebrochenen Laufs (Arbeitsordner) wird aufgeräumt", not os.path.exists(alt), "")
+        s.EXTERN = os.path.join(arbeit, "extern-spaeter")
+        ef = s.erzeugen("test")
+        os.makedirs(s.EXTERN)
+        nachgeholt = s.extern_nachholen()
+        e_neu = s.eintrag(ef["id"])
+        melde("S12b", "Eine fehlgeschlagene externe Kopie wird nachgeholt und dann als ok geführt",
+              ef["extern_status"] == "fehlgeschlagen" and nachgeholt >= 1 and e_neu["extern_status"] == "ok",
+              f"{ef['extern_status']} -> {e_neu['extern_status']}")
+        s.EXTERN = ""
+
+        # 13 Vollständigkeit: Datenbanktabellen und Ordner der Pakete AP03–AP08 sind im Paket und kommen zurück
+        con = sqlite3.connect(os.path.join(daten, "bestellsystem.db"))
+        tabellen = ["stamm_lieferanten", "einkaufspreis_historie", "sich_benutzer", "unternehmen", "kb_bestellungen",
+                    "kb_posten", "kb_dokumente", "shop_produkte", "shop_reservierungen", "prod_aufgaben", "prod_verlauf",
+                    "mail_versand", "auf_aenderungen"]
+        for t in tabellen:
+            con.execute(f"CREATE TABLE IF NOT EXISTS {t} (x TEXT)")
+            con.execute(f"INSERT INTO {t} VALUES (?)", (MARKE,))
+        con.commit(); con.close()
+        ordner_test = ["uploads/shop", "ablage/auftrag", "orders", "order_images", "importe", "time_exports"]
+        for rel in ordner_test:
+            os.makedirs(os.path.join(daten, rel), exist_ok=True)
+            open(os.path.join(daten, rel, "probe.bin"), "wb").write(MARKE.encode() + rel.encode())
+        ev = s.erzeugen("test")
+        bv = s.pruefwiederherstellung(ev["id"])
+        melde("S13", "Die Sicherung ist erfolgreich", ev["erfolg"], ev["fehler"])
+        inhalt = (s.eintrag(ev["id"]).get("inhalt") or {}).get("je_ordner", {})
+        melde("S13b", "Alle Datenordner (auch die Dokumentenablage aus AP07 und die Shop-Bilder) liegen im Paket",
+              inhalt.get("ablage", 0) >= 1 and inhalt.get("uploads", 0) >= 1 and inhalt.get("orders", 0) >= 1
+              and inhalt.get("order_images", 0) >= 1 and inhalt.get("importe", 0) >= 1, str(inhalt)[:100])
+        # Paket entschlüsseln und Inhalt selbst nachsehen
+        import io, tarfile
+        roh = open(s.paket_pfad(ev["id"]), "rb").read()
+        tar = tarfile.open(fileobj=io.BytesIO(s.entschluesseln(roh, STARK)), mode="r:gz")
+        namen = tar.getnames()
+        fehlend = [rel for rel in ordner_test if not any(n.endswith(rel + "/probe.bin") for n in namen)]
+        melde("S13c", "Jede Probedatei steckt im entschlüsselten Paket", not fehlend, str(fehlend))
+        db_im_paket = [n for n in namen if n.endswith("bestellsystem.db")]
+        tmp = tempfile.mkdtemp(dir=arbeit)
+        with tarfile.open(fileobj=io.BytesIO(s.entschluesseln(roh, STARK)), mode="r:gz") as t2_:
+            t2_.extractall(tmp)
+        con2 = sqlite3.connect(os.path.join(tmp, db_im_paket[0]))
+        fehl_t = []
+        for t in tabellen:
+            try:
+                n = con2.execute(f"SELECT COUNT(*) FROM {t} WHERE x=?", (MARKE,)).fetchone()[0]
+            except Exception:
+                n = 0
+            if n != 1:
+                fehl_t.append(t)
+        con2.close()
+        melde("S13d", "Alle geprüften Tabellen aus AP03–AP08 sind mit ihren Zeilen im Paket", not fehl_t, str(fehl_t))
+        vollst = [p_ for p_ in bv["pruefungen"] if p_[0].startswith("Dokumente, Bilder")]
+        melde("S13e", "Die Prüfwiederherstellung vergleicht die Dateizahlen je Ordner (inklusive Ablage) und bestätigt sie",
+              bool(vollst) and vollst[0][1] and "keine Vergleichszahlen" not in vollst[0][2], str(vollst)[:90])
     finally:
         shutil.rmtree(arbeit, ignore_errors=True)
     n, ok = len(ergebnisse), sum(ergebnisse)

@@ -14,6 +14,20 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 12.12.2026 – AP08-Nachbesserung 1: Datensicherung (Ursache der Zufallsfehler behoben)
+
+**Branch:** `ap08-nachbesserung` · **Datenbank:** keine Änderung. Rückrollen: `./update.sh zurueck` (alte Pakete und Historie bleiben lesbar; neue Historieneinträge haben zusätzliche Felder `nr`, `entfernt`).
+
+**Ursache (belegt, nicht vermutet):** Die Kennung einer Sicherung bestand nur aus Sekundenstempel und Art. Zwei Sicherungen derselben Art in derselben Sekunde bekamen dieselbe Kennung und dieselbe Datei – die zweite überschrieb die erste, die Historie führte zwei Einträge für eine Datei. Das Aufräumen löschte außerdem alles im Paketordner, was nicht „behalten“ war, ohne Sperre gegenüber einer laufenden Prüfwiederherstellung oder einem Download. Folge im Test: „Paketdatei nicht mehr vorhanden“. Nachgestellt: fünf Sicherungen hintereinander ergaben mit dem alten Stand meist nur 1–2 Dateien.
+
+**Korrigiert**
+- Kennung = Zeitstempel + Art + 8 Zeichen Zufall; wird nie vergeben, wenn Historie oder Datei sie schon kennen. Zeit der Historie auf Mikrosekunden, laufende Nummer je Eintrag.
+- Dateisperren (halten auch zwischen Programmen): eine Sicherung zur Zeit, Historie wird atomar geändert, Pakete in Benutzung (Download, Prüfwiederherstellung) werden nicht gelöscht – Aufräumen wartet dann bis zum nächsten Mal.
+- Aufräumen löscht nur nach Frist, nie frische unbekannte Dateien, markiert entfernte Pakete in der Historie (`entfernt`) und räumt Reste abgebrochener Läufe (`.arbeit_*`, `.teil`) nach 2 Stunden auf.
+- Fehlgeschlagene Kopie an den zweiten Ort wird bei der nächsten Sicherung nachgeholt (`extern_nachholen`).
+- **Zweiter Fund:** Die Dateizahlen je Ordner wurden nach dem Verschlüsseln nie ins Protokoll geschrieben (leer) – die Prüfung „Dokumente vollständig“ verglich daher nichts. Jetzt vor dem Verschlüsseln gezählt.
+- **Dritter Fund:** Der Ordner `ablage` (gemeinsame Dokumentenablage aus AP07: Mail-Anhänge, Rechnungen) war **nicht** in der Sicherung. Jetzt enthalten.
+
 ### 12.12.2026 – AP08: Automatische Produktionsplanung und Unternehmenskalender (zur Abnahme)
 
 **Branch:** `ap08-produktion` (aus `ap07-kundenverwaltung`) · **Datenbank:** nur additiv, idempotent (neue Tabellen `prod_aufgaben`, `prod_verlauf`, `prod_meta`, `prod_uebernommen`, `shop_produktionsausnahmen`). Rückrollen: `./update.sh zurueck`; die neuen Tabellen bleiben ungenutzt liegen.

@@ -247,6 +247,10 @@ Die Aufbewahrung ist mit 402 künstlichen Paketen durchgespielt: 40 blieben
 
 ---
 
+Ergänzung 12.12.2026: Jede Sicherung hat eine dauerhaft eindeutige Kennung; Aufräumen löscht nie ein Paket, das gerade gelesen wird. Entfernte Pakete stehen in der Historie als „entfernt“. Neu in der Sicherung: der Ordner `ablage` (Dokumentenablage). **Ältere Pakete (vor dem 12.12.2026) enthalten `ablage` nicht** – solange auf dem Server nur diese existieren, vor einem Update zusätzlich eine neue Sicherung erzeugen.
+
+---
+
 ## 6. Ergänzung nach der bedingten Abnahme (08.12.2026)
 
 * **Alle Pakete sind verschlüsselt**, auf dem Server wie am zweiten Ort (Endung `.verschluesselt`). Zum Zurückspielen wird das Kennwort `SICHERUNG_KENNWORT` gebraucht. **Ohne dieses Kennwort ist eine Sicherung wertlos** – es gehört in den Passwortspeicher, getrennt von den Paketen, und muss bei der Wiederherstellung nach Totalverlust vorliegen.

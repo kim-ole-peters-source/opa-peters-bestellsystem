@@ -770,3 +770,14 @@ Alle Tests mit künstlichen Daten und simuliertem Postfach (`TEST_MODUS`, keine 
 **Auffällig:** `sicherungstest.py` bricht in der Prüfwiederherstellung teilweise ab („Paketdatei nicht mehr vorhanden“): ein Lauf 24 von 24, andere Läufe Abbruch – auch auf dem unveränderten Stand von AP07. `sicherung.py` wurde nicht geändert; Ursache nicht geklärt, vor Veröffentlichung zu untersuchen.
 
 **Nicht ausgeführt:** echte IMAP/SMTP-Verbindung zu STRATO; Gesendet-Ordner-Verhalten; WordPress-Reservierungsplugin; `stammdatentest.py` (Altstand-Vergleich); praktische Prüfung auf dem Server; Prüfung auf echten Geräten.
+
+---
+
+## T-2026-12-12-02 · AP08-Nachbesserung 1: Datensicherung
+
+| Test | Ergebnis |
+|---|---|
+| `werkzeuge/sicherungstest.py` (jetzt 41 Prüfungen, neu u. a.: sechs Sicherungen direkt hintereinander und sechs gleichzeitig mit eigenen Kennungen/Dateien, Historie ohne doppelte Kennung, Aufräumen nach Frist, Paket in Benutzung wird nicht gelöscht, Aufräumen parallel zur Prüfwiederherstellung, Reste abgebrochener Läufe, Nachholen der externen Kopie, Vollständigkeit der Tabellen und Ordner aus AP03–AP08 im Paket, Dateizahlvergleich) | **10 Läufe nacheinander, jeweils 41 von 41** |
+| Vorher (alter Stand) | Zufallsfehler „Paketdatei nicht mehr vorhanden“ – nachgestellt, Ursache belegt (gleiche Kennung in einer Sekunde) |
+
+Nicht geprüft: Wiederherstellung auf dem echten Server (O-5), Sicherung auf ein reales Außenlaufwerk.
