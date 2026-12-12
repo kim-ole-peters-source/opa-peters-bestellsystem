@@ -175,6 +175,15 @@ def struktur():
                     grund TEXT NOT NULL DEFAULT '',
                     UNIQUE(unternehmen_id, datum, art)
                 );
+                CREATE TABLE IF NOT EXISTS shop_produktionsausnahmen (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    unternehmen_id INTEGER NOT NULL,
+                    datum TEXT NOT NULL,
+                    typ TEXT NOT NULL,
+                    art TEXT NOT NULL DEFAULT '',
+                    grund TEXT NOT NULL DEFAULT '',
+                    UNIQUE(unternehmen_id, datum, typ, art)
+                );
                 CREATE TABLE IF NOT EXISTS shop_einstellungen (
                     unternehmen_id INTEGER NOT NULL,
                     schluessel TEXT NOT NULL,
@@ -301,6 +310,45 @@ def zusatztag_cent(cfg):
         return max(0, int(cfg.get("zusatztag_cent", term.ZUSATZTAG_CENT)))
     except ValueError:
         return term.ZUSATZTAG_CENT
+
+
+def produktionsausnahmen(con, uid, art=None):
+    """(frei, zusatz): Mengen von Tagen. ``frei`` = produktionsfrei (Feiertag, Betriebsruhe), ``zusatz`` = zusätzlicher Produktionstag.
+    Eintrag ohne Art gilt für alle Produktarten, mit Art nur für diese. Diese Regeln gelten für Shop UND Produktionsplanung."""
+    if art is None:
+        zeilen = con.execute("SELECT datum, typ FROM shop_produktionsausnahmen WHERE unternehmen_id=?", (uid,)).fetchall()
+    else:
+        zeilen = con.execute("SELECT datum, typ FROM shop_produktionsausnahmen WHERE unternehmen_id=? AND (art='' OR art=?)", (uid, art)).fetchall()
+    frei = {term.als_tag(z["datum"]) for z in zeilen if z["typ"] == "frei" and term.als_tag(z["datum"])}
+    zusatz = {term.als_tag(z["datum"]) for z in zeilen if z["typ"] == "zusatz" and term.als_tag(z["datum"])}
+    return frei, zusatz
+
+
+def ausnahme_setzen(con, uid, datum, typ, art="", grund=""):
+    tag = term.als_tag(datum)
+    if not tag:
+        raise Fehler("Bitte ein gültiges Datum angeben.")
+    if typ not in ("frei", "zusatz"):
+        raise Fehler("Unbekannte Art der Ausnahme.")
+    if art and art not in term.ART_NAMEN:
+        raise Fehler("Unbekannte Produktart.")
+    with dbk.transaktion(con):
+        con.execute("INSERT OR IGNORE INTO shop_produktionsausnahmen (unternehmen_id, datum, typ, art, grund) VALUES (?,?,?,?,?)",
+                    (uid, tag.isoformat(), typ, art or "", str(grund or "")[:200]))
+    cache_leeren()
+
+
+def ausnahme_loeschen(con, uid, ausnahme_id):
+    with dbk.transaktion(con):
+        con.execute("DELETE FROM shop_produktionsausnahmen WHERE id=? AND unternehmen_id=?", (ausnahme_id, uid))
+    cache_leeren()
+
+
+def produktionsregeln(con, uid):
+    """Eine Quelle für alle Rechner: {tage, vorlauf{art}, frei{art}, zusatz{art}}. Genutzt von Shop und Produktionsplanung."""
+    cfg = einstellungen(con, uid)
+    return {"tage": produktionstage(cfg), "vorlauf": vorlauf_je_art(cfg),
+            "ausnahmen": {art: produktionsausnahmen(con, uid, art) for art, _ in term.ARTEN}}
 
 
 def sperrtage(con, uid, art=None):
@@ -901,7 +949,7 @@ def standorte_gemeinsam(zeilen, alle_standorte):
     return [n for n in namen if n in erlaubt]
 
 
-def tag_pruefen(con, uid, berechnung, tag, heute, cfg=None, sperren=None, alle_geraete=True):
+def tag_pruefen(con, uid, berechnung, tag, heute, cfg=None, sperren=None, alle_geraete=True, ausnahmen=None):
     """-> (frei, Grund, Alternativen). Prüft Vorlauf, Produktionstage, Sperrtage und Geräte für einen Abholtag."""
     cfg = cfg or einstellungen(con, uid)
     prod = produktionstage(cfg)
@@ -911,7 +959,8 @@ def tag_pruefen(con, uid, berechnung, tag, heute, cfg=None, sperren=None, alle_g
         return False, "Dieser Tag liegt zu weit in der Zukunft.", []
     for z in berechnung["zeilen"]:
         gesperrt = sperren[z["art"]] if sperren is not None else sperrtage(con, uid, z["art"])
-        ok, grund = term.abholtag_erlaubt(tag, heute, z["vorlauf_tage"], prod, gesperrt)
+        frei, zusatz = ausnahmen[z["art"]] if ausnahmen is not None else produktionsausnahmen(con, uid, z["art"])
+        ok, grund = term.abholtag_erlaubt(tag, heute, z["vorlauf_tage"], prod, gesperrt, frei, zusatz)
         if not ok:
             return False, grund, []
     if berechnung["vitrinen"]:
@@ -939,6 +988,7 @@ def abholtage_liste(con, uid, positionen, heute, monat_erster, alle_standorte=No
     berechnung = preis_berechnen(con, uid, positionen, heute)
     cfg = einstellungen(con, uid)
     sperren = {art: sperrtage(con, uid, art) for art, _ in term.ARTEN}
+    ausnahmen = {art: produktionsausnahmen(con, uid, art) for art, _ in term.ARTEN}
     regeln = zeitregeln(con, uid)
     gemeinsame = standorte_gemeinsam(berechnung["zeilen"], alle_standorte or [])
     zeiten_je_standort = {st: {str(w): abholzeiten_fuer(regeln, berechnung, st, w) for w in range(7)} for st in gemeinsame}
@@ -954,7 +1004,7 @@ def abholtage_liste(con, uid, positionen, heute, monat_erster, alle_standorte=No
         if aktuell <= heute:
             frei, grund, alt = False, "", []
         else:
-            frei, grund, alt = tag_pruefen(con, uid, berechnung, aktuell, heute, cfg, sperren)
+            frei, grund, alt = tag_pruefen(con, uid, berechnung, aktuell, heute, cfg, sperren, ausnahmen=ausnahmen)
             if frei and not _zeit_ok(aktuell):
                 frei, grund = False, "Für diese Auswahl gibt es an diesem Wochentag keine gemeinsame Abholzeit."
         tage.append({"datum": aktuell.isoformat(), "frei": frei, "grund": grund, "alternativen": alt})
@@ -962,7 +1012,7 @@ def abholtage_liste(con, uid, positionen, heute, monat_erster, alle_standorte=No
     fruehester = None
     suche = heute + timedelta(days=1)
     for _ in range(int(cfg.get("max_tage_voraus") or 180)):
-        if tag_pruefen(con, uid, berechnung, suche, heute, cfg, sperren)[0] and _zeit_ok(suche):
+        if tag_pruefen(con, uid, berechnung, suche, heute, cfg, sperren, ausnahmen=ausnahmen)[0] and _zeit_ok(suche):
             fruehester = suche.isoformat()
             break
         suche += timedelta(days=1)

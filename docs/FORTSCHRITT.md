@@ -1,6 +1,6 @@
 # Fortschritt – aktueller Entwicklungsstand
 
-**Letzte Aktualisierung:** 12. Dezember 2026 (AP05 umgesetzt, wartet auf Abnahme)
+**Letzte Aktualisierung:** 12. Dezember 2026 (AP07 bedingt abgenommen, AP07-Nachbesserungen und AP08 umgesetzt, AP08 wartet auf Abnahme)
 
 Einstieg in einem neuen Chat: Hier steht, wo wir stehen, was blockiert und was
 als Nächstes kommt.
@@ -15,13 +15,13 @@ als Nächstes kommt.
 | **Auftrag** | `docs/MASTERAUFTRAG.md` Version 1.0 vom 08.12.2026 |
 | **Repository** | `kim-ole-peters-source/opa-peters-bestellsystem`, Zweig `main` |
 | **Produktivstand** | `https://bestellung.opapeters.de`, Commit `e37cbbe` vom 07.12.2026 – **unverändert** |
-| **Aktuelles Arbeitspaket** | AP02 – Unternehmen, Benutzerrechte, Sicherheit, Datensicherung |
-| **Status** | **zur Abnahme** |
-| **Branch** | `ap02-fundament` |
-| **Nächster Schritt** | AP04 (freigegeben, Branch `ap04-stammdaten`) fertigstellen, Abnahme abwarten; AP05 nur nach ausdrücklicher Freigabe |
+| **Aktuelles Arbeitspaket** | AP08 – Automatische Produktionsplanung und Unternehmenskalender |
+| **Status** | **zur Abnahme** (AP07 bedingt abgenommen, AP02–AP06 bedingt abgenommen) |
+| **Branch** | `ap08-produktion` (aufbauend auf `ap07-kundenverwaltung`) |
+| **Nächster Schritt** | Abnahme AP08 abwarten. AP09 nur nach ausdrücklicher Freigabe |
 | **Produktivdaten verändert** | nein |
 | **Geschäftsabläufe verändert** | nein |
-| **Programmcode verändert** | ja, im Branch `ap02-fundament` – nicht eingespielt |
+| **Programmcode verändert** | ja, in den Entwicklungszweigen – nichts eingespielt |
 | **Veröffentlicht** | nein |
 
 ## Status der Arbeitspakete
@@ -30,12 +30,12 @@ als Nächstes kommt.
 |---|---|---|
 | AP01 Bestandsaufnahme und technische Architektur | **abgenommen** 08.12.2026 | Ergebnisse in `AP01_BESTANDSAUFNAHME.md`, `ARCHITEKTUR.md`, `TESTPROTOKOLL.md` |
 | AP02 Unternehmen, Rechte, Sicherheit, Sicherung | **bedingt abgenommen** 08.12.2026 | Korrekturen erledigt (T-15). Die praktischen Serverprüfungen bleiben verbindlich offen und sind vor jeder produktiven Veröffentlichung zu erledigen |
-| AP03 Design, Navigation, Dashboards | **umgesetzt, wartet auf Abnahme** (Branch `ap03-design`) | Calder-Schrift fehlt weiterhin (Z7), Ersatzschrift aktiv |
-| AP04 Artikel- und Lieferantenstammdaten | **umgesetzt, wartet auf Abnahme** (Branch `ap04-stammdaten`) | Nichts veröffentlicht, keine Produktivmigration. Offen: praktische Prüfung mit echten Daten in der Testumgebung, Bestätigung der geratenen Gebindegrößen durch den Betreiber |
-| AP05 Interne Warenbestellungen | **umgesetzt, wartet auf Abnahme** (Branch `ap05-bestellungen`) | Tests siehe TESTPROTOKOLL T-2026-12-12-AP05 |
-| AP06 Öffentlicher Onlineshop | offen | **blockiert** ohne WordPress-Zugang (Z3) |
-| AP07 Kundenaufträge, Abholung, E-Mail | offen | Echtbetrieb blockiert ohne Mailzugänge (Z4) |
-| AP08 Produktionsplanung und Kalender | offen | |
+| AP03 Design, Navigation, Dashboards | **bedingt abgenommen** 09.12.2026 | Calder-Schrift fehlt weiterhin (Z7), Ersatzschrift aktiv; Geräteprüfung später in der Testumgebung |
+| AP04 Artikel- und Lieferantenstammdaten | **bedingt abgenommen** | Offen: praktische Prüfung mit echten Daten in der Testumgebung, Bestätigung der geratenen Gebindegrößen |
+| AP05 Interne Warenbestellungen | **bedingt abgenommen** | Tests siehe TESTPROTOKOLL |
+| AP06 Öffentlicher Onlineshop | **bedingt abgenommen** (Branch `ap06-onlineshop`) | Shop bleibt ausgeschaltet. Offen: WordPress-Reservierungsplugin (Z3), praktische Prüfung auf dem Server |
+| AP07 Kundenaufträge, Abholung, E-Mail | **bedingt abgenommen** (Branch `ap07-kundenverwaltung`); Nachbesserungen erledigt | Offen: echte STRATO-IMAP/SMTP-Anbindung (Z4), Verhalten des STRATO-Gesendet-Ordners |
+| AP08 Produktionsplanung und Kalender | **umgesetzt, wartet auf Abnahme** (Branch `ap08-produktion`) | Tests siehe TESTPROTOKOLL T-2026-12-12-AP08; Übernahme vorhandener Aufträge nur nach Vorschau und Freigabe; nichts veröffentlicht |
 | AP09 Rezepturen, Kalkulation, Inventur | offen | Belegimport blockiert ohne Mailzugänge (Z4) |
 | AP10 Buchhaltung und Steuerberaterexport | offen | |
 | AP11 Personal, Zeit, Urlaub, Lohnvorbereitung | offen | Berechnungsregeln fachlich zu klären |

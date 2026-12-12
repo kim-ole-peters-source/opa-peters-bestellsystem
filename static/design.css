@@ -316,3 +316,38 @@ tr.heute-bestellt td { background: #e8f4ec; }
 .vw-box{background:#fff;border:1px solid #e5dccd;border-radius:12px;padding:12px 14px;margin:10px 0}
 .vw-box label{display:flex;flex-direction:column;gap:4px;margin:8px 0}
 .vw-zahl{display:inline-block;min-width:24px;padding:0 8px;border-radius:999px;background:#a8423c;color:#fff;font-size:13px;text-align:center}
+
+/* AP08: Produktion und Unternehmenskalender */
+.pr-kacheln{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:12px 0}
+.pr-kachel{background:#fff;border:1px solid #e5dccd;border-radius:12px;padding:10px 12px;display:flex;flex-direction:column}
+.pr-kachel b{font-size:28px;line-height:1.1}.pr-kachel span{font-size:13px;color:#555}
+.pr-kachel.pr-rot b,.pr-rotzahl{color:#a8423c}
+.pr-tag{display:inline-block;padding:1px 8px;border-radius:999px;background:#eee6d6;font-size:12px;font-weight:600}
+.pr-warn,.pr-tag.pr-warn{color:#a8423c;background:#fbeceb}
+.pr-art{display:inline-block;padding:0 6px;border-left:5px solid #666;font-weight:600}
+tr.pr-ueberfaellig td,.pr-aufgabe.pr-ueberfaellig{background:#fff3f1}
+.pr-inline{display:inline-block;margin:2px 4px 2px 0}.pr-knoepfe{margin:12px 0}
+.pr-detail th{width:200px;text-align:left;vertical-align:top}
+.pr-nav{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}.pr-nav .button{min-height:44px;display:inline-flex;align-items:center}
+.pr-titel{flex:1;min-width:160px;font-size:18px}
+.pr-legende{font-size:13px;margin:8px 0 12px;line-height:2}.pr-leg{display:inline-flex;align-items:center;gap:5px;margin-right:12px}
+.pr-leg i{display:inline-block;width:14px;height:14px;border-radius:3px;border:1px solid #bbb}
+.ty-h{background:#e6f0fa}.ty-d{background:#f8e6ef}.ty-a{background:#e9f4e6}.ty-r{background:#fdf0d8}.ty-w{background:#eee}
+.pr-ev{display:block;padding:5px 8px;margin:4px 0;border-left:6px solid #666;border-radius:6px;font-size:13px;color:#222;text-decoration:none;line-height:1.35}
+.pr-ev-typ{font-size:11px;text-transform:uppercase;letter-spacing:.03em;font-weight:700}
+.pr-ev-ueber{outline:2px solid #a8423c}
+.pr-woche{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}
+.pr-spalte{background:#fff;border:1px solid #e5dccd;border-radius:10px;padding:6px 8px;min-height:140px}.pr-spalte h4{margin:0 0 6px;font-size:14px}
+.pr-heute{box-shadow:0 0 0 2px #2f7fa8}
+.pr-monat{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}.pr-wt{font-weight:700;text-align:center;font-size:13px}
+.pr-zelle{background:#fff;border:1px solid #e5dccd;border-radius:8px;min-height:96px;padding:3px 4px;overflow:hidden}.pr-zelle.pr-fremd{opacity:.55}
+.pr-zelle .pr-ev{font-size:11px;padding:2px 4px;margin:2px 0}.pr-tagnr{font-weight:700;font-size:13px;color:#222}.pr-mehr{font-size:11px}
+.pr-aufgabe{background:#fff;border:1px solid #e5dccd;border-radius:12px;padding:10px 14px;margin:10px 0}
+.pr-pin .pin-eingabe{max-width:220px}.pr-pin .button{min-height:56px}
+@media (max-width:900px){
+  .pr-woche{grid-template-columns:1fr}.pr-spalte{min-height:0}
+  .pr-monat{grid-template-columns:repeat(7,minmax(0,1fr))}.pr-zelle{min-height:64px}.pr-zelle .pr-ev{font-size:0;padding:0;height:8px;margin:2px 0;border-left-width:0;border-radius:4px}
+  .pr-zelle .pr-ev *{display:none}
+  .pr-tabelle th:nth-child(4),.pr-tabelle td:nth-child(4),.pr-tabelle th:nth-child(5),.pr-tabelle td:nth-child(5){display:none}
+}
+.pr-ev-typ{display:block;overflow-wrap:anywhere;font-size:10px}.pr-ev{overflow-wrap:anywhere}

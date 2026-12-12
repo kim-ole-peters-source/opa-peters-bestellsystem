@@ -14,6 +14,20 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 12.12.2026 – AP08: Automatische Produktionsplanung und Unternehmenskalender (zur Abnahme)
+
+**Branch:** `ap08-produktion` (aus `ap07-kundenverwaltung`) · **Datenbank:** nur additiv, idempotent (neue Tabellen `prod_aufgaben`, `prod_verlauf`, `prod_meta`, `prod_uebernommen`, `shop_produktionsausnahmen`). Rückrollen: `./update.sh zurueck`; die neuen Tabellen bleiben ungenutzt liegen.
+
+**Neu**
+- `produktion.py`: wiederholbarer Abgleich je Auftrag (`abgleichen`), an die dauerhafte Warteschlange der Aufträge angehängt. Eistorte = Herstellung (Vorlauf) + Dekoration am Abholtag, Praline/Vitrine/Tonne = je eine Herstellung; Eisschalen und sonstige Waren nie. Produktart über Kennung, dann Quelle, dann Name (als „bitte prüfen“ gekennzeichnet), sonst manuelle Zuordnung. Abgeschlossene oder manuell verschobene Aufgaben werden nie überschrieben, sondern als Konflikt gemeldet. Termin in der Vergangenheit = dringender Konflikt. Übernahme vorhandener Aufträge mit Vorschau, wiederholbar. Ereignisse für den Kalender und Kennzahlen für das Dashboard aus vorhandenen Modulen.
+- `verwaltung_produktion.py`: `/admin/produktion` (Übersicht, Filter, Fehlerliste), `/admin/produktion/aufgabe`, `/admin/produktion/regeln` (Vorschau vor dem Speichern), `/admin/produktion/uebernahme`, `/admin/kalender` (Woche/Tag/Monat, Filter, Legende mit Text), Standortseite `/standort/produktion` (Abschluss mit persönlicher PIN, nur eigener Standort), Dashboard-Karte Produktion.
+- Gemeinsame Regeln für Shop und Planung: `termine.py` kennt produktionsfreie und zusätzliche Tage; Pflege nur unter „Produktion › Regeln“, die Shop-Regelseite verweist dorthin.
+- Abwesenheiten (AP11) können über `produktion.ABWESENHEITS_QUELLEN` eingehängt werden. Keine Dienstplanung.
+
+**Nachbesserungen AP07** (Commit `25c9bdc`): Sperre und atomare Entscheidung bei Änderungswünschen/Storno/Wiederherstellung, dauerhafte Warteschlange `auf_aktualisierung` und `auf_nacharbeit` mit Wiederholung, sichtbare Fehler, Versandzustände und Doppelversandschutz in `mailbasis.antworten` (`mail_versand`).
+
+**Geändert:** `app.py` (Anbindung, Navigation, Rechte `produktion.verwalten`, Dashboard), `onlineshop.py`/`verwaltung_onlineshop.py` (Regeln zentral; nebenbei ein anzeigefehler im Feld „Preis je Miettag“ behoben), `kundenbestellungen.py` (Hooks nach dem Speichern), Cache-Kennung `v91-ap08`.
+
 ### 12.12.2026 – AP07: Kunden- und Auftragsverwaltung (zur Abnahme)
 
 **Branch:** `ap07-kundenverwaltung` (aus `ap06-onlineshop`) · **Datenbank:** nur additiv, idempotent.

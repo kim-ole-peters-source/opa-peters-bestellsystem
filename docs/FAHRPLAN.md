@@ -19,9 +19,9 @@ ist keine Freigabe zur produktiven Veröffentlichung.
 | AP03 | Firmendesign, Navigation und Dashboards | **bedingt abgenommen** (08.12.2026) | AP02 |
 | AP04 | Artikel- und Lieferantenstammdaten | **umgesetzt, wartet auf Abnahme** (Branch `ap04-stammdaten`) | AP02 |
 | AP05 | Interne Warenbestellungen | **bedingt abgenommen** (12.12.2026) | AP04 |
-| AP06 | Öffentlicher Onlineshop / WordPress | **umgesetzt, wartet auf Abnahme** (Branch `ap06-onlineshop`) | AP04, **Regeln aus AP08** |
+| AP06 | Öffentlicher Onlineshop / WordPress | **bedingt abgenommen** (Branch `ap06-onlineshop`) | AP04, **Regeln aus AP08** |
 | AP07 | Kundenaufträge, Abholung, Änderungswünsche und E-Mail | offen | AP02, AP06; Dokument-/Mail-Grundlage mit AP09/AP10 |
-| AP08 | Produktionsplanung und Unternehmenskalender | offen | AP07 |
+| AP08 | Produktionsplanung und Unternehmenskalender | **umgesetzt, wartet auf Abnahme** (Branch `ap08-produktion`) | AP07 |
 | AP09 | Rezepturen, Kalkulation, Einkaufspreise und Inventur | offen | AP04; Dokument-/Mail-Grundlage mit AP07/AP10 |
 | AP10 | Buchhaltungsassistent und Steuerberaterexport | offen | AP09 (gemeinsame Dokumentenablage) |
 | AP11 | Mitarbeiterverwaltung, Zeiterfassung, Urlaub und Lohnvorbereitung | offen | AP02 |

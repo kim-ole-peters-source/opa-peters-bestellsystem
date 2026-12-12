@@ -113,7 +113,7 @@ also **keinen** dauerhaften Technologie-Stack fest.
 Einheitliches OPA PETERS Firmendesign, optimiert für Computer, MacBook, iPhone,
 iPad und Standort-Tablets.
 
-## 8a. Wo was liegt (Stand nach AP03)
+## 8a. Wo was liegt (Stand nach AP08)
 
 | Datei | Zuständig für |
 |---|---|
@@ -137,6 +137,8 @@ iPad und Standort-Tablets.
 | `auftraege.py` | AP07: Auftragsübersicht, Abholung/Zahlung/Rechnung mit PIN, Änderungswünsche, Aufgaben |
 | `mailbasis.py` | AP07: gemeinsame Mailgrundlage (auch AP09/AP10) |
 | `verwaltung_auftraege.py` | AP07: Seiten `/admin/auftraege*`, `/standort/auftraege` |
+| `produktion.py` | AP08: Produktionsaufgaben, Abgleich, Übernahme, Kalenderereignisse, Kennzahlen |
+| `verwaltung_produktion.py` | AP08: Seiten `/admin/produktion*`, `/admin/kalender`, `/standort/produktion` |
 | `buchhaltung.py`, `kundenbestellungen.py` | Kundenbestellungen jetzt mandantengetrennt, sonst unverändert |
 
 Neues wächst in eigenen Dateien, nicht in `app.py`. Eine Datenbankverbindung
@@ -171,6 +173,8 @@ Anleitung für den Betreiber: `docs/TESTUMGEBUNG.md`.
 | `werkzeuge/stammdatentest.py` | AP04: Übernahme auf Altdatenbank, Einheiten, Preise, Rechte, Mandanten, Gleichzeitigkeit (`--alt <Ordner mit Vorstand> [--gross] [--fotos <Ordner>]`) |
 | `werkzeuge/bestelltest.py` | AP05: Bestellweg, Doppelschutz, Rechte, Mandanten, Datenmenge (`--fotos <Ordner>`, `--ohne-volumen`) |
 | `werkzeuge/bestellmessung.py` | AP05: Ladezeiten der Bestellseiten bei 2.000 Bestellungen (`--code <Ordner>`) |
+| `werkzeuge/produktionstest.py`, `werkzeuge/produktionstest_web.py` | AP08: Logik und Web (Rechte, Standort, Mandanten, Kalender, Handy; `--fotos <Ordner>`) |
+| `werkzeuge/nachbesserungstest.py` | AP07-Nachbesserungen: Gleichzeitigkeit, Warteschlange, Mailversand |
 | `werkzeuge/sicherungstest.py`, `werkzeuge/sicherheitstest.py` | gezielte Tests von Sicherung und Zugang |
 | `werkzeuge/oberflaechentest.py` | Browsertest der Oberfläche mit Bildschirmfotos (`--fotos <Ordner>`) |
 | `werkzeuge/lasttest.py` | Mehrbenutzertests mit realistischen Datenmengen, eigene Instanz, eigener Port |
@@ -188,7 +192,7 @@ python -m py_compile app.py buchhaltung.py kundenbestellungen.py \
   datenbank.py sicherheit.py sicherung.py mandanten.py verwaltung_sicherheit.py geheimnisse.py \
   stammdaten.py verwaltung_stammdaten.py bestellwesen.py verwaltung_bestellungen.py mitarbeiter.py \
   termine.py onlineshop.py verwaltung_onlineshop.py shop_oeffentlich.py \
-  auftraege.py mailbasis.py verwaltung_auftraege.py \
+  auftraege.py mailbasis.py verwaltung_auftraege.py produktion.py verwaltung_produktion.py \
   werkzeuge/*.py
 bash -n update.sh
 bash -n testumgebung.sh
@@ -266,4 +270,4 @@ Code werden **markiert, nicht stillschweigend überschrieben**. Sie stehen in
 
 ---
 
-*Stand: 12.12.2026 · AP01 abgenommen, AP02–AP06 bedingt abgenommen, AP07 zur Abnahme. AP08 erst nach Freigabe.*
+*Stand: 12.12.2026 · AP01 abgenommen, AP02–AP07 bedingt abgenommen, AP08 zur Abnahme. AP09 erst nach Freigabe.*

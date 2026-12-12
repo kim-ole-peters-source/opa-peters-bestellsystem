@@ -689,3 +689,12 @@ jeweils letzten Eintrags. Der Verlust ist damit vor der Entscheidung bekannt.
 - AP11-Vorbereitung: `cockpit_item_states.mitarbeiter_id`, `erledigt_iso`.
 - `verwaltung_auftraege.py`: Verwaltungs- und Standortseiten; Standort sieht nur eigene Aufträge, ohne Preise und E-Mail.
 
+
+
+## AP08 – Produktionsplanung und Unternehmenskalender
+
+- `produktion.py` plant ausschließlich aus `kb_bestellungen`/`kb_posten`; Termine rechnet `termine.py` (eine Terminberechnung), Regeln liegen in `shop_einstellungen` und `shop_produktionsausnahmen` (eine Regelverwaltung für Shop und Planung).
+- Aufgaben haben den stabilen Schlüssel `art:typ:laufnummer` (Posten-IDs sind nicht stabil, weil `kb.aufnehmen` Posten neu schreibt) und sind je Unternehmen eindeutig.
+- Der Abgleich läuft über die dauerhafte Warteschlange `auf_aktualisierung` (AP07-Nachbesserung); Fehler bleiben sichtbar und werden wiederholt.
+- Der Kalender ist eine reine Darstellung (keine eigene Datenhaltung): Produktionsaufgaben, Kundenabholungen, Rückgaben aus `shop_reservierungen` bzw. Auftrag. Anschluss für Abwesenheiten: `ABWESENHEITS_QUELLEN`.
+- **Widerspruch (CLAUDE.md §15, markiert, nicht überschrieben):** Das ältere Produktionssystem in `app.py` (`production_jobs`, Cockpit „Produktion / Wochenplan“) bleibt unverändert bestehen. Die neue Planung (`prod_aufgaben`) ist die Planungsquelle aus Kundenaufträgen; eine Zusammenführung bedarf einer Entscheidung des Betreibers.

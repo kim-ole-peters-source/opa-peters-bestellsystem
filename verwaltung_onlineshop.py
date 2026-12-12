@@ -216,10 +216,10 @@ def seite_regeln(h, query):
         <button class="primary" type="submit">Abholzeiten hinzufügen</button></form>"""
     return (_meldungen(query) + _kopf("Regeln & Termine", "Vorlauf, Produktionstage, gesperrte Tage und Texte. Hier gilt alles zentral für den ganzen Shop.", "regeln")
             + f"""<form method="post" action="/admin/shop/aktion" class="vw-formular"><input type="hidden" name="aktion" value="regeln_speichern">
-      <h3>Produktionstage</h3><div class="vw-knopfreihe">{tage}</div>
-      <p class="vw-klein">Ein Abholtag ist möglich, wenn der Produktionstag (Abholtag minus Vorlauf, bei Bedarf zurück auf den vorherigen Produktionstag) nicht in der Vergangenheit liegt.</p>
-      <h3>Vorlauf in Kalendertagen</h3><div class="vw-raster">{vorlauf}</div>
-      <h3>Vitrinen-Miete</h3><div class="vw-raster"><label>Preis je weiteren Miettag (€)<input name="zusatztag" inputmode="decimal" value="{op.zusatztag_cent(cfg) / 100:.2f}".replace(".", ",")></label>
+      <h3>Produktionstage, Vorlauf und Ausnahmen</h3>
+      <p>Diese Regeln gelten gemeinsam für den Shop und die Produktionsplanung und werden deshalb nur an einer Stelle gepflegt:
+      <a href="/admin/produktion/regeln"><b>Produktion › Regeln</b></a>. Aktuell: Produktionstage {esc(", ".join(term.WOCHENTAGE[i][:2] for i in sorted(prod)))}.</p>
+      <h3>Vitrinen-Miete</h3><div class="vw-raster"><label>Preis je weiteren Miettag (€)<input name="zusatztag" inputmode="decimal" value="{format(op.zusatztag_cent(cfg) / 100, ".2f").replace(".", ",")}"></label>
         <label>Abholort der Vitrinen<input name="vitrine_standort" value="{esc(cfg["vitrine_standort"])}"></label>
         <label>So weit im Voraus buchbar (Tage)<input name="max_tage_voraus" inputmode="numeric" value="{esc(cfg["max_tage_voraus"])}"></label></div>
       <p class="vw-klein">Abholung am Veranstaltungstag um 12:00, Rückgabe am Tag nach dem letzten Miettag bis 11:00. Zwischen Rückgabe und nächster Abholung liegt eine Stunde für Kontrolle und Reinigung. Buchbar sind 1, 2 oder 3 Miettage.</p>
@@ -364,24 +364,12 @@ def aktion(h, path, form, wer):
             op.sperrtag_loeschen(con, uid, int(w("sperr_id") or 0))
             return ("/admin/shop/regeln", "Sperre aufgehoben.", "")
         if art == "regeln_speichern":
-            tage = form.get("pt")
-            tage = [tage] if isinstance(tage, str) else (tage or [])
-            gewaehlt = [t for t in tage if str(t).isdigit()]
-            if not gewaehlt:
-                return ("/admin/shop/regeln", "", "Mindestens ein Produktionstag muss gewählt sein.")
-            for a, _ in term.ARTEN:
-                v = w("vorlauf_" + a)
-                if not v.isdigit() or int(v) > 60:
-                    return ("/admin/shop/regeln", "", "Der Vorlauf muss eine ganze Zahl von 0 bis 60 Tagen sein.")
             zusatz = op.cent_aus_text(w("zusatztag"))
             if zusatz is None:
                 return ("/admin/shop/regeln", "", "Der Preis je Miettag ist keine gültige Zahl.")
             if not w("max_tage_voraus").isdigit() or not (1 <= int(w("max_tage_voraus")) <= 730):
                 return ("/admin/shop/regeln", "", "„So weit im Voraus buchbar“ muss zwischen 1 und 730 Tagen liegen.")
             with dbk.transaktion(con):
-                for a, _ in term.ARTEN:
-                    op.einstellung_setzen(con, uid, "vorlauf_" + a, w("vorlauf_" + a))
-                op.einstellung_setzen(con, uid, "produktionstage", ",".join(sorted(set(gewaehlt))))
                 op.einstellung_setzen(con, uid, "zusatztag_cent", str(zusatz))
                 for k in ("vitrine_standort", "max_tage_voraus", "hinweis_zahlung", "datenschutz_text", "datenschutz_link"):
                     op.einstellung_setzen(con, uid, k, w(k))

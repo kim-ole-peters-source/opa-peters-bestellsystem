@@ -750,3 +750,23 @@ Alle Tests mit künstlichen Daten und simuliertem Postfach (`TEST_MODUS`, keine 
 
 **Nicht ausgeführt:** echte IMAP/SMTP-Verbindung zu STRATO (Ablage in „Gesendet“ unbekannt, Schalter `smtp_legt_ab` in der Konfiguration); WordPress-Plugin; `lasttest`, `oberflaechentest`, `stammdatentest` (Altstand-Vergleich) in diesem Durchlauf nicht wiederholt.
 
+
+
+## T-2026-12-12-AP08 – Produktionsplanung und Kalender (inkl. Nachbesserungen AP07)
+
+| Test | Ergebnis |
+|---|---|
+| `werkzeuge/produktionstest.py` (Logik: vier Produktarten, gemischte Aufträge, Vorlauf 3/7, Produktionstage, Feiertage, Ausnahmen, Wiederholbarkeit und Gleichzeitigkeit, Änderungen, Storno/Wiederherstellung, abgeschlossene und manuell verschobene Aufgaben, Konflikte, Regelvorschau, fehlgeschlagene Aktualisierung, Übernahme, Kalenderereignisse, Standort-/Mandantentrennung) | 64 von 64 bestanden |
+| `werkzeuge/produktionstest_web.py` (echte Anfragen: Seiten, Filter, Kalenderansichten, Regeln mit Vorschau, Übernahme, Standort mit PIN, Rechte, Mandanten, Fehlerliste, Browser/Handy) | 106 von 106 bestanden (mit Bildschirmfotos) |
+| `werkzeuge/nachbesserungstest.py` (AP07-Nachbesserungen) | 42 von 42 |
+| Regression: `auftragstest.py` / `auftragstest_web.py` | 68 von 68 / 69 von 69 |
+| Regression: `shoptest.py` / `shoptest_web.py` | 122 von 122 / 71 von 71 |
+| Regression: `bestelltest.py --ohne-volumen` | 108 von 108 |
+| Regression: `sicherheitstest.py` | 31 von 31 |
+| `lasttest.py` | 11 von 11 Proben bestanden |
+| `oberflaechentest.py` (mit Bildschirmfotos) | 16 von 16 bestanden |
+| Syntax: py_compile, node --check, bash -n | bestanden |
+
+**Auffällig:** `sicherungstest.py` bricht in der Prüfwiederherstellung teilweise ab („Paketdatei nicht mehr vorhanden“): ein Lauf 24 von 24, andere Läufe Abbruch – auch auf dem unveränderten Stand von AP07. `sicherung.py` wurde nicht geändert; Ursache nicht geklärt, vor Veröffentlichung zu untersuchen.
+
+**Nicht ausgeführt:** echte IMAP/SMTP-Verbindung zu STRATO; Gesendet-Ordner-Verhalten; WordPress-Reservierungsplugin; `stammdatentest.py` (Altstand-Vergleich); praktische Prüfung auf dem Server; Prüfung auf echten Geräten.

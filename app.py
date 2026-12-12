@@ -37,6 +37,8 @@ import verwaltung_onlineshop as vos  # AP06: Verwaltungsseiten des Shops
 import auftraege as aut  # AP07: Kundenauftragsverwaltung (Logik)
 import mailbasis as mab  # AP07: E-Mail- und Dokumentgrundlage
 import verwaltung_auftraege as vau  # AP07: Seiten der Auftragsverwaltung
+import produktion as prod  # AP08: automatische Produktionsplanung (Logik)
+import verwaltung_produktion as vpr  # AP08: Seiten Produktion und Unternehmenskalender
 import shop_oeffentlich as sho  # AP06: öffentliche Seiten und Schnittstellen des Shops
 import mitarbeiter as mit  # AP05-Nachbesserung: dauerhafte Personenkennung (Grundlage für AP07/AP11)
 from difflib import SequenceMatcher
@@ -213,7 +215,7 @@ DEFAULT_SETTINGS = {
 APP_NAME = "Opa Peters Bestellung"
 APP_SHORT_NAME = "OP Bestellung"
 THEME_COLOR = "#1e3a8a"
-ASSET_VERSION = "2026-12-13-ap07"
+ASSET_VERSION = "2026-12-14-ap08"
 BACKGROUND_COLOR = "#f6f7fb"
 MAX_FORM_BYTES = 12 * 1024 * 1024
 MAX_CART_DRAFT_BYTES = 220 * 1024
@@ -3189,6 +3191,7 @@ ADMIN_NAV = [
     ("/admin", "Übersicht", "🏠", ["/admin"], False),
     ("/admin/orders", "Interne Bestellungen", "🧾", ["/admin/orders", "/admin/einkauf", "/admin/bestellungen", "/admin/bestellungen/standortliste", "/admin/bestellungen/pins"], False),
     ("/admin/kundenbestellungen", "Kundenaufträge", "🛒", ["/admin/kundenbestellungen", "/admin/kundenbestellung", "/admin/kundenbestellungen/kalender", "/admin/auftraege", "/admin/auftrag", "/admin/offene-punkte", "/admin/auftraege/mails", "/admin/auftraege/vorlagen"], False),
+    ("/admin/produktion", "Produktion", "🍨", ["/admin/produktion", "/admin/produktion/aufgabe", "/admin/produktion/regeln", "/admin/produktion/uebernahme", "/admin/kalender"], False),
     ("/admin/shop", "Onlineshop", "🛍️", ["/admin/shop", "/admin/shop/produkt", "/admin/shop/regeln", "/admin/shop/geraete", "/admin/shop/bestellungen"], False),
     ("/admin/messages", "Nachrichten", "✉️", ["/admin/messages"], False),
     ("/admin/products", "Sortiment", "📦", ["/admin/products", "/admin/edit-product", "/admin/categories", "/admin/import", "/admin/preisliste", "/admin/artikel", "/admin/artikel/detail", "/admin/lieferanten", "/admin/lieferanten/detail", "/admin/stammdaten/pruefliste"], True),
@@ -5402,6 +5405,12 @@ class App(BaseHTTPRequestHandler):
             if not self.is_admin():
                 return self.redirect("/admin/login")
             return self.send_html(page(vau.TITEL.get(path, "Aufträge"), vau.SEITEN[path](self, parse_qs(parsed.query)), admin=True))
+        if path in vpr.SEITEN:      # AP08
+            if not self.is_admin():
+                return self.redirect("/admin/login")
+            return self.send_html(page(vpr.TITEL.get(path, "Produktion"), vpr.SEITEN[path](self, parse_qs(parsed.query)), admin=True))
+        if path == "/standort/produktion":      # AP08: nur angemeldete Standorte, nur eigene Aufgaben
+            return self.ap08_standort_seite(parse_qs(parsed.query))
         if path in ("/standort/auftraege", "/standort/auftrag"):      # AP07: nur angemeldete Standorte, nur eigene Aufträge
             return self.ap07_standort_seite(path, parse_qs(parsed.query))
         if path in vos.SEITEN:      # AP06
@@ -5680,6 +5689,7 @@ class App(BaseHTTPRequestHandler):
                 {order_button}
                 {time_button}
                 <a class="button primary" href="/standort/auftraege">Kundenaufträge</a>
+                <a class="button primary" href="/standort/produktion">Produktion</a>
             </div>
             {'' if order_button or time_button else '<p class="error">Für diese Rolle ist aktuell kein Bereich freigeschaltet.</p>'}
         </section>
@@ -6179,6 +6189,8 @@ class App(BaseHTTPRequestHandler):
         self.send_html(page("Zeiterfassung", body, buyer_key=buyer_key))
 
     def ap05_recht_fuer(self, path):
+        if path in vpr.SEITEN or path in vpr.AKTIONEN:
+            return "produktion.verwalten"       # AP08
         if path == "/admin/shop/bestellungen" or path in vau.SEITEN or path in vau.AKTIONEN or path == "/admin/auftrag/anhang":
             return "kundenauftraege.verwalten"
         if path.startswith("/admin/kundenbestellung"):
@@ -6515,6 +6527,19 @@ class App(BaseHTTPRequestHandler):
             return self.redirect("/login")
         koerper = vau.standort_start(ort, query) if path == "/standort/auftraege" else vau.standort_detail(ort, query)
         return self.send_html(page("Kundenaufträge", koerper, buyer_key=ort[0]))
+
+    def ap08_standort_seite(self, query):
+        ort = self.ap07_standort()
+        if not ort:
+            return self.redirect("/login")
+        return self.send_html(page("Produktion", vpr.standort_seite(ort, query), buyer_key=ort[0]))
+
+    def ap08_standort_aktion(self):
+        ort = self.ap07_standort()
+        if not ort:
+            return self.redirect("/login")
+        ziel, msg, fehler = vpr.standort_aktion(ort, self.read_form())
+        return self.ap02_zurueck(ziel, msg, fehler)
 
     def ap07_standort_aktion(self, path):
         ort = self.ap07_standort()
@@ -7600,7 +7625,7 @@ class App(BaseHTTPRequestHandler):
         {ap02_warnungen()}
         {admin_kopf('Übersicht', f'{WOCHENTAGE_KURZ[heute.weekday()]}, {heute.strftime("%d.%m.%Y")} · {len(produkte)} Produkte · {len(get_locations())} Standorte{esc(filter_text)}')}
         {kennzahlen_html}
-        <div class="vw-raster-3">{vau.karte_aufgaben()}{kb.karte_uebersicht()}{bestell_karte}{nachrichten_karte}{dienst_karte}</div>
+        <div class="vw-raster-3">{vpr.karte_dashboard(self)}{vau.karte_aufgaben()}{kb.karte_uebersicht()}{bestell_karte}{nachrichten_karte}{dienst_karte}</div>
         {hinweis_html}
         """
         self.admin_seite("Verwaltung", kb.STIL + body)
@@ -12568,6 +12593,13 @@ class App(BaseHTTPRequestHandler):
                     return self.redirect("/admin/login")
                 ziel, msg, fehler = vau.aktion(self, path, self.read_form(), self.ap02_wer())
                 return self.ap02_zurueck(ziel, msg, fehler)
+            if path in vpr.AKTIONEN:                 # AP08
+                if not self.is_admin():
+                    return self.redirect("/admin/login")
+                ziel, msg, fehler = vpr.aktion(self, path, self.read_form(), self.ap02_wer())
+                return self.ap02_zurueck(ziel, msg, fehler)
+            if path == "/standort/produktion/aktion":
+                return self.ap08_standort_aktion()
             if path in ("/standort/auftrag/abholung", "/standort/auftrag/aenderung"):
                 return self.ap07_standort_aktion(path)
             if path in vos.AKTIONEN:                 # AP06
@@ -14592,6 +14624,8 @@ def main():
     vos.init({"esc": esc, "admin_kopf": admin_kopf, "admin_meldungen": admin_meldungen, "db": db, "unternehmen": unternehmen_jetzt,
               "get_locations": get_locations, "ASSET_VERSION": ASSET_VERSION, "sich": sich})
     aut.init(DB_PATH, kb, {"unternehmen": unternehmen_jetzt, "get_locations": get_locations, "pin_zuordnen": bw.pin_zuordnen, "onlineshop": ops})
+    prod.init(DB_PATH, {"unternehmen": unternehmen_jetzt, "pin_zuordnen": bw.pin_zuordnen, "onlineshop": ops}, aut)     # AP08: Produktionsplanung (hängt sich in die Warteschlange der Aufträge)
+    vpr.init({"esc": esc, "admin_kopf": admin_kopf, "admin_meldungen": admin_meldungen, "get_locations": get_locations, "sich": sich})
     mab.init(DB_PATH, os.path.join(DATA_DIR, "ablage"), {"unternehmen": unternehmen_jetzt})
     vau.init({"esc": esc, "admin_kopf": admin_kopf, "admin_meldungen": admin_meldungen, "get_locations": get_locations,
               "postfach": vau.postfach_aus_konfiguration})

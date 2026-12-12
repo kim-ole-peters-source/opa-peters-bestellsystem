@@ -74,24 +74,33 @@ def vorlauf_tage(art, abweichung=None, einstellungen=None):
     return STANDARD_VORLAUF.get(art, STANDARD_VORLAUF[ART_SONSTIGES])
 
 
-def produktionstag_fuer(abholtag, vorlauf, produktionstage=STANDARD_PRODUKTIONSTAGE):
+def ist_produktionstag(tag, produktionstage=STANDARD_PRODUKTIONSTAGE, frei=(), zusatz=()):
+    """Regel für einen einzelnen Tag: ausdrücklich frei (Feiertag, Betriebsruhe) schlägt alles; ein Zusatztag zählt immer; sonst der Wochentag."""
+    tag = als_tag(tag)
+    if tag in set(frei or ()):
+        return False
+    return tag in set(zusatz or ()) or tag.weekday() in set(produktionstage or ())
+
+
+def produktionstag_fuer(abholtag, vorlauf, produktionstage=STANDARD_PRODUKTIONSTAGE, frei=(), zusatz=()):
     """Der Tag, an dem produziert werden muss (Rückrechnung auf aktive Produktionstage).
 
-    Gibt es gar keinen Produktionstag (leere Liste), wird der rechnerische Tag
-    ohne Rückrechnung zurückgegeben.
+    ``frei``: ausdrücklich produktionsfreie Tage (Feiertage ...), ``zusatz``: zusätzliche Produktionstage.
+    Gibt es gar keinen Produktionstag (leere Liste, keine Zusatztage), wird der rechnerische Tag ohne Rückrechnung zurückgegeben.
     """
     tag = als_tag(abholtag) - timedelta(days=int(vorlauf))
-    tage = set(produktionstage or ())
-    if not tage:
+    tage, zus = set(produktionstage or ()), set(zusatz or ())
+    if not tage and not zus:
         return tag
-    for _ in range(7):
-        if tag.weekday() in tage:
+    start = tag
+    for _ in range(120):
+        if ist_produktionstag(tag, tage, frei, zus):
             return tag
         tag -= timedelta(days=1)
-    return tag
+    return start
 
 
-def abholtag_erlaubt(abholtag, heute, vorlauf, produktionstage=STANDARD_PRODUKTIONSTAGE, gesperrt=()):
+def abholtag_erlaubt(abholtag, heute, vorlauf, produktionstage=STANDARD_PRODUKTIONSTAGE, gesperrt=(), frei=(), zusatz=()):
     """(erlaubt, Grund). Der Grund ist ein kurzer Text für Menschen, wenn nicht erlaubt."""
     tag, heute = als_tag(abholtag), als_tag(heute)
     if tag is None:
@@ -100,27 +109,27 @@ def abholtag_erlaubt(abholtag, heute, vorlauf, produktionstage=STANDARD_PRODUKTI
         return False, "An diesem Tag ist keine Abholung möglich."
     if tag <= heute:
         return False, "Dieser Tag liegt nicht in der Zukunft."
-    if produktionstag_fuer(tag, vorlauf, produktionstage) < heute:
+    if produktionstag_fuer(tag, vorlauf, produktionstage, frei, zusatz) < heute:
         return False, "Für diesen Tag ist die Vorlaufzeit schon verstrichen."
     return True, ""
 
 
-def erlaubte_abholtage(von, bis, heute, vorlauf, produktionstage=STANDARD_PRODUKTIONSTAGE, gesperrt=()):
+def erlaubte_abholtage(von, bis, heute, vorlauf, produktionstage=STANDARD_PRODUKTIONSTAGE, gesperrt=(), frei=(), zusatz=()):
     """Alle erlaubten Abholtage zwischen ``von`` und ``bis`` (einschließlich)."""
     tag, ende = als_tag(von), als_tag(bis)
     sperr = set(gesperrt)
     ergebnis = []
     while tag <= ende:
-        if abholtag_erlaubt(tag, heute, vorlauf, produktionstage, sperr)[0]:
+        if abholtag_erlaubt(tag, heute, vorlauf, produktionstage, sperr, frei, zusatz)[0]:
             ergebnis.append(tag)
         tag += timedelta(days=1)
     return ergebnis
 
 
-def fruehester_abholtag(heute, vorlauf, produktionstage=STANDARD_PRODUKTIONSTAGE, gesperrt=(), suche_tage=60):
+def fruehester_abholtag(heute, vorlauf, produktionstage=STANDARD_PRODUKTIONSTAGE, gesperrt=(), suche_tage=60, frei=(), zusatz=()):
     heute = als_tag(heute)
     erlaubt = erlaubte_abholtage(heute + timedelta(days=1), heute + timedelta(days=suche_tage), heute,
-                                 vorlauf, produktionstage, gesperrt)
+                                 vorlauf, produktionstage, gesperrt, frei, zusatz)
     return erlaubt[0] if erlaubt else None
 
 
