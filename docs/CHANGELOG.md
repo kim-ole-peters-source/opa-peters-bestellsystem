@@ -14,6 +14,31 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 12.12.2026 – AP11: Mitarbeiterverwaltung, Zeiterfassung, Urlaub, Arbeitszeitkonto, Lohnvorbereitung
+
+**Datenbank (nur additiv, beim Start, mehrfach ausführbar):** neue Tabellen `pers_stamm`, `pers_standorte`, `pers_verguetung` (verschlüsselt, nur anhängen), `pers_log` (nur anhängen, nie Beträge), `pers_abwesenheit`, `pers_urlaub_jahr`, `pers_urlaub_anpassung`, `pers_konto_buchung` (nur anhängen), `pers_konto_monat`, `pers_export_staende`, `pers_meta`, `zeit_pausen`, `zeit_ereignisse` (nur anhängen), `zeit_aenderungen` (nur anhängen); neue Spalten an `time_entries` (u. a. `unternehmen_id`, `beginn_utc`, `ende_utc`, `freigabe`, `version`) und `time_export_logs.unternehmen_id`. Bestehende Zeiten behalten Datum, Dauer, Person und gelten als „bestätigt (Übernahme Altbestand)". **Nicht-additiv ist nichts.**
+
+**Einmalige, kontrollierte Übernahme (mit Vorschau, wiederholbar):** Stundenlöhne wandern aus `settings.json` in den verschlüsselten Vergütungsverlauf (`personal.key`) und werden **erst nach erfolgreichem Zurücklesen** aus den Einstellungen entfernt. Kennungen, PINs, Zeiten, Bestellungen und Aufgaben bleiben unverändert.
+
+**Rückrollen:** `./update.sh zurueck` stellt den Programmstand und die Datenbank wieder her. Weil der alte Stand die Stundenlöhne aus `settings.json` liest, vorher `python3 werkzeuge/verguetung_zurueck.py <Datenordner> --ausfuehren` (schreibt die gültigen Stundenlöhne zurück; `personal.key` muss vorhanden sein). Der Vergütungsverlauf in der Datenbank bleibt dabei erhalten.
+
+- **Neu:** Personalverwaltung `/admin/personal*` (Übersicht, Stammdaten, Übernahme, Arbeitszeitfreigaben, Zeiten, Urlaub und Abwesenheiten, Arbeitszeitkonto, Lohnvorbereitung, Personalexport, Aufgabenstatistik) in `personal.py`, `zeiterfassung.py`, `lohnvorbereitung.py`, `verwaltung_ap11.py`.
+- **Neu:** Zeiterfassung am Standortgerät `/standort/zeit`: PIN, Arbeitsbeginn/-ende, mehrere Pausen, Bemerkung; Schutz vor Doppelbuchung (Marke je Formular), vor gleichzeitiger Arbeit an zwei Standorten und vor Buchungen ohne laufende Arbeit; Mitternacht und Zeitumstellung (Europa/Berlin).
+- **Neu:** Auffälligkeiten (fehlendes Ende, offene Pause, Überschneidung, auffällig lang, zu kurze Pause) werden **nur gekennzeichnet, nie korrigiert**. Änderungen entstehen als unveränderbarer Verlauf (vorher/nachher, Netto alt/neu, Benutzer, Zeit, Grund); eine geänderte bestätigte Zeit wird wieder offen.
+- **Neu:** Arbeitszeitkonto je Person (bei Aushilfen standardmäßig aus), Kontobuchungen mit Grund, Festschreiben von Monaten.
+- **Neu:** Urlaub nach vereinbarten Arbeitstagen, Abwesenheiten (Urlaub, Krankheit ohne Diagnose, Überstundenabbau, unbezahlt), Anteilsvorschlag ohne Buchung, Anpassungen mit Begründung; Abwesenheiten im Unternehmenskalender (Details nur mit Recht, sonst „Nicht verfügbar").
+- **Neu:** Monatliche Lohnvorbereitung (mehrere Sätze im Monat getrennt, Urlaub/Krankheit/Überstundenabbau/unbezahlt getrennt) und Personalexport (CSV, PDF, Prüfsummen, Stände, VORLÄUFIG-Kennzeichnung). **Keine Lohnabrechnung, keine Steuer, keine Zuschläge.**
+- **Neu:** Neue Rechte `personal.stammdaten`, `personal.zeiten`, `personal.urlaub`, `personal.abwesenheit_details`, `personal.konten`, `personal.lohnvorbereitung`, `personal.export`; Sätze und Beträge nur mit `loehne.sehen`.
+- **Neu:** Werkzeuge `personaldaten_pruefen.py` (sucht Klartextlöhne), `verguetung_zurueck.py` (Rollback), Tests `ap11test.py`, `ap11test_web.py`.
+- **Sicherheit:** Stundenlöhne nicht mehr im Klartext in `settings.json`; Schlüssel `personal.key` (Dateirechte 600) liegt **nicht** in der Datensicherung; fehlt er, wird kein neuer erzeugt. Personalprotokoll enthält nie Beträge; Verwaltung sieht Vergütungsereignisse dort nicht.
+- **Geändert:** Die alten Seiten `/admin/time`, `/admin/employees`, `/admin/task-report` und `/time` leiten auf die neuen Seiten um; ihre alten Schreibwege (Löhne im Klartext, Zeiten überschreiben/löschen) sind abgeschaltet. Die **automatische Monats-Mail** mit Zeiten und Löhnen (`_auto_time_export_lauf`) ist abgeschaltet.
+- **Geändert:** Die Standortleitung hat für Zeiten nur noch `personal.zeiten`; sie sieht keine Vergütung und keine Stammdaten.
+- **Geändert:** Die fünf Zeit-Abfragen der alten Zeiterfassung sind mandantenbezogen (aus der Liste der offenen Abfragen entfernt).
+- **Geändert:** Menü „Personal" (eigene Gruppe), Cache-Kennung `v95-ap11`, Seitenstil für Standortgerät.
+- **Behoben (im Test gefunden):** Eine alte Arbeitszeit ohne UTC-Zeit, die erst nach dem Programmstart entsteht, ließ die Personalseite abstürzen; sie wird jetzt übernommen. Kaputte Personalseiten zeigen eine Fehlermeldung statt einer leeren Antwort.
+- **Behoben (im Test gefunden):** Die Übernahme prüfte auch Löhne anderer Unternehmen und brach dann ab.
+- **Tests angepasst:** `bestelltest` (Umbenennung jetzt über die Personalverwaltung), `auftragstest_web`, `produktionstest_web`, `produktionstest` (neue Signatur der Abwesenheitsquellen), `oberflaechentest`, `lasttest` (Zeiterfassung am Standortgerät).
+
 ### 12.12.2026 – AP10-Nachbesserungen (bedingte Abnahme AP10)
 
 **Datenbank:** keine neuen Strukturen. **Rückrollen:** `./update.sh zurueck`.

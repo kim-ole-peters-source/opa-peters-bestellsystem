@@ -741,3 +741,21 @@ jeweils letzten Eintrags. Der Verlust ist damit vor der Entscheidung bekannt.
 **Export.** `steuerberater_paket` baut das ZIP (fünf Ordner, `LIES_MICH.txt`, `Pruefsummen.txt`), `export_festhalten` legt jede Version unter `buchhaltung/export/` ab und trägt sie in `export_staende` ein; beim Herunterladen wird die Prüfsumme verglichen. Unvollständige Monate tragen `_UNVOLLSTAENDIG` im Dateinamen. Keine DATEV-/GoBD-Aussage.
 
 **Nicht gebaut (bewusst).** Kontierung, Voranmeldung, GuV, Auswertungen, Liquiditätsplanung, Überweisungen, Bankanbindung, automatische Mails an Lieferanten. Postfächer: nur die gemeinsame Grundlage (`mailbasis`, `rechnungen`) mit simulierten Postfächern getestet.
+
+## Ergänzung AP11 – Personalverwaltung, Zeiterfassung, Lohnvorbereitung (12.12.2026)
+
+**Module.** `personal.py` (Stammdaten, Vergütungsverlauf, Übernahme, Urlaub, Abwesenheiten, Kalenderquelle, Protokoll), `zeiterfassung.py` (Standortgerät, Pausen, Rohbuchungen, Auffälligkeiten, Freigabe, Änderungsverlauf), `lohnvorbereitung.py` (Arbeitszeitkonto, monatliche Vorbereitung, Export, Aufgabenstatistik, Kennzahlen), `verwaltung_ap11.py` (Seiten, Aktionen, Rechtetabelle, Standortgerät). Die Personenliste bleibt `time_employees` in den Einstellungen (Kennung, Name, aktiv, Unternehmen) – **eine** Personenliste, kein zweites Mitarbeitersystem; `pers_stamm` ergänzt sie je Kennung um Vertrags- und Personaldaten.
+
+**Zeit.** Rohbuchungen (`zeit_ereignisse`) sind per Datenbank-Auslöser unveränderbar. `time_entries` ist die abgeleitete Schicht (UTC, Netto, Freigabe, Version). Änderungen gehen als Zeilen in `zeit_aenderungen` (unveränderbar). Bestätigen und Ändern prüfen die Version in einer Transaktion (`BEGIN IMMEDIATE`), gleichzeitige Bearbeitung: eine gewinnt.
+
+**Vergütung.** `pers_verguetung`: nur anhängen (Auslöser), Betrag mit Fernet verschlüsselt (`personal.key`, Rechte 600, nicht in der Sicherung, nie automatisch neu erzeugt, wenn Daten vorhanden sind). Entschlüsselt wird nur für Aufrufer mit `loehne.sehen`.
+
+**Kalender.** `produktion.ABWESENHEITS_QUELLEN` hängt Abwesenheiten als Ereignistyp „abwesenheit“ in den AP08-Kalender (kein zweiter Kalender); Details nur mit `personal.abwesenheit_details`.
+
+**Standortgerät.** `/standort/zeit` (PIN, kurze signierte Sitzung von 120 Sekunden, an den Standort gebunden, Marke je Formular gegen Doppelbuchung). Antworten werden direkt ausgegeben, die PIN steht nie in einer Adresse.
+
+**Rechte.** Siehe `verwaltung_ap11.SEITEN_RECHTE`, `AKTIONEN_RECHTE`, `ALT_RECHTE`; zentral vor der Seitenlogik in `app.py` geprüft, in Aktionen und Downloads noch einmal.
+
+**Mandanten.** Alle neuen Tabellen tragen `unternehmen_id`; die fünf alten Zeitabfragen sind mandantenbezogen. Weitere Unternehmen bleiben gesperrt (B-6).
+
+**Export.** `Personalexport_<Monat>_Stand<n>_<VOLLSTAENDIG|VORLAEUFIG>.zip` unter `DATEN/personal_export/u<id>/` (Ordner 700, Dateien 600, nicht über das Web erreichbar), mit Prüfsummen; Download prüft die Prüfsumme erneut.

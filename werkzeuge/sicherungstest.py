@@ -351,6 +351,39 @@ def main():
         melde("S14c", "AP10: neue Buchhaltungstabellen und Dokumentverknüpfungen kommen mit ihren Zeilen zurück", not fehl10, str(fehl10))
         melde("S14d", "Schlüsseldatei zugang.key liegt NICHT im Paket (Zugangsschutz bleibt getrennt)",
               not any(n_.endswith("zugang.key") for n_ in namen10) and b"GEHEIMER-SCHLUESSEL" not in klar10)
+        # 15 AP11: Personaldaten kommen mit, der Schlüssel personal.key bleibt draußen, Exportstände liegen im Paket
+        c15 = sqlite3.connect(os.path.join(daten, "bestellsystem.db"))
+        for tb in ("pers_stamm", "pers_verguetung", "pers_urlaub_jahr", "pers_konto_monat", "pers_export_staende"):
+            c15.execute(f"CREATE TABLE IF NOT EXISTS {tb} (x TEXT)")
+            c15.execute(f"INSERT INTO {tb} VALUES (?)", (MARKE,))
+        c15.commit(); c15.close()
+        os.makedirs(os.path.join(daten, "personal_export", "u1"), exist_ok=True)
+        open(os.path.join(daten, "personal_export", "u1", "Personalexport_2026-11_Stand1_VORLAEUFIG.zip"), "wb").write(MARKE.encode() + b"-personal")
+        open(os.path.join(daten, "personal.key"), "wb").write(b"PERSONAL-SCHLUESSEL-" + MARKE.encode())
+        e15 = s.erzeugen("test")
+        melde("S15", "AP11: Sicherung mit Personaldaten gelingt", e15["erfolg"], e15["fehler"])
+        klar15 = s.entschluesseln(open(s.paket_pfad(e15["id"]), "rb").read(), STARK)
+        with tarfile.open(fileobj=io.BytesIO(klar15), mode="r:gz") as t15:
+            namen15 = t15.getnames()
+            tmp15 = tempfile.mkdtemp(dir=arbeit)
+            t15.extractall(tmp15)
+        melde("S15b", "AP11: Personalexport-Stände liegen im Paket", any(n_.endswith("personal_export/u1/Personalexport_2026-11_Stand1_VORLAEUFIG.zip") for n_ in namen15))
+        dbp = [n_ for n_ in namen15 if n_.endswith("bestellsystem.db")]
+        fehl15 = []
+        if dbp:
+            c16 = sqlite3.connect(os.path.join(tmp15, dbp[0]))
+            for tb in ("pers_stamm", "pers_verguetung", "pers_urlaub_jahr", "pers_konto_monat", "pers_export_staende"):
+                try:
+                    if c16.execute(f"SELECT COUNT(*) FROM {tb} WHERE x=?", (MARKE,)).fetchone()[0] != 1:
+                        fehl15.append(tb)
+                except Exception:
+                    fehl15.append(tb)
+            c16.close()
+        else:
+            fehl15 = ["keine Datenbank im Paket"]
+        melde("S15c", "AP11: Personaltabellen kommen mit ihren Zeilen zurück", not fehl15, str(fehl15))
+        melde("S15d", "AP11: personal.key (Schlüssel für die Vergütung) liegt NICHT im Paket – er wird getrennt gesichert",
+              not any(n_.endswith("personal.key") for n_ in namen15) and b"PERSONAL-SCHLUESSEL" not in klar15)
     finally:
         shutil.rmtree(arbeit, ignore_errors=True)
     n, ok = len(ergebnisse), sum(ergebnisse)

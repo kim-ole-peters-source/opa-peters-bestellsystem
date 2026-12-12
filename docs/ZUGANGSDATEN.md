@@ -237,3 +237,7 @@ Gelesen werden konnte nur über den WordPress.com-Lesezugang: Website, Plugin-Li
 ## Z4 – Postfach für Kundenaufträge (AP07)
 Pfad in der Umgebungsvariable `OP_MAIL_KONTEN_DATEI`; Datei im JSON-Format mit `imap_host`, `imap_port`, `smtp_host`, `smtp_port`, `benutzer`, `passwort`, `absender`, optional `gesendet_ordner`, `smtp_legt_ab`. Dateirechte **600** (sonst verweigert das Programm das Lesen). Niemals im Repository, im Chat oder in Berichten. Ohne Datei bleibt der Mailabruf aus; unter `TEST_MODUS=1` gibt es nie eine echte Verbindung.
 
+
+## Personalschlüssel `personal.key` (AP11)
+
+Verschlüsselt die Vergütungsbeträge (Stundenlohn, Monatsgehalt). Liegt im Datenordner (oder unter `PERSONAL_SCHLUESSEL_DATEI`), Dateirechte 600, **nicht in Git, nicht in der Sicherung, nicht in Berichten oder Exporten**. Bitte getrennt sichern (siehe `WIEDERHERSTELLUNG.md`, Abschnitt 8). Ein Austausch des Schlüssels ist nicht vorgesehen (die vorhandenen Beträge müssten neu verschlüsselt werden); bei Verdacht auf Verlust bitte melden.

@@ -406,8 +406,9 @@ def main():
         melde("W8c", "Wiederholung schließt den Fehler", not sql("SELECT 1 FROM auf_aktualisierung WHERE status='offen' AND letzter_fehler IS NOT NULL"))
 
         print("\nW9 Alte Seiten unverändert")
-        for pf in ("/admin/kundenbestellungen", "/admin/auftraege", "/admin/offene-punkte", "/admin/orders", "/admin/shop", "/admin/shop/regeln", "/admin/aufgaben", "/admin/time"):
+        for pf in ("/admin/kundenbestellungen", "/admin/auftraege", "/admin/offene-punkte", "/admin/orders", "/admin/shop", "/admin/shop/regeln", "/admin/aufgaben", "/admin/personal/zeiten"):
             melde("W9", f"läuft weiter: {pf}", lt.ruf(pf, cookie=admin)[0] == 200)
+        melde("W9b", "alte Zeitseite /admin/time führt auf die neue Personalverwaltung (AP11)", lt.ruf("/admin/time", cookie=admin)[0] in (301, 302, 303, 307))
         if FOTOS:
             browser(FOTOS, admin, sz, tid, ids)
     finally:

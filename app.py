@@ -47,6 +47,10 @@ import produktion as prod  # AP08: automatische Produktionsplanung (Logik)
 import verwaltung_produktion as vpr  # AP08: Seiten Produktion und Unternehmenskalender
 import shop_oeffentlich as sho  # AP06: öffentliche Seiten und Schnittstellen des Shops
 import mitarbeiter as mit  # AP05-Nachbesserung: dauerhafte Personenkennung (Grundlage für AP07/AP11)
+import personal as per  # AP11: Stammdaten, Vergütungsverlauf (verschlüsselt), Abwesenheiten, Urlaub
+import zeiterfassung as zt  # AP11: Zeiterfassung am Standortgerät, Freigaben, Änderungsverlauf
+import lohnvorbereitung as lvb  # AP11: Arbeitszeitkonto, Lohnvorbereitung, Personalexport, Aufgabenstatistik
+import verwaltung_ap11 as vap11  # AP11: Seiten der Personalverwaltung
 from difflib import SequenceMatcher
 from email.parser import BytesParser
 from email.policy import default as email_policy
@@ -115,6 +119,13 @@ OEFFENTLICHE_ADRESSE = sich.herkunft_von_adresse(OEFFENTLICHE_ADRESSE_EINGABE)
 
 # Welche Rechte der Notfallzugang bekommt: nur das, was zum Aufräumen nötig
 # ist. Kein Zugriff auf Geschäftsdaten, keine Umgehung der Rollen.
+ALTE_PERSONALSEITEN = {       # AP11: alte Adresse -> neue Seite
+    "/admin/time": "/admin/personal/zeiten", "/admin/employees": "/admin/personal", "/admin/task-report": "/admin/personal/statistik",
+    "/admin/time/export": "/admin/personal/export", "/admin/time/create": "/admin/personal/zeiten", "/admin/time/settings": "/admin/personal/zeiten",
+    "/admin/time/update": "/admin/personal/zeiten", "/admin/time/delete": "/admin/personal/zeiten",
+}
+ALTE_PERSONALAKTIONEN = {"/admin/employees", "/admin/time/create", "/admin/time/settings", "/admin/time/update", "/admin/time/delete"}
+
 NOTZUGANG_RECHTE = {
     "benutzer.verwalten",    # Konten wieder in Ordnung bringen
     "sicherung.verwalten",   # an die Datensicherung kommen
@@ -221,7 +232,7 @@ DEFAULT_SETTINGS = {
 APP_NAME = "Opa Peters Bestellung"
 APP_SHORT_NAME = "OP Bestellung"
 THEME_COLOR = "#1e3a8a"
-ASSET_VERSION = "2026-12-17-ap10"
+ASSET_VERSION = "2026-12-18-ap11"
 BACKGROUND_COLOR = "#f6f7fb"
 MAX_FORM_BYTES = 12 * 1024 * 1024
 MAX_CART_DRAFT_BYTES = 220 * 1024
@@ -1299,6 +1310,12 @@ def role_options(selected="standard"):
 
 def location_can_order(location):
     return (location or {}).get("role", "standard") in ["standard", "b2b", "order_only", "manager"]
+
+
+def prod_abwesenheiten_anschliessen():
+    """AP11: Mitarbeiterabwesenheiten erscheinen als zusätzliche Terminart im bestehenden Unternehmenskalender (keine zweite Kalenderverwaltung)."""
+    if per.kalender_quelle not in prod.ABWESENHEITS_QUELLEN:
+        prod.ABWESENHEITS_QUELLEN.append(per.kalender_quelle)
 
 
 def location_can_time(location):
@@ -2543,8 +2560,8 @@ def validate_time_entry(location, employee_name, work_location, start_time, end_
 def get_time_entries(month=None, employee="", work_location=""):
     month = (month or current_month()).strip()
     con = db()
-    q = "SELECT * FROM time_entries WHERE work_date LIKE ?"
-    params = [f"{month}%"]
+    q = "SELECT * FROM time_entries WHERE work_date LIKE ? AND unternehmen_id=?"        # AP11: nur das eigene Unternehmen
+    params = [f"{month}%", unternehmen_jetzt()]
     if employee:
         q += " AND employee_name LIKE ?"
         params.append(f"%{employee}%")
@@ -2574,7 +2591,7 @@ def summarize_time_entries(entries):
 
 def time_entry_by_id(entry_id):
     con = db()
-    row = con.execute("SELECT * FROM time_entries WHERE id=?", (entry_id,)).fetchone()
+    row = con.execute("SELECT * FROM time_entries WHERE id=? AND unternehmen_id=?", (entry_id, unternehmen_jetzt())).fetchone()
     con.close()
     return row
 
@@ -2588,8 +2605,9 @@ def find_duplicate_time_entry(employee_name, work_date, start_time, end_time, ex
         SELECT * FROM time_entries
         WHERE work_date=?
           AND employee_name = ? COLLATE NOCASE
+          AND unternehmen_id=?
     """
-    params = [work_date, employee_name]
+    params = [work_date, employee_name, unternehmen_jetzt()]
     if exclude_id:
         q += " AND id<>?"
         params.append(exclude_id)
@@ -2700,10 +2718,10 @@ def log_time_export(month, filename, sent_to, status, message, auto=False):
     con = db()
     con.execute(
         """
-        INSERT INTO time_export_logs (export_month, filename, sent_to, status, message, auto, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO time_export_logs (export_month, filename, sent_to, status, message, auto, created_at, unternehmen_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         """,
-        (month, filename, sent_to, status, message, 1 if auto else 0, berlin_now().strftime("%d.%m.%Y %H:%M")),
+        (month, filename, sent_to, status, message, 1 if auto else 0, berlin_now().strftime("%d.%m.%Y %H:%M"), unternehmen_jetzt()),
     )
     con.commit()
     con.close()
@@ -2711,14 +2729,14 @@ def log_time_export(month, filename, sent_to, status, message, auto=False):
 
 def latest_time_export_log():
     con = db()
-    row = con.execute("SELECT * FROM time_export_logs ORDER BY id DESC LIMIT 1").fetchone()
+    row = con.execute("SELECT * FROM time_export_logs WHERE unternehmen_id=? ORDER BY id DESC LIMIT 1", (unternehmen_jetzt(),)).fetchone()
     con.close()
     return row
 
 
 def auto_time_export_attempted(month):
     con = db()
-    row = con.execute("SELECT id FROM time_export_logs WHERE export_month=? AND auto=1 LIMIT 1", (month,)).fetchone()
+    row = con.execute("SELECT id FROM time_export_logs WHERE export_month=? AND auto=1 AND unternehmen_id=? LIMIT 1", (month, unternehmen_jetzt())).fetchone()
     con.close()
     return bool(row)
 
@@ -2972,6 +2990,10 @@ def maybe_run_auto_time_export():
 
 
 def _auto_time_export_lauf():
+    # AP11: Es wird nichts mehr automatisch an Dritte verschickt (Auftrag: „Keine automatische Übermittlung an den Steuerberater“).
+    # Der alte Monatsversand enthielt außerdem Gehälter aus den Einstellungen. Der Export für den Steuerberater entsteht jetzt unter
+    # Personal → Personalexport, ausdrücklich ausgelöst und mit Rechteprüfung. Der alte Versand bleibt im Code, ist aber abgeschaltet.
+    return
     now = berlin_now()
     last_day = calendar.monthrange(now.year, now.month)[1]
     if now.day != last_day or now.hour < 23 or (now.hour == 23 and now.minute < 55):
@@ -3239,7 +3261,8 @@ ADMIN_NAV = [
     ("/admin/shop", "Onlineshop", "🛍️", ["/admin/shop", "/admin/shop/produkt", "/admin/shop/regeln", "/admin/shop/geraete", "/admin/shop/bestellungen"], False),
     ("/admin/messages", "Nachrichten", "✉️", ["/admin/messages"], False),
     ("/admin/products", "Sortiment", "📦", ["/admin/products", "/admin/edit-product", "/admin/categories", "/admin/import", "/admin/preisliste", "/admin/artikel", "/admin/artikel/detail", "/admin/lieferanten", "/admin/lieferanten/detail", "/admin/stammdaten/pruefliste"], True),
-    ("/admin/time", "Team", "👥", ["/admin/time", "/admin/employees", "/admin/aufgaben", "/admin/cockpit-content", "/admin/task-report"], False),
+    ("/admin/personal", "Personal", "👥", ["/admin/personal", "/admin/personal/person", "/admin/personal/uebernahme", "/admin/personal/freigaben", "/admin/personal/zeit", "/admin/personal/zeiten", "/admin/personal/urlaub", "/admin/personal/konto", "/admin/personal/lohn", "/admin/personal/export", "/admin/personal/statistik", "/admin/time", "/admin/employees", "/admin/task-report"], False),
+    ("/admin/aufgaben", "Aufgaben", "✅", ["/admin/aufgaben", "/admin/cockpit-content"], False),
     ("/admin/kalkulation", "Kalkulation", "🧮", ["/admin/kalkulation", "/admin/kalkulation/rezept", "/admin/kalkulation/preise", "/admin/kalkulation/auswirkungen", "/admin/rezepte", "/admin/rezepte/blatt", "/admin/rechnungen"], True),
     ("/admin/buchhaltung", "Buchhaltung", "📒", ["/admin/buchhaltung"], True),
     ("/admin/locations", "Standorte", "📍", ["/admin/locations", "/admin/location", "/admin/visibility", "/admin/inventur"], True),
@@ -3357,10 +3380,8 @@ SORTIMENT_REITER = [
     ("import", "Import", "/admin/import"),
 ]
 TEAM_REITER = [
-    ("zeiten", "Zeiten", "/admin/time"),
-    ("personen", "Personen", "/admin/employees"),
     ("aufgaben", "Aufgaben & Aufträge", "/admin/aufgaben"),
-    ("auswertung", "Auswertung", "/admin/task-report"),
+    ("personal", "Personal", "/admin/personal"),
 ]
 BESTELL_REITER = [
     ("offen", "Offen", "/admin/orders"),
@@ -3510,7 +3531,7 @@ def standort_nav_html(buyer_key, location):
         eintraege.append(("/", "Bestellen", []))
     eintraege.append(("/meine-bestellungen", "Bestellsuche", []))
     if location_can_time(location):
-        eintraege.append(("/time", "Zeiten", []))
+        eintraege.append(("/standort/zeit", "Zeiten", []))
     try:
         if inventur_offen_fuer(buyer_key):
             eintraege.append(("/inventur", "Inventur", ["punkt"]))
@@ -3617,9 +3638,9 @@ def _altes_admin_menu():
             ("/admin/messages", f"Nachrichten{badge(unread_messages)}", "N"),
         ]),
         ("Personal", "people", [
-            ("/admin/time", "Zeiterfassung", "Z"),
-            ("/admin/employees", "Personen", "M"),
-            ("/admin/task-report", "Aufgabenreport", "R"),
+            ("/admin/personal/freigaben", "Arbeitszeitfreigaben", "Z"),
+            ("/admin/personal", "Mitarbeiter", "M"),
+            ("/admin/personal/statistik", "Aufgabenstatistik", "R"),
         ]),
         ("System", "system", [
             ("/admin/locations", "Standorte", "S"),
@@ -5315,8 +5336,10 @@ class App(BaseHTTPRequestHandler):
             return self.show_location_messages(query=parse_qs(parsed.query))
         if path == "/choose":
             return self.show_buyer_choice()
-        if path == "/time":
-            return self.show_time_form(query=parse_qs(parsed.query))
+        if path == "/time":      # AP11: die alte Handeingabe ohne PIN ist abgelöst
+            return self.redirect("/standort/zeit")
+        if path == "/standort/zeit":
+            return self.ap11_standort_seite(parse_qs(parsed.query))
         if path == "/login":
             return self.show_buyer_login()
         if path == "/logout":
@@ -5365,6 +5388,25 @@ class App(BaseHTTPRequestHandler):
             return self.show_kundenbestellung(query=parse_qs(parsed.query))
         if path == "/admin/mehr":
             return self.show_admin_more(query=parse_qs(parsed.query))
+        if path in vap11.SEITEN:      # AP11 (Rechte sind oben zentral geprüft)
+            if not self.is_admin():
+                return self.redirect("/admin/login")
+            try:
+                inhalt_ap11 = vap11.SEITEN[path](self, parse_qs(parsed.query))
+            except Exception as fehler_ap11:      # eine kaputte Seite darf nie als leere Antwort enden
+                print(f"[AP11] Fehler auf {path}: {fehler_ap11!r}", flush=True)
+                import traceback as _tb
+                _tb.print_exc()
+                return self.send_html(page("Personal", '<section class="box"><h2>Diese Seite konnte nicht angezeigt werden</h2><p>Es ist ein Fehler aufgetreten. Es wurde nichts verändert. Bitte später noch einmal versuchen oder die Entwicklung informieren.</p></section>', admin=True), status=500)
+            return self.send_html(page(vap11.TITEL.get(path, "Personal"), inhalt_ap11, admin=True))
+        if path in vap11.DOWNLOADS:   # AP11: Personalexport – immer als Download, nur mit Recht
+            if not self.is_admin():
+                return self.redirect("/admin/login")
+            try:
+                daten, name, typ = vap11.download(self, path, parse_qs(parsed.query))
+            except (per.Fehler, OSError):
+                return self.redirect("/admin/personal/export?error=" + quote_plus("Die Datei ist nicht verfügbar."))
+            return self.send_bytes(daten, typ, name, inline=False)
         if path in vap10.SEITEN:      # AP10 (Rechte und Unternehmen sind oben zentral geprüft)
             if not self.is_admin():
                 return self.redirect("/admin/login")
@@ -5483,14 +5525,8 @@ class App(BaseHTTPRequestHandler):
             return self.show_admin_messages(query=parse_qs(parsed.query))
         if path == "/pdf-viewer":
             return self.show_pdf_viewer(query=parse_qs(parsed.query))
-        if path == "/admin/time":
-            return self.show_admin_time(query=parse_qs(parsed.query))
-        if path == "/admin/employees":
-            return self.show_employees(query=parse_qs(parsed.query))
-        if path == "/admin/task-report":
-            return self.show_task_report(query=parse_qs(parsed.query))
-        if path == "/admin/time/export":
-            return self.serve_time_export(query=parse_qs(parsed.query))
+        if path in ALTE_PERSONALSEITEN:     # AP11: die alten Seiten (mit Klartext-Löhnen, überschreibbaren Zeiten) sind abgelöst – alte Lesezeichen führen zu den neuen Seiten
+            return self.redirect(ALTE_PERSONALSEITEN[path])
         if path == "/admin/categories":
             return self.show_categories(query=parse_qs(parsed.query))
         if path == "/admin/import":
@@ -5712,7 +5748,7 @@ class App(BaseHTTPRequestHandler):
         if not location:
             return self.redirect("/login")
         order_button = '<a class="button primary" href="/">Shop</a>' if location_can_order(location) else ""
-        time_button = '<a class="button primary" href="/time">Zeiterfassung</a>' if location_can_time(location) else ""
+        time_button = '<a class="button primary" href="/standort/zeit">Zeiterfassung</a>' if location_can_time(location) else ""
         body = f"""
         <section class="box narrow choice-box">
             <h2>{esc(location['name'])}</h2>
@@ -5881,7 +5917,7 @@ class App(BaseHTTPRequestHandler):
         if location_can_order(location):
             quick_actions.append('<a class="button primary" href="/">Shop öffnen</a>')
         if location_can_time(location):
-            quick_actions.append('<a class="button primary" href="/time">Zeiterfassung öffnen</a>')
+            quick_actions.append('<a class="button primary" href="/standort/zeit">Zeiterfassung öffnen</a>')
         quick_actions.append('<a class="button" href="/beleg">📷 Beleg fotografieren</a>')
         info_cards = []
         for info_item in cockpit_infos:
@@ -5994,7 +6030,7 @@ class App(BaseHTTPRequestHandler):
         if location_can_order(location):
             kacheln.append(f'<a class="tag-kachel" href="/">{symbol("/")}<span>Intern bestellen<small>Ware für den Standort</small></span></a>')
         if location_can_time(location):
-            kacheln.append(f'<a class="tag-kachel" href="/time">{symbol("/time")}<span>Zeit erfassen<small>Arbeitszeiten eintragen</small></span></a>')
+            kacheln.append(f'<a class="tag-kachel" href="/standort/zeit">{symbol("/time")}<span>Zeit erfassen<small>Arbeitszeiten eintragen</small></span></a>')
         kacheln.append('<a class="tag-kachel hell" href="/beleg"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4zM12 17a4 4 0 100-8 4 4 0 000 8z"/></svg><span>Beleg fotografieren<small>Quittung ablegen</small></span></a>')
         tag_kopf = f"""
         <div class="tag-kopf"><div><h2>Tagesübersicht</h2><p>{esc(location['name'])} · {wochentag}, {berlin_now().strftime('%d.%m.%Y')}</p></div></div>
@@ -6227,13 +6263,13 @@ class App(BaseHTTPRequestHandler):
             return False
         if vap10.gesperrt(path, unternehmen_jetzt()):       # AP10: die Buchhaltung gehört genau einem Unternehmen
             return True
-        verlangt = vap.rechte_fuer(path) or vap10.rechte_fuer(path)
+        verlangt = vap.rechte_fuer(path) or vap10.rechte_fuer(path) or vap11.rechte_fuer(path)
         if not verlangt:
             return False
         return not all(self.darf(r) for r in verlangt)
 
     def ap05_recht_fuer(self, path):
-        verlangt = vap.rechte_fuer(path) or vap10.rechte_fuer(path)
+        verlangt = vap.rechte_fuer(path) or vap10.rechte_fuer(path) or vap11.rechte_fuer(path)
         if verlangt:
             return verlangt[0]
         if path in vpr.SEITEN or path in vpr.AKTIONEN:
@@ -6329,7 +6365,7 @@ class App(BaseHTTPRequestHandler):
             return self.redirect("/login")
         location_data = find_location(buyer_key)
         if not location_can_order(location_data):
-            return self.redirect("/time" if location_can_time(location_data) else "/choose")
+            return self.redirect("/standort/zeit" if location_can_time(location_data) else "/choose")
 
         query = query or {}
         sort = (query.get("sort", ["name_az"])[0] or "name_az").strip()
@@ -6580,6 +6616,19 @@ class App(BaseHTTPRequestHandler):
         if not ort:
             return self.redirect("/login")
         return self.send_html(page("Produktion", vpr.standort_seite(ort, query), buyer_key=ort[0]))
+
+    def ap11_standort_seite(self, query):
+        """AP11: PIN-Zeiterfassung am Standortgerät. Nur angemeldete Standorte mit freigeschalteter Zeiterfassung."""
+        ort = self.ap07_standort()
+        if not ort or not location_can_time(find_location(ort[0])):
+            return self.redirect("/login" if not ort else "/")
+        return self.send_html(page("Zeiterfassung", vap11.standort_seite(ort, query), buyer_key=ort[0]))
+
+    def ap11_standort_aktion(self):
+        ort = self.ap07_standort()
+        if not ort or not location_can_time(find_location(ort[0])):
+            return self.redirect("/login" if not ort else "/")
+        return self.send_html(page("Zeiterfassung", vap11.standort_post(ort, self.read_form()), buyer_key=ort[0]))
 
     def ap08_standort_aktion(self):
         ort = self.ap07_standort()
@@ -7672,7 +7721,7 @@ class App(BaseHTTPRequestHandler):
         {ap02_warnungen()}
         {admin_kopf('Übersicht', f'{WOCHENTAGE_KURZ[heute.weekday()]}, {heute.strftime("%d.%m.%Y")} · {len(produkte)} Produkte · {len(get_locations())} Standorte{esc(filter_text)}')}
         {kennzahlen_html}
-        <div class="vw-raster-3">{vap.karte_dashboard(self)}{vpr.karte_dashboard(self)}{vau.karte_aufgaben()}{kb.karte_uebersicht()}{bestell_karte}{nachrichten_karte}{dienst_karte}</div>
+        <div class="vw-raster-3">{vap.karte_dashboard(self)}{vpr.karte_dashboard(self)}{vap11.karte_dashboard(self)}{vau.karte_aufgaben()}{kb.karte_uebersicht()}{bestell_karte}{nachrichten_karte}{dienst_karte}</div>
         {hinweis_html}
         """
         self.admin_seite("Verwaltung", kb.STIL + body)
@@ -7682,7 +7731,8 @@ class App(BaseHTTPRequestHandler):
             return self.redirect("/admin/login")
         punkte = [
             ("/admin/products", "📦", "Sortiment", "Produkte, Warengruppen, Import"),
-            ("/admin/time", "👥", "Team", "Zeiten, Personen, Aufgaben"),
+            ("/admin/personal", "👥", "Personal", "Mitarbeiter, Zeiten, Urlaub, Lohnvorbereitung"),
+            ("/admin/aufgaben", "✅", "Aufgaben", "Tagesaufgaben und Aufträge der Standorte"),
             ("/admin/kalkulation", "🧮", "Kalkulation", "Einkaufspreise, Zielmarge, Mindestpreise"),
             ("/admin/rezepte", "📖", "Rezepte", "Zutaten, Chargen umrechnen, Rezeptblatt drucken"),
             ("/admin/rechnungen", "🧾", "Rechnungen", "Lieferantenrechnungen lesen, Einkaufspreise prüfen"),
@@ -12900,6 +12950,13 @@ class App(BaseHTTPRequestHandler):
             benoetigt = self.ap05_recht_fuer(path)
             if benoetigt and self.is_admin() and not self.darf(benoetigt):
                 return self.redirect("/admin?error=" + quote_plus("Dafür fehlt die Berechtigung."))
+            if path in vap11.AKTIONEN:               # AP11: Personalverwaltung (Rechte oben zentral geprüft, in der Aktion noch einmal)
+                if not self.is_admin():
+                    return self.redirect("/admin/login")
+                ziel, msg, fehler = vap11.aktion(self, path, self.read_form(), self.ap02_wer())
+                return self.ap02_zurueck(ziel, msg, fehler)
+            if path in ALTE_PERSONALAKTIONEN:        # AP11: alte Schreibwege (Löhne im Klartext, Zeiten überschreiben/löschen) sind abgeschaltet
+                return self.ap02_zurueck(ALTE_PERSONALSEITEN.get(path, "/admin/personal"), fehler="Diese alte Funktion gibt es nicht mehr. Bitte den Bereich „Personal“ verwenden (Änderungen bleiben dort nachvollziehbar).")
             if path in vap10.AKTIONEN:               # AP10: auch die alten Buchungs-/Monats-/Leeren-Adressen laufen jetzt über die geprüften Wege
                 if not self.is_admin():
                     return self.redirect("/admin/login")
@@ -12967,8 +13024,10 @@ class App(BaseHTTPRequestHandler):
                 return self.handle_push_unsubscribe()
             if path == "/order":
                 return self.handle_order()
-            if path == "/time":
-                return self.handle_time_entry()
+            if path == "/time":      # AP11: abgelöst
+                return self.redirect("/standort/zeit")
+            if path == "/standort/zeit/aktion":
+                return self.ap11_standort_aktion()
             if path in ("/inventur/menge", "/admin/inventur/menge"):
                 return self.handle_inventur_menge()
             if path == "/inventur/frei":
@@ -13035,8 +13094,6 @@ class App(BaseHTTPRequestHandler):
                 return self.handle_aufgaben("loeschen")
             if path == "/admin/messages/reply":
                 return self.handle_admin_message_reply()
-            if path == "/admin/employees":
-                return self.handle_employees()
             if path == "/admin/locations":
                 return self.handle_locations()
             if path == "/admin/visibility":
@@ -13129,14 +13186,6 @@ class App(BaseHTTPRequestHandler):
                 return self.handle_kalk_preise_import()
             if path == "/admin/kalkulation/preise/speichern":
                 return self.handle_kalk_preise_speichern()
-            if path == "/admin/time/create":
-                return self.handle_create_time_entry()
-            if path == "/admin/time/settings":
-                return self.handle_time_settings()
-            if path == "/admin/time/update":
-                return self.handle_update_time_entry()
-            if path == "/admin/time/delete":
-                return self.handle_delete_time_entry()
             self.send_error(404)
         except RequestTooLarge as exc:
             self.send_html(page("Datei zu groß", f"<div class='error box narrow'>{esc(exc)}</div>", admin=self.is_admin(), buyer_key=self.current_buyer_key()), 413)
@@ -14408,7 +14457,7 @@ class App(BaseHTTPRequestHandler):
         location_id = buyer_key
         location_data = find_location(location_id)
         if not location_can_order(location_data):
-            return self.redirect("/time" if location_can_time(location_data) else "/choose")
+            return self.redirect("/standort/zeit" if location_can_time(location_data) else "/choose")
         location = location_data["name"] if location_data else ""
         if not location:
             return self.show_order_form("Bitte Standort und Namen des Bestellers ausfüllen.")
@@ -14954,6 +15003,10 @@ def main():
     mit.init({"load_settings": load_settings, "save_settings": save_settings, "normalize_text_key": normalize_text_key,
               "unternehmen": unternehmen_jetzt, "sich": sich})
     mit.ids_vergeben(DB_PATH)          # AP05-Nachbesserung: dauerhafte Personenkennung, PINs hängen an der Kennung
+    per.init(DB_PATH, DATA_DIR, {"unternehmen": unternehmen_jetzt, "mitarbeiter": mit, "load_settings": load_settings, "save_settings": save_settings,
+                                 "normalize_text_key": normalize_text_key, "standort_name": location_label})     # AP11: Stammdaten, Vergütung (verschlüsselt), Abwesenheiten
+    zt.init({"mitarbeiter": mit})      # AP11: Zeiterfassung (additive Spalten an time_entries, Pausen, Verlauf)
+    prod_abwesenheiten_anschliessen()
     bw.starten(DB_PATH)                # AP05: Spalten und Indizes der internen Bestellungen, Kalendertag für Altbestellungen
     vbw.init({"esc": esc, "page": page, "admin_kopf": admin_kopf, "db": db, "unternehmen": unternehmen_jetzt,
               "get_locations": get_locations, "admin_meldungen": admin_meldungen, "ASSET_VERSION": ASSET_VERSION,
@@ -14969,6 +15022,8 @@ def main():
     mab.init(DB_PATH, os.path.join(DATA_DIR, "ablage"), {"unternehmen": unternehmen_jetzt})
     rg.init(DB_PATH, {"artikel_anlegen": ap09_artikel_anlegen})        # AP09: Rechnungen (nutzt die gemeinsame Dokumentablage)
     vap10.init({"esc": esc, "admin_kopf": admin_kopf, "admin_meldungen": admin_meldungen, "firma": lambda: "OPA PETERS"})
+    vap11.init({"esc": esc, "admin_kopf": admin_kopf, "admin_meldungen": admin_meldungen, "get_locations": get_locations, "standort_name": location_label,
+                "geheimnis": APP_SECRET, "pin_zuordnen": bw.pin_zuordnen, "mitarbeiter": mit})
     vap.init({"esc": esc, "admin_kopf": admin_kopf, "admin_meldungen": admin_meldungen, "get_locations": get_locations, "sich": sich,
               "ASSET_VERSION": ASSET_VERSION, "postfach": vau.postfach_aus_konfiguration,
               "db": db, "unternehmen": unternehmen_jetzt})

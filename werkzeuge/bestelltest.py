@@ -643,16 +643,9 @@ def main():
     con.close()
     bestellungen_vorher = zahl("SELECT COUNT(*) FROM orders WHERE ordered_by='Anna'")
     ids_vorher = zahl("SELECT COUNT(*) FROM orders WHERE ordered_by='Anna' AND mitarbeiter_id=?", anna_id)
-    einst = json.load(open(os.path.join(DATEN, "settings.json"), encoding="utf-8"))
-    personen = einst["time_employees"]
-    formular = {"employee_count": str(len(personen))}
-    for i, e in enumerate(personen):
-        formular[f"employee_id_{i}"] = e["id"]
-        formular[f"employee_name_{i}"] = "Anna Maria" if e["id"] == anna_id else e["name"]
-        formular[f"employee_status_{i}"] = "aktiv"
-        formular[f"employee_hourly_wage_{i}"] = "12,50"
-        formular[f"employee_monthly_hours_{i}"] = "0"
-    senden(admin, "/admin/employees", formular, "/admin/employees")
+    # AP11: Personen werden jetzt in der Personalverwaltung geführt (die alte Seite /admin/employees ist abgeschaltet).
+    senden(admin, "/admin/personal/aktion/uebernahme", {}, "/admin/personal/uebernahme")
+    senden(admin, "/admin/personal/aktion/person-speichern", {"id": anna_id, "vorname": "Anna", "nachname": "Maria", "beschaeftigungsart": "teilzeit", "verguetungsmodell": "stunde"}, f"/admin/personal/person?id={anna_id}")
     einst = json.load(open(os.path.join(DATEN, "settings.json"), encoding="utf-8"))
     melde("N1a", "Umbenennung behält die dauerhafte Kennung und die PIN",
           mid("Anna Maria") == anna_id and anna_id in einst["mitarbeiter_pins"] and len(einst["time_employees"]) == 3)
@@ -669,16 +662,11 @@ def main():
           and zahl("SELECT completed_by FROM cockpit_item_states WHERE item_id='t1'") == "Anna Maria")
     melde("N1e", "Jede Person hat eine eindeutige Kennung",
           len({e["id"] for e in einst["time_employees"]}) == 3 and all(e["id"].startswith("m") for e in einst["time_employees"]))
-    # Altes Formular ohne Kennung (z. B. Seite im Browser-Cache): Person wird nicht doppelt angelegt, PIN bleibt nicht an einem Phantom
-    formular2 = dict(formular)
-    for i in range(len(personen)):
-        formular2.pop(f"employee_id_{i}")
-    senden(admin, "/admin/employees", formular2, "/admin/employees")
+    # Das alte Formular (z. B. Seite im Browser-Cache) ist abgeschaltet: es ändert nichts und verliert keine Person
+    senden(admin, "/admin/employees", {"employee_count": "1", "employee_name_0": "Phantom", "employee_status_0": "aktiv"}, "/admin/personal")
     einst2 = json.load(open(os.path.join(DATEN, "settings.json"), encoding="utf-8"))
-    melde("N1f", "Unvollständiges altes Formular ohne Kennung: keine Person verschwindet (Kennung wird neu vergeben, Hinweis siehe Doku)",
-          len(einst2["time_employees"]) == 3)
-    # fehlende Kennung wurde neu vergeben -> PINs würden verwaisen: wieder herstellen, damit der Test weiterläuft
-    senden(admin, "/admin/employees", formular, "/admin/employees")
+    melde("N1f", "Altes Personenformular ist abgeschaltet: keine Person verschwindet oder entsteht, PINs bleiben",
+          len(einst2["time_employees"]) == 3 and anna_id in einst2["mitarbeiter_pins"] and not mid("Phantom"))
 
     # ---- N2 Lieferanten-PDF (mit Preisen, nur mit Recht) und Packliste
     st, pdf_t = pdf_holen("/admin/einkauf/lieferant.pdf?quelle=Transgourmet", admin)

@@ -65,7 +65,14 @@ RECHTE = [
     ("inventur.verwalten", "Inventuren anlegen und abschließen"),
     ("kalkulation.verwalten", "Rezepte und Kalkulation"),
     ("buchhaltung.verwalten", "Buchhaltung und Export"),
-    ("personal.verwalten", "Mitarbeiter und Arbeitszeiten"),
+    ("personal.verwalten", "Mitarbeiter und Arbeitszeiten (alt – ersetzt durch die sieben Personalrechte)"),
+    ("personal.stammdaten", "Mitarbeiterstammdaten verwalten"),
+    ("personal.zeiten", "Arbeitszeiten freigeben und bearbeiten"),
+    ("personal.urlaub", "Urlaub und Abwesenheiten verwalten"),
+    ("personal.abwesenheit_details", "Vertrauliche Abwesenheitsinformationen (z. B. Krankheit) sehen"),
+    ("personal.konten", "Arbeitszeitkonten verwalten"),
+    ("personal.lohnvorbereitung", "Monatliche Lohnvorbereitung ansehen"),
+    ("personal.export", "Personalexport für den Steuerberater"),
     ("loehne.sehen", "Löhne und Gehälter sehen"),
     ("einstellungen.verwalten", "Einstellungen des Unternehmens"),
 ]
@@ -79,10 +86,12 @@ ROLLEN_RECHTE = {
         "kundenauftraege.verwalten", "produktion.verwalten", "inventur.verwalten",
         "kalkulation.verwalten", "personal.verwalten", "einstellungen.verwalten",
         "geraete.verwalten",
+        # AP11: Personal ohne Löhne, Lohnvorbereitung und Export – die Freigabe von Arbeitszeiten berechtigt nie zur Einsicht in Vergütung
+        "personal.stammdaten", "personal.zeiten", "personal.urlaub", "personal.abwesenheit_details", "personal.konten",
     },
     "standortleitung": {
         "bestellungen.verwalten", "kundenauftraege.verwalten",
-        "inventur.verwalten", "personal.verwalten",
+        "inventur.verwalten", "personal.verwalten", "personal.zeiten",
     },
     "service": set(),
     "produktion": {

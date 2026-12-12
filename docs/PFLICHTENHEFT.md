@@ -475,3 +475,9 @@ Seitenmenü, Unternehmens- und Standortanzeige, Glocke, Profil, einheitliche Tab
 ## AP03 – Ergänzungen der bedingten Abnahme
 
 AP03-12: Calder bleibt Wunschschrift, Barlow Condensed nur Ersatz. · AP03-13: Aufgabenerledigung per persönlicher PIN, Speicherung von Mitarbeiter, Standort und Zeitpunkt, monatliche Aufgabenstatistik je Mitarbeiter → **AP11**. · AP03-14: Standort-Bestellsuche mit allen relevanten Kundenbestellungen (auch andere Tage) → **spätestens AP07**. · AP03-15: Standortpersonal sieht nie Einkaufspreise, Gehälter oder Verwaltungsdaten (in jedem Paket getestet).
+
+## Umsetzungsstand AP11 (12.12.2026)
+
+Umgesetzt auf Zweig `ap11-personalverwaltung`, zur Abnahme (Tests: TESTPROTOKOLL T-2026-12-12-AP11). Fachliche Annahmen und offene Rechts-/Steuerfragen: `docs/AP11_BERECHNUNGSANNAHMEN.md`.
+Stammdaten, Übernahme mit Vorschau, Vergütungsverlauf (verschlüsselt), Zeiterfassung am Standortgerät mit PIN, Auffälligkeiten ohne Korrektur, Freigaben (einzeln und gesammelt) mit unveränderbarem Verlauf, Arbeitszeitkonto, Urlaub nach vereinbarten Arbeitstagen, vier Abwesenheitsarten, Kalenderintegration, monatliche Lohnvorbereitung, Personalexport, Aufgabenstatistik ohne Rangliste, Dashboard-Kennzahlen, getrennte Rechte.
+**Bewusst nicht umgesetzt** (laut Auftrag): Lohn- und Sozialversicherungsrechnung, Zuschläge, Lohnbuchhaltung, Dienstplanung, zweiter Kalender, Mitarbeiterportal auf privaten Geräten, Leistungsbewertung, automatische Übermittlung. Push und Benachrichtigungen sind AP12.

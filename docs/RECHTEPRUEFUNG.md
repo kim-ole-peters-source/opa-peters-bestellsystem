@@ -51,3 +51,11 @@ Warengruppe („Zutaten“, „Eis“) führen, und das Anlegen in Unternehmen B
 - Öffentlich ohne Anmeldung: nur `/shop*`, `/shop-bild/*`, `/api/shop/*` (Lesen des Katalogs, Preis, Termine, Bestellen). Keine Einkaufspreise, Artikelnummern, Personal- oder Buchhaltungsdaten in Seiten und Antworten (W3c, W3j, W8f).
 - Schreibende öffentliche Aufrufe verlangen die Herkunftsprüfung (W5a/b) und die Formularmarke.
 
+
+## AP11 – Personalverwaltung (12.12.2026)
+
+- Alle Adressen `/admin/personal*` (Seiten, Aktionen, Download) verlangen ihr eigenes Recht; die Prüfung steht zentral vor der Seitenlogik und noch einmal in der Aktion bzw. im Download. Die alten Adressen `/admin/time*`, `/admin/employees`, `/admin/task-report` verlangen dasselbe Recht und leiten um.
+- Sätze, Beträge, Lohnvorbereitung und Export mit Beträgen: nur `loehne.sehen`; ohne das Recht werden Vergütungsdaten nicht einmal entschlüsselt (Test L8). Die bloße Berechtigung zur Arbeitszeitfreigabe berechtigt **nicht** zur Einsicht in Vergütungsdaten (Test W26, W44).
+- Krankheit: Erfassen und Ansehen nur mit `personal.abwesenheit_details`; im Kalender ohne dieses Recht nur „Nicht verfügbar“.
+- Standortgerät: nur mit Standort-Anmeldung und `location_can_time`; zeigt vor der PIN keine Namen. Standortmitarbeiter sehen nie Daten anderer Mitarbeiter.
+- Getestet über echte Anfragen für alle Rollen (`ap11test_web.py`, W23–W26, W44–W46). **Ausstehend (B-6):** vollständige Mandantentrennung der übrigen Bereiche; weitere Unternehmen bleiben gesperrt.

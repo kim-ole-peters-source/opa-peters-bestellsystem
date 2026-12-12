@@ -261,8 +261,9 @@ def main():
         con_.execute("UPDATE kb_bestellungen SET unternehmen_id=1 WHERE bestellnummer='WP-5003'")
         con_.commit(); con_.close()
         print("\nV6 Alte Seiten unverändert")
-        for pfad_ in ("/admin/kundenbestellungen", "/admin/kundenbestellung?id=%d" % a, "/admin/orders", "/admin/shop", "/admin/aufgaben", "/admin/time"):
+        for pfad_ in ("/admin/kundenbestellungen", "/admin/kundenbestellung?id=%d" % a, "/admin/orders", "/admin/shop", "/admin/aufgaben", "/admin/personal/zeiten"):
             melde("V6", f"läuft weiter: {pfad_}", lt.ruf(pfad_, cookie=admin)[0] == 200)
+        melde("V6b", "alte Zeitseite /admin/time führt auf die neue Personalverwaltung (AP11)", lt.ruf("/admin/time", cookie=admin)[0] in (301, 302, 303, 307))
         if FOTOS:
             browser(FOTOS, admin, sz, ids)
     finally:

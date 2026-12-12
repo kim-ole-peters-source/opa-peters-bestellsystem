@@ -180,10 +180,34 @@ def daten_erzeugen(verzeichnis):
          "full_assortment": True},
     ]
     einstellungen["time_employees"] = [
-        {"name": f"Testperson {i}", "active": True, "hourly_wage": 0} for i in range(9)
+        {"id": f"mlast{i}", "name": f"Testperson {i}", "active": True, "hourly_wage": 0, "unternehmen_id": 1} for i in range(9)
     ]
+    # AP11: Zeiterfassung läuft nur noch am Standortgerät mit persönlicher PIN
+    einstellungen["mitarbeiter_pins"] = {f"mlast{i}": {"hash": _pin_hash(pin_von(i)), "gesetzt": "2026-12-01"} for i in range(9)}
+    einstellungen["mitarbeiter_pin_pruefwert"] = _pin_hash("__pruefung__")
     with open(pfad, "w", encoding="utf-8") as f:
         json.dump(einstellungen, f, indent=2, ensure_ascii=False)
+
+
+def pin_von(i):
+    return f"{3000 + i * 137:04d}"
+
+
+def _pin_hash(pin):
+    import hashlib
+    import hmac
+    schluessel = hashlib.sha256(("opa-peters-mitarbeiter-pin|lasttest-geheimnis").encode()).digest()
+    return hmac.new(schluessel, str(pin).encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def geraet_buchen(cookie, nummer, art, marke):
+    """Standortgerät: PIN eingeben, dann buchen. -> (HTTP-Status, Text der Antwort)."""
+    _, text, _ = ruf("/standort/zeit", cookie=cookie)
+    status, antwort, _ = ruf("/standort/zeit/aktion", {"aktion": "anmelden", "pin": pin_von(nummer % 9), "op_merkmal": merkmal(text)}, cookie)
+    sitz = re.search(r'name="sitzung" value="([^"]+)"', antwort)
+    if status != 200 or not sitz:
+        return status, antwort
+    return ruf("/standort/zeit/aktion", {"aktion": "buchen", "art": art, "sitzung": sitz.group(1), "token": marke, "op_merkmal": merkmal(text)}, cookie)[:2]
 
 
 def groesse(verzeichnis):
@@ -206,10 +230,11 @@ def starten(code_verzeichnis, verzeichnis, zusatz_umgebung=None):
         "APP_SECRET": "lasttest-geheimnis", "TEST_MODUS": "1",
     })
     umgebung.update(zusatz_umgebung or {})
+    logdatei = os.environ.get("LASTTEST_SERVERLOG")      # zur Fehlersuche: Serverausgabe in eine Datei statt in die Röhre
     prozess = subprocess.Popen(
         [sys.executable, "-u", os.path.join(code_verzeichnis, "app.py")],
         cwd=code_verzeichnis, env=umgebung,
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        stdout=open(logdatei, "a") if logdatei else subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
     )
     for _ in range(90):
         time.sleep(1)
@@ -273,16 +298,9 @@ def probe_gleichzeitige_zeiten(cookies):
     sperre = threading.Lock()
 
     def erfassen(standort, cookie, nummer):
-        _, text, _ = ruf("/time", cookie=cookie)
-        tok = merkmal(text)
-        status, inhalt, _ = ruf("/time", {
-            "employee_name": f"Testperson {nummer % 9}",
-            "work_date": datetime.now().strftime("%Y-%m-%d"),
-            "start_time": "08:00", "end_time": "16:00",
-            "note": f"Last {nummer}", "op_merkmal": tok,
-        }, cookie)
+        status, inhalt = geraet_buchen(cookie, nummer, "beginn", f"last-{standort}-{nummer}")
         with sperre:
-            if status not in (200, 303):
+            if status != 200 or "Traceback" in inhalt or "Internal Server Error" in inhalt:
                 fehler.append(f"{standort}/{nummer}: HTTP {status}")
 
     faeden = [Faden(target=erfassen, args=(s, c, i))
@@ -291,8 +309,12 @@ def probe_gleichzeitige_zeiten(cookies):
         f.start()
     for f in faeden:
         f.join()
-    melde("L2", f"{len(faeden)} gleichzeitige Zeiterfassungen", not fehler,
-          "; ".join(fehler[:3]) if fehler else "alle angenommen")
+    con_ = sqlite3.connect(os.path.join(DATEN, "bestellsystem.db"), timeout=30)
+    doppelt = con_.execute("SELECT COUNT(*) FROM (SELECT mitarbeiter_id FROM time_entries WHERE ende_utc IS NULL AND quelle='standort' GROUP BY mitarbeiter_id HAVING COUNT(*)>1)").fetchone()[0]
+    offen = con_.execute("SELECT COUNT(DISTINCT mitarbeiter_id) FROM time_entries WHERE ende_utc IS NULL AND quelle='standort'").fetchone()[0]
+    con_.close()
+    melde("L2", f"{len(faeden)} gleichzeitige Zeiterfassungen am Standortgerät (je Person genau eine laufende Schicht)", not fehler and doppelt == 0 and offen == 9,
+          "; ".join(fehler[:3]) if fehler else f"alle beantwortet, {offen} Personen eingestempelt, {doppelt} doppelt")
 
 
 def probe_gleichzeitige_aenderungen(admin, bestell_ids):
@@ -371,16 +393,12 @@ def probe_sicherung_unter_last(admin, cookies):
 
     def schreiben():
         while laeuft.is_set():
-            _, text, _ = ruf("/time", cookie=cookie)
-            tok = merkmal(text)
-            status, _, _ = ruf("/time", {
-                "employee_name": "Testperson 1",
-                "work_date": datetime.now().strftime("%Y-%m-%d"),
-                "start_time": "09:00", "end_time": "17:00",
-                "note": "waehrend der Sicherung", "op_merkmal": tok,
-            }, cookie)
             with sperre:
-                if status in (200, 303):
+                gezaehlt["n"] = gezaehlt.get("n", 0) + 1
+                marke = f"sicherung-{gezaehlt['n']}"
+            status, inhalt = geraet_buchen(cookie, 1, "pause_beginn" if gezaehlt["n"] % 2 else "pause_ende", marke)
+            with sperre:
+                if status == 200 and "Traceback" not in inhalt:
                     gezaehlt["ok"] += 1
                 else:
                     gezaehlt["fehler"] += 1

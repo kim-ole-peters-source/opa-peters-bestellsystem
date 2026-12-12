@@ -1,6 +1,6 @@
 # Fortschritt – aktueller Entwicklungsstand
 
-**Letzte Aktualisierung:** 12. Dezember 2026 (AP08 nachgebessert, AP09 umgesetzt, AP09 wartet auf Abnahme)
+**Letzte Aktualisierung:** 12. Dezember 2026 (AP11 umgesetzt, AP11 wartet auf Abnahme)
 
 Einstieg in einem neuen Chat: Hier steht, wo wir stehen, was blockiert und was
 als Nächstes kommt.
@@ -15,10 +15,10 @@ als Nächstes kommt.
 | **Auftrag** | `docs/MASTERAUFTRAG.md` Version 1.0 vom 08.12.2026 |
 | **Repository** | `kim-ole-peters-source/opa-peters-bestellsystem`, Zweig `main` |
 | **Produktivstand** | `https://bestellung.opapeters.de`, Commit `e37cbbe` vom 07.12.2026 – **unverändert** |
-| **Aktuelles Arbeitspaket** | AP10 – Buchhaltungsassistent und Steuerberaterexport |
-| **Status** | **zur Abnahme** (AP02–AP09 bedingt abgenommen) |
-| **Branch** | `ap10-buchhaltungsassistent` (aufbauend auf `ap09-kalkulation-inventur`) |
-| **Nächster Schritt** | AP10 zur Abnahme. AP11 beginnt erst nach ausdrücklicher Freigabe |
+| **Aktuelles Arbeitspaket** | AP11 – Mitarbeiterverwaltung, Zeiterfassung, Urlaub, Lohnvorbereitung |
+| **Status** | **zur Abnahme** (AP02–AP10 bedingt abgenommen) |
+| **Branch** | `ap11-personalverwaltung` (aufbauend auf `ap10-buchhaltungsassistent`) |
+| **Nächster Schritt** | AP11 zur Abnahme. AP12 beginnt erst nach ausdrücklicher Freigabe |
 | **Produktivdaten verändert** | nein |
 | **Geschäftsabläufe verändert** | nein |
 | **Programmcode verändert** | ja, in den Entwicklungszweigen – nichts eingespielt |
@@ -37,8 +37,8 @@ als Nächstes kommt.
 | AP07 Kundenaufträge, Abholung, E-Mail | **bedingt abgenommen** (Branch `ap07-kundenverwaltung`); Nachbesserungen erledigt | Offen: echte STRATO-IMAP/SMTP-Anbindung (Z4), Verhalten des STRATO-Gesendet-Ordners |
 | AP08 Produktionsplanung und Kalender | **bedingt abgenommen nach Nachbesserung** (Branch `ap08-nachbesserung`: Datensicherung, Zusammenführung der Produktionssysteme, Produktionsrolle, Rückgaben) | Tests siehe TESTPROTOKOLL T-2026-12-12-AP08; Übernahme vorhandener Aufträge nur nach Vorschau und Freigabe; nichts veröffentlicht |
 | AP09 Rezepturen, Kalkulation, Inventur | **zur Abnahme** (Branch `ap09-kalkulation-inventur`) | Tests siehe TESTPROTOKOLL T-2026-12-12-AP09. Offen: echte STRATO-Anbindung für den Rechnungsimport (Z4), Texterkennung für Scans nur mit lokal installiertem `tesseract`, praktische Prüfung mit echten Rechnungen und Tablets |
-| AP10 Buchhaltung und Steuerberaterexport | **zur Abnahme** (Branch `ap10-buchhaltungsassistent`) | Tests siehe TESTPROTOKOLL T-2026-12-12-AP10. Offen: echte STRATO-Anbindung und Lieferantenportal (Z4), praktische Prüfung mit echten Kontoauszügen, Mandantenbindung ist zentral (eine Buchhaltung = ein Unternehmen) |
-| AP11 Personal, Zeit, Urlaub, Lohnvorbereitung | offen | Berechnungsregeln fachlich zu klären |
+| AP10 Buchhaltung und Steuerberaterexport | **bedingt abgenommen** (Nachbesserungen erledigt) (Branch `ap10-buchhaltungsassistent`) | Tests siehe TESTPROTOKOLL T-2026-12-12-AP10. Offen: echte STRATO-Anbindung und Lieferantenportal (Z4), praktische Prüfung mit echten Kontoauszügen, Mandantenbindung ist zentral (eine Buchhaltung = ein Unternehmen) |
+| AP11 Personal, Zeit, Urlaub, Lohnvorbereitung | **zur Abnahme** (Branch `ap11-personalverwaltung`) | Tests siehe TESTPROTOKOLL T-2026-12-12-AP11. Fachliche Annahmen in `AP11_BERECHNUNGSANNAHMEN.md` – **nicht verbindlich, mit dem Steuerberater zu klären** (Feiertage, Urlaubs-/Krankheitsentgelt, anteiliger Urlaub). Offen: praktische Prüfung mit echten Mitarbeitern und Geräten in der Testumgebung |
 | AP12 Suche, Benachrichtigungen, Push | offen | |
 | AP13 Gesamttests, Performance, Produktivbetrieb | offen | |
 
@@ -59,7 +59,7 @@ sind. Sie müssen tatsächlich ausgeführt werden, bevor irgendetwas veröffentl
 | O-6 | alte Zugangsdaten sicher austauschen (`ZUGANGSDATEN.md`) | Betreiber |
 | O-7 | vollständige Mandantentrennung (213 Abfragen, B-5); Anlage weiterer Unternehmen **bleibt gesperrt**, verwaltet wird nur OPA PETERS Eis mit Schwarzenbek und Büchen | AP03 bis AP11 |
 | O-8 | Schutz vor versehentlich doppelt abgesendeten Bestellungen | **erledigt in AP05** (Test L7, B6a–g) |
-| O-9 | geschützte Mitarbeiterdaten (Löhne bis dahin in `settings.json`, durch Dateirechte geschützt, S9) | AP11 |
+| O-9 | geschützte Mitarbeiterdaten: Löhne sind ab AP11 verschlüsselt (`personal.key`, nicht in der Sicherung – **getrennt sichern!**); die Übernahme muss auf dem Server noch ausgeführt und kontrolliert werden; alte `settings_*.json`-Kopien von `update.sh` enthalten noch Klartextlöhne (`werkzeuge/personaldaten_pruefen.py`) | AP11 (Code erledigt, Betrieb offen) |
 
 **Herkunft der Testdaten (Klarstellung).** Im Abschlussbericht zu AP02 war von
 einer „echten Produktivdatenkopie“ die Rede. Das war falsch. Es gab nie eine

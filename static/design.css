@@ -351,3 +351,11 @@ tr.pr-ueberfaellig td,.pr-aufgabe.pr-ueberfaellig{background:#fff3f1}
   .pr-tabelle th:nth-child(4),.pr-tabelle td:nth-child(4),.pr-tabelle th:nth-child(5),.pr-tabelle td:nth-child(5){display:none}
 }
 .pr-ev-typ{display:block;overflow-wrap:anywhere;font-size:10px}.pr-ev{overflow-wrap:anywhere}
+
+/* AP11 – Personalverwaltung und Zeiterfassung am Standortgerät */
+.vw-fest{border:1px solid var(--op-linie,#e5ded3);border-radius:10px;padding:10px 14px;margin:8px 0;min-width:0}
+.vw-fest legend{font-weight:600;padding:0 6px}
+.zeit-pin,.zeit-bem{display:grid;gap:12px;max-width:420px;margin:12px 0}
+.zeit-knopf{display:inline-block;margin:8px 12px 8px 0}
+.zeit-knopf .button{border-radius:14px}
+@media (max-width:600px){.zeit-knopf,.zeit-knopf .button{display:block;width:100%;margin-right:0}}

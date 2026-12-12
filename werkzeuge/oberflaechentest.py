@@ -57,7 +57,7 @@ def main():
 
         # 1 Verwaltungsseiten
         seiten = ["/admin", "/admin?standort=schwarzenbek", "/admin/orders", "/admin/kundenbestellungen",
-                  "/admin/messages", "/admin/products", "/admin/time", "/admin/employees",
+                  "/admin/messages", "/admin/products", "/admin/personal/zeiten", "/admin/personal", "/admin/personal/freigaben", "/admin/personal/lohn",
                   "/admin/aufgaben", "/admin/kalkulation", "/admin/rezepte", "/admin/buchhaltung",
                   "/admin/locations", "/admin/inventur", "/admin/sicherung", "/admin/benutzer",
                   "/admin/unternehmen", "/admin/protokoll", "/admin/settings", "/admin/einkauf",
@@ -93,7 +93,7 @@ def main():
         melde("O3e", "Kennzahlen offener Vorgänge vorhanden", 'class="kennzahlen"' in text and "offene interne Bestellungen" in text)
 
         # 2 Standort
-        seiten_s = ["/cockpit", "/meine-bestellungen", "/meine-bestellungen?q=Last", "/messages/select", "/time", "/"]
+        seiten_s = ["/cockpit", "/meine-bestellungen", "/meine-bestellungen?q=Last", "/messages/select", "/standort/zeit", "/"]
         schlecht = []
         for s in seiten_s:
             status, text, _ = lt.ruf(s, cookie=sz)

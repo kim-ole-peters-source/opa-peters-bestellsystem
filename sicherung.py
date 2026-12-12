@@ -124,10 +124,11 @@ DATEN_ORDNER = [
     os.path.join("buchhaltung", "archiv"),
     os.path.join("buchhaltung", "uebersprungen"),
     os.path.join("buchhaltung", "export"),     # AP10: erzeugte Steuerberater-Pakete (jede Version mit Prüfsumme in der Buchhaltungsdatenbank)
+    "personal_export",                         # AP11: Personalexporte für den Steuerberater (Stände mit Prüfsumme in der Datenbank)
 ]
 EINSTELLUNGS_DATEIEN = ["settings.json"]
 # Nie ins Paket: der Schlüssel gehört getrennt aufbewahrt
-NIE_MITSICHERN = {os.path.join("buchhaltung", "zugang.key")}
+NIE_MITSICHERN = {os.path.join("buchhaltung", "zugang.key"), "personal.key"}      # AP11: personal.key = Schlüssel der Vergütungsdaten
 
 _lauf_lock = threading.Lock()
 _historie_lock = threading.Lock()

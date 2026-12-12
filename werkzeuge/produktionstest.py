@@ -280,7 +280,7 @@ def main():
            and {e["typ"] for e in pr.ereignisse("2026-12-14", "2026-12-31", {"typ": "dekoration"})} == {"dekoration"})
     pruefe("P9e", "stornierte Aufgaben und stornierte Aufträge erscheinen nicht", all(e["status"] != "storniert" for e in ev) and not any("T-8007" in e["untertitel"] for e in pr.ereignisse("2026-12-01", "2026-12-31")))
     pruefe("P9f", "Termine verweisen auf Auftrag beziehungsweise Aufgabe", all(e["link"].startswith(("/admin/auftrag?id=", "/admin/produktion/aufgabe?id=")) for e in ev))
-    pr.ABWESENHEITS_QUELLEN.append(lambda von, bis, u: [{"datum": "2026-12-15", "zeit": "", "typ": "abwesenheit", "art": "urlaub", "titel": "Urlaub", "untertitel": "Anna", "standort": "", "status": "offen", "status_name": "", "link": "#", "ueberfaellig": False, "kennzeichen": []}])
+    pr.ABWESENHEITS_QUELLEN.append(lambda von, bis, u, f=None: [{"datum": "2026-12-15", "zeit": "", "typ": "abwesenheit", "art": "urlaub", "titel": "Urlaub", "untertitel": "Anna", "standort": "", "status": "offen", "status_name": "", "link": "#", "ueberfaellig": False, "kennzeichen": []}])
     pruefe("P9g", "Abwesenheiten (AP11) lassen sich über eine Quelle einhängen", any(e["typ"] == "abwesenheit" for e in pr.ereignisse("2026-12-14", "2026-12-20")))
     pr.ABWESENHEITS_QUELLEN.clear()
     k = pr.kennzahlen()

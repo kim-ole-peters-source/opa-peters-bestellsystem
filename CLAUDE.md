@@ -146,6 +146,10 @@ iPad und Standort-Tablets.
 | `buchhaltung.py`, `kundenbestellungen.py` | Kundenbestellungen jetzt mandantengetrennt; Buchhaltung: Belege in der gemeinsamen Ablage, Import und Zuordnung ruft `belegabgleich.py` |
 | `belegabgleich.py` | AP10: Kontoauszugsimport (CSV/CAMT), Belegabgleich in fünf Klassen, Zuordnen/Lösen/Bestätigen, Fehlende Belege, Monatsstatus, Steuerberaterpaket, Änderungsprotokoll |
 | `verwaltung_ap10.py` | AP10: Seiten `/admin/buchhaltung*`, Downloads, Aktionen, Rechtetabelle und Mandantensperre der Buchhaltung |
+| `personal.py` | AP11: Stammdaten, verschlüsselter Vergütungsverlauf (`personal.key`), Übernahme, Urlaub, Abwesenheiten, Kalenderquelle, Personalprotokoll |
+| `zeiterfassung.py` | AP11: Standortgerät-Buchungen, Pausen, Rohbuchungen, Auffälligkeiten (nur Hinweise), Freigabe, Änderungsverlauf |
+| `lohnvorbereitung.py` | AP11: Arbeitszeitkonto, monatliche Lohnvorbereitung (keine Lohnabrechnung), Personalexport, Aufgabenstatistik, Kennzahlen |
+| `verwaltung_ap11.py` | AP11: Seiten `/admin/personal*`, Standortgerät `/standort/zeit`, Aktionen, Rechtetabelle |
 
 Neues wächst in eigenen Dateien, nicht in `app.py`. Eine Datenbankverbindung
 immer über `datenbank.verbinden`, ein mehrstufiger Schreibvorgang immer in
@@ -183,6 +187,8 @@ Anleitung für den Betreiber: `docs/TESTUMGEBUNG.md`.
 | `werkzeuge/nachbesserungstest.py` | AP07-Nachbesserungen: Gleichzeitigkeit, Warteschlange, Mailversand |
 | `werkzeuge/ap09test.py`, `werkzeuge/ap09test_web.py`, `werkzeuge/rechnungsdateien.py` | AP09: Kalkulation, Rechnungslesen, Inventur, Rechte, Mandanten (`--fotos <Ordner>`); künstliche Testrechnungen |
 | `werkzeuge/ap10test.py`, `werkzeuge/ap10test_web.py` | AP10: Import, Abgleich, Sonderfälle, Export, Rechte, Mandantensperre (`--fotos <Ordner> --beispiel <Ordner>`) |
+| `werkzeuge/ap11test.py`, `werkzeuge/ap11test_web.py` | AP11: Übernahme, Zeiterfassung, Freigaben, Konto, Urlaub, Lohnvorbereitung, Export, Rechte, Standortgerät (`--fotos <Ordner> --beispiel <Ordner>`) |
+| `werkzeuge/personaldaten_pruefen.py`, `werkzeuge/verguetung_zurueck.py` | AP11: sucht Klartextlöhne in Datenordnern; schreibt beim Rückrollen die Stundenlöhne zurück |
 | `werkzeuge/sicherungstest.py`, `werkzeuge/sicherheitstest.py` | gezielte Tests von Sicherung und Zugang |
 | `werkzeuge/oberflaechentest.py` | Browsertest der Oberfläche mit Bildschirmfotos (`--fotos <Ordner>`) |
 | `werkzeuge/lasttest.py` | Mehrbenutzertests mit realistischen Datenmengen, eigene Instanz, eigener Port |
@@ -202,6 +208,7 @@ python -m py_compile app.py buchhaltung.py kundenbestellungen.py \
   termine.py onlineshop.py verwaltung_onlineshop.py shop_oeffentlich.py \
   auftraege.py mailbasis.py verwaltung_auftraege.py produktion.py verwaltung_produktion.py \
   kalkulation.py rechnungen.py inventur.py verwaltung_ap09.py belegabgleich.py verwaltung_ap10.py \
+  personal.py zeiterfassung.py lohnvorbereitung.py verwaltung_ap11.py \
   werkzeuge/*.py
 bash -n update.sh
 bash -n testumgebung.sh
@@ -279,4 +286,4 @@ Code werden **markiert, nicht stillschweigend überschrieben**. Sie stehen in
 
 ---
 
-*Stand: 12.12.2026 · AP01 abgenommen, AP02–AP09 bedingt abgenommen, AP10 zur Abnahme. AP11 erst nach Freigabe.*
+*Stand: 12.12.2026 · AP01 abgenommen, AP02–AP10 bedingt abgenommen, AP11 zur Abnahme. AP12 erst nach Freigabe.*

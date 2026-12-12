@@ -497,6 +497,10 @@ def _zeitraum_kalender(ansicht, tag):
 
 def _ereignis(e, kurz=False):
     farbe = ART_FARBE.get(e["art"], "#666")
+    if e["typ"] == "abwesenheit":
+        # Mitarbeiterabwesenheit: Art und Name (bzw. „Nicht verfügbar“) statt Produktart
+        return (f'<a class="pr-ev {TYP_KLASSE.get(e["typ"], "")}" style="border-left-color:{farbe}" href="{esc(e["link"])}" title="{esc(e["titel"])}">'
+                f'{esc(e["titel"])}</a>')
     kennz_liste = list(e["kennzeichen"]) + ([" + ".join(ART_NAMEN.get(a, a) for a in e["arten"])] if len(e.get("arten") or []) > 1 else [])
     kennz = (" · " + ", ".join(kennz_liste)) if kennz_liste else ""
     ueb = " pr-ev-ueber" if e.get("ueberfaellig") else ""
@@ -524,7 +528,7 @@ def seite_kalender(h, query):
     tag = _bezug(query)
     f = {"standort": _p(query, "standort"), "art": _p(query, "art"), "typ": _p(query, "typ"), "status": _p(query, "status")}
     von, bis = _zeitraum_kalender(ansicht, tag)
-    ev = pr.ereignisse(von, bis, f)
+    ev = pr.ereignisse(von, bis, dict(f, abwesenheit_details=h.darf("personal.abwesenheit_details")))     # AP11: Details zu Abwesenheiten nur mit dem Recht
     if not _voll(h):                    # kein Recht auf ganze Aufträge: Link zur Produktionsansicht statt zu einer gesperrten Seite
         for e in ev:
             if e.get("auftrag_id"):
@@ -550,7 +554,7 @@ def seite_kalender(h, query):
     filt = (f'<form method="get" action="/admin/kalender" class="vw-filter"><input type="hidden" name="ansicht" value="{esc(ansicht)}"><input type="hidden" name="datum" value="{tag.isoformat()}">'
             f'<label>Standort<select name="standort">{_optionen(_standorte(), f["standort"])}</select></label>'
             f'<label>Produkt<select name="art">{_optionen(ART_FILTER, f["art"])}</select></label>'
-            f'<label>Terminart<select name="typ">{_optionen([("herstellung", "Herstellung"), ("dekoration", "Dekoration"), ("abholung", "Kundenabholung"), ("rueckgabe", "Mietgeräterückgabe")], f["typ"])}</select></label>'
+            f'<label>Terminart<select name="typ">{_optionen([("herstellung", "Herstellung"), ("dekoration", "Dekoration"), ("abholung", "Kundenabholung"), ("rueckgabe", "Mietgeräterückgabe"), ("abwesenheit", "Mitarbeiterabwesenheit")], f["typ"])}</select></label>'
             f'<label>Status<select name="status">{_optionen([("offen", "Offen"), ("in_arbeit", "In Bearbeitung"), ("fertig", "Fertig"), ("zurueck", "Zurückgegeben"), ("ueberfaellig", "Überfällig")], f["status"])}</select></label>'
             '<button class="button primary">Filtern</button></form>')
     h_iso = pr.heute().isoformat()

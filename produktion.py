@@ -35,7 +35,7 @@ TYP_NAMEN = dict(TYPEN)
 SCHLUESSELWOERTER = (("torte", term.ART_TORTE), ("praline", term.ART_PRALINE), ("vitrine", term.ART_VITRINE), ("tonne", term.ART_TONNE))
 ALT_BEREICHE = {"eistorten": term.ART_TORTE, "eisvitrinen": term.ART_VITRINE, "backen": "backen"}   # alter Bereich -> Produktart
 ART_MANUELL_NAMEN = {"backen": "Backen"}
-ABWESENHEITS_QUELLEN = []       # AP11: Funktionen (von, bis, unternehmen_id) -> Liste von Ereignissen (Urlaub, Krank, Überstundenabbau, unbezahlt)
+ABWESENHEITS_QUELLEN = []       # AP11: Funktionen (von, bis, unternehmen_id, filter) -> Liste von Ereignissen (Urlaub, Krank, Überstundenabbau, unbezahlt)
 ABWESENHEITS_ARTEN = [("urlaub", "Urlaub"), ("krank", "Krankheit"), ("ueberstunden", "Überstundenabbau"), ("unbezahlt", "Unbezahlte Abwesenheit")]
 
 
@@ -787,13 +787,14 @@ def ereignisse(von, bis, f=None, standort=None):
     if typ in ("", "abwesenheit"):
         for quelle in ABWESENHEITS_QUELLEN:
             try:
-                ev += list(quelle(von, bis, u))
+                ev += list(quelle(von, bis, u, f))
             except Exception as exc:
                 print("Kalender: Abwesenheitsquelle:", exc, flush=True)
     if f.get("art"):
         ev = [e for e in ev if f["art"] in (e.get("arten") or [e["art"]])]     # gemischte Aufträge erscheinen unter jeder ihrer Produktarten
     if f.get("standort"):
-        ev = [e for e in ev if (e["standort"] or "").lower() == f["standort"].lower() or not e["standort"] and e["typ"] == "abwesenheit"]
+        ev = [e for e in ev if (e["standort"] or "").lower() == f["standort"].lower()
+              or e["typ"] == "abwesenheit" and (not e.get("standorte") or f["standort"].lower() in {str(s).lower() for s in e["standorte"]})]
     if namen:
         ev = [e for e in ev if (e["standort"] or "").lower() in namen]
     if f.get("status"):
