@@ -3288,6 +3288,8 @@ def ap02_warnungen():
                 f'<b>Datensicherung:</b> {esc(zustand["warnung"])} '
                 '<a href="/admin/sicherung">Jetzt ansehen</a>'
             )
+        for text in zustand.get("schluessel_kritisch") or []:
+            hinweise.append(f'<b>KRITISCH – Wiederherstellungsschlüssel fehlt:</b> {esc(text)} <a href="/admin/sicherung">Jetzt ansehen</a>')
         if zustand["extern_status"] == "fehlgeschlagen":
             hinweise.append(
                 f'<b>Externe Sicherung fehlgeschlagen:</b> {esc(zustand["extern_warnung"])} '
@@ -6708,10 +6710,7 @@ class App(BaseHTTPRequestHandler):
                 if not in_ordnung:
                     return self.ap02_zurueck("/admin/sicherung", fehler=grund)
                 try:
-                    daten, dateiname, gefunden = sic.schluessel_sicherung(
-                        self.form_value(form, "kennwort"),
-                        [os.path.join(DATA_DIR, "buchhaltung", "zugang.key")],
-                    )
+                    daten, dateiname, gefunden = sic.schluessel_sicherung(self.form_value(form, "kennwort"))
                 except Exception as fehler:
                     return self.ap02_zurueck("/admin/sicherung", fehler=str(fehler))
                 sich.protokollieren(wer, "sicherung", ", ".join(gefunden),
@@ -14941,7 +14940,7 @@ def dateirechte_schuetzen():
     dateien = [SETTINGS_PATH, SETTINGS_PATH + ".neu", DB_PATH, BH_DB_PATH,
                DB_PATH + "-wal", DB_PATH + "-shm", BH_DB_PATH + "-wal", BH_DB_PATH + "-shm",
                os.path.join(DATA_DIR, "app_secret"), EINRICHTUNG_PFAD,
-               os.path.join(os.path.dirname(BH_DB_PATH), "zugang.key")]
+               os.path.join(os.path.dirname(BH_DB_PATH), "zugang.key"), per.schluessel_pfad()]
     for pfad in ordner:
         if os.path.isdir(pfad):
             try:
@@ -15039,6 +15038,14 @@ def main():
     sich.sitzungen_aufraeumen()
     sic.init(DATA_DIR, {"bestellsystem": DB_PATH, "buchhaltung": BH_DB_PATH},
              schreib_sperre=SCHREIB_SPERRE)
+    sic.schluessel_quellen_setzen([
+        {"name": "zugang.key", "pfad": os.path.join(os.path.dirname(BH_DB_PATH), "zugang.key"), "beschreibung": "Portal-Zugangsdaten der Buchhaltung",
+         "benoetigt": lambda: os.path.isfile(os.path.join(os.path.dirname(BH_DB_PATH), "zugang.key")) or False},
+        {"name": "personal.key", "pfad": per.schluessel_pfad(), "beschreibung": "verschlüsselte Stundenlöhne und Gehälter", "benoetigt": per.verguetung_vorhanden},
+        {"name": "app_secret", "pfad": os.path.join(DATA_DIR, "app_secret"), "beschreibung": "Sitzungen und PIN-Prüfwerte der Mitarbeiter",
+         "benoetigt": lambda: not os.environ.get("APP_SECRET")},
+    ])
+    sic.PERSONAL_LESETEST = per.entschluesseln
     sic.nachtlauf_starten()
     nicht_geschuetzt = dateirechte_schuetzen()
     if nicht_geschuetzt:

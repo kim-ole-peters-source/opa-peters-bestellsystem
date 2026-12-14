@@ -128,7 +128,7 @@ DATEN_ORDNER = [
 ]
 EINSTELLUNGS_DATEIEN = ["settings.json"]
 # Nie ins Paket: der Schlüssel gehört getrennt aufbewahrt
-NIE_MITSICHERN = {os.path.join("buchhaltung", "zugang.key"), "personal.key"}      # AP11: personal.key = Schlüssel der Vergütungsdaten
+NIE_MITSICHERN = {os.path.join("buchhaltung", "zugang.key"), "personal.key", "app_secret"}      # AP11: personal.key = Schlüssel der Vergütungsdaten
 
 _lauf_lock = threading.Lock()
 _historie_lock = threading.Lock()
@@ -298,6 +298,8 @@ def status():
     return {
         "verschluesselung_problem": verschluesselung,
         "verschluesselung_ok": not verschluesselung,
+        "schluessel": schluessel_zustand(),
+        "schluessel_kritisch": schluessel_kritisch(),
         "extern_status": extern_status,
         "extern_warnung": extern_warnung,
         "letzte_extern": letzte_extern,
@@ -933,6 +935,26 @@ def _pruefwiederherstellung_intern(kennung, kennwort=""):
         finally:
             con.close()
 
+    # ---- Vergütungsdaten: mit dem vorhandenen Schlüssel lesbar? (AP11) ----
+    if os.path.exists(haupt) and PERSONAL_LESETEST:
+        con = dbk.verbinden(haupt)
+        try:
+            try:
+                zeilen = [r[0] for r in con.execute("SELECT betrag_enc FROM pers_verguetung ORDER BY id LIMIT 50")]
+            except Exception:
+                zeilen = None
+        finally:
+            con.close()
+        if zeilen:
+            fehlerzahl = 0
+            for token in zeilen:
+                try:
+                    PERSONAL_LESETEST(token)
+                except Exception:
+                    fehlerzahl += 1
+            pruefung("Vergütungsdaten sind mit dem vorhandenen Schlüssel (personal.key) lesbar", fehlerzahl == 0,
+                     f"{len(zeilen)} Einträge geprüft" if not fehlerzahl else f"{fehlerzahl} von {len(zeilen)} nicht lesbar – falscher oder fehlender Schlüssel (KRITISCH)")
+
     # ---- Schlüssel: absichtlich nicht im Paket ----
     schluessel_drin = [rel for rel in NIE_MITSICHERN
                        if os.path.exists(os.path.join(daten_ordner, rel))]
@@ -992,24 +1014,84 @@ def pruefstand_aufraeumen(kennung=None):
 
 # ---------------------------------------------------------------- Schlüsselsicherung
 
-def schluessel_sicherung(kennwort, schluessel_pfade):
+# Von der Anwendung beim Start eingetragen: {"name", "pfad", "beschreibung", "benoetigt": Funktion}
+SCHLUESSEL_QUELLEN = []
+PERSONAL_LESETEST = None      # von der Anwendung gesetzt: Funktion, die einen verschlüsselten Vergütungswert entschlüsseln muss
+
+
+def schluessel_quellen_setzen(quellen):
+    SCHLUESSEL_QUELLEN[:] = list(quellen)
+
+
+def _fingerabdruck(pfad):
+    """Kurzer Fingerabdruck zum Wiedererkennen (nicht umkehrbar, verrät den Schlüssel nicht)."""
+    try:
+        with open(pfad, "rb") as f:
+            return hashlib.sha256(f.read().strip()).hexdigest()[:8]
+    except OSError:
+        return ""
+
+
+def schluessel_zustand():
+    """Welche Schlüssel für eine vollständige Wiederherstellung nötig sind und ob sie da sind.
+
+    ``kritisch`` = ein Schlüssel wird gebraucht (es gibt Daten, die davon abhängen), die Datei fehlt aber.
+    Es wird nie ein Schlüssel neu angelegt, wenn dadurch vorhandene Daten unlesbar würden."""
+    erg = []
+    for q in SCHLUESSEL_QUELLEN:
+        try:
+            noetig = bool(q["benoetigt"]()) if callable(q.get("benoetigt")) else True
+        except Exception:
+            noetig = True            # im Zweifel als nötig behandeln
+        vorhanden = os.path.isfile(q["pfad"])
+        erg.append({"name": q["name"], "beschreibung": q.get("beschreibung", ""), "benoetigt": noetig, "vorhanden": vorhanden,
+                    "kritisch": noetig and not vorhanden, "fingerabdruck": _fingerabdruck(q["pfad"]) if vorhanden else ""})
+    return erg
+
+
+def schluessel_kritisch():
+    """Meldungen für fehlende, aber nötige Schlüssel (leer, wenn alles in Ordnung ist)."""
+    return [f"Der Schlüssel „{z['name']}“ fehlt, obwohl Daten davon abhängen ({z['beschreibung']}). Diese Daten sind ohne ihn nicht lesbar. "
+            "Bitte den getrennt gesicherten Schlüssel an seinen Platz zurücklegen. Es wird kein neuer Schlüssel angelegt."
+            for z in schluessel_zustand() if z["kritisch"]]
+
+
+def schluessel_sicherung(kennwort, schluessel_pfade=None):
     """Die Schlüsseldateien, verschlüsselt, als eigenes Paket.
 
-    Getrennt von den Datensicherungen – damit ein gestohlenes Datenpaket nicht
-    gleich den Schlüssel mitbringt.
+    Getrennt von den Datensicherungen – damit ein gestohlenes Datenpaket nicht gleich den Schlüssel mitbringt.
+    Ohne ``schluessel_pfade`` werden alle eingetragenen Schlüssel (``SCHLUESSEL_QUELLEN``) gesichert.
+    Das Paket enthält zusätzlich eine Wiederherstellungsliste (Namen, Fingerabdrücke, Namen der nötigen Umgebungsvariablen – keine Werte).
     """
     grund = geheimnisse.schwaches_geheimnis(kennwort, geheimnisse.MIN_DOWNLOAD)
     if grund:
         raise ValueError(f"Das Kennwort für die Datei ist zu schwach: {grund}. "
                          f"Bitte mindestens {geheimnisse.MIN_DOWNLOAD} Zeichen, "
                          "am besten mehrere zufällige Wörter.")
+    pfade = list(schluessel_pfade) if schluessel_pfade else [q["pfad"] for q in SCHLUESSEL_QUELLEN]
     puffer = io.BytesIO()
     gefunden = []
     with tarfile.open(fileobj=puffer, mode="w:gz") as paket:
-        for pfad in schluessel_pfade:
+        for pfad in pfade:
             if os.path.exists(pfad):
                 paket.add(pfad, arcname=os.path.basename(pfad))
                 gefunden.append(os.path.basename(pfad))
+        if gefunden:
+            liste = ["OPA PETERS – Wiederherstellung der Schlüssel", "",
+                     "Dieses Paket enthält die Schlüssel, die in den normalen Datensicherungen absichtlich fehlen.",
+                     "Nach einer Wiederherstellung: Datenbank zurückspielen, dann die Dateien dieses Pakets an ihren Platz legen (Rechte 600), dann das Programm starten.",
+                     "", "Enthaltene Schlüssel (Fingerabdruck = erste 8 Zeichen eines Hashwerts, zum Wiedererkennen):"]
+            for z in schluessel_zustand():
+                liste.append(f"- {z['name']}: {'enthalten' if z['vorhanden'] else 'NICHT VORHANDEN'}"
+                             f"{' (' + z['fingerabdruck'] + ')' if z['fingerabdruck'] else ''} – {z['beschreibung']}")
+            liste += ["", "Nötige Umgebungsvariablen (nur Namen – die Werte müssen auf dem Server neu eingetragen werden):"]
+            liste += [f"- {n}" for n in sorted(ERWARTETE_VARIABLEN)]
+            liste += ["", "Dieses Paket und sein Kennwort getrennt voneinander und getrennt von den Datensicherungen aufbewahren."]
+            roh = ("\n".join(liste) + "\n").encode("utf-8")
+            info = tarfile.TarInfo("WIEDERHERSTELLUNG.txt")
+            info.size = len(roh)
+            info.mtime = int(time.time())
+            paket.addfile(info, io.BytesIO(roh))
     if not gefunden:
         raise ValueError("Es gibt noch keine Schlüsseldatei zum Sichern.")
     stempel = datetime.now().strftime("%Y-%m-%d")
@@ -1018,6 +1100,30 @@ def schluessel_sicherung(kennwort, schluessel_pfade):
         f"opa-peters-schluessel_{stempel}.tar.gz.verschluesselt",
         gefunden,
     )
+
+
+def schluessel_zurueckspielen(daten, kennwort, ziel_ordner_je_name, ueberschreiben=False):
+    """Spielt ein Schlüsselpaket zurück. ``ziel_ordner_je_name``: {Dateiname: Zielpfad}. Überschreibt nie eine vorhandene, abweichende Datei
+    (sonst würden vorhandene Daten unlesbar), außer ``ueberschreiben`` ist ausdrücklich gesetzt."""
+    klar = entschluesseln(daten, kennwort)
+    gelegt = []
+    with tarfile.open(fileobj=io.BytesIO(klar), mode="r:gz") as paket:
+        for m in paket.getmembers():
+            if not m.isfile() or m.name not in ziel_ordner_je_name:
+                continue
+            roh = paket.extractfile(m).read()
+            ziel = ziel_ordner_je_name[m.name]
+            if os.path.exists(ziel):
+                with open(ziel, "rb") as f:
+                    if f.read().strip() == roh.strip():
+                        continue
+                if not ueberschreiben:
+                    raise ValueError(f"Die Schlüsseldatei {m.name} existiert bereits und weicht ab. Aus Sicherheitsgründen wird sie nicht überschrieben.")
+            fd = os.open(ziel, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "wb") as f:
+                f.write(roh)
+            gelegt.append(m.name)
+    return gelegt
 
 
 # ---------------------------------------------------------------- Nachtlauf

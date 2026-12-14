@@ -51,10 +51,37 @@ def main():
     sicher = einst_pfad + ".vor_zurueck"
     os.replace(einst_pfad, sicher)
     os.chmod(sicher, 0o600)
-    json.dump(einst, open(einst_pfad, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
+    # Die neue Datei wird von Anfang an nur für den Eigentümer lesbar angelegt (nie kurz weltlesbar) und atomar ersetzt
+    tmp = einst_pfad + ".tmp-zurueck"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(einst, f, indent=2, ensure_ascii=False)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, einst_pfad)
     os.chmod(einst_pfad, 0o600)
+    os.chmod(daten, 0o700)
+    # Prüfung: außer settings.json (die der alte Stand zwingend braucht) darf nirgends eine Klartext-Lohndatei neu entstanden sein
+    import re
+    muster = re.compile(r'"(?:hourly_wage|stundenlohn|hourly_rate|monatsgehalt)"\s*:\s*"?([0-9]+(?:[.,][0-9]+)?)', re.I)
+    ungeschuetzt = []
+    for wurzel, _o, dateien in os.walk(daten):
+        for n in dateien:
+            p = os.path.join(wurzel, n)
+            if p == einst_pfad or not n.endswith((".json", ".txt", ".log", ".bak", ".tmp-zurueck", ".vor_zurueck")):
+                continue
+            try:
+                if any(float(m.group(1).replace(",", ".")) > 0 for m in muster.finditer(open(p, "rb").read().decode("utf-8", "ignore"))) or (os.stat(p).st_mode & 0o077 and n.startswith("settings")):
+                    ungeschuetzt.append(p)
+            except OSError:
+                pass
+    if ungeschuetzt:
+        print("WARNUNG: Weitere Dateien mit Klartextlöhnen oder zu weiten Rechten gefunden (bitte mit klartextloehne_bereinigen.py prüfen):")
+        for p in ungeschuetzt:
+            print("  ", p)
     print(f"Zurückgeschrieben. Vorheriger Stand: {os.path.basename(sicher)} (enthält KEINE Löhne, kann nach Prüfung gelöscht werden).")
-    print("Hinweis: Diese Datei enthält jetzt wieder Klartextlöhne – wie vor AP11. Nach erneuter Umstellung auf AP11 die Übernahme wiederholen.")
+    print("Hinweis: Diese Datei enthält jetzt wieder Klartextlöhne – wie vor AP11 (nur für den Dienstbenutzer lesbar, Rechte 600, Ordner 700). Nach erneuter Umstellung auf AP11 die Übernahme wiederholen.")
+    print("Es wurde keine weitere Klartext-Kopie angelegt; die Vorgängerdatei .vor_zurueck enthält keine Löhne.")
     return 0
 
 

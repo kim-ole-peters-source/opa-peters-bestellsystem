@@ -185,6 +185,21 @@ def _fernet():
     return Fernet(schluessel)
 
 
+def verguetung_vorhanden():
+    """Gibt es verschlüsselte Vergütungsdaten? (dann ist der Schlüssel zwingend nötig)"""
+    con = con_()
+    try:
+        return bool(con.execute("SELECT 1 FROM pers_verguetung LIMIT 1").fetchone())
+    except Exception:
+        return False
+    finally:
+        con.close()
+
+
+def schluessel_pfad():
+    return _schluessel_pfad()
+
+
 def verschluesseln(text):
     return _fernet().encrypt(str(text).encode("utf-8")).decode("ascii")
 

@@ -38,6 +38,14 @@ def alle_dateien(wurzel):
             yield os.path.join(w, f)
 
 
+def fehlt_wirft(fkt, meldung=False):
+    try:
+        fkt()
+    except Exception as f:
+        return str(f) if meldung else True
+    return False
+
+
 def main():
     arbeit = tempfile.mkdtemp(prefix="op-sicherungstest-")
     daten = os.path.join(arbeit, "daten")
@@ -384,6 +392,57 @@ def main():
         melde("S15c", "AP11: Personaltabellen kommen mit ihren Zeilen zurück", not fehl15, str(fehl15))
         melde("S15d", "AP11: personal.key (Schlüssel für die Vergütung) liegt NICHT im Paket – er wird getrennt gesichert",
               not any(n_.endswith("personal.key") for n_ in namen15) and b"PERSONAL-SCHLUESSEL" not in klar15)
+        # 16 AP11-Nachbesserung: gemeinsame Schlüsselsicherung, Wiederherstellung mit künstlichen Schlüsseln, fehlender Schlüssel = kritisch
+        from cryptography.fernet import Fernet
+        k_pers, k_zug, k_app = Fernet.generate_key(), Fernet.generate_key(), b"KUENSTLICHES-APP-GEHEIMNIS-" + MARKE.encode()
+        pfade16 = {"personal.key": os.path.join(daten, "personal.key"), "zugang.key": os.path.join(daten, "zugang.key"), "app_secret": os.path.join(daten, "app_secret")}
+        for nm_, inh_ in (("personal.key", k_pers), ("zugang.key", k_zug), ("app_secret", k_app)):
+            open(pfade16[nm_], "wb").write(inh_)
+        token16 = Fernet(k_pers).encrypt(b"1250").decode()
+        c17 = sqlite3.connect(os.path.join(daten, "bestellsystem.db"))
+        c17.execute("DROP TABLE IF EXISTS pers_verguetung")
+        c17.execute("CREATE TABLE pers_verguetung (id INTEGER PRIMARY KEY, betrag_enc TEXT)")
+        c17.execute("INSERT INTO pers_verguetung (betrag_enc) VALUES (?)", (token16,))
+        c17.commit(); c17.close()
+        wirk = {"k": k_pers}
+        s.schluessel_quellen_setzen([{"name": n_, "pfad": pfade16[n_], "beschreibung": "künstlich", "benoetigt": (lambda: True)} for n_ in pfade16])
+        def lesen16(tok):
+            if not os.path.isfile(pfade16["personal.key"]):
+                raise RuntimeError("Schlüssel fehlt")
+            return Fernet(open(pfade16["personal.key"], "rb").read().strip()).decrypt(tok.encode())
+        s.PERSONAL_LESETEST = lesen16
+        z16 = s.schluessel_zustand()
+        melde("S16", "Schlüsselzustand: alle drei Schlüssel (personal.key, zugang.key, app_secret) erkannt, nichts kritisch, Fingerabdruck sichtbar", len(z16) == 3 and not s.schluessel_kritisch() and all(len(z["fingerabdruck"]) == 8 for z in z16))
+        sk_daten, sk_name, sk_gef = s.schluessel_sicherung("Zebra-Lampe-Wolke-77-Tinte")
+        melde("S16b", "Schlüsselpaket enthält alle drei Schlüssel plus Wiederherstellungsliste und ist ohne Kennwort unlesbar",
+              sorted(sk_gef) == ["app_secret", "personal.key", "zugang.key"] and k_pers not in sk_daten and fehlt_wirft(lambda: s.entschluesseln(sk_daten, "falsches-Kennwort-123456")))
+        klar16 = s.entschluesseln(sk_daten, "Zebra-Lampe-Wolke-77-Tinte")
+        with tarfile.open(fileobj=io.BytesIO(klar16), mode="r:gz") as t16:
+            liste16 = t16.extractfile("WIEDERHERSTELLUNG.txt").read().decode()
+        melde("S16c", "Wiederherstellungsliste nennt Schlüsselnamen, Fingerabdrücke und Umgebungsvariablen – ohne Schlüsselwerte",
+              "personal.key" in liste16 and "SICHERUNG_KENNWORT" in liste16 and k_pers.decode() not in liste16 and MARKE not in liste16.replace("SICHERUNG", ""))
+        # Verlust: Schlüssel weg → kritisch, Prüfwiederherstellung meldet unlesbare Vergütung, kein Schlüssel wird neu angelegt
+        os.remove(pfade16["personal.key"])
+        kr = s.schluessel_kritisch()
+        melde("S16d", "Fehlender, aber nötiger Schlüssel wird als kritischer Wiederherstellungsfehler gemeldet (Status + Meldung)",
+              len(kr) == 1 and "personal.key" in kr[0] and s.status()["schluessel_kritisch"] == kr and any(z["kritisch"] for z in s.status()["schluessel"]))
+        e16 = s.erzeugen("test")
+        pw16 = s.pruefwiederherstellung(e16["id"], STARK) if e16["erfolg"] else {"pruefungen": []}
+        verg16 = [p_ for p_ in pw16["pruefungen"] if p_[0].startswith("Vergütungsdaten")]
+        melde("S16e", "Prüfwiederherstellung ohne Schlüssel: Vergütungsdaten als NICHT lesbar (kritisch) erkannt; es entsteht keine neue Schlüsseldatei",
+              bool(verg16) and not verg16[0][1] and not os.path.exists(pfade16["personal.key"]), str(verg16))
+        # Zurückspielen aus dem Schlüsselpaket
+        gelegt = s.schluessel_zurueckspielen(sk_daten, "Zebra-Lampe-Wolke-77-Tinte", pfade16)
+        melde("S16f", "Schlüssel aus dem Paket zurückgelegt: nur die fehlende Datei, Rechte 600, vorhandene gleiche Dateien unverändert", gelegt == ["personal.key"] and oct(os.stat(pfade16["personal.key"]).st_mode & 0o777) == "0o600")
+        pw16b = s.pruefwiederherstellung(s.erzeugen("test")["id"], STARK)
+        verg16b = [p_ for p_ in pw16b["pruefungen"] if p_[0].startswith("Vergütungsdaten")]
+        melde("S16g", "Vollständige Wiederherstellung: Datenbank aus dem Paket + Schlüssel aus dem Schlüsselpaket → Vergütung wieder entschlüsselbar (1250)",
+              bool(verg16b) and verg16b[0][1] and lesen16(token16) == b"1250", str(verg16b))
+        open(pfade16["personal.key"], "wb").write(Fernet.generate_key())
+        melde("S16h", "Ein abweichender vorhandener Schlüssel wird nie stillschweigend überschrieben",
+              "nicht überschrieben" in str(fehlt_wirft(lambda: s.schluessel_zurueckspielen(sk_daten, "Zebra-Lampe-Wolke-77-Tinte", pfade16), meldung=True)))
+        open(pfade16["personal.key"], "wb").write(k_pers)
+        os.remove(pfade16["app_secret"]); os.remove(pfade16["zugang.key"])
     finally:
         shutil.rmtree(arbeit, ignore_errors=True)
     n, ok = len(ergebnisse), sum(ergebnisse)

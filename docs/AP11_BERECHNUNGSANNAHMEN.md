@@ -36,19 +36,31 @@ Die Lohnvorbereitung ist eine **Vorbereitung für den Steuerberater, keine Lohna
 
 **Offen für die fachliche Prüfung:** Ob Pausen- und Höchstarbeitszeit-Hinweise für Aushilfen/Minijobber anders gesetzt werden sollen; ob nächtliche Schichten über Mitternacht für die Lohnvorbereitung dem Beginn-Tag zugerechnet werden sollen (so umgesetzt).
 
-## 3. Arbeitszeitkonto
+## 3. Arbeitszeitkonto (überarbeitet 14.12.2026)
+
+Das Konto unterscheidet jetzt **acht getrennte Größen** und führt nie eine bloße Rechendifferenz als „Minusstunden":
+
+| Größe | Bedeutung |
+|---|---|
+| Vertragliche Sollstunden des Monats | Wochenstunden ÷ vereinbarte Arbeitstage × Zahl dieser Wochentage im ganzen Monat (ohne unbezahlte Abwesenheit, nach Eintritt/Austritt). |
+| Bis gestern angefallene Sollstunden | Dasselbe, aber nur bis einschließlich **gestern** (der heutige Tag läuft noch). Zukünftige Arbeitstage zählen nie. |
+| Tatsächlich geleistet – bestätigt | Freigegebene Arbeitszeit mit Ende. |
+| Tatsächlich geleistet – noch nicht bestätigt | Eigene Zeile. Zählt für die **vorläufige** Abweichung, nie für den bestätigten Saldo. |
+| Angerechnete Abwesenheit | Urlaub/Krankheit (genehmigt) **nur bis gestern**. |
+| Geplante zukünftige Abwesenheit | Wird getrennt ausgewiesen, **nicht** angerechnet, **nicht** in Beträgen. |
+| Vorläufige Abweichung | Rechnerisch: (bestätigt + unbestätigt + angerechnet + Gutschriften − Abzüge) − Soll bis gestern. Immer als „vorläufig" gekennzeichnet. |
+| Bestätigter Saldo | Gibt es **erst**, wenn der Monat zu Ende ist, alle Zeiten freigegeben sind, keine Zeit ohne Ende offen ist, keine Abwesenheit unentschieden ist und keine Berechnung ungeklärt ist. |
 
 - **Pro Person** ein- und ausschaltbar; bei Aushilfen standardmäßig **aus**. Ein Wechsel ändert festgeschriebene Salden nicht und wird protokolliert.
 - **Konto aus:** nur tatsächliche, bestätigte Zeit je Monat. Keine Sollstunden, keine Minusstunden.
-- **Konto an:** Sollzeit = Wochenstunden ÷ Zahl der vereinbarten Arbeitstage × Zahl dieser Wochentage im Monat. Ohne Wochenstunden oder ohne Arbeitstage ist das Soll **„nicht berechenbar"** – das Konto bleibt dann ausgeschaltet.
-- Gesetzliche Feiertage werden **nicht** automatisch vom Soll abgezogen (Annahme siehe § 5). Ein Abzug ist nur über eine begründete Kontobuchung „Sollminderung" möglich.
+- Ohne Wochenstunden oder ohne Arbeitstage ist das Soll **„nicht berechenbar"**.
+- Gesetzliche Feiertage werden **nicht** automatisch vom Soll abgezogen (siehe § 5). Ein Abzug ist nur über eine begründete Kontobuchung „Sollminderung" möglich.
 - Kontobuchungen (`soll_minderung`, `gutschrift`, `abzug`) brauchen immer einen Grund, sind unveränderbar und gehen nicht in festgeschriebene Monate.
-- **Keine pauschalen Minusstunden** für fehlende Einplanung oder Ausfälle durch den Betrieb: Solche Fälle erscheinen als Hinweis „bitte prüfen" und werden erst durch eine ausdrückliche Buchung wirksam.
+- **Negative Abweichung:** Sie wird nie allein wegen der Rechendifferenz verbindlich. Das System zeigt, an wie vielen Soll-Arbeitstagen weder eine Zeit noch eine Abwesenheit steht (fehlende Einteilung? Betriebsausfall? vergessene Buchung?). Festschreiben eines negativen Monats verlangt ein **ausdrückliches Häkchen „Minusstunden geprüft" und eine Begründung**; beides steht im Personalprotokoll.
+- **Festschreiben** ist erst **nach Monatsende** möglich und nur bei vollständiger Freigabe und geklärten Sachverhalten; die Reihenfolge der Monate ist zwingend (Vormonat zuerst).
+- **Übertrag:** Sicher nur aus festgeschriebenen Monaten. Ist ein Vormonat nicht festgeschrieben, steht der Übertrag als „vorläufig" da und die Herkunft (Monat für Monat, fest/nicht fest) wird mit angezeigt.
 - Urlaub und Krankheit werden mit der Tagesstundenzahl angerechnet; **Überstundenabbau wird nicht angerechnet** (er mindert den Saldo); **unbezahlte Abwesenheit** nimmt die Sollstunden dieser Tage heraus.
-- **Festschreiben** speichert Soll/Ist/Saldo/kumuliert eines Monats. Spätere Änderungen an Zeiten verändern den festgeschriebenen Stand **nicht**; die Abweichung wird angezeigt.
-- Übertrag in den Folgemonat kommt aus dem festgeschriebenen Vormonat; ist der Vormonat nicht festgeschrieben, wird das angezeigt.
-
-**Offen:** Verfall oder Auszahlung von Plusstunden, Ausgleichszeiträume, Obergrenzen – nicht umgesetzt, da arbeitsvertraglich zu klären.
+- Spätere Änderungen verändern einen festgeschriebenen Stand **nicht**; die Abweichung wird angezeigt.
 
 ## 4. Urlaub und Abwesenheiten
 
@@ -82,7 +94,12 @@ Die Lohnvorbereitung ist eine **Vorbereitung für den Steuerberater, keine Lohna
 - **Alte Kopien:** `update.sh` legt bei jedem Einspielen `settings_<Datum>.json` an. Kopien **vor** der Übernahme enthalten noch Klartextlöhne. Sie werden **nicht automatisch gelöscht**. `werkzeuge/personaldaten_pruefen.py` zeigt, wo noch welche liegen.
 - Vor der Übernahme galten die Löhne als **seit unbekannt** gültig (Datum 1970-01-01 = „seit unbekannt"); echte Gültig-ab-Daten müssen nachgetragen werden, wenn Löhne rückwirkend geändert wurden.
 
-## 7. Export für den Steuerberater
+## 7. Export für den Steuerberater (ergänzt 14.12.2026)
+
+- **Ein laufender Monat ist immer vorläufig** – auch wenn alle bisherigen Zeiten bestätigt sind. Das gilt für Dateiname (`…_VORLAEUFIG.zip`), PDF-Titel, CSV-Spalte „Status“ und `LIES_MICH.txt`.
+- Beträge sind getrennt: **bestätigte Arbeitsvergütung**, **angefallene Abwesenheit (bis gestern)** und **geplante zukünftige Abwesenheit (nicht in der Summe)**.
+- Kontosalden erscheinen als „bestätigter Saldo“ (nur nach Monatsende/Freigabe/Klärung, sonst „nicht bestätigt“) und „vorläufige Abweichung“.
+
 
 - Monatspaket je Unternehmen: `01_Lohnvorbereitung` (CSV und PDF), `02_Arbeitszeiten.csv`, `03_Abwesenheiten.csv`, `LIES_MICH.txt`, `PRUEFSUMMEN.sha256`.
 - Ist der Monat nicht vollständig (offene Freigaben, Zeiten ohne Ende, unentschiedene Abwesenheiten), heißt die Datei **VORLAEUFIG** und trägt den Hinweis im Inhalt. Ein vorläufiger Export wird nie als vollständig dargestellt.

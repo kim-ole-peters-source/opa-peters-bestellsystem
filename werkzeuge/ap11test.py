@@ -7,6 +7,7 @@ Aufruf:  python3 werkzeuge/ap11test.py
 import io
 import json
 import os
+import time
 import shutil
 import sqlite3
 import sys
@@ -491,6 +492,122 @@ def main():
     pruefe("T5", "Standortfilter", lv.aufgabenstatistik("2026-11-01", "2026-11-30", "bu")["tages"] == 1)
     dz = lv.dashboard_zahlen()
     pruefe("T6", "Kennzahlen: offene Freigaben, fehlende Enden, auffällig, Abwesenheiten, Urlaubsentscheidungen", dz["offene_freigaben"] >= 1 and dz["fehlende_enden"] >= 1 and isinstance(dz["urlaub_offen"], int) and dz["lohnmonat"] == "2026-11")
+
+    print("\nN Nachbesserung Arbeitszeitkonto und vorläufige Monate")
+    HEUTE[0] = date(2026, 12, 14)                      # Dezember läuft noch
+    per.stamm_speichern("m_anna", dict(w, azk_aktiv=True, azk_start="2026-11-01"), "chef", ["sb", "bu"])
+    for a_ in per.abwesenheiten("m_anna", status=["beantragt"]):
+        per.abwesenheit_entscheiden(a_["id"], "storniert", "chef")
+    kn = lv.konto("m_anna", "2026-12")
+    pruefe("N1", "Laufender Monat: Soll des ganzen Monats und bis gestern angefallenes Soll sind getrennt; zukünftige Tage zählen nicht", kn["soll_monat"] is not None and kn["soll_bis_heute"] < kn["soll_monat"], (kn["soll_monat"], kn["soll_bis_heute"]))
+    pruefe("N2", "Laufender Monat: kein bestätigter Saldo, Saldo ist ausdrücklich vorläufig, Festschreiben nicht möglich",
+           kn["saldo_bestaetigt"] is None and kn["vorlaeufig"] and kn["kumuliert_bestaetigt"] is None and "noch nicht zu Ende" in str(fehler(lv.konto_festschreiben, "m_anna", "2026-12", "chef")), kn["vorlaeufig_gruende"])
+    ist_vorher, ang_vorher = kn["ist_bestaetigt"], kn["angerechnet"]
+    nid = per.abwesenheit_anlegen("m_anna", "krank", "2026-12-21", "2026-12-23", "chef", status="genehmigt")
+    k2 = lv.konto("m_anna", "2026-12")
+    pruefe("N3", "Geplante zukünftige Abwesenheit wird getrennt als „geplant“ geführt und nicht angerechnet (kein Einfluss auf den vorläufigen Saldo)",
+           k2["abwesenheit_geplant"] == 3 * 300 and k2["angerechnet"] == ang_vorher and k2["saldo_vorlaeufig"] == kn["saldo_vorlaeufig"], (k2["abwesenheit_geplant"], k2["angerechnet"]))
+    # unbestätigte Arbeitszeit: zählt weder als bestätigt noch als Minus
+    HEUTE[0] = date(2026, 12, 14)
+    zid = sql("SELECT COUNT(*) FROM time_entries WHERE mitarbeiter_id='m_anna' AND substr(work_date,1,7)='2026-12' AND freigabe='offen'")[0][0]
+    pruefe("N4", "Unbestätigte Stunden stehen in eigener Zeile (ist_unbestaetigt) und fließen nicht in ist_bestaetigt", "ist_unbestaetigt" in kn and kn["ist_bestaetigt"] == ist_vorher)
+    # Lohnvorbereitung: laufender Monat nie „vollständig“
+    dv = lv.vorbereitung("2026-12", False)
+    pruefe("N5", "Laufender Monat ist in der Lohnvorbereitung immer vorläufig (auch ohne offene Freigaben) und als Zeile nicht „vollständig“", not dv["vollstaendig"] and not dv["monat_zu_ende"] and all(not z["vollstaendig"] for z in dv["zeilen"]) and "VORLÄUFIG" in dv["hinweis"])
+    ex_name, ex_daten, ex_voll = lv.export_erstellen("2026-12", "chef", False)
+    import zipfile as _zf, io as _io
+    _z = _zf.ZipFile(_io.BytesIO(ex_daten))
+    _csv = _z.read("01_Lohnvorbereitung_2026-12.csv").decode("utf-8-sig")
+    pruefe("N6", "Export des laufenden Monats: Dateiname VORLAEUFIG, LIES_MICH und CSV kennzeichnen vorläufig, kein bestätigter Saldo",
+           "VORLAEUFIG" in ex_name and not ex_voll and "VORLÄUFIG" in _z.read("LIES_MICH.txt").decode() and "VORLÄUFIG" in _csv and "bestätigter Saldo" in _csv and "(vorläufig)" in _csv)
+    pruefe("N7", "Kein Export enthält eine Minuszahl als bestätigten Saldo in einem laufenden Monat", (lambda rows: bool(rows) and all(r[rows_kopf.index("Konto: bestätigter Saldo (h:mm)")] in ("nicht bestätigt", "") for r in rows))(list(__import__("csv").reader(_csv.splitlines(), delimiter=";"))[1:]) if (rows_kopf := list(__import__("csv").reader(_csv.splitlines(), delimiter=";"))[0]) else False)
+    # Monat beendet
+    HEUTE[0] = date(2027, 1, 5)
+    for e_ in sql("SELECT id FROM time_entries WHERE mitarbeiter_id='m_anna' AND substr(work_date,1,7)='2026-12' AND freigabe='offen'"):
+        zt.bestaetigen(e_[0], zt.eintrag(e_[0])["z"]["version"], "chef", trotz_auffaellig=True, jetzt=jetzt_f)
+    kb = lv.konto("m_anna", "2026-12")
+    pruefe("N8", "Nach Monatsende und vollständiger Freigabe gibt es einen bestätigten Saldo; negative Abweichung verlangt ausdrückliche Prüfung",
+           kb["saldo_bestaetigt"] is not None and kb["saldo_bestaetigt"] < 0 and kb["minus_pruefen"] and kb["tage_ohne_zeit"], (kb["saldo_bestaetigt"], kb["vorlaeufig_gruende"], kb["unklar"]))
+    pruefe("N9", "Festschreiben einer negativen Abweichung nur mit Prüfbestätigung UND Begründung",
+           "negative Abweichung" in str(fehler(lv.konto_festschreiben, "m_anna", "2026-12", "chef")) and "negative Abweichung" in str(fehler(lv.konto_festschreiben, "m_anna", "2026-12", "chef", True, "")))
+    lv.konto_festschreiben("m_anna", "2026-12", "chef", True, "Dezember: Arbeitseinteilung geprüft, kein Betriebsausfall, Rest ist Fehlzeit laut Vereinbarung")
+    fz = sql("SELECT saldo_min, kumuliert_min FROM pers_konto_monat WHERE mitarbeiter_id='m_anna' AND monat='2026-12'")[0]
+    pruefe("N10", "Festgeschrieben: Saldo = bestätigter Saldo, Begründung im Personalprotokoll", fz[0] == kb["saldo_bestaetigt"] and any("geprüft" in str(r[0]) for r in sql("SELECT grund FROM pers_log WHERE aktion='konto_festgeschrieben' AND mitarbeiter_id='m_anna'")))
+    kj = lv.konto("m_anna", "2027-01")
+    pruefe("N11", "Übertrag in den Folgemonat nachvollziehbar aus dem festgeschriebenen Vormonat (mit Herkunftsliste)", kj["uebertrag"] == fz[1] and kj["uebertrag_sicher"] and any(e["monat"] == "2026-12" and e["fest"] for e in kj["uebertrag_kette"]))
+    HEUTE[0] = date(2027, 3, 5)
+    kf = lv.konto("m_anna", "2027-02")
+    pruefe("N12", "Ist der Vormonat nicht festgeschrieben, ist der Übertrag vorläufig gekennzeichnet und Festschreiben gesperrt", not kf["uebertrag_sicher"] and kf["vormonat_offen"] and "Vormonat" in str(fehler(lv.konto_festschreiben, "m_anna", "2027-02", "chef")), kf["hinweise"])
+    HEUTE[0] = date(2026, 12, 14)
+    per.abwesenheit_entscheiden(nid, "storniert", "chef", "Testaufräumen")
+
+    print("\nR Klartextlöhne: Prüfung, kontrollierte Bereinigung, Rückrollwerkzeug")
+    import subprocess, tempfile, hashlib as _h
+    sqlite_con = sqlite3.connect(DB); sqlite_con.execute("PRAGMA wal_checkpoint(FULL)"); sqlite_con.close()
+    rd = tempfile.mkdtemp(prefix="ap11-r-")
+    rdaten, rsich = os.path.join(rd, "daten"), os.path.join(rd, "sicherungen")
+    os.makedirs(rdaten, mode=0o755); os.makedirs(rsich, mode=0o700)
+    shutil.copy(DB, os.path.join(rdaten, "bestellsystem.db"))
+    shutil.copy(os.path.join(DATEN, "personal.key"), os.path.join(rdaten, "personal.key"))
+    live = json.load(open(SET_PFAD, encoding="utf-8"))
+    for e_ in live.get("time_employees", []):
+        e_["hourly_wage"] = 0
+    json.dump(live, open(os.path.join(rdaten, "settings.json"), "w"))
+    vorher = json.dumps({"time_employees": [{"id": "m_anna", "name": "Anna Test", "hourly_wage": 12.5}, {"id": "m_ben", "name": "Ben", "hourly_wage": "14,0"}]}).encode()
+    for nm_, alter_ in (("settings_2026-11-01_08-00-00.json", 30), ("settings_2026-12-01_08-00-00.json", 10), ("settings_2026-12-12_08-00-00.json", 1)):
+        pf_ = os.path.join(rsich, nm_)
+        open(pf_, "wb").write(vorher); os.chmod(pf_, 0o644)
+        os.utime(pf_, (time.time() - alter_ * 86400,) * 2)
+    shas = {n_: _h.sha256(open(os.path.join(rsich, n_), "rb").read()).hexdigest() for n_ in os.listdir(rsich)}
+    env = dict(os.environ, PERSONAL_SCHLUESSEL_DATEI=os.path.join(rdaten, "personal.key"))
+    tool = os.path.join(os.path.dirname(os.path.abspath(__file__)), "klartextloehne_bereinigen.py")
+    pw_datei = os.path.join(rd, "pw"); open(pw_datei, "w").write("Zebra-Lampe-Wolke-77-Tinte"); os.chmod(pw_datei, 0o600)
+    r1 = subprocess.run([sys.executable, tool, rdaten, rsich], capture_output=True, text=True, env=env)
+    pruefe("R1", "Vorschau listet alle Kopien mit Klartextlöhnen (Rückgabe 1), nennt keine Beträge und verändert nichts",
+           r1.returncode == 1 and r1.stdout.count("Lohnangabe") == 3 and "12.5" not in r1.stdout and "14,0" not in r1.stdout
+           and {n_: _h.sha256(open(os.path.join(rsich, n_), "rb").read()).hexdigest() for n_ in os.listdir(rsich)} == shas, r1.stdout[-300:])
+    pruefe("R2", "Die neueste Rückrollkopie von update.sh ist geschützt (wird in der Vorschau ausdrücklich so benannt)", "GESCHÜTZT: neueste Rückrollkopie" in r1.stdout)
+    # Abbruch ohne Vergütungsverlauf
+    leer = os.path.join(rd, "leer"); os.makedirs(leer)
+    r2 = subprocess.run([sys.executable, tool, leer, rsich, "--ausfuehren", "--kennwort-datei", pw_datei], capture_output=True, text=True, env=env)
+    pruefe("R3", "Ohne übernommenen, verschlüsselten Vergütungsverlauf bricht die Bereinigung ab und ändert nichts", r2.returncode == 1 and "Vergütungsverlauf" in r2.stdout
+           and {n_: _h.sha256(open(os.path.join(rsich, n_), "rb").read()).hexdigest() for n_ in os.listdir(rsich)} == shas, r2.stdout)
+    schwach = os.path.join(rd, "pw_schwach"); open(schwach, "w").write("passwort1234"); os.chmod(schwach, 0o600)
+    r3 = subprocess.run([sys.executable, tool, rdaten, rsich, "--ausfuehren", "--kennwort-datei", schwach], capture_output=True, text=True, env=env)
+    open(os.path.join(rd, "pw_offen"), "w").write("Zebra-Lampe-Wolke-77-Tinte"); os.chmod(os.path.join(rd, "pw_offen"), 0o644)
+    r3b = subprocess.run([sys.executable, tool, rdaten, rsich, "--ausfuehren", "--kennwort-datei", os.path.join(rd, "pw_offen")], capture_output=True, text=True, env=env)
+    pruefe("R4", "Schwaches Kennwort und weltlesbare Kennwort-Datei werden abgewiesen, nichts wird verändert", r3.returncode == 1 and r3b.returncode == 1 and
+           {n_: _h.sha256(open(os.path.join(rsich, n_), "rb").read()).hexdigest() for n_ in os.listdir(rsich)} == shas, r3.stdout + r3b.stdout + r3b.stderr[-200:])
+    r4 = subprocess.run([sys.executable, tool, rdaten, rsich, "--ausfuehren", "--kennwort-datei", pw_datei], capture_output=True, text=True, env=env)
+    nach = sorted(os.listdir(rsich))
+    alte = json.load(open(os.path.join(rsich, "settings_2026-11-01_08-00-00.json")))
+    mittlere = json.load(open(os.path.join(rsich, "settings_2026-12-01_08-00-00.json")))
+    neueste_sha = _h.sha256(open(os.path.join(rsich, "settings_2026-12-12_08-00-00.json"), "rb").read()).hexdigest()
+    pruefe("R5", "Ausführung: ältere Kopien bereinigt (gültiges JSON, Löhne 0, Rechte 600), nichts gelöscht, neueste Kopie unverändert (nur Rechte 600)",
+           r4.returncode == 0 and len(nach) == 3 and all(e["hourly_wage"] == 0 for e in alte["time_employees"] + mittlere["time_employees"]) and alte["time_employees"][0]["name"] == "Anna Test"
+           and neueste_sha == shas["settings_2026-12-12_08-00-00.json"]
+           and all(oct(os.stat(os.path.join(rsich, n_)).st_mode & 0o777) == "0o600" for n_ in nach), r4.stdout + r4.stderr[-300:])
+    archiv = os.path.join(rdaten, "sicherungen", "klartext_archiv")
+    arch_dateien = os.listdir(archiv) if os.path.isdir(archiv) else []
+    pruefe("R6", "Originale liegen verschlüsselt im Archiv (Ordner 700, Dateien 600), ohne Klartext darin", len(arch_dateien) == 2 and oct(os.stat(archiv).st_mode & 0o777) == "0o700"
+           and all(oct(os.stat(os.path.join(archiv, a_)).st_mode & 0o777) == "0o600" and b"hourly_wage" not in open(os.path.join(archiv, a_), "rb").read() for a_ in arch_dateien))
+    log = open(os.path.join(rdaten, "klartext_bereinigung.log"), encoding="utf-8").read()
+    pruefe("R7", "Das Bereinigungsprotokoll nennt Dateien und Prüfwerte, nie Beträge", log.count("bereinigt") == 2 and "12.5" not in log and "14,0" not in log and "hourly" not in log)
+    wieder = subprocess.run([sys.executable, tool, os.path.join(archiv, sorted(arch_dateien)[0]), os.path.join(rd, "zurueckgeholt.json"), "--wiederherstellen", "--kennwort-datei", pw_datei], capture_output=True, text=True, env=env)
+    pruefe("R8", "Rückweg: ein archiviertes Original lässt sich unverändert wiederherstellen", wieder.returncode == 0 and _h.sha256(open(os.path.join(rd, "zurueckgeholt.json.wiederhergestellt"), "rb").read()).hexdigest() == shas["settings_2026-11-01_08-00-00.json"], wieder.stdout + wieder.stderr[-200:])
+    r5 = subprocess.run([sys.executable, tool, rdaten, rsich], capture_output=True, text=True, env=env)
+    pruefe("R9", "Danach zeigt die Vorschau nur noch die geschützte neueste Kopie", r5.stdout.count("→ bereinigen") == 0 and r5.stdout.count("GESCHÜTZT") == 1, r5.stdout)
+    # Rückrollwerkzeug
+    os.chmod(os.path.join(rdaten, "settings.json"), 0o644)
+    r6 = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "verguetung_zurueck.py"), rdaten, "--ausfuehren"], capture_output=True, text=True, env=env)
+    zur = json.load(open(os.path.join(rdaten, "settings.json"), encoding="utf-8"))
+    ann = [e for e in zur["time_employees"] if e["id"] == "m_anna"][0]
+    pruefe("R10", "Rückrollwerkzeug schreibt den Stundenlohn zurück, Datei und Ordner sind geschützt (600/700), Vorgängerdatei ohne Lohn", r6.returncode == 0 and ann["hourly_wage"] > 0
+           and oct(os.stat(os.path.join(rdaten, "settings.json")).st_mode & 0o777) == "0o600" and oct(os.stat(rdaten).st_mode & 0o777) == "0o700"
+           and "hourly_wage\": 12.5" not in open(os.path.join(rdaten, "settings.json.vor_zurueck")).read(), r6.stdout + r6.stderr[-300:])
+    pruefe("R11", "Rückrollwerkzeug hinterlässt keine weitere Klartext-Datei und keine Zwischendatei", not [n_ for n_ in os.listdir(rdaten) if ".tmp" in n_]
+           and "WARNUNG" not in r6.stdout.replace("neueste", ""), r6.stdout[-300:])
+    shutil.rmtree(rd, ignore_errors=True)
 
     print("\nM Mandanten")
     UNT[0] = 2

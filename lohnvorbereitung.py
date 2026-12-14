@@ -120,65 +120,129 @@ KONTO_ARTEN = [("soll_minderung", "Sollstunden mindern (z. B. Feiertag, Arbeitsa
                ("gutschrift", "Stunden gutschreiben"), ("abzug", "Stunden abziehen (berechtigte Minusstunden)")]
 
 
-def _konto_live(mid, stamm, monat):
-    """Berechnung eines Monats aus den vorhandenen Daten (ohne Übertrag)."""
+def _soll_tage(stamm, erster, letzter, arbeitstage, tages):
+    """Liste der Sollstunden je Tag (Datum, Minuten) eines Monats aus Eintritt, Austritt und vereinbarten Arbeitstagen."""
+    start = erster
+    if stamm.get("eintritt"):
+        start = max(start, per.tag(stamm["eintritt"]))
+    ende = letzter
+    if stamm.get("austritt"):
+        ende = min(ende, per.tag(stamm["austritt"]))
+    d, erg = start, []
+    while d <= ende:
+        if d.isoweekday() in arbeitstage:
+            erg.append((d, tages))
+        d += timedelta(days=1)
+    return erg
+
+
+def _konto_live(mid, stamm, monat, heute=None):
+    """Berechnung eines Monats aus den vorhandenen Daten (ohne Übertrag).
+
+    Unterscheidet ausdrücklich (Auftrag AP11-Nachbesserung):
+    soll_monat (vertraglich, ganzer Monat) · soll_bis_heute (bis gestern angefallen) · ist_bestaetigt · ist_unbestaetigt ·
+    angerechnet (nur bis heute) · abwesenheit_geplant (zukünftig, zählt nicht) · saldo_vorlaeufig · saldo_bestaetigt.
+    Ein bestätigter Saldo existiert erst, wenn der Monat zu Ende ist, alle Zeiten freigegeben und alle Sachverhalte geklärt sind."""
+    heute = heute or per.heute()
     erster, letzter = monat_bereich(monat)
-    hinweise = []
+    zu_ende = heute > letzter
+    # „bis heute angefallen“ = bis einschließlich gestern (der heutige Tag läuft noch)
+    grenze = letzter if zu_ende else min(letzter, heute - timedelta(days=1))
+    hinweise, unklar = [], []
     arbeitstage = {int(t) for t in str(stamm.get("arbeitstage") or "").split(",") if t}
     tages = per.tages_soll_min(stamm)
-    soll = None
+    soll_monat = soll_heute = None
+    soll_tage = []
     if tages is None:
         hinweise.append("Sollstunden nicht berechenbar: Wochenstunden und Arbeitstage sind nicht beide hinterlegt. Es werden keine Minusstunden angenommen.")
+        unklar.append("Sollstunden nicht berechenbar")
     else:
-        soll = 0
-        start = erster
-        if stamm.get("eintritt"):
-            start = max(start, per.tag(stamm["eintritt"]))
-        ende = letzter
-        if stamm.get("austritt"):
-            ende = min(ende, per.tag(stamm["austritt"]))
-        d = start
-        while d <= ende:
-            if d.isoweekday() in arbeitstage:
-                soll += tages
-            d += timedelta(days=1)
+        soll_tage = _soll_tage(stamm, erster, letzter, arbeitstage, tages)
+        soll_monat = sum(m for _d, m in soll_tage)
+        soll_heute = sum(m for d, m in soll_tage if d <= grenze)
     abw = _abw_im_monat(mid, stamm, monat)
-    angerechnet = 0
+    angerechnet = geplant = 0
     for art in ("urlaub", "krank"):
         if art in abw:
-            angerechnet += abw[art]["min"]
+            bis_heute = sum(m for d, m in abw[art]["tage_liste"] if per.tag(d) <= grenze)
+            gesamt = abw[art]["min"]
+            if zu_ende:
+                bis_heute = gesamt
+            angerechnet += bis_heute
+            geplant += gesamt - bis_heute
             if abw[art]["unklar"]:
                 hinweise.append(f"{dict(per.ABWESENHEITSARTEN)[art]}: Stunden nicht eindeutig ableitbar – bitte prüfen.")
-    # unbezahlte Abwesenheit: Vertrag ruht → Sollstunden dieser Tage entfallen (Annahme, siehe Berechnungsannahmen)
+                unklar.append(f"{dict(per.ABWESENHEITSARTEN)[art]} nicht eindeutig")
+    unbezahlt_heute = unbezahlt_monat = 0
     if "unbezahlt" in abw:
-        if abw["unbezahlt"]["unklar"] or soll is None:
+        if abw["unbezahlt"]["unklar"] or soll_monat is None:
             hinweise.append("Unbezahlte Abwesenheit: Wirkung auf die Sollstunden nicht eindeutig – bitte prüfen.")
+            unklar.append("Unbezahlte Abwesenheit nicht eindeutig")
         else:
-            soll -= sum(m for _d, m in abw["unbezahlt"]["tage_liste"])
+            unbezahlt_monat = sum(m for _d, m in abw["unbezahlt"]["tage_liste"])
+            unbezahlt_heute = sum(m for d, m in abw["unbezahlt"]["tage_liste"] if per.tag(d) <= grenze)
+            soll_monat -= unbezahlt_monat
+            soll_heute -= unbezahlt_heute
     abbau = abw.get("ueberstunden", {}).get("min", 0)
     if abw.get("ueberstunden", {}).get("unklar"):
         hinweise.append("Überstundenabbau: Stunden nicht eindeutig ableitbar – bitte prüfen.")
+        unklar.append("Überstundenabbau nicht eindeutig")
     con = per.con_()
     try:
         buch = {"soll_minderung": 0, "gutschrift": 0, "abzug": 0}
         for r in con.execute("SELECT art, SUM(minuten) m FROM pers_konto_buchung WHERE mitarbeiter_id=? AND monat=? AND unternehmen_id=? GROUP BY art", (mid, monat, per.U())):
             buch[r["art"]] = int(r["m"] or 0)
-        offen = con.execute("SELECT COUNT(*) FROM time_entries WHERE unternehmen_id=? AND mitarbeiter_id=? AND substr(work_date,1,7)=? AND freigabe='offen'", (per.U(), mid, monat)).fetchone()[0]
     finally:
         con.close()
-    ist = sum(int(z["netto_min"] or 0) for z in zt.eintraege_monat(monat, nur_bestaetigt=True, mid=mid) if z["ende_utc"])
-    soll_wirksam = None if soll is None else max(0, soll - buch["soll_minderung"])
-    saldo = None if soll_wirksam is None else ist + angerechnet + buch["gutschrift"] - buch["abzug"] - soll_wirksam
+    eintraege = zt.eintraege_monat(monat, mid=mid)
+    ist_best = sum(int(z["netto_min"] or 0) for z in eintraege if z["freigabe"] == "bestaetigt" and z["ende_utc"])
+    ist_unbest = sum(int(z["netto_min"] or 0) for z in eintraege if z["freigabe"] == "offen" and z["ende_utc"])
+    offen = sum(1 for z in eintraege if z["freigabe"] == "offen")
+    unvollst = sum(1 for z in eintraege if not z["ende_utc"] or z["schicht_status"] == "laufend")
+    beantragt = len(per.abwesenheiten(mid, erster, letzter, status=["beantragt"]))
+    # Soll-Tage bis heute ohne jeden Zeiteintrag und ohne Abwesenheit: Ursache muss geklärt werden (fehlende Einteilung? Betriebsausfall?)
+    belegt = {z["work_date"][:10] for z in eintraege}
+    abw_tage = set()
+    for art in ("urlaub", "krank", "unbezahlt", "ueberstunden"):
+        abw_tage |= {d for d, _m in abw.get(art, {}).get("tage_liste", [])}
+    ohne_zeit = sorted(d.isoformat() for d, _m in soll_tage if d <= grenze and d.isoformat() not in belegt and d.isoformat() not in abw_tage)
+    soll_monat_w = None if soll_monat is None else max(0, soll_monat - buch["soll_minderung"])
+    soll_heute_w = None if soll_heute is None else max(0, soll_heute - buch["soll_minderung"])
+    zus = angerechnet + buch["gutschrift"] - buch["abzug"]
+    saldo_vorl = None if soll_heute_w is None else ist_best + ist_unbest + zus - soll_heute_w
+    saldo_best = None
+    if zu_ende and soll_monat_w is not None and not offen and not unvollst and not beantragt and not unklar:
+        saldo_best = ist_best + zus - soll_monat_w
+    gruende = []
+    if not zu_ende:
+        gruende.append("Der Monat ist noch nicht zu Ende.")
     if offen:
-        hinweise.append(f"{offen} Arbeitszeit(en) noch nicht freigegeben – Saldo vorläufig.")
-    if saldo is not None and saldo < 0:
-        hinweise.append("Minusstunden: Bitte prüfen, ob sie berechtigt sind (kein Arbeitsausfall durch den Betrieb, Arbeitseinteilung vorhanden). Gegebenenfalls Sollstunden mindern.")
-    return {"soll": soll, "soll_wirksam": soll_wirksam, "ist": ist, "angerechnet": angerechnet, "abbau": abbau, "gutschrift": buch["gutschrift"], "abzug": buch["abzug"],
-            "soll_minderung": buch["soll_minderung"], "saldo": saldo, "hinweise": hinweise, "offen": offen}
+        gruende.append(f"{offen} Arbeitszeit(en) noch nicht freigegeben.")
+    if unvollst:
+        gruende.append(f"{unvollst} Arbeitszeit(en) unvollständig (Arbeitsende fehlt).")
+    if beantragt:
+        gruende.append(f"{beantragt} Abwesenheit(en) noch nicht entschieden.")
+    gruende += [u + "." for u in unklar]
+    if gruende:
+        hinweise.append("Saldo vorläufig – nicht festschreibbar: " + " ".join(gruende))
+    if geplant:
+        hinweise.append(f"Geplante zukünftige Abwesenheit ({per.stunden_text(geplant)}) ist noch nicht angerechnet und mindert keinen Saldo.")
+    basis = saldo_best if saldo_best is not None else saldo_vorl
+    if basis is not None and basis < 0:
+        hinweise.append("Minusstunden: Bitte prüfen, ob sie berechtigt sind (kein Arbeitsausfall durch den Betrieb, Arbeitseinteilung vorhanden, Sachverhalt geklärt). Eine rechnerische Differenz ist noch kein verbindlicher Minussaldo; gegebenenfalls Sollstunden mindern.")
+    if ohne_zeit and basis is not None and basis < 0:
+        hinweise.append(f"{len(ohne_zeit)} Soll-Arbeitstag(e) ohne Zeiteintrag und ohne Abwesenheit – Ursache klären (fehlende Einteilung, Betriebsausfall, vergessene Buchung).")
+    return {"soll": soll_monat, "soll_monat": soll_monat, "soll_bis_heute": soll_heute, "soll_wirksam": soll_monat_w, "soll_bis_heute_wirksam": soll_heute_w,
+            "ist": ist_best, "ist_bestaetigt": ist_best, "ist_unbestaetigt": ist_unbest, "angerechnet": angerechnet, "abwesenheit_geplant": geplant, "abbau": abbau,
+            "gutschrift": buch["gutschrift"], "abzug": buch["abzug"], "soll_minderung": buch["soll_minderung"],
+            "saldo": saldo_vorl, "saldo_vorlaeufig": saldo_vorl, "saldo_bestaetigt": saldo_best,
+            "vorlaeufig": saldo_best is None, "vorlaeufig_gruende": gruende, "monat_zu_ende": zu_ende,
+            "hinweise": hinweise, "offen": offen, "unvollstaendig": unvollst, "beantragt": beantragt, "unklar": unklar, "tage_ohne_zeit": ohne_zeit,
+            "minus_pruefen": bool(basis is not None and basis < 0)}
 
 
-def konto(mid, monat):
-    """Arbeitszeitkonto der Person für einen Monat. Festgeschriebene Vormonate werden für den Übertrag verwendet, nie neu berechnet."""
+def konto(mid, monat, heute=None):
+    """Arbeitszeitkonto der Person für einen Monat. Übertrag nur aus festgeschriebenen Monaten sicher; sonst als vorläufig gekennzeichnet."""
     monat = monat_pruefen(monat)
     stamm = _stamm_von(mid)
     if not stamm or not stamm.get("azk_aktiv"):
@@ -194,29 +258,38 @@ def konto(mid, monat):
     finally:
         con.close()
     kum = int(stamm.get("azk_anfangssaldo_min") or 0)
-    unklar_kette = False
+    kette = [{"monat": "Anfangssaldo", "saldo": kum, "fest": True}] if kum else []
+    uebertrag_sicher = True
     for m in monate_von_bis(start, monat):
         if m < monat and m in fest:
             kum = fest[m]["kumuliert_min"]
+            kette.append({"monat": m, "saldo": fest[m]["saldo_min"], "fest": True})
             continue
-        live = _konto_live(mid, stamm, m)
+        live = _konto_live(mid, stamm, m, heute)
         if m < monat:
-            if live["saldo"] is None:
-                unklar_kette = True
+            uebertrag_sicher = False          # ein nicht festgeschriebener Vormonat macht den Übertrag vorläufig
+            if live["saldo_bestaetigt"] is not None:
+                kum += live["saldo_bestaetigt"]
+                kette.append({"monat": m, "saldo": live["saldo_bestaetigt"], "fest": False})
+            elif live["saldo_vorlaeufig"] is not None:
+                kum += live["saldo_vorlaeufig"]
+                kette.append({"monat": m, "saldo": live["saldo_vorlaeufig"], "fest": False, "vorlaeufig": True})
             else:
-                kum += live["saldo"]
+                kette.append({"monat": m, "saldo": None, "fest": False})
             continue
         uebertrag = kum
         erg = dict(live)
-        erg.update({"aktiv": True, "monat": m, "uebertrag": uebertrag, "plus": max(0, live["saldo"]) if live["saldo"] is not None else None,
-                    "minus": max(0, -live["saldo"]) if live["saldo"] is not None else None,
-                    "kumuliert": None if live["saldo"] is None else uebertrag + live["saldo"], "fest": fest.get(m)})
-        if unklar_kette:
-            erg["hinweise"] = erg["hinweise"] + ["Ein früherer Monat war nicht berechenbar und nicht festgeschrieben – der Übertrag ist unsicher."]
+        sv, sb = live["saldo_vorlaeufig"], live["saldo_bestaetigt"]
+        erg.update({"aktiv": True, "monat": m, "uebertrag": uebertrag, "uebertrag_sicher": uebertrag_sicher, "uebertrag_kette": kette,
+                    "plus": max(0, sv) if sv is not None else None, "minus": max(0, -sv) if sv is not None else None,
+                    "kumuliert": None if sv is None else uebertrag + sv,
+                    "kumuliert_bestaetigt": uebertrag + sb if (sb is not None and uebertrag_sicher) else None, "fest": fest.get(m)})
+        if not uebertrag_sicher:
+            erg["hinweise"] = erg["hinweise"] + ["Der Übertrag stammt aus einem Vormonat, der noch nicht festgeschrieben ist – kumulierter Saldo vorläufig."]
         vormonat_fest = vormonat(m) in fest or m == start
         erg["vormonat_offen"] = not vormonat_fest
-        if erg["fest"] and live["saldo"] is not None and live["saldo"] != erg["fest"]["saldo_min"]:
-            erg["abweichung"] = live["saldo"] - erg["fest"]["saldo_min"]
+        if erg["fest"] and sb is not None and sb != erg["fest"]["saldo_min"]:
+            erg["abweichung"] = sb - erg["fest"]["saldo_min"]
             erg["hinweise"] = erg["hinweise"] + [f"Seit dem Festschreiben hat sich der Saldo um {per.stunden_text(erg['abweichung'], True)} geändert (nachträgliche Änderung von Zeiten oder Abwesenheiten). Der festgeschriebene Stand bleibt unverändert; bitte per Buchung im aktuellen Monat ausgleichen."]
         return erg
     return {"aktiv": True, "hinweise": ["Keine Berechnung möglich."]}
@@ -258,24 +331,40 @@ def konto_buchungen(mid, monat=""):
         con.close()
 
 
-def konto_festschreiben(mid, monat, benutzer):
+def konto_festschreiben(mid, monat, benutzer, minus_geprueft=False, grund=""):
+    """Schreibt einen Monat fest. Nur nach Monatsende, bei vollständiger Freigabe und geklärten Sachverhalten.
+    Ein negativer Saldo wird nie allein aus der Rechendifferenz übernommen: er braucht eine ausdrückliche Prüfung mit Begründung."""
     k = konto(mid, monat)
     if not k.get("aktiv") or "saldo" not in k:
         raise Fehler("Für diesen Monat gibt es kein Arbeitszeitkonto.")
     if k.get("fest"):
         raise Fehler("Dieser Monat ist schon festgeschrieben.")
-    if k["saldo"] is None:
+    if not k["monat_zu_ende"]:
+        raise Fehler("Der Monat ist noch nicht zu Ende und kann nicht festgeschrieben werden.")
+    if k["soll_wirksam"] is None:
         raise Fehler("Der Saldo ist nicht berechenbar (Wochenstunden oder Arbeitstage fehlen). Bitte zuerst die Arbeitszeitvereinbarung ergänzen.")
     if k["offen"]:
         raise Fehler(f"Es sind noch {k['offen']} Arbeitszeit(en) des Monats nicht freigegeben.")
+    if k["unvollstaendig"]:
+        raise Fehler(f"Es sind noch {k['unvollstaendig']} Arbeitszeit(en) ohne Arbeitsende.")
+    if k["beantragt"]:
+        raise Fehler(f"Es sind noch {k['beantragt']} Abwesenheit(en) nicht entschieden.")
+    if k["unklar"]:
+        raise Fehler("Es gibt ungeklärte Berechnungspunkte: " + "; ".join(k["unklar"]) + ".")
     if k.get("vormonat_offen"):
         raise Fehler("Der Vormonat ist noch nicht festgeschrieben. Bitte zuerst den Vormonat festschreiben.")
+    saldo = k["saldo_bestaetigt"]
+    if saldo is None:
+        raise Fehler("Der Saldo ist noch nicht bestätigt: " + " ".join(k["vorlaeufig_gruende"]))
+    if saldo < 0 and not (minus_geprueft and str(grund or "").strip()):
+        raise Fehler("Der Monat hat eine negative Abweichung. Bitte ausdrücklich bestätigen, dass die Minusstunden geprüft wurden (Arbeitseinteilung, Betriebsausfall, Klärung), und eine Begründung angeben.")
+    kumuliert = k["uebertrag"] + saldo
     con = per.con_()
     try:
         with transaktion(con):
             con.execute("INSERT INTO pers_konto_monat (mitarbeiter_id, monat, soll_min, ist_min, angerechnet_min, saldo_min, uebertrag_min, kumuliert_min, festgeschrieben_von, festgeschrieben_am) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                        (mid, monat, k["soll_wirksam"], k["ist"], k["angerechnet"] + k["gutschrift"] - k["abzug"], k["saldo"], k["uebertrag"], k["kumuliert"], str(benutzer), per.jetzt_text()))
-            per._log(con, benutzer, mid, "konto_festgeschrieben", nachher=f"{monat}: Saldo {per.stunden_text(k['saldo'], True)}")
+                        (mid, monat, k["soll_wirksam"], k["ist"], k["angerechnet"] + k["gutschrift"] - k["abzug"], saldo, k["uebertrag"], kumuliert, str(benutzer), per.jetzt_text()))
+            per._log(con, benutzer, mid, "konto_festgeschrieben", nachher=f"{monat}: Saldo {per.stunden_text(saldo, True)}", grund=(str(grund)[:300] if saldo < 0 else ""))
     finally:
         con.close()
 
@@ -294,7 +383,11 @@ def _zeile(p, monat, mit_verguetung):
     mid = p["id"]
     stamm = p["stamm"] or {}
     erster, letzter = monat_bereich(monat)
+    zu_ende = per.heute() > letzter
+    grenze = letzter if zu_ende else min(letzter, per.heute() - timedelta(days=1))
     hinweise = []
+    if not zu_ende:
+        hinweise.append("Der Monat ist noch nicht beendet – alle Werte und Beträge sind vorläufig.")
     if not p["stamm"]:
         hinweise.append("Stammdaten fehlen.")
     elif not stamm.get("geprueft"):
@@ -345,15 +438,30 @@ def _zeile(p, monat, mit_verguetung):
     abw_ergebnis = {}
     stundensatz_ok = True
     for art, e in abw.items():
-        eintrag = {"tage": e["tage"], "min": e["min"], "unklar": e["unklar"], "betrag": None}
+        eintrag = {"tage": e["tage"], "min": e["min"], "unklar": e["unklar"], "betrag": None, "betrag_geplant": None, "tage_geplant": 0.0, "min_geplant": 0}
         if art in ("urlaub", "krank") and mit_verguetung and e["tage_liste"]:
-            summe, hat_stunde = 0, False
+            summe, hat_stunde, plan, hat_plan = 0, False, 0, False
             for d, m in e["tage_liste"]:
                 v = per.verguetung_am(mid, d, verlauf)
+                zukunft = per.tag(d) > grenze
+                if zukunft:
+                    eintrag["tage_geplant"] += 1
+                    eintrag["min_geplant"] += m
                 if v and v["modell"] == "stunde" and v["betrag"]:
-                    summe += (m * v["betrag"] + 30) // 60
-                    hat_stunde = True
+                    wert = (m * v["betrag"] + 30) // 60
+                    if zukunft:       # geplante zukünftige Abwesenheit ist keine entstandene Vergütung
+                        plan += wert
+                        hat_plan = True
+                    else:
+                        summe += wert
+                        hat_stunde = True
             eintrag["betrag"] = summe if hat_stunde else None
+            eintrag["betrag_geplant"] = plan if hat_plan else None
+        elif art in ("urlaub", "krank") and e["tage_liste"]:
+            for d, m in e["tage_liste"]:
+                if per.tag(d) > grenze:
+                    eintrag["tage_geplant"] += 1
+                    eintrag["min_geplant"] += m
         if e["unklar"]:
             hinweise.append(f"{dict(per.ABWESENHEITSARTEN)[art]}: Tage oder Stunden sind nicht eindeutig ableitbar (Arbeitstage bzw. Stunden je Tag fehlen) – bitte prüfen.")
         abw_ergebnis[art] = eintrag
@@ -370,16 +478,18 @@ def _zeile(p, monat, mit_verguetung):
     zeile = {"id": mid, "name": p["name"], "aktiv": p["aktiv"], "art": stamm.get("beschaeftigungsart", "unbestimmt"), "modell": stamm.get("verguetungsmodell", "offen"),
              "minuten": minuten, "eintraege": len(bestaetigt), "offen": len(offen), "unvollstaendig": len(unvollst), "abwesenheit": abw_ergebnis,
              "konto": k if k.get("aktiv") else None, "hinweise": hinweise, "beantragt": len(beantragt)}
-    zeile["vollstaendig"] = not offen and not unvollst and not beantragt and not any(e["unklar"] for e in abw_ergebnis.values()) and not hinweise_blockierend(hinweise)
+    zeile["monat_zu_ende"] = zu_ende
+    zeile["vollstaendig"] = zu_ende and not offen and not unvollst and not beantragt and not any(e["unklar"] for e in abw_ergebnis.values()) and not hinweise_blockierend(hinweise)
     if mit_verguetung:
         zeile.update({"segmente": segmente, "betrag_arbeit": betrag_arbeit, "betrag_abwesenheit": betrag_abw, "festgehalt": festgehalt,
                       "gueltiger_satz": _satz_text(per.verguetung_am(mid, letzter, verlauf)),
+                      "betrag_abwesenheit_geplant": (sum(e["betrag_geplant"] or 0 for e in abw_ergebnis.values()) if any(e["betrag_geplant"] is not None for e in abw_ergebnis.values()) else None),
                       "betrag_gesamt": (None if betrag_arbeit is None and betrag_abw is None and festgehalt is None else (betrag_arbeit or 0) + (betrag_abw or 0) + (festgehalt or 0))})
     return zeile
 
 
 def hinweise_blockierend(hinweise):
-    return any(h.startswith(("Stammdaten fehlen", "Keine Vergütung", "Im Monat wechselt", "Das Festgehalt ändert", "Eintritt oder Austritt", "Für bestätigte Arbeitszeiten")) for h in hinweise)
+    return any(h.startswith(("Der Monat ist noch nicht beendet", "Stammdaten fehlen", "Keine Vergütung", "Im Monat wechselt", "Das Festgehalt ändert", "Eintritt oder Austritt", "Für bestätigte Arbeitszeiten")) for h in hinweise)
 
 
 def vorbereitung(monat, mit_verguetung=False):
@@ -460,10 +570,11 @@ def export_erstellen(monat, benutzer, mit_verguetung=False):
     markierung = "" if vollst else "VORLÄUFIG – NICHT VOLLSTÄNDIG · "
     # --- Tabellen
     kopf = ["Mitarbeiter-ID", "Name", "Beschäftigungsart", "Vergütungsmodell", "Bestätigte Stunden (h:mm)", "Bestätigte Stunden (dezimal)", "Urlaubstage", "Urlaub (h:mm)", "Krankheitstage", "Krankheit (h:mm)",
-            "Überstundenabbau (h:mm)", "Unbezahlte Tage", "Offene Freigaben", "Unvollständige Zeiten", "Sollstunden (h:mm)", "Kontosaldo (h:mm)", "Vollständig", "Hinweise"]
+            "Überstundenabbau (h:mm)", "Unbezahlte Tage", "Offene Freigaben", "Unvollständige Zeiten", "Unbestätigte Stunden (h:mm)", "Geplante Abwesenheit (h:mm, nicht angerechnet)",
+            "Konto: Soll Monat (h:mm)", "Konto: Soll bis heute (h:mm)", "Konto: bestätigter Saldo (h:mm)", "Konto: vorläufige Abweichung (h:mm)", "Status", "Hinweise"]
     if mit_verguetung:
         kopf[4:4] = ["Gültiger Satz am Monatsende"]
-        kopf += ["Arbeitszeit-Betrag (EUR, vorläufig)", "Abwesenheits-Betrag (EUR, vorläufig)", "Festgehalt (EUR)", "Summe (EUR, vorläufig, keine Lohnabrechnung)"]
+        kopf += ["Bestätigte Arbeitsvergütung (EUR)", "Angefallene Abwesenheit (EUR, vorläufig)", "Geplante Abwesenheit (EUR, NICHT in der Summe)", "Festgehalt (EUR)", "Summe (EUR, vorläufig, ohne geplante Abwesenheit, keine Lohnabrechnung)"]
     zeilen = []
     for z in d["zeilen"]:
         a = z["abwesenheit"]
@@ -471,10 +582,15 @@ def export_erstellen(monat, benutzer, mit_verguetung=False):
         r = [z["id"], z["name"], dict(per.BESCHAEFTIGUNGSARTEN).get(z["art"], z["art"]), dict(per.VERGUETUNGSMODELLE).get(z["modell"], z["modell"]), _ez(z["minuten"]), _dez(z["minuten"]),
              f"{a.get('urlaub', {}).get('tage', 0):g}", _ez(a.get("urlaub", {}).get("min", 0)), f"{a.get('krank', {}).get('tage', 0):g}", _ez(a.get("krank", {}).get("min", 0)),
              _ez(a.get("ueberstunden", {}).get("min", 0)), f"{a.get('unbezahlt', {}).get('tage', 0):g}", z["offen"], z["unvollstaendig"],
-             _ez(k.get("soll_wirksam")) if k else "", per.stunden_text(k["saldo"], True) if k and k.get("saldo") is not None else "", "ja" if z["vollstaendig"] else "NEIN", " | ".join(z["hinweise"])]
+             _ez(k.get("ist_unbestaetigt", 0)) if k else _ez(sum(int(e["netto_min"] or 0) for e in zt.eintraege_monat(monat, mid=z["id"]) if e["freigabe"] == "offen" and e["ende_utc"])),
+             _ez(sum(e.get("min_geplant", 0) for e in a.values())),
+             _ez(k.get("soll_wirksam")) if k else "", _ez(k.get("soll_bis_heute_wirksam")) if k else "",
+             (per.stunden_text(k["saldo_bestaetigt"], True) if k.get("saldo_bestaetigt") is not None else "nicht bestätigt") if k else "",
+             (per.stunden_text(k["saldo_vorlaeufig"], True) + " (vorläufig)" if k.get("saldo_bestaetigt") is None else "") if k and k.get("saldo_vorlaeufig") is not None else "",
+             "vollständig" if z["vollstaendig"] else "VORLÄUFIG", " | ".join(z["hinweise"])]
         if mit_verguetung:
             r[4:4] = [z["gueltiger_satz"]]
-            r += [_cent(z["betrag_arbeit"]), _cent(z["betrag_abwesenheit"]), _cent(z["festgehalt"]), _cent(z["betrag_gesamt"])]
+            r += [_cent(z["betrag_arbeit"]), _cent(z["betrag_abwesenheit"]), _cent(z["betrag_abwesenheit_geplant"]), _cent(z["festgehalt"]), _cent(z["betrag_gesamt"])]
         zeilen.append(r)
     csv_haupt = _csv_bytes(kopf, zeilen)
     # Arbeitszeiten je Eintrag
@@ -496,23 +612,27 @@ def export_erstellen(monat, benutzer, mit_verguetung=False):
     csv_abw = _csv_bytes(["Name", "Mitarbeiter-ID", "Art", "Von", "Bis", "Status", "Tage (von Hand bestätigt)", "Begründung"], abw_zeilen)
     # PDF
     import buchhaltung as bh
-    pdf_kopf = ["Name", "Art / Modell", "Stunden", "Urlaub", "Krank", "ÜStd.-Abbau", "Unbezahlt", "Offen", "Konto", "Hinweise"]
-    pdf_breiten = [38, 36, 20, 18, 18, 20, 18, 14, 22, 70]
+    pdf_kopf = ["Name", "Art / Modell", "Bestät. Std.", "Unbest. Std.", "Urlaub", "Krank", "Unbezahlt", "Offen", "Konto bestät.", "Konto vorl.", "Status / Hinweise"]
+    pdf_breiten = [32, 32, 18, 18, 16, 16, 16, 12, 20, 24, 70]
     if mit_verguetung:
-        pdf_kopf = ["Name", "Art / Satz", "Stunden", "Urlaub", "Krank", "Offen", "Betrag vorl.", "Hinweise"]
-        pdf_breiten = [38, 46, 20, 20, 20, 14, 28, 85]
+        pdf_kopf = ["Name", "Art / Satz", "Bestät. Std.", "Urlaub", "Krank", "Offen", "Betrag bestät.+angef.", "Geplant (nicht enth.)", "Status / Hinweise"]
+        pdf_breiten = [32, 40, 18, 16, 16, 12, 28, 26, 70]
     pdf_zeilen = []
     for z in d["zeilen"]:
         a = z["abwesenheit"]
         k = z["konto"] or {}
-        ko = per.stunden_text(k["saldo"], True) if k and k.get("saldo") is not None else ("–" if not k else "unklar")
+        kb = (per.stunden_text(k["saldo_bestaetigt"], True) if k.get("saldo_bestaetigt") is not None else "nicht bestätigt") if k else "–"
+        kv = (per.stunden_text(k["saldo_vorlaeufig"], True) if k.get("saldo_vorlaeufig") is not None and k.get("saldo_bestaetigt") is None else "") if k else ""
+        unb = k.get("ist_unbestaetigt", 0) if k else sum(int(e["netto_min"] or 0) for e in zt.eintraege_monat(monat, mid=z["id"]) if e["freigabe"] == "offen" and e["ende_utc"])
+        stat = ("vollständig" if z["vollstaendig"] else "VORLÄUFIG") + ". " + " ".join(z["hinweise"])
         if mit_verguetung:
             pdf_zeilen.append([z["name"], f"{dict(per.BESCHAEFTIGUNGSARTEN).get(z['art'], z['art'])}\n{z['gueltiger_satz']}", per.stunden_text(z["minuten"]), f"{a.get('urlaub', {}).get('tage', 0):g} Tg.",
-                               f"{a.get('krank', {}).get('tage', 0):g} Tg.", z["offen"] + z["unvollstaendig"], per.euro(z["betrag_gesamt"]), " ".join(z["hinweise"])])
+                               f"{a.get('krank', {}).get('tage', 0):g} Tg.", z["offen"] + z["unvollstaendig"], per.euro(z["betrag_gesamt"]) + (" (vorl.)" if not z["vollstaendig"] else ""),
+                               per.euro(z["betrag_abwesenheit_geplant"]), stat])
         else:
-            pdf_zeilen.append([z["name"], f"{dict(per.BESCHAEFTIGUNGSARTEN).get(z['art'], z['art'])} / {dict(per.VERGUETUNGSMODELLE).get(z['modell'], z['modell'])}", per.stunden_text(z["minuten"]),
-                               f"{a.get('urlaub', {}).get('tage', 0):g} Tg.", f"{a.get('krank', {}).get('tage', 0):g} Tg.", per.stunden_text(a.get("ueberstunden", {}).get("min", 0)),
-                               f"{a.get('unbezahlt', {}).get('tage', 0):g} Tg.", z["offen"] + z["unvollstaendig"], ko, " ".join(z["hinweise"])])
+            pdf_zeilen.append([z["name"], f"{dict(per.BESCHAEFTIGUNGSARTEN).get(z['art'], z['art'])} / {dict(per.VERGUETUNGSMODELLE).get(z['modell'], z['modell'])}", per.stunden_text(z["minuten"]), per.stunden_text(unb),
+                               f"{a.get('urlaub', {}).get('tage', 0):g} Tg.", f"{a.get('krank', {}).get('tage', 0):g} Tg.",
+                               f"{a.get('unbezahlt', {}).get('tage', 0):g} Tg.", z["offen"] + z["unvollstaendig"], kb, kv, stat])
     pdf = bh._pdf_liste(f"{markierung}Lohnvorbereitung {monat} ({stand})",
                         f"Vorbereitung für den Steuerberater – KEINE Lohnabrechnung. Erstellt {erstellt.strftime('%d.%m.%Y %H:%M')} von {benutzer}."
                         + ("" if mit_verguetung else " Ohne Vergütungsangaben.") + ("" if vollst else " Dieser Stand ist unvollständig."),
@@ -521,13 +641,15 @@ def export_erstellen(monat, benutzer, mit_verguetung=False):
             f"Erstellt am {erstellt.strftime('%d.%m.%Y %H:%M')} von {benutzer}\n\n"
             "Das ist eine Vorbereitung für die Lohnabrechnung durch den Steuerberater, keine verbindliche Lohnabrechnung.\n"
             "Nicht berechnet werden: Lohnsteuer, Sozialversicherungsbeiträge, Nettolohn, Sonn-/Feiertags- und Nachtzuschläge.\n"
-            + ("Vergütungsangaben sind enthalten (vorläufige Brutto-Beträge aus bestätigten Stunden und den zum Tag gültigen Sätzen).\n" if mit_verguetung else "Vergütungsangaben sind NICHT enthalten (dem erstellenden Benutzer fehlt das Recht, Löhne zu sehen).\n")
+            + ("Vergütungsangaben sind enthalten: bestätigte Arbeitsvergütung (aus bestätigten Stunden und den zum Tag gültigen Sätzen), angefallene Abwesenheit bis gestern; geplante zukünftige Abwesenheit steht getrennt und ist NICHT in der Summe.\n" if mit_verguetung else "Vergütungsangaben sind NICHT enthalten (dem erstellenden Benutzer fehlt das Recht, Löhne zu sehen).\n")
             + "Krankheit wird nur als „Krankheit“ ausgewiesen, ohne medizinische Angaben.\n"
             "Annahmen und offene Rechtsfragen: siehe docs/AP11_BERECHNUNGSANNAHMEN.md im Projekt.\n"
             "Spätere Korrekturen erzeugen einen neuen Stand; frühere Stände bleiben unverändert erhalten.\n"
             "Es erfolgt keine automatische Übermittlung an den Steuerberater.\n")
     if not d["monat_zu_ende"]:
-        lies += "\nHINWEIS: Der Monat ist noch nicht zu Ende.\n"
+        lies += ("\nHINWEIS: Der Monat ist noch nicht zu Ende. Alle Werte, auch bestätigte, sind VORLÄUFIG. Kontosalden sind rechnerische Zwischenstände (Soll nur bis gestern) und keine "
+                 "festgestellten Plus- oder Minusstunden; zukünftige Arbeitstage zählen nicht als Minusstunden.\n")
+    lies += ("\nKontosalden: „bestätigter Saldo“ gibt es erst nach Monatsende, vollständiger Freigabe und Klärung aller Sachverhalte. Eine negative Abweichung ist erst nach ausdrücklicher Prüfung ein Minussaldo.\n")
     if d["hinweis"]:
         lies += "\n" + d["hinweis"] + "\n"
     teile = {f"01_Lohnvorbereitung_{monat}.csv": csv_haupt, f"01_Lohnvorbereitung_{monat}.pdf": pdf, f"02_Arbeitszeiten_{monat}.csv": csv_az,

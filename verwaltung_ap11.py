@@ -496,16 +496,31 @@ def seite_konto(h, query):
         inhalt = f'<p>{esc(" ".join(k["hinweise"]))}</p>'
     else:
         pf = lambda m: "nicht berechenbar" if m is None else _st(m)
-        inhalt = (_tabelle(["Posten", "#Wert"], [["Vertragliche Sollarbeitszeit", pf(k["soll"])], ["− Sollminderung (Feiertag, Arbeitsausfall)", pf(-k["soll_minderung"]) if k["soll_minderung"] else "0:00 Std."],
-                                                  ["= wirksame Sollzeit", pf(k["soll_wirksam"])], ["Tatsächliche (bestätigte) Arbeitszeit", pf(k["ist"])], ["Angerechnete Abwesenheit (Urlaub, Krankheit)", pf(k["angerechnet"])],
-                                                  ["Gutschriften", pf(k["gutschrift"])], ["Abzüge", pf(-k["abzug"]) if k["abzug"] else "0:00 Std."],
-                                                  [f"davon Überstundenabbau (nicht angerechnet)", pf(k["abbau"])],
-                                                  ["<b>Monatssaldo</b>", f'<b>{per.stunden_text(k["saldo"], True) if k["saldo"] is not None else "nicht berechenbar"}</b>'],
-                                                  ["Plusstunden / Minusstunden", f'{pf(k["plus"])} / {pf(k["minus"])}'], ["Übertrag aus dem Vormonat", per.stunden_text(k["uebertrag"], True)],
-                                                  ["<b>Kumulierter Saldo</b>", f'<b>{per.stunden_text(k["kumuliert"], True) if k["kumuliert"] is not None else "nicht berechenbar"}</b>']])
+        sv = lambda m, z=True: "nicht berechenbar" if m is None else per.stunden_text(m, z)
+        zeilen_k = [["Vertragliche Sollarbeitszeit des ganzen Monats", pf(k["soll_monat"])],
+                    ["Bis gestern angefallene Sollarbeitszeit", pf(k["soll_bis_heute"])],
+                    ["− Sollminderung (Feiertag, Arbeitsausfall)", pf(-k["soll_minderung"]) if k["soll_minderung"] else "0:00 Std."],
+                    ["Tatsächlich geleistet – bestätigt", pf(k["ist_bestaetigt"])],
+                    ["Tatsächlich geleistet – noch nicht bestätigt", pf(k["ist_unbestaetigt"])],
+                    ["Angerechnete Abwesenheit (bis gestern, Urlaub/Krankheit)", pf(k["angerechnet"])],
+                    ["Geplante zukünftige Abwesenheit (noch nicht angerechnet)", pf(k["abwesenheit_geplant"])],
+                    ["Gutschriften / Abzüge", f'{pf(k["gutschrift"])} / {pf(-k["abzug"]) if k["abzug"] else "0:00 Std."}'],
+                    ["davon Überstundenabbau (nicht angerechnet)", pf(k["abbau"])],
+                    ["<b>Vorläufige Abweichung</b> (rechnerisch, Soll nur bis gestern)", f'<b>{sv(k["saldo_vorlaeufig"])}</b>'],
+                    ["<b>Bestätigter Saldo</b> (nur nach Monatsende, Freigabe, Klärung)", f'<b>{sv(k["saldo_bestaetigt"]) if k["saldo_bestaetigt"] is not None else "noch nicht bestätigt"}</b>'],
+                    ["Übertrag aus dem Vormonat" + ("" if k.get("uebertrag_sicher") else " (vorläufig)"), per.stunden_text(k["uebertrag"], True)],
+                    ["<b>Kumulierter Saldo</b> " + ("(bestätigt)" if k.get("kumuliert_bestaetigt") is not None else "(vorläufig)"),
+                     f'<b>{sv(k["kumuliert_bestaetigt"] if k.get("kumuliert_bestaetigt") is not None else k["kumuliert"])}</b>']]
+        if k.get("uebertrag_kette"):
+            zeilen_k.append(["Herkunft des Übertrags", esc("; ".join(f'{e["monat"]}: {per.stunden_text(e["saldo"], True) if e["saldo"] is not None else "unklar"}{"" if e["fest"] else " (nicht festgeschrieben)"}' for e in k["uebertrag_kette"]))])
+        status = (_marke("VORLÄUFIG", "rot") + " " + esc(" ".join(k["vorlaeufig_gruende"]))) if k["vorlaeufig"] else _marke("bestätigt – festschreibbar", "gruen")
+        minus_feld = ('<label class="vw-haken-zeile"><input type="checkbox" name="minus_geprueft" value="1"> Die Minusstunden wurden geprüft (Arbeitseinteilung, Betriebsausfall, Klärung)</label>'
+                      '<label>Begründung<input name="grund"></label>') if k.get("minus_pruefen") else ""
+        inhalt = (f'<p>{status}</p>' + _tabelle(["Posten", "#Wert"], zeilen_k)
                   + "".join(f'<p style="color:#8a6d1c">{esc(t)}</p>' for t in k["hinweise"])
                   + (f'<p>{_marke("festgeschrieben von " + k["fest"]["festgeschrieben_von"] + " am " + k["fest"]["festgeschrieben_am"][:16], "gruen")}</p>' if k.get("fest") else
-                     _form("konto-fest", _hid(id=mid, monat=monat) + '<button class="button primary">Monat festschreiben</button>')))
+                     (_form("konto-fest", _hid(id=mid, monat=monat) + minus_feld + '<button class="button primary">Monat festschreiben</button>') if not k["vorlaeufig"] else
+                      '<p class="vw-klein">Festschreiben ist erst möglich, wenn der Monat zu Ende ist, alle Zeiten freigegeben und alle Sachverhalte geklärt sind.</p>')))
         buch = [[esc(b["monat"]), esc(dict(lv.KONTO_ARTEN)[b["art"]]), _st(b["minuten"]), esc(b["grund"]), esc(b["benutzer"]), esc(b["zeit"][:16])] for b in lv.konto_buchungen(mid)]
         inhalt += ('<h4>Buchungen</h4>' + _tabelle(["Monat", "Art", "Dauer", "Grund", "Von", "Zeit"], buch, "Keine Buchungen.")
                    + _form("konto-buchen", _hid(id=mid, monat=monat) + f'<label>Art<select name="art">{"".join(f"<option value={a}>{esc(n)}</option>" for a, n in lv.KONTO_ARTEN)}</select></label>'
@@ -532,16 +547,16 @@ def seite_lohn(h, query):
         if wage:
             r.append(esc(z["gueltiger_satz"]))
         r += [_st(z["minuten"]), ab("urlaub"), ab("krank"), _st(a["ueberstunden"]["min"]) if "ueberstunden" in a else "–", ab("unbezahlt"), f'{z["offen"]} / {z["unvollstaendig"]}',
-              (per.stunden_text(k["saldo"], True) if k and k.get("saldo") is not None else ("unklar" if k else "–"))]
+              ((per.stunden_text(k["saldo_bestaetigt"], True) if k.get("saldo_bestaetigt") is not None else "vorläufig " + (per.stunden_text(k["saldo_vorlaeufig"], True) if k.get("saldo_vorlaeufig") is not None else "unklar")) if k else "–")]
         if wage:
             seg = "<br>".join(f'{_st(g["min"])} × {per.euro(g["satz"])} = {per.euro(g["betrag"])}' if g["modell"] == "stunde" and g["satz"] else f'{_st(g["min"])} (Festgehalt/kein Satz)' for g in z["segmente"]) or "–"
-            r += [seg, per.euro(z["betrag_abwesenheit"]) if z["betrag_abwesenheit"] is not None else "–", per.euro(z["festgehalt"]) if z["festgehalt"] is not None else "–",
+            r += [seg, (per.euro(z["betrag_abwesenheit"]) if z["betrag_abwesenheit"] is not None else "–") + (f'<br><small>geplant, nicht enthalten: {per.euro(z["betrag_abwesenheit_geplant"])}</small>' if z.get("betrag_abwesenheit_geplant") else ""), per.euro(z["festgehalt"]) if z["festgehalt"] is not None else "–",
                   f'<b>{per.euro(z["betrag_gesamt"])}</b>' if z["betrag_gesamt"] is not None else "–"]
         r += [(_marke("vollständig", "gruen") if z["vollstaendig"] else _marke("prüfen", "rot")) + "".join(f"<br><small>{esc(t)}</small>" for t in z["hinweise"])]
         zeilen.append(r)
-    kopf = ["Name", "Beschäftigung / Modell"] + (["Gültiger Satz"] if wage else []) + ["#Bestätigte Stunden", "Urlaub", "Krank", "ÜStd.-Abbau", "Unbezahlt", "Offen / unvollst.", "Kontosaldo"]
+    kopf = ["Name", "Beschäftigung / Modell"] + (["Gültiger Satz"] if wage else []) + ["#Bestätigte Stunden", "Urlaub", "Krank", "ÜStd.-Abbau", "Unbezahlt", "Offen / unvollst.", "Kontosaldo (bestätigt / vorläufig)"]
     if wage:
-        kopf += ["Arbeitszeit nach Sätzen", "#Abwesenheit (Urlaub/Krank)", "#Festgehalt", "#Summe vorläufig"]
+        kopf += ["Bestätigte Arbeitsvergütung", "#Angefallene Abwesenheit", "#Festgehalt", "#Summe vorläufig (ohne geplante Abwesenheit)"]
     kopf += ["Stand"]
     veraltet = lv.stand_veraltet(monat, wage) if h.darf(R_EXPORT) else None
     meldung = (f'<div class="vw-meldung fehler" role="alert">{esc(d["hinweis"])}</div>' if d["hinweis"] else '<div class="vw-meldung" role="status">Alle Zeiten sind freigegeben und der Monat ist beendet.</div>')
@@ -729,7 +744,7 @@ def aktion(h, path, form, wer):
             lv.konto_buchen(mid, _w(form, "monat"), _w(form, "art"), abs(_stunden_text_aus_eingabe(_w(form, "dauer"))), _w(form, "grund"), wer)
             return (f"{PRAEFIX}/konto?person={mid}&monat={_w(form, 'monat')}", "Gebucht.", "")
         if a == "konto-fest":
-            lv.konto_festschreiben(mid, _w(form, "monat"), wer)
+            lv.konto_festschreiben(mid, _w(form, "monat"), wer, minus_geprueft=bool(_w(form, "minus_geprueft")), grund=_w(form, "grund"))
             return (f"{PRAEFIX}/konto?person={mid}&monat={_w(form, 'monat')}", "Monat festgeschrieben.", "")
         # ---- Export
         if a == "export-erstellen":

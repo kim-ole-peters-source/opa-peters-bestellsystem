@@ -14,6 +14,17 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 14.12.2026 – AP11-Nachbesserungen (Arbeitszeitkonto, vorläufige Monate, Schlüsselsicherung, Klartextlöhne)
+
+**Datenbank:** keine Änderung. **Rückrollen:** `./update.sh zurueck` (wie bei AP11).
+
+- **Arbeitszeitkonto neu aufgeteilt** (`lohnvorbereitung._konto_live`, `konto`, `konto_festschreiben`): Soll des Monats · Soll bis gestern · bestätigt · unbestätigt · angerechnete Abwesenheit · geplante Abwesenheit · vorläufige Abweichung · bestätigter Saldo. Zukünftige Arbeitstage und unbestätigte Zeiten erzeugen keine Minusstunden mehr. Festschreiben erst nach Monatsende, bei vollständiger Freigabe und geklärten Sachverhalten; ein negativer Monat verlangt ausdrückliche Prüfung mit Begründung. Übertrag mit Herkunftsliste, bei nicht festgeschriebenem Vormonat als „vorläufig“ gekennzeichnet.
+- **Lohnvorbereitung/Export:** Ein laufender Monat ist immer vorläufig (Zeile, PDF, CSV, LIES_MICH, Dateiname). Beträge getrennt: bestätigte Arbeitsvergütung · angefallene Abwesenheit · geplante Abwesenheit (nicht in der Summe). Neue Spalten für Konto-Soll, bestätigten Saldo, vorläufige Abweichung, unbestätigte Stunden.
+- **Schlüsselsicherung:** `personal.key`, `zugang.key` und `app_secret` zusammen in **einem** getrennt verschlüsselten Paket (mit Wiederherstellungsliste: Namen, Fingerabdrücke, Namen der nötigen Umgebungsvariablen – keine Werte), mit erneuter Anmeldung (Passwort) im Verwaltungsbereich. Fehlender, aber nötiger Schlüssel = kritischer Wiederherstellungsfehler (Sicherungsseite, Übersicht). Prüfwiederherstellung prüft, ob Vergütungsdaten mit dem vorhandenen Schlüssel lesbar sind. `sicherung.schluessel_zurueckspielen` überschreibt nie eine abweichende vorhandene Datei. Es wird nie automatisch ein neuer Schlüssel angelegt, wenn Daten davon abhängen.
+- **Klartextlöhne in alten Kopien:** neues Werkzeug `werkzeuge/klartextloehne_bereinigen.py` – Vorschau (Standard), dann Archivierung des Originals verschlüsselt, Gegenprobe, Bereinigung; nie Löschen; neueste Rückrollkopie geschützt; Wiederherstellung möglich. `verguetung_zurueck.py` legt die Datei jetzt von Anfang an mit Rechten 600 an und prüft, ob keine weitere Klartextdatei entsteht.
+- **Neu:** `docs/PRUEFLISTE_STEUERBERATER_AP11.md`; `docs/AP11_BERECHNUNGSANNAHMEN.md` überarbeitet (§ 3, § 7).
+- **Tests:** `ap11test.py` 161, `ap11test_web.py` 58, `sicherungstest.py` 58.
+
 ### 12.12.2026 – AP11: Mitarbeiterverwaltung, Zeiterfassung, Urlaub, Arbeitszeitkonto, Lohnvorbereitung
 
 **Datenbank (nur additiv, beim Start, mehrfach ausführbar):** neue Tabellen `pers_stamm`, `pers_standorte`, `pers_verguetung` (verschlüsselt, nur anhängen), `pers_log` (nur anhängen, nie Beträge), `pers_abwesenheit`, `pers_urlaub_jahr`, `pers_urlaub_anpassung`, `pers_konto_buchung` (nur anhängen), `pers_konto_monat`, `pers_export_staende`, `pers_meta`, `zeit_pausen`, `zeit_ereignisse` (nur anhängen), `zeit_aenderungen` (nur anhängen); neue Spalten an `time_entries` (u. a. `unternehmen_id`, `beginn_utc`, `ende_utc`, `freigabe`, `version`) und `time_export_logs.unternehmen_id`. Bestehende Zeiten behalten Datum, Dauer, Person und gelten als „bestätigt (Übernahme Altbestand)". **Nicht-additiv ist nichts.**

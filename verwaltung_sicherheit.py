@@ -183,11 +183,19 @@ def seite_sicherung(handler, query):
         except ValueError:
             pass
 
+    zeilen_s = "".join(
+        f'<tr><td>{esc(z["name"])}</td><td>{esc(z["beschreibung"])}</td>'
+        f'<td>{"<b style=\"color:#b42318\">FEHLT – KRITISCH</b>" if z["kritisch"] else ("vorhanden" if z["vorhanden"] else "nicht nötig / noch nicht angelegt")}</td>'
+        f'<td>{esc(z["fingerabdruck"])}</td></tr>' for z in zustand.get("schluessel", []))
+    schluessel_tabelle = ('<table class="vw-tabelle"><thead><tr><th>Schlüssel</th><th>Wofür</th><th>Zustand</th><th>Fingerabdruck</th></tr></thead>'
+                          f'<tbody>{zeilen_s}</tbody></table>') if zeilen_s else ""
+    kritisch_box = "".join(f'<div class="error box" role="alert"><b>KRITISCHER WIEDERHERSTELLUNGSFEHLER.</b> {esc(t)}</div>' for t in zustand.get("schluessel_kritisch", []))
     letzte = zustand["letzte"]
     body = f"""
     {kopf("Datensicherung",
           "Beide Datenbanken, Einstellungen, Dokumente und Bilder – konsistent gesichert.",
           aktiv="sicherung")}
+    {kritisch_box}
     {meldungen(query)}
     {warnung}
     {pruefbericht}
@@ -209,10 +217,10 @@ def seite_sicherung(handler, query):
     </section>
     <section class="box">
       <h2>Schlüssel getrennt sichern</h2>
-      <p>Der Schlüssel für die Portal-Zugangsdaten liegt <b>nicht</b> in den
-         Sicherungspaketen. Sonst brächte ein gestohlenes Paket den Schlüssel
-         gleich mit. Hier lässt er sich einmalig getrennt herunterladen und
-         an einem anderen Ort aufbewahren.</p>
+      <p>Diese Schlüssel liegen <b>nicht</b> in den Sicherungspaketen. Sonst brächte ein gestohlenes Paket den Schlüssel
+         gleich mit. Hier lassen sie sich zusammen in <b>einer</b> verschlüsselten Datei herunterladen und
+         an einem anderen Ort aufbewahren. Ohne sie sind die betroffenen Daten nach einem Serverausfall nicht lesbar.</p>
+      {schluessel_tabelle}
       <form method="post" action="/admin/sicherung/schluessel" class="vw-inline-form">
         <input type="password" name="kennwort" placeholder="Kennwort für die Datei, mind. 12 Zeichen" required minlength="12">
         <input type="password" name="bestaetigung" placeholder="eigenes Passwort" required autocomplete="current-password">

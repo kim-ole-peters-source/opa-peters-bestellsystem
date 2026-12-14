@@ -359,6 +359,24 @@ def main():
         st, t, _ = lt.ruf("/admin/personal/statistik?von=2026-11-01&bis=2026-12-31", cookie=chef)
         melde("W53", "Aufgabenstatistik ohne Rangliste und ohne Bewertung", st == 200 and not re.search(r"Platz \d|Rang \d|Bestenliste|Score|Punkte|Sterne", t))
 
+        # ---- Nachbesserung: laufender Monat, Schlüsselanzeige
+        st, t, _ = lt.ruf("/admin/personal/konto?person=m_anna&monat=2026-12", cookie=chef)
+        melde("W55", "Arbeitszeitkonto im laufenden Monat: ausdrücklich VORLÄUFIG, bestätigter Saldo „noch nicht bestätigt“, kein Festschreiben-Knopf",
+              st == 200 and "VORLÄUFIG" in t and "noch nicht bestätigt" in t and "Monat festschreiben" not in t and "Geplante zukünftige Abwesenheit" in t and "Bis gestern angefallene" in t)
+        st, t, _ = lt.ruf("/admin/personal/lohn?monat=2026-12", cookie=chef)
+        melde("W56", "Lohnvorbereitung des laufenden Monats: Hinweis „noch nicht beendet“, keine Zeile als vollständig", st == 200 and "noch nicht beendet" in t and "vollständig</span>" not in t.replace("nicht vollständig", ""), t[:0])
+        st, t, _ = lt.ruf("/admin/sicherung", cookie=chef)
+        melde("W57", "Sicherungsseite zeigt die Schlüssel (personal.key, zugang.key-Bereich, app_secret) mit Zustand; kein Schlüsselwert", st == 200 and "personal.key" in t and "app_secret" in t and "Fingerabdruck" in t and open(os.path.join(DATEN, "personal.key"), "rb").read().strip().decode() not in t)
+        schl_pfad = os.path.join(DATEN, "personal.key")
+        os.rename(schl_pfad, schl_pfad + ".weg")
+        try:
+            st, t, _ = lt.ruf("/admin/sicherung", cookie=chef)
+            st2, t2, _ = lt.ruf("/admin", cookie=chef)
+            melde("W58", "Fehlender personal.key: kritischer Wiederherstellungsfehler auf der Sicherungsseite und in den Warnungen der Übersicht; kein neuer Schlüssel angelegt",
+                  st == 200 and "KRITISCHER WIEDERHERSTELLUNGSFEHLER" in t and "KRITISCH" in t2 and not os.path.exists(schl_pfad), (st, st2))
+        finally:
+            os.rename(schl_pfad + ".weg", schl_pfad)
+
         # ---- Handy / iPad
         # (Prüfung der Bedienbarkeit steckt in den Bildschirmfotos)
 
