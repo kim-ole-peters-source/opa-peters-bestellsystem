@@ -127,3 +127,31 @@ def detail_erlaubt(rechte, unternehmen_id, pfad, query):
         return any(o and str(o) in erlaubt for o in orte)
     finally:
         con.close()
+
+
+# ---------------------------------------------------------------- AP13: Rechte für ältere Verwaltungsseiten
+# Diese Seiten stammen aus der Zeit vor der Rechteverwaltung (AP02) und prüften nur „angemeldet“.
+# Sie stehen hier an einer zentralen Stelle (Präfix -> verlangte Rechte) und werden für Aufruf UND Aktion geprüft.
+ALTSEITEN_RECHTE = (
+    ("/admin/backup", ["sicherung.verwalten"]),            # lädt die komplette Datensicherung herunter
+    ("/admin/settings", ["einstellungen.verwalten"]),      # Mailadressen, Tagesmail, WhatsApp
+    ("/admin/cockpit-content", ["einstellungen.verwalten"]),
+    ("/admin/push/test", ["einstellungen.verwalten"]),
+    ("/admin/locations", ["einstellungen.verwalten"]),
+    ("/admin/location/", ["einstellungen.verwalten"]),
+    ("/admin/aufgaben", ["einstellungen.verwalten"]),      # Tagesaufgaben der Standorte
+    ("/admin/unternehmen", ["einstellungen.verwalten"]),
+    ("/admin/protokoll", ["benutzer.verwalten"]),          # Änderungsprotokoll: wer hat was geändert
+    ("/admin/messages", ["bestellungen.verwalten"]),       # Nachrichten an die Standorte
+    ("/admin/visibility", ["sortiment.verwalten"]),
+    ("/admin/inventur/", ["inventur.verwalten"]),
+    ("/admin/kalkulation/", ["kalkulation.verwalten"]),
+)
+
+
+def altseiten_recht(path):
+    """Verlangte Rechte einer älteren Seite oder []. Eine bereits genauere Prüfung (Personal, Buchhaltung ...) hat Vorrang und steht vorher."""
+    for vorsilbe, rechte in ALTSEITEN_RECHTE:
+        if path == vorsilbe.rstrip("/") or path.startswith(vorsilbe):
+            return list(rechte)
+    return []

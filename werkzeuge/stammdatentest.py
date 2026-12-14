@@ -35,6 +35,7 @@ import stammdaten as stam  # noqa: E402
 DATEN = "/tmp/op-stamm"
 ergebnisse = []
 PASSWORT = "Kornfeld-Tulpe-5Q!Marzipan"
+SPALTEN_VORHER = {}
 HISTORISCH = ("orders", "order_items", "inventuren", "inventur_posten", "rezepte", "rezept_zutaten")
 
 
@@ -62,6 +63,14 @@ def pruefsumme(tabelle, spalten=None):
         namen = [r[1] for r in con.execute(f"PRAGMA table_info({tabelle})")
                  if not (tabelle in ("orders", "order_items") and r[1] in ap05)
                  and not (tabelle in ("inventuren", "inventur_posten", "rezepte", "rezept_zutaten") and r[1] in ap09)]
+        # AP13: Ursache der roten Prüfungen gegen ältere Stände: spätere Arbeitspakete ergänzen weitere Spalten (z. B. unternehmen_id,
+        # mitarbeiter_id), die in keiner Ausschlussliste standen. Verglichen werden deshalb genau die Spalten, die VOR der Übernahme
+        # existierten – ihre Werte müssen unverändert sein; neu hinzugekommene Spalten zählen nicht als Veränderung des Bestands.
+        if tabelle in SPALTEN_VORHER:
+            namen = [n for n in SPALTEN_VORHER[tabelle] if n in {r[1] for r in con.execute(f"PRAGMA table_info({tabelle})")}]
+            fehlend = [n for n in SPALTEN_VORHER[tabelle] if n not in namen]
+            if fehlend:
+                return "SPALTE-ENTFALLEN:" + ",".join(fehlend)
         if spalten:
             namen = [n for n in namen if n in spalten]
         h = hashlib.sha256()
@@ -209,7 +218,12 @@ def main():
     p_alt.wait(timeout=30)
     vorher_zahl = zaehlen("products", "produkt_haendler", "orders", "order_items", "rezepte", "rezept_zutaten",
                           "inventuren", "inventur_posten")
+    con_v = verbinden()
+    for t_ in HISTORISCH:
+        SPALTEN_VORHER[t_] = [r[1] for r in con_v.execute(f"PRAGMA table_info({t_})")]
+    con_v.close()
     vorher_hash = {t: pruefsumme(t) for t in HISTORISCH}
+    neue_spalten = {}
     vorher_ph = pruefsumme("produkt_haendler", {"id", "product_id", "haendler", "artikelnummer", "einkaufspreis",
                                                "inhalt_menge", "inhalt_einheit", "preis_stand"})
     vorher_prod = pruefsumme("products", {"id", "name", "package_size", "category", "source", "visible_to", "active",

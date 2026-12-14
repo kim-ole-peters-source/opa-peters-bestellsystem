@@ -3375,10 +3375,10 @@ def _admin_zaehler_berechnen():
 
 def nav_recht(href):
     """Das Recht, das eine Verwaltungsseite tatsächlich verlangt – oder leer, wenn die Seite keines prüft (dann bleibt der Menüpunkt sichtbar)."""
-    if href in AP02_SEITEN:
+    if href in AP02_SEITEN and AP02_SEITEN[href][1]:
         return AP02_SEITEN[href][1]
     handler = getattr(_ANFRAGE, "handler", None)
-    return handler.ap05_recht_fuer(href) if handler is not None else ""
+    return (handler.ap05_recht_fuer(href) if handler is not None else "") or next(iter(zugs.altseiten_recht(href)), "")     # AP13: auch die älteren Seiten
 
 
 def admin_nav_html():
@@ -6193,6 +6193,9 @@ class App(BaseHTTPRequestHandler):
             return True
         verlangt = vap.rechte_fuer(path) or vap10.rechte_fuer(path) or vap11.rechte_fuer(path)
         if not verlangt:
+            # AP13 (Zugangsprüfung F-2): ältere Seiten ohne eigene Rechteprüfung – bisher genügte jede Anmeldung (auch ohne jedes Recht)
+            verlangt = zugs.altseiten_recht(path)
+        if not verlangt:
             return False
         return not all(self.darf(r) for r in verlangt)
 
@@ -6214,7 +6217,7 @@ class App(BaseHTTPRequestHandler):
             return "bestellungen.verwalten"
         if path in SORTIMENT_PFADE:
             return "sortiment.verwalten"
-        return ""
+        return next(iter(zugs.altseiten_recht(path)), "")       # AP13: ältere Seiten (Einstellungen, Standorte, Aufgaben ...)
 
     def ap05_pdf(self, path, query):
         if not self.is_admin():
@@ -7727,6 +7730,9 @@ class App(BaseHTTPRequestHandler):
             ("/admin/settings", "⚙️", "Einstellungen", "E-Mail, PIN, Push, Sicherung"),
             ("/admin/logout", "↩", "Abmelden", "Verwaltung verlassen"),
         ]
+        # AP13: nur Punkte zeigen, deren Seite dieses Konto öffnen darf
+        punkte = [pu for pu in punkte if not (self.ap05_recht_fuer(pu[0]) and not self.darf(self.ap05_recht_fuer(pu[0])))
+                  and not self.ap09_rechte_fehlen(pu[0])]
         body = admin_kopf("Mehr") + '<div class="vw-liste vw-mehr">' + "".join(
             f'<a class="vw-zeile" href="{href}"><span class="vw-symbol">{icon}</span><span><b>{esc(t)}</b><small>{esc(u)}</small></span><span class="vw-pfeil">›</span></a>'
             for href, icon, t, u in punkte

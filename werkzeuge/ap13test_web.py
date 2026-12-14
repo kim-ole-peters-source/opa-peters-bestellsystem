@@ -218,6 +218,19 @@ def main():
         melde("C1", "Einstellungsseite: Geräte, Meldungsarten, Sendungen und Anleitung sind einklappbare Bereiche (details), Geräte standardmäßig offen", t.count('class="vw-karte bn-einklapp"') >= 3 and 'id="geraete"' in t and "data-mobil-zu" in t)
         js = lt.ruf("/static/push-geraete.js")[1]
         melde("C2", "Auf dem Handy werden lange Bereiche zunächst eingeklappt (Skript prüft Bildschirmbreite)", "max-width: 600px" in js and "data-mobil-zu" in js)
+        # ---------- Ältere Verwaltungsseiten brauchen Rechte (Zugangsprüfung F-2)
+        svc = T.anmelden("service@example.invalid")[0] if sql("SELECT 1 FROM sich_benutzer WHERE email='service@example.invalid'") else None
+        if svc is None:
+            T.konto("service@example.invalid", "service")
+            svc = T.anmelden("service@example.invalid")[0]
+        sperr = {a: lt.ruf(a, cookie=svc)[0] for a in ("/admin/backup", "/admin/settings", "/admin/protokoll", "/admin/unternehmen", "/admin/locations", "/admin/aufgaben", "/admin/messages")}
+        melde("D1", "Konto ohne Rechte: Datensicherungs-Download, Einstellungen, Protokoll, Unternehmen, Standorte, Aufgaben, Nachrichten gesperrt", all(v in (302, 303, 403) for v in sperr.values()) or all(v == 403 for v in sperr.values()), sperr)
+        offen = {a: lt.ruf(a, cookie=c["vw"])[0] for a in ("/admin/settings", "/admin/locations", "/admin/aufgaben", "/admin/messages")}
+        melde("D2", "Verwaltung (hat die Rechte) erreicht Einstellungen, Standorte, Aufgaben, Nachrichten weiterhin", all(v == 200 for v in offen.values()), offen)
+        melde("D3", "Verwaltung ohne Sicherungs-/Benutzerrecht: Datensicherungs-Download und Protokoll gesperrt", lt.ruf("/admin/backup", cookie=c["vw"])[0] == 403 and lt.ruf("/admin/protokoll", cookie=c["vw"])[0] == 403)
+        melde("D4", "Geschäftsführung erreicht Protokoll und Datensicherung", lt.ruf("/admin/protokoll", cookie=chef)[0] == 200 and lt.ruf("/admin/backup", cookie=chef)[0] == 200)
+        st, _, _ = T.senden(svc, "/admin/settings/tagesmail", {"x": "1"}, "/admin/settings")
+        melde("D5", "Aktion der Einstellungen ohne Recht: abgewiesen (keine Änderung)", st in (302, 303, 403), st)
         print()
         print(f"Ergebnis: {sum(T.ERG)}/{len(T.ERG)} bestanden")
         return 0 if all(T.ERG) else 1

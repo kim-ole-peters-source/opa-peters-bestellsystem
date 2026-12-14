@@ -138,6 +138,9 @@ def main():
         chef = lt.cookie_von(kopf, "admin")
         rollen = ("verwaltung", "buchhaltung", "produktion", "service", "standortleitung")
         ck = {r: anmelden(f"{r}@example.invalid", r) for r in rollen}
+        # AP13: Standortleitungen sehen nur Datensätze ihrer Standorte – hier bekommt das Testkonto beide Teststandorte
+        for _ort in ("schwarzenbek", "buechen"):
+            sql_w("INSERT OR IGNORE INTO sich_benutzer_standorte (benutzer_id, unternehmen_id, standort_id) SELECT id, 1, ? FROM sich_benutzer WHERE email='standortleitung@example.invalid'", _ort)
         sz = lt.anmelden("schwarzenbek", "StandortPasswortEins")
         sb = lt.anmelden("buechen", "StandortPasswortZwei")
         melde("W0", "Anmeldung (alle Rollen und beide Standorte)", chef and all(ck.values()) and sz and sb)
