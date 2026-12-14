@@ -312,11 +312,16 @@ def abgleichen(uid):
 # ------------------------------------------------------------------ Sicht je Person
 
 def sichtbare_arten(rechte):
-    # AP13: Meldungen sind nicht nach Standort aufgeteilt (Zahlen und Titel gelten für das ganze Unternehmen). Konten, die auf
-    # bestimmte Standorte beschränkt sind, bekommen deshalb keine Meldungen – sonst verriete schon die Zahl Vorgänge anderer Standorte.
-    if "standort:beschraenkt" in rechte:
-        return []
     return [a for a, d in ARTEN.items() if all(r in rechte for r in d.rechte)]
+
+
+def _standort_ok(rechte, uid, e):
+    """AP13: Konten, die auf Standorte beschränkt sind, sehen nur Meldungen, deren Ziel (Detailseite) zu einem erlaubten Standort gehört.
+    Meldungen ohne erkennbaren Standortbezug bleiben ihnen verborgen – sonst verrieten Zahl oder Titel Vorgänge anderer Standorte."""
+    if not rechte or "standort:beschraenkt" not in rechte:
+        return True
+    import zugriffsstandorte as zs
+    return zs.link_erlaubt(rechte, uid, e["link"] if not isinstance(e, str) else e)
 
 
 def _bid(benutzer_id):
@@ -339,9 +344,11 @@ def liste(uid, benutzer_id, rechte, filter_="offen", art="", grenze=200):
             sql += " AND e.erledigt_am!=''"
         elif filter_ == "ungelesen":
             sql += " AND e.erledigt_am='' AND (g.version IS NULL OR g.version!=e.version)"
-        sql += " ORDER BY (e.erledigt_am!=''), e.id DESC LIMIT ?"
+        sql += " ORDER BY (e.erledigt_am!=''), e.id DESC" + ("" if "standort:beschraenkt" in rechte else " LIMIT ?")
         erg = []
-        for z in con.execute(sql, par + [int(grenze)]):
+        for z in con.execute(sql, par + ([] if "standort:beschraenkt" in rechte else [int(grenze)])):
+            if not _standort_ok(rechte, uid, z):
+                continue
             d = dict(z)
             d["gelesen"] = z["gelesen_version"] == z["version"]
             d["offen"] = not z["erledigt_am"]
@@ -362,6 +369,18 @@ def zaehler(uid, benutzer_id, rechte):
     con = _con()
     try:
         marken = ",".join("?" * len(arten))
+        if "standort:beschraenkt" in rechte:     # AP13: je Meldung nach Standort prüfen, nicht pauschal zählen
+            offen = ungelesen = kritisch = 0
+            for z in con.execute(
+                    f"SELECT e.art, e.link, CASE WHEN g.version IS NULL OR g.version!=e.version THEN 1 ELSE 0 END AS ung FROM bn_ereignisse e "
+                    f"LEFT JOIN bn_gelesen g ON g.ereignis_id=e.id AND g.benutzer_id=? WHERE e.unternehmen_id=? AND e.erledigt_am='' AND e.art IN ({marken})",
+                    [_bid(benutzer_id), uid] + arten):
+                if not _standort_ok(rechte, uid, z):
+                    continue
+                offen += 1
+                ungelesen += z["ung"]
+                kritisch += 1 if z["art"] in KRITISCH else 0
+            return {"ungelesen": ungelesen, "offen": offen, "kritisch": kritisch}
         z = con.execute(
             f"SELECT COUNT(*) offen, SUM(CASE WHEN g.version IS NULL OR g.version!=e.version THEN 1 ELSE 0 END) ungelesen, "
             f"SUM(CASE WHEN e.art IN ({','.join('?' * len(KRITISCH))}) THEN 1 ELSE 0 END) kritisch "
@@ -382,7 +401,7 @@ def ereignis_fuer(uid, benutzer_id, rechte, eid):
         z = con.execute("SELECT * FROM bn_ereignisse WHERE id=? AND unternehmen_id=?", (eid, uid)).fetchone()
     finally:
         con.close()
-    if not z or z["art"] not in sichtbare_arten(rechte):
+    if not z or z["art"] not in sichtbare_arten(rechte) or not _standort_ok(rechte, uid, z):
         return None
     return dict(z)
 
@@ -715,6 +734,8 @@ def zustellungen_planen():
                 for e in ereignisse:
                     if e["unternehmen_id"] != g["unternehmen_id"] or e["erstellt_am"] < g["erstellt_am"]:
                         continue
+                    if not _standort_ok(rechte, g["unternehmen_id"], e):
+                        continue
                     s = einst[g["benutzer_id"]].get(e["art"])
                     if not s or not s["push"] or s["zusammenfassung"]:
                         continue
@@ -734,7 +755,7 @@ def zustellungen_senden(jetzt=None, grenze=100):
     con = _con()
     erg = {"gesendet": 0, "abgebrochen": 0, "wiederholt": 0, "fehlgeschlagen": 0, "ungueltig": 0}
     try:
-        faellig = con.execute("SELECT z.*, e.art, e.version AS ev, e.erledigt_am, e.unternehmen_id AS eu FROM bn_zustellung z JOIN bn_ereignisse e ON e.id=z.ereignis_id "
+        faellig = con.execute("SELECT z.*, e.art, e.link, e.version AS ev, e.erledigt_am, e.unternehmen_id AS eu FROM bn_zustellung z JOIN bn_ereignisse e ON e.id=z.ereignis_id "
                               "WHERE z.status IN ('offen','wiederholung') AND z.naechster_versuch<=? ORDER BY z.id LIMIT ?", (_ts(jetzt), grenze)).fetchall()
         cache = {}
         for z in faellig:
@@ -751,7 +772,7 @@ def zustellungen_senden(jetzt=None, grenze=100):
                 s = einstellungen(g["benutzer_id"], rechte).get(z["art"])
                 if not aktiv:
                     grund = "Konto nicht aktiv"
-                elif not s:
+                elif not s or not _standort_ok(rechte, g["unternehmen_id"], z["link"]):
                     grund = "Recht entzogen"
                 elif not s["push"] or s["zusammenfassung"]:
                     grund = "Push abgeschaltet"
@@ -872,8 +893,9 @@ def zustellstatus(benutzer_id):
 
 def einmal(uid=None):
     """Ein kompletter Durchgang: abgleichen → planen → senden → Zusammenfassungen. Wirft nie nach außen."""
+    import zugriffsstandorte as _zs
     erg = {"fehler": []}
-    with _SPERRE:
+    with _SPERRE, _zs.ohne_filter():     # AP13: der Abgleich muss alles sehen (sonst würden fremde Meldungen als erledigt gelten); die Anzeige bleibt gefiltert
         try:
             for u in ([uid] if uid else H["unternehmen_liste"]()):
                 a = abgleichen(u)

@@ -16,6 +16,7 @@ import json
 import hmac
 import hashlib
 import sqlite3
+import datenbank as dbk
 from datetime import datetime, date, timedelta
 
 DB_PATH = None
@@ -160,7 +161,7 @@ def init(db_pfad):
 
 
 def _db():
-    con = sqlite3.connect(DB_PATH, timeout=15)
+    con = sqlite3.connect(DB_PATH, timeout=15, factory=dbk.FilterVerbindung)      # AP13: Standortfilter für eingeschränkte Konten
     con.row_factory = sqlite3.Row
     return con
 

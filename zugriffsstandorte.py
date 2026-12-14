@@ -134,7 +134,8 @@ def detail_erlaubt(rechte, unternehmen_id, pfad, query):
 # Sie stehen hier an einer zentralen Stelle (Präfix -> verlangte Rechte) und werden für Aufruf UND Aktion geprüft.
 ALTSEITEN_RECHTE = (
     ("/admin/backup", ["sicherung.verwalten"]),            # lädt die komplette Datensicherung herunter
-    ("/admin/settings", ["einstellungen.verwalten"]),      # Mailadressen, Tagesmail, WhatsApp
+    ("/admin/settings", ["einstellungen.verwalten"]),
+    ("/admin/system", ["einstellungen.verwalten"]),        # AP13: Version / Aktualisierungswunsch der Entwicklungsinstanz      # Mailadressen, Tagesmail, WhatsApp
     ("/admin/cockpit-content", ["einstellungen.verwalten"]),
     ("/admin/push/test", ["einstellungen.verwalten"]),
     ("/admin/locations", ["einstellungen.verwalten"]),
@@ -155,3 +156,100 @@ def altseiten_recht(path):
         if path == vorsilbe.rstrip("/") or path.startswith(vorsilbe):
             return list(rechte)
     return []
+
+
+# ---------------------------------------------------------------- AP13: Standortfilter für Listen, Kennzahlen, Exporte
+# Zentral an der Datenbankverbindung: Für eingeschränkte Konten werden alle LESENDEN Abfragen (SELECT/WITH) dieser Anfrage so
+# umgeschrieben, dass die Tabellen nur Zeilen erlaubter Standorte liefern. Dadurch gilt der Filter für Listen, Kalender, Kennzahlen,
+# Exporte und Schnittstellen gleichermaßen – auch für Abfragen, die später dazukommen. Datensätze ohne Standort sind unsichtbar.
+# Hintergrundläufe (Mail, Index, Meldungen) und Systemabgleiche laufen ohne Kontext und sehen alles.
+import contextlib
+import re
+import threading
+
+_kontext = threading.local()
+
+
+def kontext_setzen(rechte):
+    """Je Anfrage am Anfang aufrufen. ``rechte`` None/leer -> kein Filter."""
+    _kontext.erlaubt = erlaubte(rechte) if rechte else None
+
+
+def kontext_loeschen():
+    _kontext.erlaubt = None
+
+
+@contextlib.contextmanager
+def ohne_filter():
+    """Für Systemabgleiche innerhalb einer Anfrage (z. B. „Meldungen jetzt aktualisieren“): sie müssen alles sehen, sonst würden
+    sie Einträge anderer Standorte fälschlich als erledigt behandeln. Die ANZEIGE danach bleibt gefiltert."""
+    alt = getattr(_kontext, "erlaubt", None)
+    _kontext.erlaubt = None
+    try:
+        yield
+    finally:
+        _kontext.erlaubt = alt
+
+
+def _lit(orte):
+    return ",".join("'" + str(o).replace("'", "''") + "'" for o in sorted(orte)) or "NULL"
+
+
+def _bedingungen(o):
+    kb = f"(SELECT id FROM kb_bestellungen WHERE standort IN ({o}))"
+    pers = f"(SELECT mitarbeiter_id FROM pers_standorte WHERE standort_id IN ({o}))"
+    return {
+        "kb_bestellungen": f"standort IN ({o})", "shop_bestellungen": f"standort IN ({o})", "prod_aufgaben": f"standort IN ({o})",
+        "zeit_ereignisse": f"standort IN ({o})", "time_entries": f"location_id IN ({o})", "orders": f"location IN ({o})",
+        "order_items": f"order_id IN (SELECT id FROM orders WHERE location IN ({o}))",
+        "kb_posten": f"bestellung_id IN {kb}", "kb_dokumente": f"bestellung_id IN {kb}", "kb_verlauf": f"bestellung_id IN {kb}",
+        "kb_aenderungswuensche": f"bestellung_id IN {kb}", "mail_nachrichten": f"bestellung_id IN {kb}",
+        "shop_reservierungen": f"bestellung_id IN (SELECT id FROM shop_bestellungen WHERE standort IN ({o}))",
+        "pers_standorte": f"standort_id IN ({o})",
+        **{t: f"mitarbeiter_id IN {pers}" for t in ("pers_stamm", "pers_verguetung", "pers_log", "pers_abwesenheit", "pers_urlaub_jahr",
+                                                    "pers_urlaub_anpassung", "pers_konto_buchung", "pers_konto_monat")},
+    }
+
+
+_SCHLUESSELWOERTER = {"WHERE", "ON", "ORDER", "GROUP", "LEFT", "RIGHT", "INNER", "OUTER", "CROSS", "JOIN", "LIMIT", "UNION", "HAVING", "USING",
+                      "SET", "AND", "OR", "EXCEPT", "INTERSECT", "NATURAL", "WINDOW", "FOR"}
+_MUSTER = None
+
+
+def umschreiben(sql):
+    """Der Lese-Filter der Datenbankverbindung (datenbank.LESE_FILTER)."""
+    global _MUSTER
+    erlaubt = getattr(_kontext, "erlaubt", None)
+    if erlaubt is None:
+        return sql
+    kopf = sql.lstrip()[:6].upper()
+    if not (kopf.startswith("SELECT") or kopf.startswith("WITH")):
+        return sql
+    bed = _bedingungen(_lit(erlaubt))
+    if _MUSTER is None:
+        _MUSTER = re.compile(r"\b(FROM|JOIN)(\s+)(" + "|".join(sorted(bed.keys() | set(_bedingungen("''").keys()))) + r")\b(?:(\s+AS)?\s+([A-Za-z_]\w*))?", re.I)
+
+    def ersetze(m):
+        tabelle = m.group(3).lower()
+        alias = m.group(5)
+        rest = ""
+        if alias and alias.upper() in _SCHLUESSELWOERTER:
+            rest, alias = " " + alias, None       # das Wort gehört schon zur nächsten Klausel
+        name = alias or m.group(3)
+        return f"{m.group(1)}{m.group(2)}(SELECT * FROM {m.group(3)} WHERE {bed[tabelle]}) AS {name}{rest}"
+    return _MUSTER.sub(ersetze, sql)
+
+
+def init_filter():
+    dbk.LESE_FILTER = umschreiben
+
+
+def link_erlaubt(rechte, unternehmen_id, link):
+    """Meldungen: Ein eingeschränktes Konto sieht nur Meldungen, deren Ziel (Detailseite) zu einem erlaubten Standort gehört."""
+    if erlaubte(rechte) is None:
+        return True
+    from urllib.parse import urlsplit, parse_qs
+    t = urlsplit(link or "")
+    if t.path not in DETAILSEITEN:
+        return False
+    return detail_erlaubt(rechte, unternehmen_id, t.path, parse_qs(t.query))

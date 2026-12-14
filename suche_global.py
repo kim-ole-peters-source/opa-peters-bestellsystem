@@ -435,7 +435,7 @@ def _bereich_aktualisieren(con, uid, b):
 def aktualisieren(uid=None, bereiche=None):
     """Führt den Index nach (neu / geändert / entfernt). Jeder Bereich für sich; ein Fehler in einem Bereich stoppt die anderen nicht."""
     gesamt = {"neu": 0, "geaendert": 0, "entfernt": 0, "fehler": []}
-    with _SPERRE:
+    with _SPERRE, zs.ohne_filter():      # AP13: der Index enthält alles, gefiltert wird erst bei der Anzeige (Standort je Treffer)
         _LAUF["laeuft"] = True
         con = _con()
         try:

@@ -37,6 +37,26 @@ _tiefe = {}
 _tiefe_lock = threading.Lock()
 
 
+# AP13: Standortrechte für eingeschränkte Konten. ``LESE_FILTER`` (gesetzt von zugriffsstandorte) schreibt Lese-Abfragen
+# (SELECT/WITH) so um, dass nur Datensätze erlaubter Standorte sichtbar sind. Schreibende Befehle bleiben unberührt.
+LESE_FILTER = None
+
+
+class _FilterCursor(sqlite3.Cursor):
+    def execute(self, sql, *args):
+        f = LESE_FILTER
+        return super().execute(f(sql) if f else sql, *args)
+
+
+class FilterVerbindung(sqlite3.Connection):
+    def execute(self, sql, *args):
+        f = LESE_FILTER
+        return super().execute(f(sql) if f else sql, *args)
+
+    def cursor(self, factory=_FilterCursor):
+        return super().cursor(factory)
+
+
 def verbinden(pfad, timeout=VERBINDUNGS_TIMEOUT):
     """Eine Verbindung mit den einheitlichen Einstellungen.
 
@@ -45,7 +65,7 @@ def verbinden(pfad, timeout=VERBINDUNGS_TIMEOUT):
     Anfragen eine Verbindung teilen (SQLite-Verbindungen sind dafür nicht
     gedacht).
     """
-    con = sqlite3.connect(pfad, timeout=timeout)
+    con = sqlite3.connect(pfad, timeout=timeout, factory=FilterVerbindung)
     con.row_factory = sqlite3.Row
     con.execute(f"PRAGMA busy_timeout={SPERR_WARTEZEIT_MS}")
     con.execute("PRAGMA foreign_keys=ON")

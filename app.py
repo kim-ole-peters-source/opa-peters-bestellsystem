@@ -56,6 +56,7 @@ import benachrichtigungen as bn  # AP12: Benachrichtigungszentrale, Push je Pers
 import zugriffsstandorte as zugs  # AP13: Standortzuordnung persönlicher Konten
 import suche_global as sg  # AP12: globale Suche (Index, Rechte, Anzeige live aus der Quelle)
 import verwaltung_ap12 as vap12  # AP12: Seiten der Zentrale, Einstellungen, Geräte, Suche
+import verwaltung_system as vsys  # AP13: Version und Aktualisierungswunsch der Entwicklungsinstanz
 from difflib import SequenceMatcher
 from email.parser import BytesParser
 from email.policy import default as email_policy
@@ -237,7 +238,7 @@ DEFAULT_SETTINGS = {
 APP_NAME = "Opa Peters Bestellung"
 APP_SHORT_NAME = "OP Bestellung"
 THEME_COLOR = "#1e3a8a"
-ASSET_VERSION = "2026-12-22-ap13"
+ASSET_VERSION = "2026-12-23-ap13"
 BACKGROUND_COLOR = "#f6f7fb"
 MAX_FORM_BYTES = 12 * 1024 * 1024
 MAX_CART_DRAFT_BYTES = 220 * 1024
@@ -4941,6 +4942,13 @@ class App(BaseHTTPRequestHandler):
         _ANFRAGE.zaehler = None
         wunsch = (parse_qs(teil.query).get("standort", [""])[0] or "").strip()
         _ANFRAGE.standort_filter = wunsch if wunsch and find_location(wunsch) else ""
+        # AP13: Standortfilter für eingeschränkte Konten – gilt für alle lesenden Abfragen dieser Anfrage (siehe zugriffsstandorte)
+        zugs.kontext_loeschen()
+        try:
+            if teil.path.startswith(("/admin", "/standort", "/api")):
+                zugs.kontext_setzen(self.aktuelle_rechte())
+        except Exception:
+            zugs.kontext_setzen({"standort:beschraenkt"})      # im Zweifel nichts zeigen
         _ANFRAGE.person_name = _ANFRAGE.person_rolle = ""
         try:
             person = self.angemeldeter_benutzer()
@@ -5323,6 +5331,10 @@ class App(BaseHTTPRequestHandler):
             return self.show_kundenbestellung(query=parse_qs(parsed.query))
         if path == "/admin/mehr":
             return self.show_admin_more(query=parse_qs(parsed.query))
+        if path == vsys.SEITE:      # AP13: Version / System (Recht einstellungen.verwalten, zentral geprüft)
+            if not self.is_admin():
+                return self.redirect("/admin/login")
+            return self.send_html(page("System", vsys.seite(self, parse_qs(parsed.query)), admin=True))
         if path in vap12.SEITEN or path in ("/api/suche", "/api/benachrichtigungen/zaehler", "/api/benachrichtigungen/konfig") or path == "/admin/benachrichtigungen/oeffnen":
             return self.ap12_get(path, parse_qs(parsed.query))      # AP12: Zentrale, Suche, Schnittstellen (nur mit Anmeldung; Inhalt nach Recht gefiltert)
         if path in vap11.SEITEN:      # AP11 (Rechte sind oben zentral geprüft)
@@ -7737,6 +7749,7 @@ class App(BaseHTTPRequestHandler):
             ("/admin/locations", "📍", "Standorte", "Zugänge, Sortiment je Standort, Mindestbestand"),
             ("/admin/inventur", "📋", "Inventur", "Zählen je Standort, Inventurdokument"),
             ("/admin/settings", "⚙️", "Einstellungen", "E-Mail, PIN, Push, Sicherung"),
+            ("/admin/system", "🔖", "System", "Version, GitHub-Stand, letztes Update"),
             ("/admin/logout", "↩", "Abmelden", "Verwaltung verlassen"),
         ]
         # AP13: nur Punkte zeigen, deren Seite dieses Konto öffnen darf
@@ -12949,6 +12962,11 @@ class App(BaseHTTPRequestHandler):
             benoetigt = self.ap05_recht_fuer(path)
             if benoetigt and self.is_admin() and not self.darf(benoetigt):
                 return self.redirect("/admin?error=" + quote_plus("Dafür fehlt die Berechtigung."))
+            if path == vsys.AKTION:                  # AP13: Aktualisierungswunsch (nur Entwicklungsinstanz; schreibt nur eine Anforderungsdatei)
+                if not self.is_admin():
+                    return self.redirect("/admin/login")
+                ziel, msg, fehler = vsys.aktion(self, self.read_form(), self.ap02_wer())
+                return self.ap02_zurueck(ziel, msg, fehler)
             if path in vap12.AKTIONEN:               # AP12: Meldungen lesen, Einstellungen, Geräte
                 if not self.is_admin():
                     return self.redirect("/admin/login")
@@ -14996,6 +15014,7 @@ def main():
     # AP02: Zugang, Unternehmen, Sicherung
     sich.init(DB_PATH, APP_SECRET)
     zugs.init(DB_PATH)
+    zugs.init_filter()
     vws.init({"esc": esc, "page": page, "admin_kopf": admin_kopf})
     mand.init(DB_PATH, BH_DB_PATH)
     mand.standorte_uebernehmen(location_ids(), mand.STAMM_UNTERNEHMEN)
@@ -15039,6 +15058,8 @@ def main():
                                 "gebremst": sich.gebremst})        # AP12: Benachrichtigungszentrale (additive Tabellen bn_*)
     sg.init(DB_PATH, BH_DB_PATH, {"unternehmen_setzen": unternehmen_setzen_kontext, "unternehmen_liste": lambda: [u["id"] for u in mand.liste()], "standort_name": location_label,
                                   "buchhaltung_erlaubt": lambda uid: vap10.bga.mandant_passt(uid)})        # AP12: globale Suche (Index in such_*)
+    vsys.init({"admin_kopf": admin_kopf, "admin_meldungen": admin_meldungen, "BASIS": BASE_DIR, "DATEN": DATA_DIR, "TEST_MODUS": TEST_MODUS,
+               "protokoll": lambda wer, bereich, objekt, was: sich.protokollieren(wer, bereich, objekt, was)})
     vap12.init({"admin_kopf": admin_kopf, "admin_meldungen": admin_meldungen, "push_konfig": push_konfig, "ASSET_VERSION": ASSET_VERSION, "quote": quote_plus,
                 "protokoll": sich.protokollieren})
     vap.init({"esc": esc, "admin_kopf": admin_kopf, "admin_meldungen": admin_meldungen, "get_locations": get_locations, "sich": sich,
