@@ -239,6 +239,29 @@ def seite_sicherung(handler, query):
 
 # ================================================================ Benutzer
 
+def _standort_formular(person, unternehmen):
+    """AP13: Standortzuordnung eines Kontos (Datensatzrechte). Ohne Zuordnung sieht eine Standortleitung keine standortbezogenen Daten."""
+    import zugriffsstandorte as zugs
+    teile = []
+    for u in unternehmen:
+        rolle = next((r["rolle"] for r in person["rollen"] if r["unternehmen_id"] == u["id"]), "")
+        if not rolle:
+            continue
+        orte = mand.standorte_von(u["id"])
+        gewaehlt = set(zugs.von(person["id"], u["id"]))
+        boxen = "".join(
+            '<label class="vw-haken-zeile"><input type="checkbox" name="standort_' + esc(o) + '" value="1"' + (" checked" if o in gewaehlt else "") + "> " + esc(o) + "</label>" for o in orte)
+        hinweis = ""
+        if rolle == "standortleitung" and not gewaehlt:
+            hinweis = '<small class="vw-warn">Ohne Standort sieht diese Standortleitung keine standortbezogenen Daten.</small>'
+        teile.append(
+            '<form method="post" action="/admin/benutzer/standorte" class="vw-inline-form">'
+            f'<input type="hidden" name="benutzer_id" value="{person["id"]}"><input type="hidden" name="unternehmen_id" value="{u["id"]}">'
+            f'<details><summary>Standorte ({esc(u["name"])}): {esc(", ".join(sorted(gewaehlt)) or "keine Einschränkung")}</summary>'
+            f'{boxen}{hinweis}<button type="submit">Standorte speichern</button></details></form>')
+    return "".join(teile)
+
+
 def seite_benutzer(handler, query):
     leute = sich.benutzer_liste()
     unternehmen = mand.liste()
@@ -268,6 +291,7 @@ def seite_benutzer(handler, query):
               <select name="rolle">{rollen_wahl}</select>
               <button type="submit">Rolle setzen</button>
             </form>
+            {_standort_formular(person, unternehmen)}
             <form method="post" action="/admin/benutzer/passwort" class="vw-inline-form">
               <input type="hidden" name="benutzer_id" value="{person["id"]}">
               <input type="password" name="passwort" placeholder="neues Passwort" minlength="10" required>

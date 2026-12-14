@@ -19,6 +19,7 @@ import time
 from datetime import datetime
 
 import datenbank as dbk
+import zugriffsstandorte as zs
 
 DB = ""
 BH_DB = ""
@@ -303,6 +304,72 @@ BEREICHE = [
 BEREICH = {b[0]: b for b in BEREICHE}
 
 
+def _qs(ids):
+    return ",".join("?" * len(ids))
+
+
+def _ss_kundenbestellungen(con, uid, ids):
+    erg = {}
+    kb = [int(i) for i in ids if not i.startswith("s") and i.isdigit()]
+    if kb:
+        for z in con.execute(f"SELECT id, standort FROM kb_bestellungen WHERE unternehmen_id=? AND id IN ({_qs(kb)})", [uid] + kb):
+            erg[str(z["id"])] = [z["standort"]]
+    sh = [int(i[1:]) for i in ids if i.startswith("s") and i[1:].isdigit()]
+    if sh:
+        for z in con.execute(f"SELECT id, standort FROM shop_bestellungen WHERE unternehmen_id=? AND id IN ({_qs(sh)})", [uid] + sh):
+            erg["s" + str(z["id"])] = [z["standort"]]
+    return erg
+
+
+def _ss_kalender(con, uid, ids):
+    a = [int(i[1:]) for i in ids if i[:1] == "a" and i[1:].isdigit()]
+    return {"a" + str(z["id"]): [z["standort"]] for z in con.execute(f"SELECT id, standort FROM kb_bestellungen WHERE unternehmen_id=? AND id IN ({_qs(a)})", [uid] + a)} if a else {}
+
+
+def _ss_mails(con, uid, ids):
+    n = [int(i) for i in ids if i.isdigit()]
+    return {str(z["id"]): [z["standort"]] for z in con.execute(
+        f"SELECT m.id, k.standort FROM mail_nachrichten m LEFT JOIN kb_bestellungen k ON k.id=m.bestellung_id AND k.unternehmen_id=m.unternehmen_id WHERE m.unternehmen_id=? AND m.id IN ({_qs(n)})", [uid] + n)} if n else {}
+
+
+def _ss_intern(con, uid, ids):
+    n = [int(i) for i in ids if i.isdigit()]
+    return {str(z["id"]): [z["location"]] for z in con.execute(f"SELECT id, location FROM orders WHERE unternehmen_id=? AND id IN ({_qs(n)})", [uid] + n)} if n else {}
+
+
+def _ss_produktion(con, uid, ids):
+    n = [int(i) for i in ids if i.isdigit()]
+    return {str(z["id"]): [z["standort"]] for z in con.execute(f"SELECT id, standort FROM prod_aufgaben WHERE unternehmen_id=? AND id IN ({_qs(n)})", [uid] + n)} if n else {}
+
+
+def _ss_zeiten(con, uid, ids):
+    n = [int(i) for i in ids if i.isdigit()]
+    return {str(z["id"]): [z["location_id"]] for z in con.execute(f"SELECT id, location_id FROM time_entries WHERE unternehmen_id=? AND id IN ({_qs(n)})", [uid] + n)} if n else {}
+
+
+def _ss_mitarbeiter(con, uid, ids):
+    erg = {i: [] for i in ids}
+    for z in con.execute(f"SELECT mitarbeiter_id, standort_id FROM pers_standorte WHERE mitarbeiter_id IN ({_qs(ids)})", list(ids)):
+        erg.setdefault(z["mitarbeiter_id"], []).append(z["standort_id"])
+    return erg
+
+
+def _ss_abwesenheiten(con, uid, ids):
+    n = [int(i) for i in ids if i.isdigit()]
+    erg = {}
+    if n:
+        for z in con.execute(f"SELECT a.id, (SELECT GROUP_CONCAT(standort_id) FROM pers_standorte p WHERE p.mitarbeiter_id=a.mitarbeiter_id) s FROM pers_abwesenheit a WHERE a.unternehmen_id=? AND a.id IN ({_qs(n)})", [uid] + n):
+            erg[str(z["id"])] = (z["s"] or "").split(",") if z["s"] else []
+    return erg
+
+
+# Datensatzrechte: Bereiche mit Standortbezug und ihre Standortauskunft. Für eingeschränkte Konten (zugriffsstandorte) gilt:
+# nur Datensätze eines erlaubten Standorts, Datensätze ohne Standort nie; der Kundenstamm (standortübergreifend) gar nicht.
+STANDORT_QUELLE = {"kundenbestellungen": _ss_kundenbestellungen, "kalender": _ss_kalender, "mails": _ss_mails, "intern": _ss_intern,
+                   "produktion": _ss_produktion, "zeiten": _ss_zeiten, "mitarbeiter": _ss_mitarbeiter, "abwesenheiten": _ss_abwesenheiten}
+OHNE_STANDORTBEZUG_GESPERRT = {"kunden"}
+
+
 def erlaubte_bereiche(rechte, uid):
     """Nur Bereiche, für die ALLE nötigen Rechte vorliegen (und – bei Belegen – das Unternehmen der Buchhaltung gehört)."""
     erg = []
@@ -310,6 +377,8 @@ def erlaubte_bereiche(rechte, uid):
         if not all(r in rechte for r in b[3]):
             continue
         if b[6] and not H["buchhaltung_erlaubt"](uid):
+            continue
+        if b[0] in OHNE_STANDORTBEZUG_GESPERRT and zs.erlaubte(rechte) is not None:
             continue
         erg.append(b[0])
     return erg
@@ -510,9 +579,21 @@ def suchen(uid, rechte, q, je_bereich=JE_BEREICH_KURZ, nur_bereich=""):
     try:
         for schl in erlaubt:
             b = BEREICH[schl]
-            ids = _fts_kandidaten(con, uid, schl, woerter, je_bereich * 3 + 1)
+            erlaubt_ort = zs.erlaubte(rechte)
+            grenze = je_bereich * 3 + 1 if erlaubt_ort is None else 400
+
+            def _freigegeben(kandidaten, schl=schl, erlaubt_ort=erlaubt_ort):
+                """Datensatzrechte: eingeschränkte Konten bekommen nur Treffer ihrer Standorte (bevor irgendetwas gezählt oder angezeigt wird)."""
+                if erlaubt_ort is None:
+                    return kandidaten
+                if schl not in STANDORT_QUELLE or not kandidaten:
+                    return []
+                orte = STANDORT_QUELLE[schl](con, uid, kandidaten)
+                return [i for i in kandidaten if any(o and str(o) in erlaubt_ort for o in orte.get(i, []))]
+
+            ids = _freigegeben(_fts_kandidaten(con, uid, schl, woerter, grenze))
             if len(ids) < je_bereich:
-                for i in _fuzzy_kandidaten(con, uid, schl, woerter, je_bereich * 3 + 1):
+                for i in _freigegeben(_fuzzy_kandidaten(con, uid, schl, woerter, grenze)):
                     if i not in ids:
                         ids.append(i)
             if not ids:

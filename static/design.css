@@ -391,3 +391,11 @@ tr.pr-ueberfaellig td,.pr-aufgabe.pr-ueberfaellig{background:#fff3f1}
 /* AP12: Knöpfe innerhalb der Karte */
 .bn-tabelle .button { box-sizing: border-box; max-width: 100%; }
 @media (max-width: 560px) { .bn-tabelle .button { width: 100%; white-space: normal; } .bn-tabelle td:last-child { padding-right: 10px; } .vw-karte { overflow-x: hidden; } }
+
+/* AP13: einklappbare Bereiche der Einstellungsseite */
+details.bn-einklapp > summary { cursor: pointer; list-style: none; display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
+details.bn-einklapp > summary::-webkit-details-marker { display: none; }
+details.bn-einklapp > summary h3 { margin: 0; }
+details.bn-einklapp > summary::after { content: "▾"; font-size: 18px; margin-left: 8px; transition: transform .15s; }
+details.bn-einklapp:not([open]) > summary::after { transform: rotate(-90deg); }
+details.bn-einklapp[open] > summary { margin-bottom: 8px; }

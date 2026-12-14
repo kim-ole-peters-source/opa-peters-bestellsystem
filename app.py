@@ -53,6 +53,7 @@ import zeiterfassung as zt  # AP11: Zeiterfassung am Standortgerät, Freigaben, 
 import lohnvorbereitung as lvb  # AP11: Arbeitszeitkonto, Lohnvorbereitung, Personalexport, Aufgabenstatistik
 import verwaltung_ap11 as vap11  # AP11: Seiten der Personalverwaltung
 import benachrichtigungen as bn  # AP12: Benachrichtigungszentrale, Push je Person
+import zugriffsstandorte as zugs  # AP13: Standortzuordnung persönlicher Konten
 import suche_global as sg  # AP12: globale Suche (Index, Rechte, Anzeige live aus der Quelle)
 import verwaltung_ap12 as vap12  # AP12: Seiten der Zentrale, Einstellungen, Geräte, Suche
 from difflib import SequenceMatcher
@@ -236,7 +237,7 @@ DEFAULT_SETTINGS = {
 APP_NAME = "Opa Peters Bestellung"
 APP_SHORT_NAME = "OP Bestellung"
 THEME_COLOR = "#1e3a8a"
-ASSET_VERSION = "2026-12-21-ap12"
+ASSET_VERSION = "2026-12-22-ap13"
 BACKGROUND_COLOR = "#f6f7fb"
 MAX_FORM_BYTES = 12 * 1024 * 1024
 MAX_CART_DRAFT_BYTES = 220 * 1024
@@ -2184,6 +2185,14 @@ def delete_cart_draft(location_id):
 # Anfrage aus der Sitzung gesetzt (nie aus Adresse oder Formular) und von den
 # Abfragen auf Standort-Nachrichten und Tagesaufgaben verwendet (AP03).
 _ANFRAGE = threading.local()
+
+
+def rechte_mit_standort(person, unternehmen_id):
+    """Rechte eines Kontos **einschließlich** der Standortmarkierungen (für Hintergrundläufe, z. B. Push)."""
+    rechte = set(sich.rechte_von(person, unternehmen_id))
+    eintrag = sich.rolle_von(person, unternehmen_id)
+    rechte |= zugs.markierungen(person["id"], unternehmen_id, eintrag["rolle"] if eintrag else "")
+    return rechte
 
 
 @contextmanager
@@ -4835,7 +4844,11 @@ class App(BaseHTTPRequestHandler):
         eintrag = self.sitzung(art="admin")
         if not eintrag or not eintrag.get("benutzer_id"):
             return None
-        return sich.benutzer(eintrag["benutzer_id"])
+        person_ = sich.benutzer(eintrag["benutzer_id"])
+        # AP13: ein abgeschaltetes Konto hat sofort keine Rechte mehr – auch wenn eine alte Sitzung noch existiert
+        if not person_ or not person_.get("aktiv", 1):
+            return None
+        return person_
 
     def ist_notzugang(self):
         """Angemeldet über den Notfallzugang, nicht über ein Konto."""
@@ -4852,7 +4865,12 @@ class App(BaseHTTPRequestHandler):
         """
         person = self.angemeldeter_benutzer()
         if person:
-            return sich.rechte_von(person, self.aktuelles_unternehmen())
+            uid_ = self.aktuelles_unternehmen()
+            rechte_ = set(sich.rechte_von(person, uid_))
+            eintrag_ = sich.rolle_von(person, uid_)
+            # AP13: Standortzuordnung des Kontos als Markierungen (standort:beschraenkt, standort:<id>)
+            rechte_ |= zugs.markierungen(person["id"], uid_, eintrag_["rolle"] if eintrag_ else "")
+            return rechte_
         if self.is_admin():
             return set(NOTZUGANG_RECHTE)
         return set()
@@ -5275,6 +5293,13 @@ class App(BaseHTTPRequestHandler):
             return
         if path == "/admin":
             return self.show_admin_overview(query=parse_qs(parsed.query))
+        if path in zugs.DETAILSEITEN and self.is_admin() and not zugs.detail_erlaubt(self.aktuelle_rechte(), self.aktuelles_unternehmen(), path, parse_qs(parsed.query)):
+            # AP13: Datensatzrecht – eingeschränkte Konten (Standortzuordnung) öffnen nur Datensätze ihrer Standorte; Antwort wie „nicht vorhanden"
+            return self.send_html(page(
+                "Nicht gefunden",
+                "<div class='error box narrow'><p>Dieser Eintrag ist nicht vorhanden oder für Ihr Konto nicht freigegeben.</p>"
+                "<p><a class=\"button\" href=\"/admin\">Zurück</a></p></div>",
+                admin=True), 404)
         if path.startswith("/admin/kundenbestellung") and self.is_admin() and not self.darf("kundenauftraege.verwalten"):
             return self.send_html(page(
                 "Kein Zugriff",
@@ -6697,6 +6722,18 @@ class App(BaseHTTPRequestHandler):
                                     "Rolle gesetzt", nachher=self.form_value(form, "rolle"),
                                     unternehmen_id=unternehmen)
                 return self.ap02_zurueck("/admin/benutzer", msg="Rolle gesetzt.")
+            if path == "/admin/benutzer/standorte":
+                try:
+                    ziel_ = int(self.form_value(form, "benutzer_id"))
+                    unt_ = int(self.form_value(form, "unternehmen_id", "1") or 1)
+                    gewaehlt_ = [o for o in mand.standorte_von(unt_) if self.form_value(form, "standort_" + o) == "1"]
+                    zugs.setzen(ziel_, unt_, gewaehlt_, erlaubt=mand.standorte_von(unt_))
+                    sich.sitzungen_widerrufen(benutzer_id=ziel_)
+                except Exception as fehler:
+                    return self.ap02_zurueck("/admin/benutzer", fehler=str(fehler))
+                sich.protokollieren(wer, "benutzer", self.form_value(form, "benutzer_id"),
+                                    "Standortzuordnung gesetzt", nachher=",".join(gewaehlt_), unternehmen_id=unternehmen)
+                return self.ap02_zurueck("/admin/benutzer", msg="Standorte gespeichert. Offene Sitzungen der Person wurden beendet.")
             if path == "/admin/benutzer/passwort":
                 in_ordnung, grund = self.erneut_bestaetigt(form)
                 if not in_ordnung:
@@ -14943,6 +14980,7 @@ def main():
 
     # AP02: Zugang, Unternehmen, Sicherung
     sich.init(DB_PATH, APP_SECRET)
+    zugs.init(DB_PATH)
     vws.init({"esc": esc, "page": page, "admin_kopf": admin_kopf})
     mand.init(DB_PATH, BH_DB_PATH)
     mand.standorte_uebernehmen(location_ids(), mand.STAMM_UNTERNEHMEN)
@@ -14982,7 +15020,7 @@ def main():
     vap11.init({"esc": esc, "admin_kopf": admin_kopf, "admin_meldungen": admin_meldungen, "get_locations": get_locations, "standort_name": location_label,
                 "geheimnis": APP_SECRET, "pin_zuordnen": bw.pin_zuordnen, "mitarbeiter": mit})
     bn.init(DB_PATH, DATA_DIR, {"unternehmen_setzen": unternehmen_setzen_kontext, "aufgaben_offen": aut.aufgaben_offen, "unternehmen_liste": lambda: [u["id"] for u in mand.liste()],
-                                "benutzer": sich.benutzer, "rechte_von": sich.rechte_von, "push_konfig": push_konfig, "sicherung_status": lambda: sic.status(),
+                                "benutzer": sich.benutzer, "rechte_von": rechte_mit_standort, "push_konfig": push_konfig, "sicherung_status": lambda: sic.status(),
                                 "gebremst": sich.gebremst})        # AP12: Benachrichtigungszentrale (additive Tabellen bn_*)
     sg.init(DB_PATH, BH_DB_PATH, {"unternehmen_setzen": unternehmen_setzen_kontext, "unternehmen_liste": lambda: [u["id"] for u in mand.liste()], "standort_name": location_label,
                                   "buchhaltung_erlaubt": lambda uid: vap10.bga.mandant_passt(uid)})        # AP12: globale Suche (Index in such_*)

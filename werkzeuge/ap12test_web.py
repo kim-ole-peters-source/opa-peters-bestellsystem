@@ -233,6 +233,8 @@ def main():
         chef, _ = anmelden("chef@example.invalid")
         ids = {r: konto(f"{r}@example.invalid", r) for r in ("verwaltung", "buchhaltung", "produktion", "service", "standortleitung")}
         ids["entzug"] = konto("entzug@example.invalid", "verwaltung")
+        # AP13: Standortleitungen sehen nur Daten ihres Standorts – das Testkonto bekommt deshalb eine Zuordnung
+        sql_w("INSERT OR IGNORE INTO sich_benutzer_standorte (benutzer_id, unternehmen_id, standort_id) VALUES (?,?,?)", ids["standortleitung"], 1, "schwarzenbek")
         ck = {r: anmelden(f"{r}@example.invalid")[0] for r in ("verwaltung", "buchhaltung", "produktion", "service", "standortleitung", "entzug")}
         melde("W0", "Anmeldung: Geschäftsführung und alle Rollen", chef and all(ck.values()))
         warte(lambda: sql("SELECT 1 FROM bn_meta WHERE schluessel='erstabgleich:1'"), 30)
@@ -275,7 +277,7 @@ def main():
         svc = [api(ck["service"], q) for q in list(erwartet.values()) + ["555123", "mueller@kunde"]]
         melde("S12", "Service (ohne Rechte): keine Treffer, keine Zahlen, keine Bereichsnamen", all(d.get("gesamt") == 0 and d.get("gruppen") == [] for _, d in svc), svc[:1])
         stl = {b for q in erwartet.values() for b in bereiche(ck["standortleitung"], q)}
-        melde("S13", "Standortleitung: Aufträge, Mails, interne Bestellungen, Arbeitszeiten – nicht Mitarbeiter-Stammdaten, Rechnungen, Artikel", {"kunden", "intern", "zeiten"} <= stl and not ({"mitarbeiter", "rechnungen", "belege", "artikel", "lieferanten"} & stl), sorted(stl))
+        melde("S13", "Standortleitung (mit Standort): interne Bestellungen, Arbeitszeiten – nicht Kundenstamm (ohne Standortbezug), Mitarbeiter-Stammdaten, Rechnungen, Artikel", {"intern", "zeiten"} <= stl and "kunden" not in stl and not ({"mitarbeiter", "rechnungen", "belege", "artikel", "lieferanten"} & stl), sorted(stl))
         st, d = api(ck["produktion"], "Müller")
         melde("S14", "Unberechtigter Bereich verrät nichts: Produktion sucht Kundennamen → 0 Treffer, gesamt 0", d.get("gesamt") == 0 and not d.get("gruppen"))
         st, d = api(ck["verwaltung"], "RE-2026-777")
@@ -574,7 +576,7 @@ def main():
         sw = open(os.path.join(HIER, "static", "service-worker.js"), encoding="utf-8").read()
         melde("P39", "Service Worker speichert keine Verwaltungsseiten und keine Schnittstellen zwischen", "nurZwischenspeichern" in sw and "p.startsWith('/static/')" in sw and "'/admin" not in sw.split("function nurZwischenspeichern")[1].split("}")[0])
         st, t, kopf = lt.ruf("/static/service-worker.js")
-        melde("P40", "Service Worker wird ausgeliefert", st == 200 and "opa-peters-bestellung-v96-ap12" in t)
+        melde("P40", "Service Worker wird ausgeliefert", st == 200 and re.search(r"opa-peters-bestellung-v\d+-ap1[23]", t))
 
         # ================================================================ NEUSTART
         zw = sql("SELECT id, status FROM bn_zustellung WHERE geraet_id=?", g_fail)

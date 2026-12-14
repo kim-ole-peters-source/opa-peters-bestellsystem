@@ -174,19 +174,19 @@ def seite_einstellungen(h, query):
                   '<p id="push-status" class="vw-klein">Prüfe, ob dieses Gerät Push unterstützt …</p>'
                   '<div class="vw-knopfreihe"><button class="primary" type="button" id="push-an" disabled>Push auf diesem Gerät aktivieren</button></div>'
                   '<p class="vw-klein">Die Erlaubnis selbst gibt und entzieht nur der Browser bzw. das Gerät. „Push widerrufen“ in der Liste beendet das Senden von unserer Seite aus.</p></section>')
-    anleitung = ('<section class="vw-karte"><h3>So aktivieren Sie Push je Gerät</h3><ul class="bn-anleitung">'
+    anleitung = ('<details class="vw-karte bn-einklapp" open data-mobil-zu><summary><h3>So aktivieren Sie Push je Gerät</h3></summary><ul class="bn-anleitung">'
                  '<li><b>iPhone und iPad (iOS/iPadOS 16.4 oder neuer):</b> Seite in <b>Safari</b> öffnen → Teilen-Symbol → „Zum Home-Bildschirm“ → die App <b>vom Home-Bildschirm aus</b> öffnen, anmelden, hierher kommen und „Push auf diesem Gerät aktivieren“ tippen. Im normalen Safari-Tab ist Push auf iOS nicht möglich.</li>'
                  '<li><b>MacBook / Desktop:</b> Chrome, Edge oder Firefox: Seite öffnen, anmelden, Knopf oben tippen und die Browser-Frage mit „Erlauben“ beantworten. Safari (macOS 13 oder neuer) funktioniert ebenfalls; bei Safari am besten über „Zum Dock hinzufügen“.</li>'
                  '<li><b>Android:</b> Chrome; optional „App installieren“. Nachrichten kommen auch bei geschlossener Seite.</li>'
                  '<li><b>Grenzen:</b> Ist das Gerät aus, ohne Netz oder im Energiesparmodus, kann die Nachricht später oder gar nicht ankommen. Nachrichten erscheinen, wenn die Seite geschlossen ist – sofern Betriebssystem und Browser das erlauben. Die Zustellung wird nicht garantiert; maßgeblich bleibt die Zentrale in der Verwaltung.</li>'
-                 '<li><b>Vertraulichkeit:</b> Auf dem Sperrbildschirm steht nur ein neutraler Satz, z. B. „Eine neue Kundenbestellung ist eingegangen.“ – keine Namen, Beträge, Löhne oder Diagnosen. Details sieht man erst nach dem Öffnen und der Anmeldung.</li></ul></section>')
+                 '<li><b>Vertraulichkeit:</b> Auf dem Sperrbildschirm steht nur ein neutraler Satz, z. B. „Eine neue Kundenbestellung ist eingegangen.“ – keine Namen, Beträge, Löhne oder Diagnosen. Details sieht man erst nach dem Öffnen und der Anmeldung.</li></ul></details>')
     status = bn.zustellstatus(bid)
     st_zeilen = "".join(f'<tr><td>{esc(bn.ARTEN[z["art"]].titel)}</td><td>{esc({"gesendet": "gesendet", "offen": "wartet", "wiederholung": "wird wiederholt", "fehlgeschlagen": "fehlgeschlagen", "ungueltig": "Gerät ungültig", "abgebrochen": "nicht gesendet"}.get(z["status"], z["status"]))}</td>'
                         f'<td>{z["versuche"]}</td><td>{esc(z["letzter_fehler"])}</td></tr>' for z in status if z["art"] in bn.ARTEN)
-    st_tab = (f'<section class="vw-karte"><h3>Letzte Sendungen an meine Geräte</h3><div class="vw-tabelle-wrap"><table class="vw-tabelle bn-tabelle"><tr><th>Meldung</th><th>Technischer Sendestand</th><th>Versuche</th><th>Hinweis</th></tr>{st_zeilen}</table></div>'
-              '<p class="vw-klein">„Gesendet“ heißt nur: der Push-Dienst hat die Nachricht angenommen. Es ist kein Nachweis, dass sie gelesen wurde.</p></section>') if st_zeilen else ""
-    return (f'{kopf}{_meld(query)}{server}<section class="vw-karte"><h3>Meine Geräte</h3>{gtab}<div class="vw-knopfreihe">{aufraeumen}</div></section>{aktivieren}'
-            f'<section class="vw-karte"><h3>Welche Meldungen als Push?</h3>{tab}</section>{st_tab}{anleitung}'
+    st_tab = (f'<details class="vw-karte bn-einklapp" open data-mobil-zu><summary><h3>Letzte Sendungen an meine Geräte</h3></summary><div class="vw-tabelle-wrap"><table class="vw-tabelle bn-tabelle"><tr><th>Meldung</th><th>Technischer Sendestand</th><th>Versuche</th><th>Hinweis</th></tr>{st_zeilen}</table></div>'
+              '<p class="vw-klein">„Gesendet“ heißt nur: der Push-Dienst hat die Nachricht angenommen. Es ist kein Nachweis, dass sie gelesen wurde.</p></details>') if st_zeilen else ""
+    return (f'{kopf}{_meld(query)}{server}<details class="vw-karte bn-einklapp" open id="geraete"><summary><h3>Meine Geräte ({len(geraete)})</h3></summary>{gtab}<div class="vw-knopfreihe">{aufraeumen}</div></details>{aktivieren}'
+            f'<details class="vw-karte bn-einklapp" open data-mobil-zu><summary><h3>Welche Meldungen als Push? ({len(einst)})</h3></summary>{tab}</details>{st_tab}{anleitung}'
             f'<script src="/static/push-geraete.js?v={esc(H["ASSET_VERSION"])}" defer></script>')
 
 

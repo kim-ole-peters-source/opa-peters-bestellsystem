@@ -312,6 +312,10 @@ def abgleichen(uid):
 # ------------------------------------------------------------------ Sicht je Person
 
 def sichtbare_arten(rechte):
+    # AP13: Meldungen sind nicht nach Standort aufgeteilt (Zahlen und Titel gelten für das ganze Unternehmen). Konten, die auf
+    # bestimmte Standorte beschränkt sind, bekommen deshalb keine Meldungen – sonst verriete schon die Zahl Vorgänge anderer Standorte.
+    if "standort:beschraenkt" in rechte:
+        return []
     return [a for a, d in ARTEN.items() if all(r in rechte for r in d.rechte)]
 
 
@@ -416,8 +420,9 @@ def einstellungen(benutzer_id, rechte=None):
     finally:
         con.close()
     erg = {}
+    sichtbar = set(sichtbare_arten(rechte)) if rechte is not None else None
     for a, d in ARTEN.items():
-        if rechte is not None and not all(r in rechte for r in d.rechte):
+        if sichtbar is not None and a not in sichtbar:
             continue
         z = vorhanden.get(a)
         erg[a] = {"push": bool(z["push"]) if z else d.push_standard, "zusammenfassung": (z["zusammenfassung"] if z else "")}
@@ -453,13 +458,62 @@ def _gerät_name(ua):
     return f"{system} · {programm}"
 
 
+# ---- AP13: Push-Adressen sind Fremdeingaben – der Server ruft sie später selbst auf. Nur bekannte Push-Dienste der Browser-Hersteller.
+ERLAUBTE_PUSH_HOSTS = ("fcm.googleapis.com", "updates.push.services.mozilla.com", "web.push.apple.com")
+ERLAUBTE_PUSH_ENDUNGEN = (".push.services.mozilla.com", ".push.apple.com", ".notify.windows.com")
+SENDE_ZEITLIMIT = 10  # Sekunden je Sendung (Verbindung und Antwort)
+
+
+def _test_host(host):
+    k = H["push_konfig"]() if H else {}
+    return bool(k.get("simulation")) and host.endswith(".invalid")
+
+
+def endpoint_pruefen(endpoint):
+    """Gibt den bereinigten Endpunkt zurück oder wirft GeraetFehler. Prüft nur die Adresse (ohne Netzzugriff)."""
+    from urllib.parse import urlsplit
+    ep = str(endpoint or "").strip()
+    if not ep or len(ep) > 1000 or any(c in ep for c in " \t\r\n\\") or any(ord(c) < 33 or ord(c) > 126 for c in ep):
+        raise GeraetFehler("Die Push-Adresse dieses Geräts ist ungültig.")
+    t = urlsplit(ep)
+    host = (t.hostname or "").lower().rstrip(".")
+    if t.scheme != "https" or not host or t.username or t.password or (t.port not in (None, 443)) or t.fragment:
+        raise GeraetFehler("Die Push-Adresse dieses Geräts ist nicht zulässig.")
+    import ipaddress
+    try:
+        ipaddress.ip_address(host.strip("[]"))
+        raise GeraetFehler("Die Push-Adresse dieses Geräts ist nicht zulässig.")
+    except ValueError:
+        pass
+    if not (host in ERLAUBTE_PUSH_HOSTS or any(host.endswith(e) for e in ERLAUBTE_PUSH_ENDUNGEN) or _test_host(host)):
+        raise GeraetFehler("Dieser Push-Dienst ist nicht zugelassen.")
+    return ep
+
+
+def _oeffentliche_adresse(host):
+    """Vor dem Senden: löst den Namen auf und verweigert interne, lokale und reservierte Adressen (Schutz vor Umleitung auf interne Ziele)."""
+    import ipaddress
+    import socket
+    try:
+        infos = socket.getaddrinfo(host, 443, proto=socket.IPPROTO_TCP)
+    except OSError:
+        return False
+    if not infos:
+        return False
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0])
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast or ip.is_unspecified:
+            return False
+    return True
+
+
 def geraet_registrieren(benutzer_id, uid, subscription, user_agent="", bezeichnung=""):
     if not benutzer_id:
         raise GeraetFehler("Push gibt es nur mit einem persönlichen Konto.")
-    endpoint = str((subscription or {}).get("endpoint") or "").strip()
     keys = (subscription or {}).get("keys")
-    if not endpoint.startswith("https://") or len(endpoint) > 1000 or not isinstance(keys, dict) or not keys.get("p256dh") or not keys.get("auth"):
+    if not isinstance(keys, dict) or not keys.get("p256dh") or not keys.get("auth") or not isinstance((subscription or {}).get("endpoint"), str):
         raise GeraetFehler("Die Push-Anmeldung dieses Geräts ist unvollständig.")
+    endpoint = endpoint_pruefen(subscription.get("endpoint"))
     daten = json.dumps({"endpoint": endpoint, "keys": {"p256dh": str(keys["p256dh"]), "auth": str(keys["auth"])}}, separators=(",", ":"))
     if len(daten) > MAX_SUB_BYTES:
         raise GeraetFehler("Die Push-Anmeldung ist zu groß.")
@@ -475,7 +529,10 @@ def geraet_registrieren(benutzer_id, uid, subscription, user_agent="", bezeichnu
                 cur = con.execute("INSERT INTO bn_geraete (benutzer_id, unternehmen_id, endpoint, subscription_json, user_agent, bezeichnung, erstellt_am) VALUES (?,?,?,?,?,?,?)",
                                   (benutzer_id, uid, endpoint, daten, (user_agent or "")[:300], name, _ts()))
                 return cur.lastrowid
-            # derselbe Browser, anderes Konto oder erneute Anmeldung: Besitz wechselt, alter Zustellungsstand wird zurückgesetzt
+            # derselbe Browser, anderes Konto oder erneute Anmeldung: Besitz wechselt, alter Zustellungsstand wird zurückgesetzt.
+            # AP13: Wechselt das Konto, werden alle noch wartenden Zustellungen verworfen – sie waren für den früheren Besitzer geplant.
+            if z["benutzer_id"] != benutzer_id or z["unternehmen_id"] != uid:
+                con.execute("UPDATE bn_zustellung SET status='abgebrochen', letzter_fehler='Gerät wechselte das Konto' WHERE geraet_id=? AND status IN ('offen','wiederholung')", (z["id"],))
             con.execute("UPDATE bn_geraete SET benutzer_id=?, unternehmen_id=?, subscription_json=?, user_agent=?, bezeichnung=?, aktiv=1, widerrufen_am='', ungueltig_seit='', "
                         "letzter_fehler='', fehler_zaehler=0, erstellt_am=CASE WHEN benutzer_id!=? OR aktiv=0 THEN ? ELSE erstellt_am END WHERE id=?",
                         (benutzer_id, uid, daten, (user_agent or "")[:300], name, benutzer_id, _ts(), z["id"]))
@@ -589,10 +646,29 @@ def _sender(sub_json, payload):
     except Exception:
         return "vorlaeufig", "Die Push-Bibliothek fehlt."
     try:
-        webpush(subscription_info=sub, data=daten, vapid_private_key=k["privat"], vapid_claims={"sub": k["kontakt"]}, ttl=3600 * 12)
+        ep = endpoint_pruefen(sub.get("endpoint"))
+    except GeraetFehler:
+        return "ungueltig", "Die gespeicherte Push-Adresse ist nicht zulässig."
+    from urllib.parse import urlsplit
+    if not _oeffentliche_adresse(urlsplit(ep).hostname):
+        return "vorlaeufig", "Die Push-Adresse wird nicht auf eine öffentliche Adresse aufgelöst."
+    try:
+        import requests
+
+        class _KeineWeiterleitung(requests.Session):
+            def request(self, *a, **kw):  # noqa: D401 – Weiterleitungen werden nie verfolgt, jede Sendung hat ein Zeitlimit
+                kw["allow_redirects"] = False
+                kw["timeout"] = SENDE_ZEITLIMIT
+                return super().request(*a, **kw)
+
+        sitzung = _KeineWeiterleitung()
+        sitzung.trust_env = False
+        webpush(subscription_info=sub, data=daten, vapid_private_key=k["privat"], vapid_claims={"sub": k["kontakt"]}, ttl=3600 * 12, timeout=SENDE_ZEITLIMIT, requests_session=sitzung)
         return "ok", ""
     except WebPushException as exc:
         status = getattr(getattr(exc, "response", None), "status_code", None)
+        if status and 300 <= status < 400:
+            return "ungueltig", "Der Push-Dienst leitet um – das wird nicht verfolgt."
         if status in (404, 410):
             return "ungueltig", f"Das Gerät ist nicht mehr erreichbar ({status})."
         return "vorlaeufig", f"Senden nicht möglich (Status {status or 'unbekannt'})."

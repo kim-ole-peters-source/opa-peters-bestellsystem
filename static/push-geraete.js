@@ -51,3 +51,13 @@
     }).catch(function (e) { text('Das hat nicht geklappt: ' + (e && e.message ? e.message : 'unbekannter Fehler')); }).then(function () { knopf.disabled = false; });
   });
 })();
+
+/* AP13: auf dem Handy sind lange Bereiche zunächst eingeklappt (Geräte bleiben offen) */
+(function () {
+  try {
+    if (window.matchMedia && window.matchMedia('(max-width: 600px)').matches) {
+      var d = document.querySelectorAll('details[data-mobil-zu]');
+      for (var i = 0; i < d.length; i++) d[i].removeAttribute('open');
+    }
+  } catch (e) { /* ohne Einklappen weiter */ }
+})();

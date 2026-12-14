@@ -351,6 +351,11 @@ def sitzung(kennung):
         zeile = con.execute("SELECT * FROM sich_sitzungen WHERE id=?", (kennung,)).fetchone()
         if not zeile or zeile["widerrufen"] or zeile["laeuft_ab"] <= _jetzt():
             return None
+        # AP13: Sitzung eines abgeschalteten Kontos gilt sofort nicht mehr (auch wenn sie nicht widerrufen wurde)
+        if zeile["benutzer_id"]:
+            person = con.execute("SELECT aktiv FROM sich_benutzer WHERE id=?", (zeile["benutzer_id"],)).fetchone()
+            if person is not None and not person["aktiv"]:
+                return None
         if zeile["geraet_id"]:
             geraet = con.execute(
                 "SELECT gesperrt FROM sich_geraete WHERE id=?", (zeile["geraet_id"],)
