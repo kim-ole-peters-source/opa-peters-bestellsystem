@@ -882,3 +882,6 @@ Alle Tests mit künstlichen Daten; Push nur simuliert (`push_simuliert.jsonl`), 
 **Gefunden und behoben während der Tests:** Absturz der Urlaubs-Treffer (unbekannte Abwesenheitsart); Suchabfragen bei 20.000 Datensätzen bis 10 s → über Teilwortindex < 1 s; Handyansicht der Tabellen; Namenskollision der Klasse `vw-haken`.
 
 **Nicht ausgeführt:** echter Push an iPhone, iPad, MacBook; echte VAPID-Schlüssel; echter Server; echte STRATO-Mail; echte WordPress-Änderungen; Suche mit Produktivdatenmenge; Geräte-/Tablet-Prüfung.
+
+## T-2026-12-14-AP13
+Alle Ergebnisse mit künstlichen Daten, Push simuliert, Entwicklungsrechner. Vollständige Liste, fehlgeschlagene und nicht ausgeführte Prüfungen: `docs/AP13_ABSCHLUSS.md` §17. Neu: ap13test_web 58/58, Zugangsprüfung 0 Befunde, Messung vorher/nachher (§16). Alle früheren Suiten erneut grün (siehe §17).

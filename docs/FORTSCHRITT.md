@@ -394,3 +394,9 @@ Beobachtungen außerhalb des Pakets / Entscheidungen:
 - VAPID-Schlüssel für echtes Push fehlen auf dem Server (Betreiber).
 - Suche bei sehr großen Datenmengen (40.000 Indexeinträge): im Mittel 0,33 s, schlechteste 0,84 s im Test.
 - Weitere Unternehmen bleiben gesperrt (B-6), Voraussetzungen in `AP12_ABSCHLUSS.md` §3.
+
+## AP13 – Gesamtprüfung, Sicherheit, Go-Live-Vorbereitung (14.12.2026)
+
+Zweig `ap13-abschluss`, **zur Abnahme**. Bericht, Anforderungsmatrix, Blocker, Go-Live-Plan, Messungen: `docs/AP13_ABSCHLUSS.md`; Anleitungen `docs/HANDBUECHER.md`, `docs/TECHNIK.md`.
+- Behoben: Standort-Datensatzrechte (neu `zugriffsstandorte.py`), Push-Adressschutz und Kontenwechsel, einklappbare Handy-Einstellungen, **Sicherheitsbefunde F-2 (alte Seiten ohne Rechte, u. a. Datensicherungs-Download), F-3 (Sitzung abgeschalteter Konten), F-4 (Serverfehler bei manipulierter Kennung)**, Altdaten-Vergleich im Test.
+- Offen: F-1 (Verwaltungslisten nicht nach Standort gefiltert), kein Serverzugang, WordPress-Reservierung und Vitrinenpreis (120 € vs. 280 €) ungeklärt, Mailzugang, Push-Schlüssel, Geräte-, Wiederherstellungstest auf dem Server, Mandantentrennung (weitere Unternehmen gesperrt).

@@ -749,3 +749,11 @@ Neue Tabellen `bn_ereignisse`, `bn_gelesen`, `bn_einstellungen`, `bn_geraete`, `
 
 ### Rückrollen
 `./update.sh zurueck`. Die neuen Tabellen stören den alten Stand nicht (werden ignoriert). Der Suchindex ist rein abgeleitet und baut sich selbst neu auf. Alte Push-Anmeldungen müssten nach dem Rückrollen nicht neu erfolgen.
+
+## AP13 (14.12.2026)
+- Neu: `zugriffsstandorte.py`, Tabelle `sich_benutzer_standorte` (additiv; Rückrollen: Tabelle wird von älteren Ständen ignoriert, Standortleitungen sehen dort wieder alle Standorte).
+- Rechte: zentrale Rechtetabelle für ältere Seiten (Datensicherungs-Download, Einstellungen, Protokoll, Unternehmen, Standorte, Aufgaben, Nachrichten); Navigation/„Mehr“ blenden nicht erlaubte Punkte aus; Sitzungen abgeschalteter Konten ungültig; Rechte je Anfrage einmal berechnet.
+- Push: Adress-Allowlist, DNS-Prüfung, keine Weiterleitungen, Zeitlimit; Kontenwechsel verwirft wartende Zustellungen.
+- Suche: Datensatz-/Standortrechte, Anführungszeichen im Suchskript maskiert; Einstellungsseite einklappbar; Cache-Kennung `v97-ap13`.
+- Behoben: Serverfehler bei manipulierter Arbeitszeit-Kennung.
+- Werkzeuge: `ap13test_web.py`, `ap13_zugangspruefung.py`, `ap13_messung.py`, `vapid_schluessel_erzeugen.py`; `stammdatentest.py` vergleicht die vorhandenen Altspalten.

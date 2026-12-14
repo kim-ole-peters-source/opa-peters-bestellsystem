@@ -153,6 +153,7 @@ iPad und Standort-Tablets.
 | `suche_global.py` | AP12: Suchindex (FTS5) und globale Suche, Rechte und Unternehmen bei jeder Anfrage |
 | `benachrichtigungen.py` | AP12: Meldungen aus vorhandenen Aufgaben, Lesestand je Person, Einstellungen, Geräte, Sendewarteschlange, Web-Push |
 | `verwaltung_ap12.py` | AP12: Seiten `/admin/benachrichtigungen*`, `/admin/suche`, Schnittstellen, Kopfleiste (Suche, Glocke) |
+| `zugriffsstandorte.py` | AP13: Standortzuordnung je Konto (Datensatzrechte), Rechtetabelle für ältere Verwaltungsseiten (`ALTSEITEN_RECHTE`) |
 
 Neues wächst in eigenen Dateien, nicht in `app.py`. Eine Datenbankverbindung
 immer über `datenbank.verbinden`, ein mehrstufiger Schreibvorgang immer in
@@ -192,6 +193,7 @@ Anleitung für den Betreiber: `docs/TESTUMGEBUNG.md`.
 | `werkzeuge/ap10test.py`, `werkzeuge/ap10test_web.py` | AP10: Import, Abgleich, Sonderfälle, Export, Rechte, Mandantensperre (`--fotos <Ordner> --beispiel <Ordner>`) |
 | `werkzeuge/ap11test.py`, `werkzeuge/ap11test_web.py` | AP11: Übernahme, Zeiterfassung, Freigaben, Konto, Urlaub, Lohnvorbereitung, Export, Rechte, Standortgerät (`--fotos <Ordner> --beispiel <Ordner>`) |
 | `werkzeuge/ap12test_web.py`, `werkzeuge/ap12_bildschirmfotos.py` | AP12: Suche, Meldungen, Push (simuliert), Geräte, Rechte, Mandanten, Datenmenge, Neustart, Sicherung; Bildschirmfotos (`<Zielordner>`) |
+| `werkzeuge/ap13test_web.py`, `werkzeuge/ap13_zugangspruefung.py`, `werkzeuge/ap13_messung.py`, `werkzeuge/vapid_schluessel_erzeugen.py` | AP13: Standortrechte, Push, Eingabeprüfung; alle Adressen ohne/mit unzureichendem Konto; Vorher/Nachher-Messung (`--code <Ordner>`); Push-Schlüssel auf dem Server erzeugen |
 | `werkzeuge/personaldaten_pruefen.py`, `werkzeuge/verguetung_zurueck.py` | AP11: sucht Klartextlöhne in Datenordnern; schreibt beim Rückrollen die Stundenlöhne zurück |
 | `werkzeuge/sicherungstest.py`, `werkzeuge/sicherheitstest.py` | gezielte Tests von Sicherung und Zugang |
 | `werkzeuge/oberflaechentest.py` | Browsertest der Oberfläche mit Bildschirmfotos (`--fotos <Ordner>`) |
@@ -213,7 +215,7 @@ python -m py_compile app.py buchhaltung.py kundenbestellungen.py \
   auftraege.py mailbasis.py verwaltung_auftraege.py produktion.py verwaltung_produktion.py \
   kalkulation.py rechnungen.py inventur.py verwaltung_ap09.py belegabgleich.py verwaltung_ap10.py \
   personal.py zeiterfassung.py lohnvorbereitung.py verwaltung_ap11.py \
-  benachrichtigungen.py suche_global.py verwaltung_ap12.py \
+  benachrichtigungen.py suche_global.py verwaltung_ap12.py zugriffsstandorte.py \
   werkzeuge/*.py
 bash -n update.sh
 bash -n testumgebung.sh
@@ -293,4 +295,4 @@ Code werden **markiert, nicht stillschweigend überschrieben**. Sie stehen in
 
 ---
 
-*Stand: 14.12.2026 · AP01 abgenommen, AP02–AP11 bedingt abgenommen, AP12 zur Abnahme. AP13 erst nach Freigabe.*
+*Stand: 14.12.2026 · AP01 abgenommen, AP02–AP12 bedingt abgenommen, AP13 (Zweig `ap13-abschluss`) zur Abnahme. Keine Veröffentlichung ohne gesonderte Freigabe. Bericht: `docs/AP13_ABSCHLUSS.md`.*
