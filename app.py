@@ -15002,6 +15002,31 @@ def dateirechte_schuetzen():
     return misslungen
 
 
+def sicherung_einrichten():
+    """Sicherung und Schlüsselquellen einrichten (auch vom Update-Werkzeug genutzt, ohne den Server zu starten)."""
+    if getattr(sicherung_einrichten, "_fertig", False):
+        return
+    sicherung_einrichten._fertig = True
+    sic.init(DATA_DIR, {"bestellsystem": DB_PATH, "buchhaltung": BH_DB_PATH},
+             schreib_sperre=SCHREIB_SPERRE)
+    sic.schluessel_quellen_setzen([
+        {"name": "zugang.key", "pfad": os.path.join(os.path.dirname(BH_DB_PATH), "zugang.key"), "beschreibung": "Portal-Zugangsdaten der Buchhaltung",
+         "benoetigt": lambda: os.path.isfile(os.path.join(os.path.dirname(BH_DB_PATH), "zugang.key")) or False},
+        {"name": "personal.key", "pfad": per.schluessel_pfad(), "beschreibung": "verschlüsselte Stundenlöhne und Gehälter", "benoetigt": per.verguetung_vorhanden},
+        {"name": "app_secret", "pfad": os.path.join(DATA_DIR, "app_secret"), "beschreibung": "Sitzungen und PIN-Prüfwerte der Mitarbeiter",
+         "benoetigt": lambda: not os.environ.get("APP_SECRET")},
+    ])
+    # Konfiguration außerhalb des Datenordners (liegt in keiner Datensicherung): Push-Schlüssel und Mailzugang gehören ins getrennte Schlüsselpaket
+    for _n, _env, _std, _text in (
+        ("push_private.pem", "PUSH_VAPID_PRIVATE_KEY_FILE", "/etc/opa-peters/push_private.pem", "geheimer Push-Schlüssel des Servers"),
+        ("push_public.pem", "PUSH_VAPID_PUBLIC_KEY_FILE", "/etc/opa-peters/push_public.pem", "öffentlicher Push-Schlüssel (Geräte sind darauf angemeldet)"),
+        ("mail.env", "", "/etc/opa-peters/mail.env", "Mailzugang des Servers (Umgebungsdatei)"),
+    ):
+        sic.SCHLUESSEL_QUELLEN.append({"name": _n, "pfad": os.environ.get(_env, _std) if _env else _std, "beschreibung": _text,
+                                       "benoetigt": lambda: False})
+    sic.PERSONAL_LESETEST = per.entschluesseln
+
+
 def main():
     # AP02: alles, was der Dienst neu anlegt, ist nur für ihn lesbar.
     os.umask(0o077)
@@ -15085,24 +15110,7 @@ def main():
     if umgestellt:
         print(f"{umgestellt} Standort-Passwort/-Passwörter auf gehashte Speicherung umgestellt.")
     sich.sitzungen_aufraeumen()
-    sic.init(DATA_DIR, {"bestellsystem": DB_PATH, "buchhaltung": BH_DB_PATH},
-             schreib_sperre=SCHREIB_SPERRE)
-    sic.schluessel_quellen_setzen([
-        {"name": "zugang.key", "pfad": os.path.join(os.path.dirname(BH_DB_PATH), "zugang.key"), "beschreibung": "Portal-Zugangsdaten der Buchhaltung",
-         "benoetigt": lambda: os.path.isfile(os.path.join(os.path.dirname(BH_DB_PATH), "zugang.key")) or False},
-        {"name": "personal.key", "pfad": per.schluessel_pfad(), "beschreibung": "verschlüsselte Stundenlöhne und Gehälter", "benoetigt": per.verguetung_vorhanden},
-        {"name": "app_secret", "pfad": os.path.join(DATA_DIR, "app_secret"), "beschreibung": "Sitzungen und PIN-Prüfwerte der Mitarbeiter",
-         "benoetigt": lambda: not os.environ.get("APP_SECRET")},
-    ])
-    # Konfiguration außerhalb des Datenordners (liegt in keiner Datensicherung): Push-Schlüssel und Mailzugang gehören ins getrennte Schlüsselpaket
-    for _n, _env, _std, _text in (
-        ("push_private.pem", "PUSH_VAPID_PRIVATE_KEY_FILE", "/etc/opa-peters/push_private.pem", "geheimer Push-Schlüssel des Servers"),
-        ("push_public.pem", "PUSH_VAPID_PUBLIC_KEY_FILE", "/etc/opa-peters/push_public.pem", "öffentlicher Push-Schlüssel (Geräte sind darauf angemeldet)"),
-        ("mail.env", "", "/etc/opa-peters/mail.env", "Mailzugang des Servers (Umgebungsdatei)"),
-    ):
-        sic.SCHLUESSEL_QUELLEN.append({"name": _n, "pfad": os.environ.get(_env, _std) if _env else _std, "beschreibung": _text,
-                                       "benoetigt": lambda: False})
-    sic.PERSONAL_LESETEST = per.entschluesseln
+    sicherung_einrichten()
     sic.nachtlauf_starten()
     nicht_geschuetzt = dateirechte_schuetzen()
     if nicht_geschuetzt:

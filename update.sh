@@ -1,128 +1,354 @@
-#!/bin/bash
-# Aktualisiert das Bestellsystem auf dem Server.
-#   ./update.sh            neuen Stand einspielen
-#   ./update.sh zurueck    letzten Schritt rückgängig machen
+#!/usr/bin/env bash
+# update.sh – kontrolliertes Einspielen eines FREIGEGEBENEN Programmstands (AP13, Abschlussauftrag).
 #
-# Macht vorher immer eine Sicherung und prüft hinterher, ob der Dienst läuft.
+#   ./update.sh status                      zeigt Stand, Dienst, letzte Berichte (ändert nichts)
+#   ./update.sh pruefen   <Commit>          alle Prüfungen, ändert am laufenden System NICHTS
+#   ./update.sh einspielen <Commit>         Prüfungen + Umschalten + Funktionsprüfung (bei Fehler automatisch zurück)
+#   ./update.sh zurueck                     schaltet das PROGRAMM auf den vorigen Stand zurück; die Daten bleiben unangetastet
+#
+# <Commit> ist die vollständige, 40-stellige Kennung des freigegebenen Standes (steht in der Freigabe). Kein "git pull", kein Branchname.
+#
+# Das Skript ändert nie die Datenbank von Hand. Der laufende Stand wird erst umgeschaltet, wenn
+#   1. der neue Stand fertig, mit festen Paketversionen, aufgebaut und geprüft ist,
+#   2. ein verschlüsseltes Datenpaket erzeugt UND seine Wiederherstellung erfolgreich geprobt wurde,
+#   3. ein getrenntes, verschlüsseltes Schlüsselpaket erzeugt und gegengeprüft wurde,
+#   4. die Strukturänderungen an einer TEMPORÄREN KOPIE der Daten ohne Netzzugang erfolgreich liefen (nichts verloren, Integrität ok).
+set -uo pipefail
 
-set -u
-# Alles, was dieses Skript anlegt (Sicherungskopien!), ist nur für den Eigentümer lesbar.
-umask 077
-APP="/opt/opa-peters/app"
-DATEN="/var/lib/opa-peters"
+APP="${OP_APP:-/opt/opa-peters/app}"
+DATEN="${OP_DATEN:-/var/lib/opa-peters}"
+DIENST="${OP_DIENST:-opa-peters}"
 SICHER="$DATEN/sicherungen"
-DIENST="opa-peters"
-BEHALTEN=20
+UPD="$DATEN/update"
+NEU="$APP.neu"
+ALT="$APP.alt"
+STEMPEL="$(date +%Y-%m-%d_%H-%M-%S)"
 MERKER="$DATEN/.letzter_stand"
+AKTUELL="$DATEN/.aktueller_stand"
 
-rot()  { printf "\033[31m%s\033[0m\n" "$*"; }
-gruen(){ printf "\033[32m%s\033[0m\n" "$*"; }
-info() { printf "\033[1m%s\033[0m\n" "$*"; }
+rot()   { printf '\033[31m%s\033[0m\n' "$*"; }
+gruen() { printf '\033[32m%s\033[0m\n' "$*"; }
+schritt() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
+abbruch() { rot "ABBRUCH: $*"; rot "Am laufenden System wurde nichts verändert."; exit 1; }
 
-if [ "$(id -u)" != "0" ]; then rot "Bitte als root ausführen."; exit 1; fi
-cd "$APP" || { rot "Ordner $APP nicht gefunden."; exit 1; }
-
-sichern() {
-  mkdir -p "$SICHER"
-  chmod 700 "$SICHER"
-  local stempel; stempel="$(date +%Y-%m-%d_%H-%M-%S)"
-  # Konsistente Kopien statt cp: eine laufende Datenbank darf nicht
-  # mittendrin kopiert werden.
-  local py=".venv/bin/python"
-  [ -x "$py" ] || py="python3"
-  "$py" werkzeuge/schnellsicherung.py "$DATEN" "$SICHER" "$stempel" \
-    || rot "Sicherung der Datenbanken unvollständig."
-  cp "$DATEN/settings.json" "$SICHER/settings_$stempel.json" 2>/dev/null
-  chmod 600 "$SICHER"/*_"$stempel".* 2>/dev/null
-  gruen "Sicherung angelegt in $SICHER (Stempel $stempel, nur für den Eigentümer lesbar)"
-  for muster in bestellsystem buchhaltung; do
-    ls -1t "$SICHER"/${muster}_*.db 2>/dev/null | tail -n +$((BEHALTEN+1)) | xargs -r rm -f
-  done
-  ls -1t "$SICHER"/settings_*.json 2>/dev/null | tail -n +$((BEHALTEN+1)) | xargs -r rm -f
+# ------------------------------------------------------------------ Hilfen
+brauche_root() {
+  if [ "$(id -u)" != 0 ] && [ -z "${OP_OHNE_ROOT:-}" ]; then
+    echo "Bitte mit sudo ausführen:  sudo ./update.sh $*"; exit 1
+  fi
 }
 
-starten() {
-  systemctl restart "$DIENST"
-  sleep 2
-  if systemctl is-active --quiet "$DIENST"; then
-    gruen "Dienst läuft."
-    return 0
+# Befehl als Benutzer des Dienstes ausführen (kein root, wenn es einen eigenen Benutzer gibt)
+als() {
+  if [ -n "${BAUBENUTZER:-}" ] && [ "$(id -u)" = 0 ]; then
+    runuser -u "$BAUBENUTZER" -- "$@"
+  else
+    "$@"
   fi
-  rot "Dienst läuft NICHT. Die letzten Zeilen aus dem Protokoll:"
-  journalctl -u "$DIENST" -n 25 --no-pager
+}
+# Befehl als Besitzer des Repositorys (hat die Zugangsdaten zu GitHub)
+alsgit() {
+  if [ -n "${GITBENUTZER:-}" ] && [ "$(id -u)" = 0 ] && [ "$GITBENUTZER" != root ]; then
+    runuser -u "$GITBENUTZER" -- "$@"
+  else
+    "$@"
+  fi
+}
+
+dienst_aktiv() { systemctl is-active --quiet "$DIENST"; }
+
+umgebung_ermitteln() {
+  DIENSTBENUTZER="$(systemctl show -p User --value "$DIENST" 2>/dev/null || true)"
+  GITBENUTZER="$(stat -c %U "$APP/.git" 2>/dev/null || echo root)"
+  if [ -n "$DIENSTBENUTZER" ] && [ "$DIENSTBENUTZER" != root ]; then
+    BAUBENUTZER="$DIENSTBENUTZER"
+  else
+    BAUBENUTZER=""
+  fi
+  PORT_DIENST=8000
+  local pid
+  pid="$(systemctl show -p MainPID --value "$DIENST" 2>/dev/null || echo 0)"
+  if [ "${pid:-0}" -gt 0 ] 2>/dev/null && [ -r "/proc/$pid/environ" ]; then
+    PORT_DIENST="$(tr '\0' '\n' < "/proc/$pid/environ" | sed -n 's/^PORT=//p' | head -1)"
+    PORT_DIENST="${PORT_DIENST:-8000}"
+  fi
+}
+
+wiederherstellen_umgebung() {   # Umgebung des LAUFENDEN Dienstes (Kennwörter u. a.) – nur in einer geschützten Temp-Datei, nie ausgegeben
+  local pid
+  pid="$(systemctl show -p MainPID --value "$DIENST" 2>/dev/null || echo 0)"
+  [ "${pid:-0}" -gt 0 ] 2>/dev/null || abbruch "Der Dienst '$DIENST' läuft nicht – die Prüfungen brauchen den laufenden Betrieb."
+  TMPD="$(mktemp -d /tmp/op-update.XXXXXX)"
+  chmod 700 "$TMPD"
+  [ -n "$BAUBENUTZER" ] && chown "$BAUBENUTZER" "$TMPD"
+  ENVF="$TMPD/environ"
+  cat "/proc/$pid/environ" > "$ENVF" 2>/dev/null || abbruch "Die Umgebung des Dienstes ist nicht lesbar (/proc/$pid/environ)."
+  chmod 600 "$ENVF"
+  [ -n "$BAUBENUTZER" ] && chown "$BAUBENUTZER" "$ENVF"
+  trap 'rm -rf "$TMPD"' EXIT
+}
+
+http_code() { python3 - "$1" <<'PY'
+import sys, urllib.request, urllib.error
+try:
+    print(urllib.request.urlopen(sys.argv[1], timeout=10).status)
+except urllib.error.HTTPError as f:
+    print(f.code)
+except Exception:
+    print(0)
+PY
+}
+
+warte_auf_dienst() {   # bis zu 150 Sekunden
+  local i
+  for i in $(seq 1 75); do
+    [ "$(http_code "http://127.0.0.1:$PORT_DIENST/admin/login")" = 200 ] && return 0
+    sleep 2
+  done
   return 1
 }
 
-# ---------- zurück ----------
-if [ "${1:-}" = "zurueck" ]; then
-  if [ ! -f "$MERKER" ]; then rot "Kein vorheriger Stand gemerkt."; exit 1; fi
-  ALT="$(cat "$MERKER")"
-  info "Setze zurück auf $ALT"
-  sichern
-  # Die Anmeldedaten VOR dem Umschalten zurückholen: danach läuft wieder der
-  # alte Programmstand, der mit den verschlüsselten Passwörtern des neuen
-  # Stands nichts anfangen könnte. Geschäftsdaten werden dabei nicht berührt.
-  info "Anmeldedaten für den alten Stand zurückholen"
-  PY=".venv/bin/python"; [ -x "$PY" ] || PY="python3"
-  "$PY" werkzeuge/zugaenge_zurueck.py "$DATEN" "$SICHER" || \
-    rot "Die Anmeldedaten konnten nicht automatisch zurückgeholt werden – bitte die Hinweise oben lesen."
-  git reset --hard "$ALT" || { rot "Zurücksetzen fehlgeschlagen."; exit 1; }
-  source .venv/bin/activate && pip install -q -r requirements.txt
-  if starten; then
-    gruen "Zurückgesetzt. Alles wieder wie vorher."
-    echo
-    echo "Wichtig: Bestellungen und Arbeitszeiten, die seit der Aktualisierung"
-    echo "entstanden sind, bleiben erhalten – die Datenbank wurde nicht ersetzt."
-    echo "Nur wenn Sie zusätzlich eine alte Datenbank einspielen, gehen diese"
-    echo "Daten verloren. Dazu vorher docs/WIEDERHERSTELLUNG.md lesen."
-    exit 0
+# ------------------------------------------------------------------ status
+cmd_status() {
+  echo "Programm:   $APP"
+  echo "  Stand:    $(git -C "$APP" rev-parse HEAD 2>/dev/null || echo unbekannt)"
+  echo "  Vorher:   $( [ -d "$ALT" ] && git -C "$ALT" rev-parse HEAD 2>/dev/null || echo 'kein vorheriger Stand abgelegt')"
+  echo "Dienst:     $DIENST ($(systemctl is-active "$DIENST" 2>/dev/null || true))"
+  echo "Daten:      $DATEN"
+  ls -1t "$UPD"/pruefbericht_* 2>/dev/null | head -3 | sed 's/^/Bericht:    /'
+  [ -f "$DATEN/rueckroll_gesperrt.json" ] && echo "ACHTUNG: Konten mit Standortzuordnung sind wegen eines Rückschritts gesperrt (werden beim nächsten Einspielen freigegeben)."
+  return 0
+}
+
+# ------------------------------------------------------------------ Vorbereitung (gemeinsam für pruefen und einspielen)
+vorpruefung() {
+  schritt "1/7  Voraussetzungen"
+  [ -d "$APP/.git" ] || abbruch "$APP ist kein Git-Ordner."
+  [ -d "$DATEN" ] || abbruch "Datenordner $DATEN fehlt."
+  for b in git python3 systemctl tar; do command -v "$b" >/dev/null || abbruch "Programm '$b' fehlt."; done
+  dienst_aktiv || abbruch "Der Dienst '$DIENST' läuft nicht."
+  umgebung_ermitteln
+  local ausf
+  ausf="$(systemctl show -p ExecStart --value "$DIENST" 2>/dev/null || true)"
+  case "$ausf" in *"$APP"*) ;; *) abbruch "Der Dienst startet nicht aus $APP (ExecStart: ${ausf:0:160}). Bitte erst klären.";; esac
+  if [ -z "$BAUBENUTZER" ]; then
+    rot "Hinweis: Der Dienst läuft als root. Aufbau und Prüfungen laufen deshalb ebenfalls als root (nur fertige Pakete, keine Installationsprogramme)."
+  else
+    echo "Aufbau und Prüfungen laufen als Benutzer '$BAUBENUTZER' (nicht als root)."
   fi
-  exit 1
-fi
+  local frei_kb
+  frei_kb="$(df -Pk "$DATEN" | awk 'NR==2{print $4}')"
+  [ "$frei_kb" -gt 2000000 ] || abbruch "Zu wenig freier Platz auf dem Datenträger (< 2 GB)."
+  frei_kb="$(df -Pk "$(dirname "$APP")" | awk 'NR==2{print $4}')"
+  [ "$frei_kb" -gt 1000000 ] || abbruch "Zu wenig freier Platz für den neuen Stand (< 1 GB)."
+  if [ -n "$(alsgit git -C "$APP" -c safe.directory='*' status --porcelain --untracked-files=no)" ]; then
+    abbruch "Im Programmordner gibt es von Hand geänderte Dateien. Bitte zuerst klären:  git -C $APP status"
+  fi
+  ok_zeile "Dienst läuft, Platz ist ausreichend, Programmordner ist unverändert"
+  wiederherstellen_umgebung
+  mkdir -p "$UPD/schluessel"; chmod 700 "$UPD"
+  [ -n "$BAUBENUTZER" ] && chown -R "$BAUBENUTZER" "$UPD"
 
-# ---------- aktualisieren ----------
-info "1/5  Lokale Änderungen prüfen"
-if [ -n "$(git status --porcelain)" ]; then
-  rot "Auf dem Server liegen ungesicherte Änderungen:"
-  git status --short
-  rot "Bitte erst klären, sonst gehen sie verloren. Abbruch."
-  exit 1
-fi
-gruen "Keine offenen Änderungen."
+  schritt "2/7  Freigegebenen Stand prüfen"
+  [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || abbruch "Der Commit muss die vollständige 40-stellige Kennung sein (nicht gekürzt, kein Branchname)."
+  alsgit git -C "$APP" -c safe.directory='*' fetch --quiet --prune origin || abbruch "GitHub ist nicht erreichbar (git fetch)."
+  alsgit git -C "$APP" -c safe.directory='*' cat-file -e "$COMMIT^{commit}" 2>/dev/null || abbruch "Dieser Commit existiert im Repository nicht."
+  local zweige
+  zweige="$(alsgit git -C "$APP" -c safe.directory='*' branch -r --contains "$COMMIT" 2>/dev/null | tr -d ' ' | tr '\n' ' ')"
+  [ -n "$zweige" ] || abbruch "Dieser Commit liegt auf keinem Zweig bei GitHub (nicht veröffentlicht)."
+  AKTUELLER="$(alsgit git -C "$APP" -c safe.directory='*' rev-parse HEAD)"
+  echo "Neuer Stand : $(alsgit git -C "$APP" -c safe.directory='*' log -1 --format='%h  %ad  %s' --date=short "$COMMIT")"
+  echo "Auf Zweigen : $zweige"
+  echo "Jetziger    : ${AKTUELLER:0:12}"
+  if [ "$AKTUELLER" = "$COMMIT" ]; then abbruch "Dieser Stand ist bereits eingespielt."; fi
+  if ! alsgit git -C "$APP" -c safe.directory='*' merge-base --is-ancestor "$AKTUELLER" "$COMMIT" 2>/dev/null; then
+    rot "Hinweis: Der neue Stand baut NICHT auf dem jetzigen auf (Rückschritt oder anderer Zweig)."
+  fi
+  if [ "$MODUS" = einspielen ]; then
+    local eingabe="${OP_BESTAETIGT:-}"
+    if [ -z "$eingabe" ]; then read -r -p "Zur Bestätigung die ersten 8 Zeichen der Commit-Kennung eintippen: " eingabe; fi
+    [ "$eingabe" = "${COMMIT:0:8}" ] || abbruch "Bestätigung stimmt nicht."
+  fi
+  ok_zeile "Commit ist vollständig, liegt bei GitHub und wurde bestätigt"
+}
 
-info "2/5  Sicherung"
-sichern
-git rev-parse HEAD > "$MERKER"
+ok_zeile() { gruen "OK     $*"; }
 
-info "3/5  Neuen Stand holen"
-if ! git pull --ff-only; then
-  rot "Konnte den neuen Stand nicht holen. Nichts verändert."
-  exit 1
-fi
+aufbau() {
+  schritt "3/7  Neuen Stand aufbauen (feste Paketversionen)"
+  if [ -e "$NEU" ]; then
+    echo "Ein unfertiger Aufbau einer früheren Prüfung liegt in $NEU – er wird ersetzt (er war nie in Betrieb)."
+    rm -rf "$NEU"
+  fi
+  mkdir -p "$NEU"
+  [ -n "$BAUBENUTZER" ] && chown "$BAUBENUTZER" "$NEU"
+  als git -c safe.directory='*' clone --quiet --no-checkout "$APP" "$NEU" || abbruch "Neuer Stand konnte nicht angelegt werden."
+  als git -C "$NEU" -c safe.directory='*' checkout --quiet --detach "$COMMIT" || abbruch "Der Commit konnte nicht ausgecheckt werden."
+  als git -C "$NEU" remote set-url origin "$(git -C "$APP" -c safe.directory='*' remote get-url origin)"
+  [ "$(git -C "$NEU" -c safe.directory='*' rev-parse HEAD)" = "$COMMIT" ] || abbruch "Der aufgebaute Stand entspricht nicht dem Commit."
+  # Dateien, die nicht in Git liegen (z. B. lokale Einstellungen), übernehmen – außer Umgebung und Zwischenspeicher
+  local mitgenommen=0 f
+  while IFS= read -r f; do
+    case "$f" in .venv/*|*/__pycache__/*|__pycache__/*|*.pyc) continue;; esac
+    [ -e "$APP/$f" ] || continue
+    mkdir -p "$NEU/$(dirname "$f")"; cp -a "$APP/$f" "$NEU/$f"; mitgenommen=$((mitgenommen+1))
+  done < <(git -C "$APP" -c safe.directory='*' ls-files --others --exclude-standard 2>/dev/null)
+  [ "$mitgenommen" -eq 0 ] || echo "Nicht in Git liegende Dateien übernommen: $mitgenommen"
+  [ -f "$NEU/requirements.lock" ] || abbruch "requirements.lock fehlt in diesem Stand (feste Paketversionen sind Pflicht)."
+  local basis
+  basis="$(readlink -f "$APP/.venv/bin/python" 2>/dev/null || true)"
+  [ -x "$basis" ] || basis="$(command -v python3)"
+  als "$basis" -m venv "$NEU/.venv" || abbruch "Python-Umgebung konnte nicht angelegt werden."
+  als "$NEU/.venv/bin/python" -m pip install --quiet --disable-pip-version-check --no-input --only-binary=:all: -r "$NEU/requirements.lock" \
+    || abbruch "Die festen Paketversionen ließen sich nicht installieren (Python-Version des Servers: $("$basis" --version 2>&1))."
+  als "$NEU/.venv/bin/python" -m pip check >/dev/null || abbruch "pip check meldet Unstimmigkeiten bei den Paketen."
+  als "$NEU/.venv/bin/python" -I - <<'PY' || abbruch "Ein nötiges Paket lässt sich nicht laden."
+import PIL, reportlab, openpyxl, pywebpush, pypdf, cryptography, xlrd, pypdfium2  # noqa
+PY
+  (cd "$NEU" && als "$NEU/.venv/bin/python" -m py_compile ./*.py werkzeuge/*.py) || abbruch "Programmdateien sind nicht fehlerfrei übersetzbar."
+  ok_zeile "Neuer Stand liegt in $NEU, Pakete exakt wie in requirements.lock, alle Dateien übersetzbar (läuft noch NICHT)"
+  PY_NEU="$NEU/.venv/bin/python"
+  HELFER=(als "$PY_NEU" "$NEU/werkzeuge/update_helfer.py" --env "$ENVF")
+}
 
-info "4/5  Pakete und Programmprüfung"
-source .venv/bin/activate || { rot "Python-Umgebung nicht gefunden."; exit 1; }
-pip install -q -r requirements.txt
-if ! python -m py_compile app.py; then
-  rot "Das Programm hat einen Fehler und würde nicht starten."
-  rot "Ich setze zurück auf den alten Stand."
-  git reset --hard "$(cat "$MERKER")"
-  starten
-  exit 1
-fi
-gruen "Programm ist in Ordnung."
+sicherungen() {
+  schritt "4/7  Zählstand, verschlüsselte Datensicherung und Wiederherstellungsprobe"
+  "${HELFER[@]}" zaehlen "$DATEN" "$TMPD/zaehlen_vorher.json" || abbruch "Zählstand misslungen."
+  "${HELFER[@]}" sichern "$TMPD/sicherung.json" || abbruch "Datensicherung oder Wiederherstellungsprobe misslungen."
+  PAKET="$("$PY_NEU" -c 'import json,sys;print(json.load(open(sys.argv[1]))["pfad"])' "$TMPD/sicherung.json")"
 
-info "5/5  Neustart"
-if starten; then
+  schritt "5/7  Schlüsselpaket (getrennt von den Daten, mit eigenem Kennwort)"
+  local kw="${OP_SCHLUESSEL_KENNWORT:-}"
+  if [ -z "$kw" ]; then
+    echo "Bitte ein EIGENES, langes Kennwort für das Schlüsselpaket wählen (mindestens 20 Zeichen, mehrere Wörter) und im Passwortmanager ablegen."
+    read -r -s -p "Kennwort: " kw; echo; local kw2; read -r -s -p "Wiederholen: " kw2; echo
+    [ "$kw" = "$kw2" ] || abbruch "Die Kennwörter stimmen nicht überein."
+  fi
+  SCHLUESSELPAKET="$UPD/schluessel/opa-peters-schluessel_$STEMPEL.tar.gz.verschluesselt"
+  SCHLUESSEL_KENNWORT="$kw" "${HELFER[@]}" schluessel "$SCHLUESSELPAKET" || abbruch "Schlüsselpaket misslungen."
+  unset kw kw2
+}
+
+migrationsprobe() {
+  schritt "6/7  Strukturänderungen an einer temporären KOPIE der Daten ausprobieren"
+  local isol=""
+  if command -v unshare >/dev/null && command -v ip >/dev/null && [ "$(id -u)" = 0 ]; then
+    isol="ja"
+    echo "Die Probe läuft ohne Netzzugang (eigener Netzwerkbereich): sie kann keine Mails senden und keine Portale erreichen."
+    local u="${BAUBENUTZER:-root}"
+    unshare -n sh -c 'ip link set lo up 2>/dev/null; exec runuser -u "$1" -- "$2" "$3" --env "$4" migrationsprobe "$5" "$6"' sh \
+      "$u" "$PY_NEU" "$NEU/werkzeuge/update_helfer.py" "$ENVF" "$PAKET" "$TMPD/zaehlen_vorher.json"
+  else
+    rot "Hinweis: Netzabschottung nicht möglich – die Probe läuft im Testbetrieb (TEST_MODUS: keine Mails, kein Push, keine Portale)."
+    "${HELFER[@]}" migrationsprobe "$PAKET" "$TMPD/zaehlen_vorher.json"
+  fi
+  [ $? -eq 0 ] || abbruch "Die Migrationsprobe ist NICHT bestanden. Der neue Stand wird nicht eingespielt."
+}
+
+bericht() {
+  mkdir -p "$UPD"
+  BERICHT="$UPD/pruefbericht_$STEMPEL.txt"
+  {
+    echo "Prüfbericht vom $STEMPEL"
+    echo "Neuer Stand: $COMMIT"
+    echo "Datenpaket:  $(basename "$PAKET")"
+    echo "Schlüsselpaket: $(basename "$SCHLUESSELPAKET")"
+    echo "Ergebnis: alle Prüfungen bestanden (Aufbau, Datensicherung, Wiederherstellungsprobe, Schlüsselpaket, Migrationsprobe)"
+  } > "$BERICHT"
+  [ -n "$BAUBENUTZER" ] && chown "$BAUBENUTZER" "$BERICHT"
+}
+
+# ------------------------------------------------------------------ pruefen
+cmd_pruefen() {
+  MODUS=pruefen
+  vorpruefung; aufbau; sicherungen; migrationsprobe; bericht
+  schritt "7/7  Ergebnis"
+  gruen "ALLE PRÜFUNGEN BESTANDEN – am laufenden System wurde nichts verändert."
+  echo "Prüfbericht:      $BERICHT"
+  echo "Schlüsselpaket:   $SCHLUESSELPAKET   (bitte auf den eigenen Rechner kopieren, siehe Einspielplan)"
+  echo "Eingespielt wird erst mit:  sudo ./update.sh einspielen $COMMIT   (nach Ihrer Freigabe)"
+}
+
+# ------------------------------------------------------------------ Umschalten
+schalten_zurueck() {   # $1 = Grund. Programm auf $ALT zurück, Daten unberührt.
+  rot "RÜCKWEG: $1"
+  systemctl stop "$DIENST" 2>/dev/null || true
+  if [ -f "$APP/werkzeuge/rueckroll_schutz.py" ]; then
+    als "${PY_RUECK:-python3}" "$APP/werkzeuge/rueckroll_schutz.py" sperren --daten "$DATEN" || rot "WARNUNG: Rückroll-Schutz konnte nicht gesetzt werden – Konten mit Standortzuordnung bitte prüfen."
+  fi
+  mv "$APP" "$APP.fehlgeschlagen-$STEMPEL" && mv "$ALT" "$APP" || { rot "Umschalten nicht möglich – bitte melden. Der Stand liegt in $APP.fehlgeschlagen-$STEMPEL und $ALT."; return 1; }
+  systemctl start "$DIENST"
+  if warte_auf_dienst; then gruen "Der vorherige Stand läuft wieder. Die Daten wurden NICHT verändert (nichts zurückgespielt)."
+  else rot "Der vorherige Stand antwortet nicht – bitte sofort melden (Datenpaket: $PAKET)."; return 1; fi
+}
+
+cmd_einspielen() {
+  MODUS=einspielen
+  vorpruefung; aufbau; sicherungen; migrationsprobe; bericht
+  schritt "7/7  Umschalten"
+  gruen "Alle Prüfungen bestanden."
+  local ja="${OP_JA:-}"
+  if [ -z "$ja" ]; then read -r -p "Jetzt wird der Dienst für ca. 1–2 Minuten angehalten und der neue Stand eingespielt. Zum Fortfahren JA-EINSPIELEN eintippen: " ja; fi
+  [ "$ja" = "JA-EINSPIELEN" ] || abbruch "Nicht bestätigt."
+  local start
+  start="$(date '+%Y-%m-%d %H:%M:%S')"
+  echo "Dienst wird angehalten …"
+  systemctl stop "$DIENST" || abbruch "Der Dienst ließ sich nicht anhalten."
+  sleep 2
+  dienst_aktiv && { systemctl start "$DIENST"; abbruch "Der Dienst läuft noch – Umschalten abgebrochen, Dienst wieder gestartet."; }
+  # letzte, vollständig konsistente Kopie bei stehendem Dienst + endgültiger Zählstand
+  als "$PY_NEU" "$NEU/werkzeuge/schnellsicherung.py" "$DATEN" "$SICHER/vor-update" "$STEMPEL" || { systemctl start "$DIENST"; abbruch "Letzte Kopie misslungen – Dienst wieder gestartet."; }
+  chmod -R go-rwx "$SICHER/vor-update" 2>/dev/null || true
+  "${HELFER[@]}" zaehlen "$DATEN" "$TMPD/zaehlen_final.json" || { systemctl start "$DIENST"; abbruch "Zählstand misslungen – Dienst wieder gestartet."; }
+  AKT_ALT="$AKTUELLER"
+  if [ -e "$ALT" ]; then mv "$ALT" "$ALT-bis-$STEMPEL"; echo "Der frühere Rückweg-Stand wurde nach $ALT-bis-$STEMPEL verschoben (nichts gelöscht)."; fi
+  PY_RUECK="$PY_NEU"
+  mv "$APP" "$ALT" || { systemctl start "$DIENST"; abbruch "Umschalten (1) nicht möglich – Dienst wieder gestartet."; }
+  mv "$NEU" "$APP" || { mv "$ALT" "$APP"; systemctl start "$DIENST"; abbruch "Umschalten (2) nicht möglich – alter Stand wiederhergestellt, Dienst gestartet."; }
+  echo "$AKT_ALT" > "$MERKER"; echo "$COMMIT" > "$AKTUELL"
+  PY_NEU="$APP/.venv/bin/python"
+  systemctl start "$DIENST"
+  echo "Warte auf den Dienst …"
+  if ! warte_auf_dienst; then PY_RUECK="$PY_NEU"; schalten_zurueck "Der neue Stand antwortet nicht." ; exit 1; fi
+  schritt "Funktionsprüfung des laufenden Dienstes"
+  if ! als "$PY_NEU" "$APP/werkzeuge/update_helfer.py" --env "$ENVF" nachpruefung "$TMPD/zaehlen_final.json" "$PORT_DIENST"; then
+    schalten_zurueck "Funktionsprüfung nach dem Einspielen nicht bestanden."; exit 1
+  fi
+  if journalctl -u "$DIENST" --since "$start" --no-pager 2>/dev/null | grep -q "Traceback"; then
+    schalten_zurueck "Im Protokoll des Dienstes stehen Programmfehler (Traceback) seit dem Start."; exit 1
+  fi
+  [ -f "$DATEN/rueckroll_gesperrt.json" ] && als "$PY_NEU" "$APP/werkzeuge/rueckroll_schutz.py" freigeben --daten "$DATEN"
   echo
-  gruen "Fertig. Der neue Stand ist live."
-  echo "Eingespielt: $(git log -1 --pretty='%s')"
-  echo
-  echo "Falls doch etwas nicht stimmt:  $APP/update.sh zurueck"
-else
-  echo
-  rot "Der Dienst startet nicht. Ich setze auf den alten Stand zurück."
-  git reset --hard "$(cat "$MERKER")"
-  starten && gruen "Alter Stand läuft wieder." || rot "Bitte melden – der Dienst läuft auch mit dem alten Stand nicht."
-  exit 1
-fi
+  gruen "FERTIG. Neuer Stand läuft: ${COMMIT:0:12}"
+  echo "Eigene Prüfung: Anmelden unter der Adresse des Systems, Bestellübersicht und Kundenaufträge öffnen, einen Standort-Tablet anmelden."
+  echo "Zurücknehmen (nur das Programm, Daten bleiben): sudo ./update.sh zurueck"
+  echo "Kopien: Datenpaket $(basename "$PAKET"), Schlüsselpaket $(basename "$SCHLUESSELPAKET"), Kopie bei stehendem Dienst $SICHER/vor-update"
+}
+
+# ------------------------------------------------------------------ zurueck
+cmd_zurueck() {
+  MODUS=zurueck
+  [ -d "$ALT/.git" ] || abbruch "Es ist kein vorheriger Stand abgelegt ($ALT)."
+  dienst_aktiv || echo "Hinweis: Der Dienst läuft zurzeit nicht."
+  umgebung_ermitteln
+  local ja="${OP_JA:-}"
+  echo "Das PROGRAMM wird auf den vorherigen Stand zurückgeschaltet ($(git -C "$ALT" -c safe.directory='*' rev-parse --short HEAD))."
+  echo "Alle Daten bleiben, wie sie sind – auch alles, was seit dem Einspielen neu eingegeben wurde."
+  echo "Konten mit Standortzuordnung werden bis zum nächsten Einspielen gesperrt, damit der ältere Stand sie nicht uneingeschränkt arbeiten lässt."
+  if [ -z "$ja" ]; then read -r -p "Zum Fortfahren JA-ZURUECK eintippen: " ja; fi
+  [ "$ja" = "JA-ZURUECK" ] || abbruch "Nicht bestätigt."
+  PAKET="(keines – es werden keine Daten zurückgespielt)"
+  PY_RUECK="$APP/.venv/bin/python"; [ -x "$PY_RUECK" ] || PY_RUECK=python3
+  schalten_zurueck "auf Wunsch des Betreibers" || exit 1
+  echo "Hinweis: Dieser Stand war vorher nicht als 'aktuell' vermerkt; $AKTUELL wird nicht verändert."
+}
+
+# ------------------------------------------------------------------ Start
+CMD="${1:-}"; COMMIT="${2:-}"
+case "$CMD" in
+  status)     cmd_status ;;
+  pruefen)    brauche_root "$@"; [ -n "$COMMIT" ] || { echo "Aufruf: ./update.sh pruefen <40-stelliger Commit>"; exit 2; }; cmd_pruefen ;;
+  einspielen) brauche_root "$@"; [ -n "$COMMIT" ] || { echo "Aufruf: ./update.sh einspielen <40-stelliger Commit>"; exit 2; }; cmd_einspielen ;;
+  zurueck)    brauche_root "$@"; cmd_zurueck ;;
+  *) sed -n '2,16p' "$0"; exit 2 ;;
+esac
