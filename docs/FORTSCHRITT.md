@@ -26,6 +26,8 @@ als Nächstes kommt.
 
 ## Abschlussauftrag vom 14.12.2026 – direktes Produktivupdate (aktuell)
 
+**Fehlerkorrektur 14.12.2026 (Kontrollkästchen, Push `VapidPkHashMismatch`):** erledigt im Zweig `ap13-abschluss`, nichts eingespielt, Details im CHANGELOG/TESTPROTOKOLL. Offen/Beobachtung: Geräteliste auf dem iPhone schneidet Knöpfe ab (Layout, nicht beauftragt). Echte Geräteprüfung (Safari, iPhone, iPad, echter Push) steht aus.
+
 Entscheidung des Betreibers: **kein Testserver, keine dauerhafte Testinstanz, keine Subdomain, keine zusätzliche Software, keine weiteren Arbeitspakete.** Aktualisiert wird
 das bestehende System unter `bestellung.opapeters.de`, **erst nach gesonderter Freigabe** und erfolgreicher Sicherungs-, Wiederherstellungs- und Migrationsprüfung.
 

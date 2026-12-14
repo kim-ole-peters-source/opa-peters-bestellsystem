@@ -14,6 +14,15 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 14.12.2026 – Fehlerkorrektur: Kontrollkästchen und Push-Registrierung (VapidPkHashMismatch)
+
+**Datenbank:** eine *additive* Spalte `bn_geraete.vapid_kennung` (richtet sich beim Start selbst ein, mehrfach ausführbar, ohne Datenverlust). **Rückrollen:** Programm zurück per `update.sh zurueck`; die zusätzliche Spalte stört ältere Stände nicht.
+
+- **Behoben – Häkchen unsichtbar:** `style.css` setzt für alle Eingabefelder `appearance: none`; Kontrollkästchen und Auswahlkreise ohne eigene Ausnahme blieben leer (u. a. Benachrichtigungen → Einstellungen). `static/design.css` stellt die normale Darstellung für alle Kästchen/Kreise wieder her (20 px, Firmenfarbe, Fokusrahmen, ausgegraut wenn gesperrt). Bestehende Sonderregeln (`.check`, `.bh-haken`, Klappschalter …) bleiben unverändert wirksam.
+- **Behoben – `VapidPkHashMismatch`:** Der Browser behielt eine alte Push-Anmeldung, die mit einem früheren Server-Schlüssel erstellt wurde, und der Push-Dienst lehnte sie ab. Jetzt: Seite vergleicht den Schlüssel der vorhandenen Anmeldung mit dem aktuellen (Hinweis + Knopf „erneuern“); bei jeder Neuanmeldung wird die alte Anmeldung abgemeldet und frisch angelegt; der Server weist Anmeldungen mit fremdem Schlüssel ab und speichert je Gerät eine Kennung des Schlüssels. Geräte mit veraltetem Schlüssel werden als ungültig gekennzeichnet (nicht gelöscht, wartende Zustellungen verworfen); eine Neuanmeldung ersetzt denselben Eintrag.
+- **Neu – Fehlercodes:** Push-Dienst-Antworten werden zu Status + Code (z. B. `VapidPkHashMismatch`, `BadJwtToken`) mit deutschem Hinweis ausgewertet; Browserfehler (`AbortError`, `InvalidStateError`, `NotAllowedError` …) werden mit Code angezeigt. Niemals Schlüssel, Kopfzeilen, Adressen oder Rohtexte.
+- Cache-Kennung `v99-ap13`, `ASSET_VERSION` `2026-12-24-ap13`. Neues Prüfwerkzeug `werkzeuge/push_haken_web.py`.
+
 ### 14.12.2026 – AP13 Abschluss: sicheres Einspielen, Schreibschutz nach Standort, Rückroll-Schutz
 
 **Datenbank:** keine Änderung. **Rückrollen:** Programm: `update.sh zurueck` (Daten bleiben; Konten mit Standortzuordnung bleiben bis zum nächsten Einspielen gesperrt).

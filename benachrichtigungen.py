@@ -137,6 +137,9 @@ def init(db_pfad, daten_verzeichnis, helfer):
             CREATE INDEX IF NOT EXISTS bn_zustellung_offen ON bn_zustellung (status, naechster_versuch);
             CREATE TABLE IF NOT EXISTS bn_meta (schluessel TEXT PRIMARY KEY, wert TEXT NOT NULL DEFAULT '');
             """)
+        # additiv und mehrfach ausführbar: mit welchem Server-Schlüssel wurde das Gerät angemeldet? (leer = ältere Anmeldung, unbekannt)
+        if "vapid_kennung" not in [r[1] for r in con.execute("PRAGMA table_info(bn_geraete)")]:
+            con.execute("ALTER TABLE bn_geraete ADD COLUMN vapid_kennung TEXT NOT NULL DEFAULT ''")
     finally:
         con.close()
 
@@ -526,13 +529,70 @@ def _oeffentliche_adresse(host):
     return True
 
 
-def geraet_registrieren(benutzer_id, uid, subscription, user_agent="", bezeichnung=""):
+def kennung(oeffentlicher_schluessel):
+    """Kurze, unkritische Kennung des öffentlichen Push-Schlüssels (Vergleich von Anmeldung und Server). Der Schlüssel selbst ist öffentlich, die Kennung verrät nichts Geheimes."""
+    import hashlib
+    return hashlib.sha256(str(oeffentlicher_schluessel or "").encode()).hexdigest()[:12] if oeffentlicher_schluessel else ""
+
+
+def _aktuelle_kennung():
+    try:
+        return kennung(H["push_konfig"]().get("oeffentlich"))
+    except Exception:
+        return ""
+
+
+CODE_HINWEISE = {
+    "VapidPkHashMismatch": "Das Gerät wurde mit einem anderen Server-Schlüssel angemeldet. Bitte unter Benachrichtigungen → Einstellungen „Push auf diesem Gerät neu anmelden“ wählen.",
+    "UnauthorizedRegistration": "Die Anmeldung dieses Geräts gehört zu einem anderen Server-Schlüssel. Bitte neu anmelden.",
+    "BadJwtToken": "Der Push-Dienst lehnt die Server-Kennung ab (Uhrzeit des Servers oder Schlüssel prüfen).",
+    "ExpiredJwt": "Die Server-Kennung ist abgelaufen (Uhrzeit des Servers prüfen).",
+    "InvalidRegistration": "Die Anmeldung des Geräts ist ungültig. Bitte neu anmelden.",
+    "BadAuthorizationHeader": "Der Push-Dienst lehnt die Server-Kennung ab.",
+    "BadEncryptionHeader": "Die Verschlüsselung der Anmeldung passt nicht. Bitte Gerät neu anmelden.",
+}
+# Diese Codes bedeuten: Die Anmeldung wird nie wieder funktionieren – das Gerät muss sich neu anmelden.
+CODES_NEU_ANMELDEN = {"VapidPkHashMismatch", "UnauthorizedRegistration", "InvalidRegistration", "BadEncryptionHeader"}
+
+
+def push_dienst_code(exc):
+    """-> (HTTP-Status oder None, Fehlercode des Push-Dienstes oder ""). Es wird nur ein kurzes Wort ohne Sonderzeichen übernommen – nie Header, Adressen oder Schlüssel."""
+    import re
+    antwort = getattr(exc, "response", None)
+    status = getattr(antwort, "status_code", None)
+    text = ""
+    try:
+        text = (getattr(antwort, "text", "") or "")[:400]
+    except Exception:
+        text = ""
+    code = ""
+    for wort in re.findall(r"[A-Za-z][A-Za-z0-9_]{5,60}", text):
+        if wort in CODE_HINWEISE:
+            code = wort
+            break
+    if not code:
+        m = re.search(r'"(?:reason|error|code)"\s*:\s*"([A-Za-z][A-Za-z0-9_ .-]{2,60})"', text)
+        code = re.sub(r"[^A-Za-z0-9_ .-]", "", m.group(1)) if m else ""
+    return status, code
+
+
+def push_fehlertext(status, code):
+    teil = f"Status {status or 'unbekannt'}" + (f", Code {code}" if code else "")
+    hinweis = CODE_HINWEISE.get(code, "")
+    return f"Push-Dienst lehnt ab ({teil})." + (f" {hinweis}" if hinweis else "")
+
+
+def geraet_registrieren(benutzer_id, uid, subscription, user_agent="", bezeichnung="", schluessel_des_geraets=""):
     if not benutzer_id:
         raise GeraetFehler("Push gibt es nur mit einem persönlichen Konto.")
     keys = (subscription or {}).get("keys")
     if not isinstance(keys, dict) or not keys.get("p256dh") or not keys.get("auth") or not isinstance((subscription or {}).get("endpoint"), str):
         raise GeraetFehler("Die Push-Anmeldung dieses Geräts ist unvollständig.")
     endpoint = endpoint_pruefen(subscription.get("endpoint"))
+    aktuell = _aktuelle_kennung()
+    if schluessel_des_geraets and aktuell and kennung(schluessel_des_geraets) != aktuell:
+        raise GeraetFehler("Diese Anmeldung gehört zu einem früheren Server-Schlüssel (VapidPkHashMismatch) und kann nicht verwendet werden. "
+                           "Bitte die Seite neu laden und das Gerät erneut anmelden.")
     daten = json.dumps({"endpoint": endpoint, "keys": {"p256dh": str(keys["p256dh"]), "auth": str(keys["auth"])}}, separators=(",", ":"))
     if len(daten) > MAX_SUB_BYTES:
         raise GeraetFehler("Die Push-Anmeldung ist zu groß.")
@@ -545,16 +605,16 @@ def geraet_registrieren(benutzer_id, uid, subscription, user_agent="", bezeichnu
                 n = con.execute("SELECT COUNT(*) FROM bn_geraete WHERE benutzer_id=?", (benutzer_id,)).fetchone()[0]
                 if n >= MAX_GERAETE_JE_PERSON:
                     raise GeraetFehler(f"Mehr als {MAX_GERAETE_JE_PERSON} Geräte sind nicht vorgesehen. Bitte erst ein altes Gerät entfernen.")
-                cur = con.execute("INSERT INTO bn_geraete (benutzer_id, unternehmen_id, endpoint, subscription_json, user_agent, bezeichnung, erstellt_am) VALUES (?,?,?,?,?,?,?)",
-                                  (benutzer_id, uid, endpoint, daten, (user_agent or "")[:300], name, _ts()))
+                cur = con.execute("INSERT INTO bn_geraete (benutzer_id, unternehmen_id, endpoint, subscription_json, user_agent, bezeichnung, erstellt_am, vapid_kennung) VALUES (?,?,?,?,?,?,?,?)",
+                                  (benutzer_id, uid, endpoint, daten, (user_agent or "")[:300], name, _ts(), aktuell))
                 return cur.lastrowid
             # derselbe Browser, anderes Konto oder erneute Anmeldung: Besitz wechselt, alter Zustellungsstand wird zurückgesetzt.
             # AP13: Wechselt das Konto, werden alle noch wartenden Zustellungen verworfen – sie waren für den früheren Besitzer geplant.
             if z["benutzer_id"] != benutzer_id or z["unternehmen_id"] != uid:
                 con.execute("UPDATE bn_zustellung SET status='abgebrochen', letzter_fehler='Gerät wechselte das Konto' WHERE geraet_id=? AND status IN ('offen','wiederholung')", (z["id"],))
             con.execute("UPDATE bn_geraete SET benutzer_id=?, unternehmen_id=?, subscription_json=?, user_agent=?, bezeichnung=?, aktiv=1, widerrufen_am='', ungueltig_seit='', "
-                        "letzter_fehler='', fehler_zaehler=0, erstellt_am=CASE WHEN benutzer_id!=? OR aktiv=0 THEN ? ELSE erstellt_am END WHERE id=?",
-                        (benutzer_id, uid, daten, (user_agent or "")[:300], name, benutzer_id, _ts(), z["id"]))
+                        "letzter_fehler='', fehler_zaehler=0, vapid_kennung=?, erstellt_am=CASE WHEN benutzer_id!=? OR aktiv=0 THEN ? ELSE erstellt_am END WHERE id=?",
+                        (benutzer_id, uid, daten, (user_agent or "")[:300], name, aktuell, benutzer_id, _ts(), z["id"]))
             return z["id"]
     finally:
         con.close()
@@ -563,7 +623,7 @@ def geraet_registrieren(benutzer_id, uid, subscription, user_agent="", bezeichnu
 def geraete(benutzer_id):
     con = _con()
     try:
-        return [dict(z) for z in con.execute("SELECT id, bezeichnung, user_agent, erstellt_am, letzter_erfolg_am, letzter_fehler, fehler_zaehler, aktiv, widerrufen_am, ungueltig_seit "
+        return [dict(z) for z in con.execute("SELECT id, bezeichnung, user_agent, erstellt_am, letzter_erfolg_am, letzter_fehler, fehler_zaehler, aktiv, widerrufen_am, ungueltig_seit, vapid_kennung "
                                              "FROM bn_geraete WHERE benutzer_id=? ORDER BY id", (benutzer_id,))]
     finally:
         con.close()
@@ -685,12 +745,15 @@ def _sender(sub_json, payload):
         webpush(subscription_info=sub, data=daten, vapid_private_key=k["privat"], vapid_claims={"sub": k["kontakt"]}, ttl=3600 * 12, timeout=SENDE_ZEITLIMIT, requests_session=sitzung)
         return "ok", ""
     except WebPushException as exc:
-        status = getattr(getattr(exc, "response", None), "status_code", None)
+        status, code = push_dienst_code(exc)
         if status and 300 <= status < 400:
             return "ungueltig", "Der Push-Dienst leitet um – das wird nicht verfolgt."
         if status in (404, 410):
             return "ungueltig", f"Das Gerät ist nicht mehr erreichbar ({status})."
-        return "vorlaeufig", f"Senden nicht möglich (Status {status or 'unbekannt'})."
+        if code in CODES_NEU_ANMELDEN:
+            # veraltete Anmeldung (z. B. anderer Server-Schlüssel): nie wieder versuchen, Gerät muss neu anmelden
+            return "ungueltig", push_fehlertext(status, code)
+        return "vorlaeufig", push_fehlertext(status, code) if (status or code) else "Senden nicht möglich (Status unbekannt)."
     except Exception as exc:
         return "vorlaeufig", f"Senden nicht möglich ({type(exc).__name__})."
 
@@ -711,10 +774,30 @@ def _person_rechte(person_cache, benutzer_id, uid):
     return person_cache[schl]
 
 
+def veraltete_anmeldungen_markieren():
+    """Geräte, die mit einem ANDEREN Server-Schlüssel angemeldet wurden, können nie Push erhalten (VapidPkHashMismatch). Sie werden als ungültig gekennzeichnet,
+    ihre wartenden Zustellungen verworfen; mit einer Neuanmeldung (gleiche Adresse) wird der Eintrag ersetzt und wieder aktiv. Nichts wird gelöscht."""
+    aktuell = _aktuelle_kennung()
+    if not aktuell:
+        return 0
+    con = _con()
+    try:
+        with dbk.transaktion(con):
+            ids = [r[0] for r in con.execute("SELECT id FROM bn_geraete WHERE aktiv=1 AND vapid_kennung!='' AND vapid_kennung!=?", (aktuell,))]
+            for i in ids:
+                con.execute("UPDATE bn_geraete SET aktiv=0, ungueltig_seit=?, letzter_fehler=? WHERE id=?",
+                            (_ts(), "Veraltete Anmeldung (Code VapidPkHashMismatch): " + CODE_HINWEISE["VapidPkHashMismatch"], i))
+                con.execute("UPDATE bn_zustellung SET status='abgebrochen', letzter_fehler='Veraltete Anmeldung' WHERE geraet_id=? AND status IN ('offen','wiederholung')", (i,))
+        return len(ids)
+    finally:
+        con.close()
+
+
 def zustellungen_planen():
     """Legt für jedes aktive Gerät, das eine neue Meldung bekommen darf, genau eine Zustellung an."""
     if not push_bereit():
         return 0
+    veraltete_anmeldungen_markieren()
     con = _con()
     angelegt = 0
     try:
@@ -800,20 +883,20 @@ def _ergebnis_buchen(con, z, g, status, fehler, jetzt, erg):
             con.execute("UPDATE bn_geraete SET letzter_erfolg_am=?, fehler_zaehler=0, letzter_fehler='' WHERE id=?", (_ts(jetzt), g["id"]))
             erg["gesendet"] += 1
         elif status == "ungueltig":
-            con.execute("UPDATE bn_zustellung SET status='ungueltig', versuche=versuche+1, letzter_fehler=? WHERE id=?", (fehler[:200], z["id"]))
-            con.execute("UPDATE bn_geraete SET aktiv=0, ungueltig_seit=?, letzter_fehler=? WHERE id=?", (_ts(jetzt), fehler[:200], g["id"]))
+            con.execute("UPDATE bn_zustellung SET status='ungueltig', versuche=versuche+1, letzter_fehler=? WHERE id=?", (fehler[:300], z["id"]))
+            con.execute("UPDATE bn_geraete SET aktiv=0, ungueltig_seit=?, letzter_fehler=? WHERE id=?", (_ts(jetzt), fehler[:300], g["id"]))
             con.execute("UPDATE bn_zustellung SET status='abgebrochen', letzter_fehler='Gerät ungültig' WHERE geraet_id=? AND status IN ('offen','wiederholung')", (g["id"],))
             erg["ungueltig"] += 1
         else:
             versuche = z["versuche"] + 1
-            con.execute("UPDATE bn_geraete SET fehler_zaehler=fehler_zaehler+1, letzter_fehler=? WHERE id=?", (fehler[:200], g["id"]))
+            con.execute("UPDATE bn_geraete SET fehler_zaehler=fehler_zaehler+1, letzter_fehler=? WHERE id=?", (fehler[:300], g["id"]))
             if versuche >= MAX_VERSUCHE:
-                con.execute("UPDATE bn_zustellung SET status='fehlgeschlagen', versuche=?, letzter_fehler=? WHERE id=?", (versuche, fehler[:200], z["id"]))
+                con.execute("UPDATE bn_zustellung SET status='fehlgeschlagen', versuche=?, letzter_fehler=? WHERE id=?", (versuche, fehler[:300], z["id"]))
                 erg["fehlgeschlagen"] += 1
             else:
                 warte = WARTEZEITEN_MIN[min(versuche - 1, len(WARTEZEITEN_MIN) - 1)]
                 con.execute("UPDATE bn_zustellung SET status='wiederholung', versuche=?, letzter_fehler=?, naechster_versuch=? WHERE id=?",
-                            (versuche, fehler[:200], _ts(jetzt + timedelta(minutes=warte)), z["id"]))
+                            (versuche, fehler[:300], _ts(jetzt + timedelta(minutes=warte)), z["id"]))
                 erg["wiederholt"] += 1
 
 
@@ -830,9 +913,9 @@ def test_senden(benutzer_id, gid):
             if status == "ok":
                 con.execute("UPDATE bn_geraete SET letzter_erfolg_am=?, fehler_zaehler=0, letzter_fehler='' WHERE id=?", (_ts(), g["id"]))
             elif status == "ungueltig":
-                con.execute("UPDATE bn_geraete SET aktiv=0, ungueltig_seit=?, letzter_fehler=? WHERE id=?", (_ts(), fehler[:200], g["id"]))
+                con.execute("UPDATE bn_geraete SET aktiv=0, ungueltig_seit=?, letzter_fehler=? WHERE id=?", (_ts(), fehler[:300], g["id"]))
             else:
-                con.execute("UPDATE bn_geraete SET fehler_zaehler=fehler_zaehler+1, letzter_fehler=? WHERE id=?", (fehler[:200], g["id"]))
+                con.execute("UPDATE bn_geraete SET fehler_zaehler=fehler_zaehler+1, letzter_fehler=? WHERE id=?", (fehler[:300], g["id"]))
         return status == "ok", ("Test gesendet. Er sollte gleich auf dem Gerät erscheinen." if status == "ok" else fehler)
     finally:
         con.close()
@@ -873,7 +956,7 @@ def zusammenfassungen_senden(jetzt=None):
                         con.execute("UPDATE bn_geraete SET letzter_erfolg_am=?, fehler_zaehler=0 WHERE id=?", (_ts(jetzt), g["id"]))
                         n += 1
                     elif status == "ungueltig":
-                        con.execute("UPDATE bn_geraete SET aktiv=0, ungueltig_seit=?, letzter_fehler=? WHERE id=?", (_ts(jetzt), fehler[:200], g["id"]))
+                        con.execute("UPDATE bn_geraete SET aktiv=0, ungueltig_seit=?, letzter_fehler=? WHERE id=?", (_ts(jetzt), fehler[:300], g["id"]))
     finally:
         con.close()
     return n

@@ -127,7 +127,7 @@ def seite_zentrale(h, query):
 
 def _geraet_zeile(g):
     if g["ungueltig_seit"]:
-        status = '<span style="color:#a8423c;font-weight:600">ungültig – bitte auf dem Gerät neu aktivieren oder entfernen</span>'
+        status = '<span style="color:#a8423c;font-weight:600">ungültig – bitte auf dem Gerät neu aktivieren oder entfernen</span>' + (f'<br><small>{esc(g["letzter_fehler"])}</small>' if g["letzter_fehler"] else "")
     elif not g["aktiv"]:
         status = '<span style="color:#8a6d1c;font-weight:600">pausiert (Push widerrufen)</span>'
     elif g["fehler_zaehler"]:
@@ -254,7 +254,7 @@ def api_zaehler(h, query):
 
 def api_konfig(h, query):
     k = H["push_konfig"]()
-    return {"ok": True, "enabled": bool(k.get("simulation") or k.get("konfiguriert")), "publicKey": k.get("oeffentlich", ""), "konto": _hat_konto(h)}, 200
+    return {"ok": True, "enabled": bool(k.get("simulation") or k.get("konfiguriert")), "publicKey": k.get("oeffentlich", ""), "kennung": bn.kennung(k.get("oeffentlich", "")), "konto": _hat_konto(h)}, 200
 
 
 def api_geraet(h, payload):
@@ -263,7 +263,8 @@ def api_geraet(h, payload):
         return {"ok": False, "error": "Push gibt es nur mit einem persönlichen Konto."}, 403
     sub = payload.get("subscription") if isinstance(payload.get("subscription"), dict) else payload
     try:
-        gid = bn.geraet_registrieren(bid, uid, sub, h.headers.get("User-Agent", ""), str(payload.get("bezeichnung") or ""))
+        gid = bn.geraet_registrieren(bid, uid, sub, h.headers.get("User-Agent", ""), str(payload.get("bezeichnung") or ""),
+                                  str(payload.get("applicationServerKey") or "")[:200])
     except bn.GeraetFehler as fehler:
         return {"ok": False, "error": str(fehler)}, 400
     H["protokoll"](h.ap02_wer(), "benachrichtigungen", f"geraet:{gid}", "Push-Gerät eingerichtet", unternehmen_id=uid)

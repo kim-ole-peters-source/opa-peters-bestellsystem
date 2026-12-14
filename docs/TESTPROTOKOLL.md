@@ -927,3 +927,15 @@ Außerdem geprüft: Probelauf des Update-Hilfsskripts mit Platzhaltern (siehe `T
 | Regression (alle bisherigen Web-Suiten, E2E, lasttest) | grün | ap13test_web 58, standortfilter 18, ap12test_web 101, ap11test_web 58, ap10test_web 90, ap09test_web 119, produktionstest_web 111, auftragstest_web 70, shoptest_web 71, E2E 70, lasttest 11 |
 
 **Nicht ausgeführt:** alles auf dem echten Server; echtes `systemd`/`runuser`; die Netzabschottung der Migrationsprobe (`unshare -n` + `ip`; auf dem Entwicklungsrechner fehlt `ip`, dort lief die Ersatzvariante mit TEST_MODUS); GitHub-Zugang des Servers; Python-Version und Paketinstallation auf dem Server.
+
+
+## 14.12.2026 – Fehlerkorrektur Kontrollkästchen und Push-Registrierung
+
+| Prüfung | Ergebnis | Inhalt |
+|---|---|---|
+| `push_haken_web.py` | 34/34 | Schlüsselvergleich am Server (passend/alt/ohne Angabe), veraltete Geräte gekennzeichnet, Neuanmeldung ersetzt, Fehlercodes ohne Zugangsdaten, Kästchen sichtbar (Desktop, iPhone-13- und iPad-Nachbildung in Chromium), Speichern und Neuladen der Einstellungen, 64 Kästchen auf 17 Verwaltungsseiten, Push-Knopf mit nachgebautem Browser-Push (altem Schlüssel → abmelden + neu anmelden; Fehlermeldungen) |
+| Gegenprobe ohne CSS-Korrektur | 29/34 | der Test erkennt den Fehler (appearance none) |
+| `ap12test_web --ohne-volumen` / `ap13test_web` / `oberflaechentest` | 101/101 · 58/58 · 16/16 | Regression |
+| `py_compile`, `bash -n`, `node --check` | OK | |
+
+**Nicht ausgeführt:** echtes Safari/WebKit (in der Entwicklungsumgebung nicht vorhanden; iPhone/iPad nur als Chromium-Nachbildung), echte Geräte, echter Push-Dienst (alles simuliert), Server. Beobachtung außerhalb des Auftrags: auf dem iPhone werden die Knöpfe der Geräteliste (Testnachricht, Push widerrufen) am Rand abgeschnitten – nicht geändert.

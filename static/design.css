@@ -399,3 +399,17 @@ details.bn-einklapp > summary h3 { margin: 0; }
 details.bn-einklapp > summary::after { content: "▾"; font-size: 18px; margin-left: 8px; transition: transform .15s; }
 details.bn-einklapp:not([open]) > summary::after { transform: rotate(-90deg); }
 details.bn-einklapp[open] > summary { margin-bottom: 8px; }
+
+/* Kontrollkästchen und Auswahlkreise (Fehlerkorrektur 14.12.2026):
+   Die allgemeine Regel "input { appearance: none }" hatte auch Häkchen unsichtbar gemacht. Hier wird die Systemdarstellung für ALLE
+   Kästchen und Kreise wiederhergestellt; speziellere Regeln (.check, .select-cell, .bh-haken, .vw-schalter …) behalten Vorrang. */
+input[type="checkbox"], input[type="radio"] {
+  -webkit-appearance: auto; appearance: auto;
+  width: 20px; height: 20px; min-width: 20px; min-height: 0; padding: 0; margin: 0; flex: 0 0 auto;
+  border: 0; box-shadow: none; background: none; vertical-align: middle;
+  accent-color: var(--op-braun, #2A1F18); cursor: pointer;
+}
+input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible { outline: 3px solid rgba(196, 77, 73, .55); outline-offset: 2px; box-shadow: none; }
+input[type="checkbox"]:disabled, input[type="radio"]:disabled { cursor: not-allowed; opacity: .5; }
+.vw-haken-zeile { cursor: pointer; }
+.vw-haken-zeile input[type="checkbox"] { width: 20px; height: 20px; }
