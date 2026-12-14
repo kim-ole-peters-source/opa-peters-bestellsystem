@@ -136,7 +136,7 @@ def posten(name, art, variante="", menge=1):
 
 def mid(name):
     einst = json.load(open(os.path.join(DATEN, "settings.json"), encoding="utf-8"))
-    return next((e.get("id") for e in einst.get("time_employees", []) if e.get("name") == name), "")
+    return next((e.get("id") for e in einst.get("time_employees", []) if str(e.get("name", "")).split(" ")[0] == name), "")
 
 
 def anmelden_konto(mail, rolle, passwort=PASSWORT):
