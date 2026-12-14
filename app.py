@@ -12910,6 +12910,14 @@ class App(BaseHTTPRequestHandler):
     CSRF_AUSNAHMEN = ("/api/webshop-bestellung", "/api/production-job")
 
     def do_POST(self):
+        # AP13: ein eingeschränktes Konto, das auf einen fremden Standort schreiben will, bekommt eine klare Absage statt eines Verbindungsabbruchs
+        try:
+            return self._do_post_innen()
+        except PermissionError as e:
+            return self.send_html(page("Kein Zugriff", f"<div class='error box narrow'><p>{esc(str(e) or 'Dafür fehlt die Berechtigung.')}</p>"
+                                       "<p><a class=\"button\" href=\"/admin\">Zur Übersicht</a></p></div>", admin=self.is_admin()), 403)
+
+    def _do_post_innen(self):
         parsed = urlparse(self.path)
         path = parsed.path
         self.unternehmen_der_anfrage_setzen()

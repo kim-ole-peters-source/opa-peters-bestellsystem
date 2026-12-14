@@ -240,8 +240,74 @@ def umschreiben(sql):
     return _MUSTER.sub(ersetze, sql)
 
 
+_SCHREIB = re.compile(r"^\s*(UPDATE(?:\s+OR\s+\w+)?|DELETE\s+FROM)\s+(\w+)", re.I)
+_INSERT = re.compile(r"^\s*(?:INSERT|REPLACE)(?:\s+OR\s+\w+)?\s+INTO\s+(\w+)", re.I)
+
+
+def _auf_ebene_0(sql, wort, ab=0):
+    """Position des ersten Schlüsselworts außerhalb von Klammern und Texten (oder -1)."""
+    tiefe, i, n = 0, ab, len(sql)
+    muster = re.compile(wort + r"\b", re.I)
+    while i < n:
+        c = sql[i]
+        if c == "'":
+            i = sql.find("'", i + 1)
+            if i < 0:
+                return -1
+        elif c == "(":
+            tiefe += 1
+        elif c == ")":
+            tiefe -= 1
+        elif tiefe == 0 and (i == 0 or not (sql[i - 1].isalnum() or sql[i - 1] == "_")) and muster.match(sql, i):
+            return i
+        i += 1
+    return -1
+
+
+def schreibend_umschreiben(sql):
+    """UPDATE/DELETE eines eingeschränkten Kontos wirken nur auf Datensätze erlaubter Standorte."""
+    erlaubt = getattr(_kontext, "erlaubt", None)
+    if erlaubt is None:
+        return sql
+    m = _SCHREIB.match(sql)
+    if not m:
+        return sql
+    bed = _bedingungen(_lit(erlaubt))
+    tabelle = m.group(2).lower()
+    if tabelle not in bed:
+        return sql
+    kopf, rest = sql[:m.end()], sql[m.end():]
+    ende = len(rest)
+    for wort in (r"ORDER\s+BY", r"LIMIT", r"RETURNING"):
+        p = _auf_ebene_0(rest, wort)
+        if p >= 0:
+            ende = min(ende, p)
+    haupt, schwanz = rest[:ende], rest[ende:]
+    w = _auf_ebene_0(haupt, "WHERE")
+    zusatz = f"rowid IN (SELECT rowid FROM {m.group(2)} WHERE {bed[tabelle]})"
+    if w >= 0:
+        haupt = haupt[:w] + "WHERE (" + haupt[w + 5:] + ") AND " + zusatz + " "
+    else:
+        haupt = haupt + " WHERE " + zusatz + " "
+    return kopf + haupt + schwanz
+
+
+def insert_pruefung(sql):
+    erlaubt = getattr(_kontext, "erlaubt", None)
+    if erlaubt is None:
+        return None
+    m = _INSERT.match(sql)
+    if not m:
+        return None
+    bed = _bedingungen(_lit(erlaubt))
+    t = m.group(1).lower()
+    return (m.group(1), bed[t]) if t in bed else None
+
+
 def init_filter():
     dbk.LESE_FILTER = umschreiben
+    dbk.SCHREIB_FILTER = schreibend_umschreiben
+    dbk.SCHREIB_PRUEFUNG = insert_pruefung
 
 
 def link_erlaubt(rechte, unternehmen_id, link):

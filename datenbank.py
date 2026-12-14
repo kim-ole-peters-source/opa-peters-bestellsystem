@@ -42,16 +42,43 @@ _tiefe_lock = threading.Lock()
 LESE_FILTER = None
 
 
+SCHREIB_FILTER = None      # AP13: schreibt UPDATE/DELETE eingeschränkter Konten um (gleiche Standortbedingung wie beim Lesen)
+SCHREIB_PRUEFUNG = None    # AP13: nach einem INSERT: (Tabelle, Bedingung) oder None
+
+
+def _nach_insert(verbindung, sql, cursor):
+    """Ein eingeschränktes Konto darf keinen Datensatz für einen fremden Standort anlegen: sonst zurückrollen und abbrechen."""
+    prueft = SCHREIB_PRUEFUNG
+    if not prueft:
+        return
+    ziel = prueft(sql)
+    if not ziel:
+        return
+    tabelle, bedingung = ziel
+    zeile = sqlite3.Connection.execute(verbindung, f"SELECT 1 FROM {tabelle} WHERE rowid=? AND ({bedingung})", (cursor.lastrowid,)).fetchone()
+    if zeile is None:
+        verbindung.rollback()
+        raise PermissionError("Dieser Standort ist für das Konto nicht freigegeben.")
+
+
 class _FilterCursor(sqlite3.Cursor):
     def execute(self, sql, *args):
-        f = LESE_FILTER
-        return super().execute(f(sql) if f else sql, *args)
+        f, w = LESE_FILTER, SCHREIB_FILTER
+        neu = f(sql) if f else sql
+        neu = w(neu) if w else neu
+        erg = super().execute(neu, *args)
+        _nach_insert(self.connection, sql, self)
+        return erg
 
 
 class FilterVerbindung(sqlite3.Connection):
     def execute(self, sql, *args):
-        f = LESE_FILTER
-        return super().execute(f(sql) if f else sql, *args)
+        f, w = LESE_FILTER, SCHREIB_FILTER
+        neu = f(sql) if f else sql
+        neu = w(neu) if w else neu
+        cur = super().execute(neu, *args)
+        _nach_insert(self, sql, cur)
+        return cur
 
     def cursor(self, factory=_FilterCursor):
         return super().cursor(factory)

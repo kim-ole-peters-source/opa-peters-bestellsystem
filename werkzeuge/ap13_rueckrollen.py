@@ -108,6 +108,10 @@ def main():
         _st, ort_v, _x = senden(chef, "/admin/personal/aktion/verguetung", {"id": E.mid("Anna"), "modell": "stunde", "betrag": "14,00", "gueltig_ab": E.tag(-1), "grund": "Lohnerhöhung"}, f"/admin/personal/person?id={E.mid('Anna')}")
         buch = E.anmelden_konto("buchhaltung@example.invalid", "buchhaltung")
         sql_w("UPDATE sich_benutzer SET passwort=? WHERE email='chef@example.invalid'", sich.hashen(NEUPW))
+        sl = E.anmelden_konto("sl@example.invalid", "standortleitung")
+        slid = sql("SELECT id FROM sich_benutzer WHERE email='sl@example.invalid'")[0]["id"]
+        sql_w("INSERT INTO sich_benutzer_standorte (benutzer_id, unternehmen_id, standort_id) VALUES (?,1,'buechen')", slid)
+        melde("R4a", "Neuer Stand: Standortleitung nur für Büchen sieht die Schwarzenbeker Aufträge NICHT", "Neu Auftrag" not in lt.ruf("/admin/kundenbestellungen", cookie=sl)[1] and "Alt Auftrag" not in lt.ruf("/admin/kundenbestellungen", cookie=sl)[1])
         melde("R4", "Neue Daten im neuen Stand: Auftrag + 2 Aufgaben, Arbeitszeit, geänderte Person, neuer Lohn (verschlüsselt), neues Konto, neues Kennwort",
               len(sql("SELECT 1 FROM kb_bestellungen")) == 2 and len(sql("SELECT 1 FROM prod_aufgaben")) == 4 and len(sql("SELECT 1 FROM time_entries WHERE ende_utc IS NOT NULL")) == 2
               and len(sql("SELECT 1 FROM pers_verguetung")) == 3 and bool(buch), (len(sql("SELECT 1 FROM kb_bestellungen")), len(sql("SELECT 1 FROM prod_aufgaben")), len(sql("SELECT 1 FROM time_entries")), len(sql("SELECT 1 FROM pers_verguetung")), ort_v))
@@ -116,11 +120,25 @@ def main():
         stoppen(p)
         laufend.clear()
 
+        # ------------------------------------------------ 3a. Beweis des Problems: alter Stand OHNE Schutz
+        print("\nPhase 3a: alter Stand ohne Rückroll-Schutz (zeigt das Problem)")
+        p = lt.starten(ALT, DATEN, ENV)
+        laufend.append(p)
+        sl = E.einloggen("sl@example.invalid")
+        _, t, _ = lt.ruf("/admin/kundenbestellungen", cookie=sl)
+        melde("R4b", "OHNE Schutz: der alte Stand zeigt der Standortleitung fremde Aufträge (das Problem ist echt)", bool(sl) and "Neu Auftrag" in t, "kein Leck – Problem nicht nachgestellt")
+        stoppen(p)
+        laufend.clear()
         # ------------------------------------------------ 3. zurück auf den alten Stand (Programm wechselt, Datenbank bleibt)
-        print("\nPhase 3: zurück auf den alten Stand, Datenbank bleibt")
+        print("\nPhase 3: zurück auf den alten Stand MIT Rückroll-Schutz, Datenbank bleibt")
+        rc = os.system(f"{sys.executable} {HIER}/werkzeuge/rueckroll_schutz.py sperren --daten {DATEN} > /dev/null")
+        melde("R4c", "Rückroll-Schutz sperrt das Konto mit Standortzuordnung (Geschäftsführung und andere bleiben)", rc == 0 and sql("SELECT aktiv FROM sich_benutzer WHERE email='sl@example.invalid'")[0][0] == 0
+              and sql("SELECT aktiv FROM sich_benutzer WHERE email='chef@example.invalid'")[0][0] == 1)
         p = lt.starten(ALT, DATEN, ENV)
         laufend.append(p)
         melde("R5", "Alter Stand startet auf der vom neuen Stand veränderten Datenbank", p.poll() is None)
+        sl = E.einloggen("sl@example.invalid")
+        melde("R5b", "MIT Schutz: Standortleitung kommt im alten Stand gar nicht erst hinein, sieht also keine fremden Daten", not sl)
         chef = E.einloggen("chef@example.invalid", NEUPW)
         melde("R6", "Anmeldung mit dem im neuen Stand geänderten Kennwort", bool(chef))
         melde("R6b", "Das alte Kennwort gilt nicht mehr (kein Zurückfallen auf alte Zugangsdaten)", not E.einloggen("chef@example.invalid", E.PASSWORT))
@@ -150,10 +168,14 @@ def main():
 
         # ------------------------------------------------ 4. wieder vorwärts
         print("\nPhase 4: wieder auf den neuen Stand, geht etwas verloren?")
+        rc = os.system(f"{sys.executable} {HIER}/werkzeuge/rueckroll_schutz.py freigeben --daten {DATEN} > /dev/null")
+        melde("R17b", "Freigabe stellt das Konto wieder her", rc == 0 and sql("SELECT aktiv FROM sich_benutzer WHERE email='sl@example.invalid'")[0][0] == 1)
         p = lt.starten(HIER, DATEN, ENV)
         laufend.append(p)
         chef = E.einloggen("chef@example.invalid", NEUPW)
         melde("R18", "Neuer Stand startet erneut, Anmeldung klappt", bool(chef))
+        sl = E.einloggen("sl@example.invalid")
+        melde("R18b", "Standortleitung kann sich wieder anmelden und sieht weiterhin nur Büchen (nichts von Schwarzenbek)", bool(sl) and "Neu Auftrag" not in lt.ruf("/admin/kundenbestellungen", cookie=sl)[1])
         melde("R19", "Nichts ging verloren: Aufträge 3, Aufgaben 6, Arbeitszeiten 3, Lohnstände wie zuvor",
               len(sql("SELECT 1 FROM kb_bestellungen")) == 3 and len(sql("SELECT 1 FROM prod_aufgaben")) == 6 and len(sql("SELECT 1 FROM time_entries WHERE ende_utc IS NOT NULL")) == 3 and len(sql("SELECT 1 FROM pers_verguetung")) == stand_neu["verg"])
         _, t, _ = lt.ruf("/admin/auftraege?suche=Zurueck", cookie=chef)
