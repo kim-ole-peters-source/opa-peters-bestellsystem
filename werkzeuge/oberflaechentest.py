@@ -85,8 +85,8 @@ def main():
         _, text, _ = lt.ruf("/admin", cookie=admin)
         melde("O3", "Rahmen enthält Seitenmenü, Unternehmen, Glocke und Profil",
               all(x in text for x in ('class="seite-nav"', 'aria-label="Unternehmen"', 'class="glocke"', 'class="profil"')))
-        melde("O3b", "Globale Suche ist als „folgt mit AP12“ gekennzeichnet und gesperrt",
-              'disabled aria-label="Globale Suche"' in text)
+        melde("O3b", "Globale Suche ist seit AP12 aktiv (Eingabefeld ohne Sperre, mit Ergebnisliste)",
+              'gsuche' in text and 'disabled aria-label="Globale Suche"' not in text)
         melde("O3c", "Standortfilter erscheint auf der Übersicht", 'aria-label="Standort filtern"' in text)
         _, text2, _ = lt.ruf("/admin/products", cookie=admin)
         melde("O3d", "Standortfilter erscheint nicht, wo er nichts bewirkt", 'aria-label="Standort filtern"' not in text2)

@@ -19,7 +19,8 @@ import calendar
 from datetime import datetime, date, timedelta
 from email.message import EmailMessage
 from http import cookies
-from urllib.parse import parse_qs, urlparse, quote, quote_plus, urlencode
+from contextlib import contextmanager
+from urllib.parse import parse_qs, urlparse, quote, quote_plus, urlencode, unquote
 import buchhaltung as bh
 import kundenbestellungen as kb
 import datenbank as dbk          # AP02: Verbindungen, WAL, Transaktionen
@@ -51,6 +52,9 @@ import personal as per  # AP11: Stammdaten, Vergütungsverlauf (verschlüsselt),
 import zeiterfassung as zt  # AP11: Zeiterfassung am Standortgerät, Freigaben, Änderungsverlauf
 import lohnvorbereitung as lvb  # AP11: Arbeitszeitkonto, Lohnvorbereitung, Personalexport, Aufgabenstatistik
 import verwaltung_ap11 as vap11  # AP11: Seiten der Personalverwaltung
+import benachrichtigungen as bn  # AP12: Benachrichtigungszentrale, Push je Person
+import suche_global as sg  # AP12: globale Suche (Index, Rechte, Anzeige live aus der Quelle)
+import verwaltung_ap12 as vap12  # AP12: Seiten der Zentrale, Einstellungen, Geräte, Suche
 from difflib import SequenceMatcher
 from email.parser import BytesParser
 from email.policy import default as email_policy
@@ -232,7 +236,7 @@ DEFAULT_SETTINGS = {
 APP_NAME = "Opa Peters Bestellung"
 APP_SHORT_NAME = "OP Bestellung"
 THEME_COLOR = "#1e3a8a"
-ASSET_VERSION = "2026-12-18-ap11"
+ASSET_VERSION = "2026-12-21-ap12"
 BACKGROUND_COLOR = "#f6f7fb"
 MAX_FORM_BYTES = 12 * 1024 * 1024
 MAX_CART_DRAFT_BYTES = 220 * 1024
@@ -2182,6 +2186,23 @@ def delete_cart_draft(location_id):
 _ANFRAGE = threading.local()
 
 
+@contextmanager
+def unternehmen_setzen_kontext(uid):
+    """Für Hintergrundarbeiten (AP12): rechnet vorübergehend mit dem Unternehmen ``uid``, als käme die Anfrage aus dessen Sitzung."""
+    alt = getattr(_ANFRAGE, "unternehmen_id", None)
+    _ANFRAGE.unternehmen_id = int(uid)
+    try:
+        yield
+    finally:
+        if alt is None:
+            try:
+                del _ANFRAGE.unternehmen_id
+            except AttributeError:
+                pass
+        else:
+            _ANFRAGE.unternehmen_id = alt
+
+
 def unternehmen_jetzt():
     return int(getattr(_ANFRAGE, "unternehmen_id", mand.STAMM_UNTERNEHMEN) or mand.STAMM_UNTERNEHMEN)
 
@@ -2828,151 +2849,43 @@ def push_is_configured():
     return bool(push_public_application_key() and push_private_pem())
 
 
-def push_subscription_rows(enabled_only=True):
-    con = db()
-    q = "SELECT * FROM push_subscriptions"
-    if enabled_only:
-        q += " WHERE enabled=1"
-    rows = con.execute(q).fetchall()
-    con.close()
-    return rows
+def push_konfig():
+    """Push-Einstellungen für die Benachrichtigungszentrale (AP12). Im Testbetrieb wird nur simuliert (keine echten Sendungen)."""
+    if TEST_MODUS:
+        return {"simulation": True, "konfiguriert": False, "oeffentlich": push_public_application_key()}
+    return {"simulation": False, "konfiguriert": push_is_configured(), "oeffentlich": push_public_application_key(),
+            "privat": push_private_key_for_webpush(), "kontakt": push_contact_email()}
 
 
 def push_subscription_count(enabled_only=True):
+    """Anzahl der Geräte mit Push (AP12: Geräte gehören jetzt zu einer Person und liegen in bn_geraete)."""
     try:
-        return len(push_subscription_rows(enabled_only=enabled_only))
+        con = db()
+        n = con.execute("SELECT COUNT(*) FROM bn_geraete" + (" WHERE aktiv=1" if enabled_only else "")).fetchone()[0]
+        con.close()
+        return n
     except sqlite3.Error:
         return 0
 
 
-def save_push_subscription(subscription, user_agent="", owner=""):
-    endpoint = str((subscription or {}).get("endpoint") or "").strip()
-    keys = subscription.get("keys") if isinstance(subscription, dict) else None
-    if not endpoint or not isinstance(keys, dict) or not keys.get("p256dh") or not keys.get("auth"):
-        return False
-    now = berlin_now().strftime("%d.%m.%Y %H:%M")
-    subscription_json = json.dumps(subscription, ensure_ascii=False, separators=(",", ":"))
-    con = db()
-    con.execute(
-        """
-        INSERT INTO push_subscriptions (endpoint, subscription_json, enabled, user_agent, owner, created_at, updated_at)
-        VALUES (?, ?, 1, ?, ?, ?, ?)
-        ON CONFLICT(endpoint) DO UPDATE SET
-            subscription_json=excluded.subscription_json,
-            enabled=1,
-            user_agent=excluded.user_agent,
-            owner=excluded.owner,
-            updated_at=excluded.updated_at
-        """,
-        (endpoint, subscription_json, (user_agent or "")[:500], (owner or "")[:120], now, now),
-    )
-    con.commit()
-    con.close()
-    return True
-
-
-def disable_push_subscription(endpoint):
-    endpoint = (endpoint or "").strip()
-    if not endpoint:
-        return False
-    con = db()
-    cur = con.execute(
-        "UPDATE push_subscriptions SET enabled=0, updated_at=? WHERE endpoint=?",
-        (berlin_now().strftime("%d.%m.%Y %H:%M"), endpoint),
-    )
-    con.commit()
-    con.close()
-    return cur.rowcount > 0
-
-
 def send_push_notification(payload):
-    if TEST_MODUS:
-        return {"sent": 0, "failed": 0, "disabled": 0, "configured": False,
-                "hinweis": "Testbetrieb: keine Push-Nachrichten"}
-    if not push_is_configured():
-        return {"sent": 0, "failed": 0, "disabled": 0, "configured": False}
-    try:
-        from pywebpush import WebPushException, webpush
-    except Exception:
-        return {"sent": 0, "failed": 0, "disabled": 0, "configured": False}
-    private_key = push_private_key_for_webpush()
-    claims = {"sub": push_contact_email()}
-    data = json.dumps(payload, ensure_ascii=False)
-    sent = failed = disabled = 0
-    for row in push_subscription_rows(enabled_only=True):
-        try:
-            webpush(
-                subscription_info=json.loads(row["subscription_json"]),
-                data=data,
-                vapid_private_key=private_key,
-                vapid_claims=claims,
-            )
-            sent += 1
-        except WebPushException as exc:
-            status = getattr(getattr(exc, "response", None), "status_code", None)
-            if status in (404, 410):
-                disable_push_subscription(row["endpoint"])
-                disabled += 1
-            else:
-                failed += 1
-        except Exception:
-            failed += 1
-    return {"sent": sent, "failed": failed, "disabled": disabled, "configured": True}
+    """AP12: Der frühere Rundruf an ALLE Geräte mit Klartext (Kundennamen, Nachrichtentexte, Mitarbeiter, Dauer) ist abgeschafft.
+    Push läuft nur noch über die Benachrichtigungszentrale: je Person, nach Recht und Einstellung, mit festem neutralem Text.
+    Diese Funktion stößt nur noch einen Abgleich an und sendet selbst nichts."""
+    bn.anstossen()
+    return {"sent": 0, "failed": 0, "disabled": 0, "configured": push_is_configured(), "hinweis": "Push läuft über die Benachrichtigungszentrale (AP12)."}
 
 
-def send_time_entry_push(employee_name, work_location, work_date, start_time, end_time, duration_minutes, note="", created_by_admin=False):
-    payload = {
-        "title": "Neue Zeiterfassung",
-        "body": f"{employee_name} · {work_location} · {start_time}-{end_time} · {format_decimal((duration_minutes or 0) / 60)} Std.",
-        "url": "/admin/time?month=" + quote_plus((work_date or current_month())[:7]),
-        "tag": f"time-{normalize_text_key(employee_name)}-{work_date}-{start_time}-{end_time}",
-        "icon": "/static/icons/icon-192.png",
-        "badge": "/static/icons/icon-192.png",
-        "details": {
-            "employee": employee_name,
-            "location": work_location,
-            "date": work_date,
-            "start": start_time,
-            "end": end_time,
-            "duration": format_duration(duration_minutes),
-            "note": note or "",
-            "source": "Admin" if created_by_admin else "Mitarbeiter",
-        },
-    }
-    return send_push_notification(payload)
+def send_time_entry_push(*args, **kwargs):
+    return send_push_notification({})
 
 
-def send_order_push(order_number, location, ordered_by, items, note=""):
-    item_count = len(items or [])
-    total_quantity = sum(int(item.get("quantity") or 0) for item in (items or []))
-    payload = {
-        "title": "Neue Bestellung",
-        "body": f"{location} · {ordered_by} · {item_count} Position(en), {total_quantity} Stück",
-        "url": "/admin/orders",
-        "tag": f"order-{order_number}",
-        "icon": "/static/icons/icon-192.png",
-        "badge": "/static/icons/icon-192.png",
-        "details": {
-            "order_number": order_number,
-            "location": location,
-            "ordered_by": ordered_by,
-            "items": item_count,
-            "quantity": total_quantity,
-            "note": note or "",
-        },
-    }
-    return send_push_notification(payload)
+def send_order_push(*args, **kwargs):
+    return send_push_notification({})
 
 
 def send_push_test_notification():
-    return send_push_notification({
-        "title": "Push-Test",
-        "body": "Push-Benachrichtigung funktioniert auf diesem Gerät.",
-        "url": "/admin/settings",
-        "tag": "opa-peters-push-test",
-        "icon": "/static/icons/icon-192.png",
-        "badge": "/static/icons/icon-192.png",
-    })
+    return send_push_notification({})
 
 
 _auto_export_sperre = threading.Lock()
@@ -3516,10 +3429,9 @@ def admin_leiste():
       <label class="leiste-feld"><span>Unternehmen</span>
         <select aria-label="Unternehmen" disabled title="Weitere Unternehmen sind gesperrt – verwaltet wird nur {firma}"><option>{firma}</option></select></label>
       {filter_html}
-      <div class="leiste-suche"><input type="search" disabled aria-label="Globale Suche" placeholder="Globale Suche – folgt mit AP12" title="Die globale Suche wird in AP12 gebaut"></div>
+      {vap12.leiste_suche()}
       <div class="leiste-rechts">
-        <details class="glocke"><summary class="leiste-icon" aria-label="Neuigkeiten"><svg viewBox="0 0 24 24"><path d="M6 17V11a6 6 0 1112 0v6l2 2H4zM10 21a2 2 0 004 0"/></svg>{zahl}</summary>
-          <div class="leiste-menue-box"><h4>Neu</h4>{zeilen}</div></details>
+        {vap12.glocke(handler, zeilen if handler is not None and handler.ist_notzugang() else "")}
         <details class="profil"><summary><span class="avatar">{anfang}</span><span>{name}</span></summary>
           <div class="leiste-menue-box"><div class="person"><b>{name}</b><small>{rolle}</small></div>
             <a href="/admin/zwei-faktor">Zwei-Faktor-Anmeldung</a><a href="/admin/sitzungen">Meine Sitzungen</a><a href="/admin/logout">Abmelden</a></div></details>
@@ -3580,6 +3492,7 @@ def page(title, body, admin=False, buyer_key=None):
 (function(){{var p=location.pathname;document.querySelectorAll('.seite-nav a, .standort-tabs a').forEach(function(a){{var h=a.getAttribute('href');var m=(a.getAttribute('data-match')||'').split(' ').filter(Boolean);var treffer=m.length?m.some(function(x){{return x==='/admin'?p==='/admin':x==='/'?p==='/':(p===x||p.indexOf(x+'/')===0||p.indexOf(x+'-')===0);}}):(h===p);if(treffer){{a.setAttribute('aria-current','page');}}}});}})();
 </script>
 <script src="/static/suche.js?v={ASSET_VERSION}"></script>
+<script src="/static/globalsuche.js?v={ASSET_VERSION}" defer></script>
 <script src="/static/app.js?v={ASSET_VERSION}" defer></script>
 </body>
 </html>"""
@@ -5196,49 +5109,35 @@ class App(BaseHTTPRequestHandler):
         return self.send_json({"ok": True})
 
     def current_push_owner(self):
-        if self.is_admin():
-            return "Admin"
-        return ""
+        person = self.angemeldeter_benutzer()
+        return person["email"] if person else ""
 
     def show_push_config(self):
-        owner = self.current_push_owner()
-        if not owner:
+        """Alte Adresse /push/config – gibt nur noch den öffentlichen Schlüssel und den Stand zurück (für den vorhandenen Schalter)."""
+        if not self.is_admin():
             return self.send_json({"ok": False, "error": "Nicht angemeldet."}, 401)
-        public_key = push_public_application_key()
-        return self.send_json({
-            "ok": True,
-            "enabled": bool(public_key and push_private_pem()),
-            "publicKey": public_key,
-        })
+        k = push_konfig()
+        return self.send_json({"ok": True, "enabled": bool(k.get("simulation") or k.get("konfiguriert")) and bool(k.get("oeffentlich")), "publicKey": k.get("oeffentlich", "")})
 
     def handle_push_subscribe(self):
-        owner = self.current_push_owner()
-        if not owner:
+        """Alte Adresse: ordnet das Gerät jetzt dem angemeldeten Konto zu (keine Anmeldung für alle mehr)."""
+        if not self.is_admin():
             return self.send_json({"ok": False, "error": "Nicht angemeldet."}, 401)
         payload = self.read_json_payload(max_bytes=MAX_PUSH_SUBSCRIPTION_BYTES)
-        subscription = payload.get("subscription") if isinstance(payload.get("subscription"), dict) else payload
-        if not save_push_subscription(subscription, self.headers.get("User-Agent", ""), owner):
-            return self.send_json({"ok": False, "error": "Push-Abo konnte nicht gespeichert werden."}, 400)
-        return self.send_json({"ok": True})
+        daten, status = vap12.api_geraet(self, payload)
+        return self.send_json(daten, status)
 
     def handle_push_unsubscribe(self):
-        owner = self.current_push_owner()
-        if not owner:
+        if not self.is_admin():
             return self.send_json({"ok": False, "error": "Nicht angemeldet."}, 401)
         payload = self.read_json_payload(max_bytes=MAX_PUSH_SUBSCRIPTION_BYTES)
-        endpoint = str(payload.get("endpoint") or "").strip()
-        disable_push_subscription(endpoint)
-        return self.send_json({"ok": True})
+        daten, status = vap12.api_geraet_entfernen(self, payload)
+        return self.send_json(daten, status)
 
     def handle_admin_push_test(self):
         if not self.is_admin():
             return self.redirect("/admin/login")
-        result = send_push_test_notification()
-        if not result.get("configured"):
-            return self.redirect("/admin/settings?error=" + quote_plus("Push ist auf dem Server noch nicht vollständig eingerichtet."))
-        if result.get("sent", 0) > 0:
-            return self.redirect("/admin/settings?msg=" + quote_plus(f"Push-Test gesendet an {result.get('sent', 0)} Gerät(e)."))
-        return self.redirect("/admin/settings?error=" + quote_plus("Push-Test konnte nicht gesendet werden. Bitte Gerät im Adminbereich neu aktivieren."))
+        return self.redirect("/admin/benachrichtigungen/einstellungen")
 
     def do_GET(self):
         parsed = urlparse(self.path)
@@ -5390,6 +5289,8 @@ class App(BaseHTTPRequestHandler):
             return self.show_kundenbestellung(query=parse_qs(parsed.query))
         if path == "/admin/mehr":
             return self.show_admin_more(query=parse_qs(parsed.query))
+        if path in vap12.SEITEN or path in ("/api/suche", "/api/benachrichtigungen/zaehler", "/api/benachrichtigungen/konfig") or path == "/admin/benachrichtigungen/oeffnen":
+            return self.ap12_get(path, parse_qs(parsed.query))      # AP12: Zentrale, Suche, Schnittstellen (nur mit Anmeldung; Inhalt nach Recht gefiltert)
         if path in vap11.SEITEN:      # AP11 (Rechte sind oben zentral geprüft)
             if not self.is_admin():
                 return self.redirect("/admin/login")
@@ -6618,6 +6519,54 @@ class App(BaseHTTPRequestHandler):
         if not ort:
             return self.redirect("/login")
         return self.send_html(page("Produktion", vpr.standort_seite(ort, query), buyer_key=ort[0]))
+
+    def ap12_get(self, path, query):
+        """AP12: Seiten und Schnittstellen der Benachrichtigungszentrale und der globalen Suche."""
+        if not self.is_admin():
+            if path.startswith("/api/"):
+                return self.send_json({"ok": False, "error": "Nicht angemeldet."}, 401)
+            if path == "/admin/benachrichtigungen/oeffnen" and (query.get("id", [""])[0] or "").isdigit():
+                # Wer eine Push-Nachricht antippt, aber abgemeldet ist, meldet sich an und landet danach bei der Meldung.
+                self.send_response(303)
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Set-Cookie", f"op_weiter={quote_plus('/admin/benachrichtigungen/oeffnen?id=' + query['id'][0])}; HttpOnly; SameSite=Lax; Path=/; Max-Age=600" + ("; Secure" if self.sicher() else ""))
+                self.send_header("Location", "/admin/login")
+                self.end_headers()
+                return None
+            return self.redirect("/admin/login")
+        if path == "/api/suche":
+            daten, status = vap12.api_suche(self, query)
+            return self.send_json(daten, status)
+        if path == "/api/benachrichtigungen/zaehler":
+            daten, status = vap12.api_zaehler(self, query)
+            return self.send_json(daten, status)
+        if path == "/api/benachrichtigungen/konfig":
+            daten, status = vap12.api_konfig(self, query)
+            return self.send_json(daten, status)
+        if path == "/admin/benachrichtigungen/oeffnen":
+            return self.redirect(vap12.oeffnen(self, query))
+        try:
+            inhalt = vap12.SEITEN[path](self, query)
+        except Exception as fehler:
+            print(f"[AP12] Fehler auf {path}: {fehler!r}", flush=True)
+            import traceback as _tb
+            _tb.print_exc()
+            return self.send_html(page("Benachrichtigungen", '<section class="box"><h2>Diese Seite konnte nicht angezeigt werden</h2><p>Es ist ein Fehler aufgetreten. Es wurde nichts verändert.</p></section>', admin=True), status=500)
+        return self.send_html(page(vap12.TITEL.get(path, "Benachrichtigungen"), inhalt, admin=True))
+
+    def ap12_api_post(self, path):
+        if not self.is_admin():
+            return self.send_json({"ok": False, "error": "Nicht angemeldet."}, 401)
+        payload = self.read_json_payload(max_bytes=MAX_PUSH_SUBSCRIPTION_BYTES)
+        daten, status = (vap12.api_geraet if path.endswith("/geraet") else vap12.api_geraet_entfernen)(self, payload)
+        return self.send_json(daten, status)
+
+    def ap12_weiter_ziel(self):
+        """Ziel nach der Anmeldung (nur eigene Verwaltungsadressen, einmalig)."""
+        roh = unquote(self.cookie_wert("op_weiter") or "")
+        if roh.startswith("/admin/benachrichtigungen/oeffnen?id=") and roh[len("/admin/benachrichtigungen/oeffnen?id="):].isdigit():
+            return roh
+        return ""
 
     def ap11_standort_seite(self, query):
         """AP11: PIN-Zeiterfassung am Standortgerät. Nur angemeldete Standorte mit freigeschalteter Zeiterfassung."""
@@ -9414,10 +9363,9 @@ class App(BaseHTTPRequestHandler):
             </section>
             <section class="vw-karte">
                 <h3>Push-Nachrichten</h3>
-                <p class="vw-klein">Damit dein Handy oder Mac kurz meldet, wenn eine Bestellung oder Nachricht reinkommt.</p>
+                <p class="vw-klein">Push-Nachrichten gehören jetzt zu Ihrem persönlichen Konto: Sie wählen selbst, welche Meldungen auf welchem Gerät ankommen. Auf dem Sperrbildschirm steht nur ein neutraler Satz.</p>
                 <div class="vw-status {'ok' if push_an else 'warn'}">{'Auf dem Server eingerichtet' if push_an else 'Auf dem Server noch nicht eingerichtet'} · {geraete} Gerät(e) angemeldet</div>
-                <div id="pushControl" class="push-control vw-knopfreihe" hidden><span id="pushStatus">Push nicht aktiv</span><button type="button" id="pushToggle" class="button">Auf diesem Gerät aktivieren</button></div>
-                <form method="post" action="/admin/push/test" class="vw-knopfreihe"><button class="button" type="submit" {'disabled' if not push_an else ''}>Test-Push senden</button></form>
+                <div class="vw-knopfreihe"><a class="button primary" href="/admin/benachrichtigungen/einstellungen">Meldungen und Geräte einrichten</a></div>
             </section>
             <section class="vw-karte">
                 <h3>Sicherung</h3>
@@ -12949,6 +12897,13 @@ class App(BaseHTTPRequestHandler):
             benoetigt = self.ap05_recht_fuer(path)
             if benoetigt and self.is_admin() and not self.darf(benoetigt):
                 return self.redirect("/admin?error=" + quote_plus("Dafür fehlt die Berechtigung."))
+            if path in vap12.AKTIONEN:               # AP12: Meldungen lesen, Einstellungen, Geräte
+                if not self.is_admin():
+                    return self.redirect("/admin/login")
+                ziel, msg, fehler = vap12.aktion(self, path, self.read_form(), self.ap02_wer())
+                return self.ap02_zurueck(ziel, msg, fehler)
+            if path in ("/api/benachrichtigungen/geraet", "/api/benachrichtigungen/geraet/entfernen"):
+                return self.ap12_api_post(path)
             if path in vap11.AKTIONEN:               # AP11: Personalverwaltung (Rechte oben zentral geprüft, in der Aktion noch einmal)
                 if not self.is_admin():
                     return self.redirect("/admin/login")
@@ -13466,7 +13421,10 @@ class App(BaseHTTPRequestHandler):
                     f"geraet={geraet_id}; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000"
                     + ("; Secure" if self.sicher() else ""),
                 )
-            self.send_header("Location", "/admin")
+            weiter = self.ap12_weiter_ziel()
+            if weiter:
+                self.send_header("Set-Cookie", "op_weiter=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0")
+            self.send_header("Location", weiter or "/admin")
             self.end_headers()
             return
 
@@ -15023,6 +14981,13 @@ def main():
     vap10.init({"esc": esc, "admin_kopf": admin_kopf, "admin_meldungen": admin_meldungen, "firma": lambda: "OPA PETERS"})
     vap11.init({"esc": esc, "admin_kopf": admin_kopf, "admin_meldungen": admin_meldungen, "get_locations": get_locations, "standort_name": location_label,
                 "geheimnis": APP_SECRET, "pin_zuordnen": bw.pin_zuordnen, "mitarbeiter": mit})
+    bn.init(DB_PATH, DATA_DIR, {"unternehmen_setzen": unternehmen_setzen_kontext, "aufgaben_offen": aut.aufgaben_offen, "unternehmen_liste": lambda: [u["id"] for u in mand.liste()],
+                                "benutzer": sich.benutzer, "rechte_von": sich.rechte_von, "push_konfig": push_konfig, "sicherung_status": lambda: sic.status(),
+                                "gebremst": sich.gebremst})        # AP12: Benachrichtigungszentrale (additive Tabellen bn_*)
+    sg.init(DB_PATH, BH_DB_PATH, {"unternehmen_setzen": unternehmen_setzen_kontext, "unternehmen_liste": lambda: [u["id"] for u in mand.liste()], "standort_name": location_label,
+                                  "buchhaltung_erlaubt": lambda uid: vap10.bga.mandant_passt(uid)})        # AP12: globale Suche (Index in such_*)
+    vap12.init({"admin_kopf": admin_kopf, "admin_meldungen": admin_meldungen, "push_konfig": push_konfig, "ASSET_VERSION": ASSET_VERSION, "quote": quote_plus,
+                "protokoll": sich.protokollieren})
     vap.init({"esc": esc, "admin_kopf": admin_kopf, "admin_meldungen": admin_meldungen, "get_locations": get_locations, "sich": sich,
               "ASSET_VERSION": ASSET_VERSION, "postfach": vau.postfach_aus_konfiguration,
               "db": db, "unternehmen": unternehmen_jetzt})
@@ -15032,6 +14997,8 @@ def main():
               "log": lambda text: print(text, flush=True)})
     ops.wiederholer_starten()                           # AP06: Aufträge, die noch nicht übergeben sind, werden automatisch erneut versucht
     aut.hintergrund_starten()                           # AP07: Gerätenacharbeit und Produktionsabgleiche werden automatisch wiederholt
+    bn.starten()                                        # AP12: Meldungen abgleichen, Push planen und senden (wiederholt sich, blockiert nie)
+    sg.starten(os.environ.get("SUCHE_INTERVALL"))        # AP12: Suchindex nachführen
     umgestellt = standort_passwoerter_hashen()
     if umgestellt:
         print(f"{umgestellt} Standort-Passwort/-Passwörter auf gehashte Speicherung umgestellt.")

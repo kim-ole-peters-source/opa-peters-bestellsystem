@@ -1,6 +1,5 @@
-const CACHE_NAME = 'opa-peters-bestellung-v95-ap11';
+const CACHE_NAME = 'opa-peters-bestellung-v96-ap12';
 const STATIC_ASSETS = [
-  '/',
   '/login',
   '/static/style.css',
   '/static/design.css',
@@ -8,6 +7,8 @@ const STATIC_ASSETS = [
   '/static/suche.js',
   '/static/shop.js',
   '/static/verwaltung.js',
+  '/static/globalsuche.js',
+  '/static/push-geraete.js',
   '/static/icons/opa-peters-logo.png',
   '/static/icons/brand-logo.png',
   '/static/icons/icon-192.png',
@@ -27,19 +28,35 @@ self.addEventListener('activate', event => {
   self.clients.claim();
 });
 
+/* AP12 (Datenschutz): Nur öffentliche Programmdateien werden zwischengespeichert. Verwaltungsseiten, Schnittstellen (/api, /push) und alle
+   anderen angemeldeten Seiten kommen immer frisch vom Server und landen nie im Cache des Geräts – sonst blieben Kunden-, Personal- und
+   Buchhaltungsdaten nach dem Abmelden auf dem Gerät lesbar. */
+function nurZwischenspeichern(url) {
+  if (url.origin !== self.location.origin) return false;
+  const p = url.pathname;
+  return p.startsWith('/static/') || p === '/login' || p === '/manifest.json';
+}
+
 self.addEventListener('fetch', event => {
   const request = event.request;
   if (request.method !== 'GET') return;
+  const url = new URL(request.url);
+  if (!nurZwischenspeichern(url)) {
+    event.respondWith(fetch(request).catch(() => {
+      if (request.mode === 'navigate') return caches.match('/login').then(c => c || new Response('Keine Verbindung.', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } }));
+      return new Response('', { status: 504, statusText: 'offline' });
+    }));
+    return;
+  }
   event.respondWith(
     fetch(request).then(response => {
-      const copy = response.clone();
-      caches.open(CACHE_NAME).then(cache => cache.put(request, copy)).catch(() => null);
+      if (response.ok) {
+        const copy = response.clone();
+        caches.open(CACHE_NAME).then(cache => cache.put(request, copy)).catch(() => null);
+      }
       return response;
     }).catch(() => caches.match(request).then(cached => {
       if (cached) return cached;
-      /* Nur für Seitenaufrufe die Login-Seite zeigen. Für Skripte, CSS oder
-         Bilder wäre HTML als Antwort schlimmer als ein Fehler: das Skript
-         bricht dann mit einem Syntaxfehler ab und die Seite ist halb tot. */
       if (request.mode === 'navigate') return caches.match('/login');
       return new Response('', { status: 504, statusText: 'offline' });
     }))
@@ -60,7 +77,7 @@ self.addEventListener('push', event => {
     badge: payload.badge || '/static/icons/icon-192.png',
     tag: payload.tag || 'opa-peters-push',
     renotify: true,
-    data: { url: payload.url || '/' }
+    data: { url: (typeof payload.url === 'string' && payload.url.charAt(0) === '/' && payload.url.charAt(1) !== '/') ? payload.url : '/admin/benachrichtigungen' }
   };
   event.waitUntil(self.registration.showNotification(title, options));
 });

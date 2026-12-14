@@ -359,3 +359,35 @@ tr.pr-ueberfaellig td,.pr-aufgabe.pr-ueberfaellig{background:#fff3f1}
 .zeit-knopf{display:inline-block;margin:8px 12px 8px 0}
 .zeit-knopf .button{border-radius:14px}
 @media (max-width:600px){.zeit-knopf,.zeit-knopf .button{display:block;width:100%;margin-right:0}}
+
+/* ===== AP12: globale Suche, Meldungen, Geräte ===== */
+.leiste-suche { position: relative; }
+.leiste-suche form { margin: 0; }
+.gsuche-liste { position: absolute; left: 0; right: 0; top: 46px; z-index: 50; background: #fff; border: 1px solid var(--op-beige); border-radius: 12px;
+  box-shadow: var(--shadow); padding: 6px; max-height: min(70vh, 560px); overflow-y: auto; min-width: min(420px, 94vw); }
+.gsuche-gruppe h5 { margin: 8px 10px 4px; font-size: 11.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--op-grau); }
+.gsuche-gruppe h5 small { text-transform: none; letter-spacing: 0; font-weight: 500; margin-left: 4px; }
+.gsuche-liste a { display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; border-radius: 8px; text-decoration: none; font-size: 14px; color: inherit; }
+.gsuche-liste a small { color: var(--op-grau); font-size: 12.5px; }
+.gsuche-liste a:hover, .gsuche-liste a.aktiv { background: var(--op-creme); outline: 2px solid transparent; }
+.gsuche-liste a.aktiv { box-shadow: inset 3px 0 0 var(--op-anthrazit); }
+.gsuche-liste a.gsuche-alle { margin-top: 4px; border-top: 1px solid var(--op-linie); border-radius: 0 0 8px 8px; font-weight: 600; }
+.gsuche-leer, .gsuche-mehr { padding: 10px; color: var(--op-grau); font-size: 13.5px; display: block; }
+.gsuche-seite { list-style: none; margin: 0; padding: 0; }
+.gsuche-seite li { padding: 8px 0; border-bottom: 1px solid var(--op-linie); }
+.leiste-menue-box a small { color: var(--op-grau); font-size: 12px; align-self: center; text-align: right; }
+.leiste-menue-box a.alle { margin-top: 4px; border-top: 1px solid var(--op-linie); font-weight: 600; }
+.glocke > summary .zahl.kritisch { background: #a8423c; }
+.bn-tabelle tr.bn-zeile-neu td { background: #fbf6e9; }
+.bn-neu { color: #8a6d1c; } .bn-gelesen { color: var(--op-grau); } .bn-offen { color: #a8423c; font-weight: 600; } .bn-erledigt { color: #2e7d32; }
+.bn-bereich th { background: var(--op-creme); text-align: left; font-size: 12.5px; letter-spacing: .06em; text-transform: uppercase; }
+.bn-anleitung { padding-left: 18px; } .bn-anleitung li { margin: 8px 0; }
+@media (max-width: 560px) { .gsuche-liste { position: fixed; left: 8px; right: 8px; top: 120px; min-width: 0; max-height: 65vh; } .bn-tabelle, .bn-tabelle tbody, .bn-tabelle tr, .bn-tabelle td { display: block; width: 100%; box-sizing: border-box; }
+  .bn-tabelle tr:first-child { display: none; }
+  .bn-tabelle tr { border-bottom: 1px solid var(--op-linie, #e5ddd2); padding: 8px 0; }
+  .bn-tabelle td { padding: 3px 10px; white-space: normal; overflow-wrap: anywhere; border: 0; }
+  .bn-tabelle td .button { width: 100%; margin: 4px 0 0; text-align: center; }
+  .vw-tabelle-wrap { overflow-x: auto; } }
+/* AP12: Knöpfe innerhalb der Karte */
+.bn-tabelle .button { box-sizing: border-box; max-width: 100%; }
+@media (max-width: 560px) { .bn-tabelle .button { width: 100%; white-space: normal; } .bn-tabelle td:last-child { padding-right: 10px; } .vw-karte { overflow-x: hidden; } }
