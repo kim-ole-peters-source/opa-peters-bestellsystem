@@ -150,6 +150,9 @@ iPad und Standort-Tablets.
 | `zeiterfassung.py` | AP11: Standortgerät-Buchungen, Pausen, Rohbuchungen, Auffälligkeiten (nur Hinweise), Freigabe, Änderungsverlauf |
 | `lohnvorbereitung.py` | AP11: Arbeitszeitkonto, monatliche Lohnvorbereitung (keine Lohnabrechnung), Personalexport, Aufgabenstatistik, Kennzahlen |
 | `verwaltung_ap11.py` | AP11: Seiten `/admin/personal*`, Standortgerät `/standort/zeit`, Aktionen, Rechtetabelle |
+| `suche_global.py` | AP12: Suchindex (FTS5) und globale Suche, Rechte und Unternehmen bei jeder Anfrage |
+| `benachrichtigungen.py` | AP12: Meldungen aus vorhandenen Aufgaben, Lesestand je Person, Einstellungen, Geräte, Sendewarteschlange, Web-Push |
+| `verwaltung_ap12.py` | AP12: Seiten `/admin/benachrichtigungen*`, `/admin/suche`, Schnittstellen, Kopfleiste (Suche, Glocke) |
 
 Neues wächst in eigenen Dateien, nicht in `app.py`. Eine Datenbankverbindung
 immer über `datenbank.verbinden`, ein mehrstufiger Schreibvorgang immer in
@@ -188,6 +191,7 @@ Anleitung für den Betreiber: `docs/TESTUMGEBUNG.md`.
 | `werkzeuge/ap09test.py`, `werkzeuge/ap09test_web.py`, `werkzeuge/rechnungsdateien.py` | AP09: Kalkulation, Rechnungslesen, Inventur, Rechte, Mandanten (`--fotos <Ordner>`); künstliche Testrechnungen |
 | `werkzeuge/ap10test.py`, `werkzeuge/ap10test_web.py` | AP10: Import, Abgleich, Sonderfälle, Export, Rechte, Mandantensperre (`--fotos <Ordner> --beispiel <Ordner>`) |
 | `werkzeuge/ap11test.py`, `werkzeuge/ap11test_web.py` | AP11: Übernahme, Zeiterfassung, Freigaben, Konto, Urlaub, Lohnvorbereitung, Export, Rechte, Standortgerät (`--fotos <Ordner> --beispiel <Ordner>`) |
+| `werkzeuge/ap12test_web.py`, `werkzeuge/ap12_bildschirmfotos.py` | AP12: Suche, Meldungen, Push (simuliert), Geräte, Rechte, Mandanten, Datenmenge, Neustart, Sicherung; Bildschirmfotos (`<Zielordner>`) |
 | `werkzeuge/personaldaten_pruefen.py`, `werkzeuge/verguetung_zurueck.py` | AP11: sucht Klartextlöhne in Datenordnern; schreibt beim Rückrollen die Stundenlöhne zurück |
 | `werkzeuge/sicherungstest.py`, `werkzeuge/sicherheitstest.py` | gezielte Tests von Sicherung und Zugang |
 | `werkzeuge/oberflaechentest.py` | Browsertest der Oberfläche mit Bildschirmfotos (`--fotos <Ordner>`) |
@@ -209,6 +213,7 @@ python -m py_compile app.py buchhaltung.py kundenbestellungen.py \
   auftraege.py mailbasis.py verwaltung_auftraege.py produktion.py verwaltung_produktion.py \
   kalkulation.py rechnungen.py inventur.py verwaltung_ap09.py belegabgleich.py verwaltung_ap10.py \
   personal.py zeiterfassung.py lohnvorbereitung.py verwaltung_ap11.py \
+  benachrichtigungen.py suche_global.py verwaltung_ap12.py \
   werkzeuge/*.py
 bash -n update.sh
 bash -n testumgebung.sh
@@ -218,6 +223,8 @@ node --check static/shop.js
 node --check static/suche.js
 node --check static/onlineshop.js
 node --check static/service-worker.js
+node --check static/globalsuche.js
+node --check static/push-geraete.js
 ```
 
 Dazu Funktionstests gegen eine Testdatenbank. Syntaxprüfungen sind **kein**
@@ -286,4 +293,4 @@ Code werden **markiert, nicht stillschweigend überschrieben**. Sie stehen in
 
 ---
 
-*Stand: 12.12.2026 · AP01 abgenommen, AP02–AP10 bedingt abgenommen, AP11 zur Abnahme. AP12 erst nach Freigabe.*
+*Stand: 14.12.2026 · AP01 abgenommen, AP02–AP11 bedingt abgenommen, AP12 zur Abnahme. AP13 erst nach Freigabe.*

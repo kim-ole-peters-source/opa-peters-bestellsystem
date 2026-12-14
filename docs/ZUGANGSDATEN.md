@@ -241,3 +241,7 @@ Pfad in der Umgebungsvariable `OP_MAIL_KONTEN_DATEI`; Datei im JSON-Format mit `
 ## Personalschlüssel `personal.key` (AP11)
 
 Verschlüsselt die Vergütungsbeträge (Stundenlohn, Monatsgehalt). Liegt im Datenordner (oder unter `PERSONAL_SCHLUESSEL_DATEI`), Dateirechte 600, **nicht in Git, nicht in der Sicherung, nicht in Berichten oder Exporten**. Bitte getrennt sichern (siehe `WIEDERHERSTELLUNG.md`, Abschnitt 8). Ein Austausch des Schlüssels ist nicht vorgesehen (die vorhandenen Beträge müssten neu verschlüsselt werden); bei Verdacht auf Verlust bitte melden.
+
+## Push-Schlüssel (VAPID, AP12)
+
+Für echtes Web-Push braucht der Server ein Schlüsselpaar: `PUSH_VAPID_PUBLIC_KEY_FILE` und `PUSH_VAPID_PRIVATE_KEY_FILE` (Standard `/etc/opa-peters/push_public.pem` / `push_private.pem`, Dateirechte nur für den Dienst) und `PUSH_CONTACT_EMAIL`. Der private Schlüssel gehört **nicht** ins Repository und nicht in Berichte; getrennt sichern. Geht er verloren, müssen alle Geräte Push einmal neu aktivieren. Ohne Schlüssel bleibt Push aus, alles andere funktioniert.

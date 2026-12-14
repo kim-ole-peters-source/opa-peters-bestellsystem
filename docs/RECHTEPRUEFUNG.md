@@ -59,3 +59,11 @@ Warengruppe („Zutaten“, „Eis“) führen, und das Anlegen in Unternehmen B
 - Krankheit: Erfassen und Ansehen nur mit `personal.abwesenheit_details`; im Kalender ohne dieses Recht nur „Nicht verfügbar“.
 - Standortgerät: nur mit Standort-Anmeldung und `location_can_time`; zeigt vor der PIN keine Namen. Standortmitarbeiter sehen nie Daten anderer Mitarbeiter.
 - Getestet über echte Anfragen für alle Rollen (`ap11test_web.py`, W23–W26, W44–W46). **Ausstehend (B-6):** vollständige Mandantentrennung der übrigen Bereiche; weitere Unternehmen bleiben gesperrt.
+
+## AP12 – Rechte der neuen Adressen
+
+| Adresse | Recht |
+|---|---|
+| `/admin/benachrichtigungen`, `/einstellungen`, `/oeffnen`, `/aktion/*` | angemeldet mit Benutzerkonto (nicht Notfallzugang); Sichtbarkeit je Meldungsart nach deren Recht |
+| `/api/benachrichtigungen/*`, `/api/suche`, `/admin/suche` | angemeldet; Treffer nur aus Bereichen, für die **alle** nötigen Rechte vorliegen |
+| Geräteaktionen | nur eigene Geräte |

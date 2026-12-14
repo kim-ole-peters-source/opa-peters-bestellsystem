@@ -721,3 +721,31 @@ zurückgeholt – Einzelheiten in `docs/WIEDERHERSTELLUNG.md`, Abschnitt 1.
 | `mandanten.py` | `freigabe_erteilt` nimmt außer `1` auch `ja`, `yes`, `true` und `freigegeben` an | Ein Schreibfehler in der Umgebungsvariablen hätte sonst wie eine fehlende Freigabe gewirkt – unbemerkt |
 | `static/service-worker.js` | Cache-Kennung auf `v85-ap02-nachbesserung` | Handy und iPad sehen sonst den alten Stand |
 | `werkzeuge/sicherheitstest.py` | neu – 24 Prüfungen in drei Durchgängen | Nachweis statt Zusicherung |
+
+## AP12 – Globale Suche, Benachrichtigungszentrale, Push (14.12.2026)
+
+Zweig `ap12-suche-benachrichtigungen`. Nichts veröffentlicht.
+
+### Neu
+| Datei | Inhalt |
+|---|---|
+| `suche_global.py` | Suchindex (SQLite FTS5, Trigramm) und Suche über 15 Bereiche; Rechte und Unternehmen bei jeder Anfrage, Anzeige live aus der Quelle |
+| `benachrichtigungen.py` | 18 Meldungsarten aus vorhandenen Aufgaben/Zuständen, Lesestand je Person, Einstellungen, Geräte, dauerhafte Sendewarteschlange mit begrenzten Wiederholungen, Sammelmeldung |
+| `verwaltung_ap12.py` | Seiten `/admin/benachrichtigungen`, `/admin/benachrichtigungen/einstellungen`, `/admin/suche`, Schnittstellen `/api/suche`, `/api/benachrichtigungen/*` |
+| `static/globalsuche.js`, `static/push-geraete.js` | Suchfeld (250 ms Verzögerung, Tastatur) und Geräteanmeldung |
+| `werkzeuge/ap12test_web.py`, `werkzeuge/ap12_bildschirmfotos.py` | 106 Prüfungen; Bildschirmfotos |
+| `docs/AP12_ABSCHLUSS.md` | Abschluss, Push-Anleitung, Mandanten-Voraussetzungen, Serverbericht, AP13-Checkliste |
+
+### Geändert
+| Datei | Änderung |
+|---|---|
+| `app.py` | Suchfeld und Glocke aktiv; Weiterleitung nach Anmeldung (`op_weiter`, nur Meldungsadressen); **alter Push-Rundruf mit Klartext entfernt** (`send_push_notification` stößt nur noch den neuen Dienst an); Einstellungsseite verweist auf neue Geräteseite |
+| `static/service-worker.js` | Cache `v96-ap12`; zwischengespeichert werden nur `/static/*`, `/login`, `/manifest.json` (keine Verwaltungsseiten, keine Schnittstellen); Klickziel wird als Pfad derselben Herkunft geprüft |
+| `static/design.css` | Suche, Meldungen, Geräte, Handyansicht |
+| `werkzeuge/oberflaechentest.py` | Prüfung O3b angepasst (Suche jetzt aktiv) |
+
+### Datenbank (nur hinzufügend)
+Neue Tabellen `bn_ereignisse`, `bn_gelesen`, `bn_einstellungen`, `bn_geraete`, `bn_zustellung`, `bn_meta`, `such_dokumente`, `such_fts`, `such_meta`. Legen sich beim Start selbst an, doppelt ausführbar. Die alte Tabelle `push_subscriptions` bleibt unverändert, ungenutzt.
+
+### Rückrollen
+`./update.sh zurueck`. Die neuen Tabellen stören den alten Stand nicht (werden ignoriert). Der Suchindex ist rein abgeleitet und baut sich selbst neu auf. Alte Push-Anmeldungen müssten nach dem Rückrollen nicht neu erfolgen.

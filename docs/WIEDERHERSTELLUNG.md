@@ -278,3 +278,7 @@ Die neuen Tabellen (`kalk_*`, `rg_*`) und Spalten liegen in `bestellsystem.db` u
 * Beim Wiederherstellen: zuerst Datenbank zurückspielen, dann `personal.key` an dieselbe Stelle legen (Rechte 600). Fehlt die Datei, zeigt das Programm eine klare Meldung und erzeugt **keinen neuen Schlüssel** (sonst würden die Löhne unlesbar).
 * **Rückrollen auf den Stand vor AP11:** vorher `python3 werkzeuge/verguetung_zurueck.py <Datenordner> --ausfuehren` (schreibt die gültigen Stundenlöhne zurück in `settings.json`; dort stehen sie dann wieder im Klartext). Ohne diesen Schritt hätte der alte Stand keine Stundenlöhne.
 * **Alte Kopien:** Sicherungskopien von `update.sh` (`settings_<Datum>.json`) aus der Zeit vor der Übernahme enthalten noch die Löhne im Klartext. Sie werden nie automatisch gelöscht; `werkzeuge/personaldaten_pruefen.py <Datenordner>` zeigt, wo sie liegen.
+
+## 9. Ergänzung AP12 – Suche und Meldungen (14.12.2026)
+
+Die Tabellen `bn_*` (Meldungen, Lesestand, Einstellungen, Geräte, Sendewarteschlange) liegen in der Hauptdatenbank und sind in jeder Sicherung enthalten (im Test geprüft). Der Suchindex (`such_*`) ist abgeleitet: Fehlt er nach einer Wiederherstellung oder ist er leer, baut er sich nach dem Start selbst neu auf (kurz nach dem Start, im Hintergrund). Nach einer Wiederherstellung müssen Push-Geräte nicht neu angemeldet werden, sofern der Push-Schlüssel (VAPID) derselbe bleibt; **die Push-Schlüssel selbst gehören in die getrennte Schlüsselsicherung** (liegen unter `/etc/opa-peters/`, nicht in der Datensicherung).

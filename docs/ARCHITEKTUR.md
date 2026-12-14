@@ -759,3 +759,10 @@ jeweils letzten Eintrags. Der Verlust ist damit vor der Entscheidung bekannt.
 **Mandanten.** Alle neuen Tabellen tragen `unternehmen_id`; die fünf alten Zeitabfragen sind mandantenbezogen. Weitere Unternehmen bleiben gesperrt (B-6).
 
 **Export.** `Personalexport_<Monat>_Stand<n>_<VOLLSTAENDIG|VORLAEUFIG>.zip` unter `DATEN/personal_export/u<id>/` (Ordner 700, Dateien 600, nicht über das Web erreichbar), mit Prüfsummen; Download prüft die Prüfsumme erneut.
+
+## Ergänzung AP12 – Suche, Meldungen, Push (14.12.2026)
+
+- **Suche:** `such_dokumente` (je Unternehmen, Bereich, Objekt, Hash) und `such_fts` (FTS5 mit Trigramm-Zerlegung) bilden einen **abgeleiteten** Index; die Quelltabellen bleiben die einzige Datenhaltung. Text wird gefaltet (Umlaute, Groß-/Kleinschreibung, Trennzeichen). Ein Hintergrundlauf (Abstand ≥ 20 s, bei großen Beständen länger) führt neu/geändert/entfernt nach. Bei jeder Suche werden Rechte und Unternehmen **neu** geprüft und jeder Treffer **live aus der Quelle** gelesen (Titel, Untertitel, Link – nie Telefon, E-Mail, Beträge, Mailtext). Tippfehler: Kandidaten über unversehrte Wortteile, dann Levenshtein-Vergleich.
+- **Meldungen:** `bn_ereignisse` entstehen durch Abgleich aus vorhandenen Quellen (`auf_aufgaben`, Mails, Produktion, Zeiten, Rechnungen, Kalkulation, Sicherung, Sicherheitsprotokoll). Eindeutig je Unternehmen/Art/Schlüssel; Wiederauftauchen erhöht `version`. Lesestand `bn_gelesen` je Person und Version. Erledigt wird nur in der Quelle.
+- **Push:** `bn_geraete` → `bn_zustellung` (Warteschlange, Wiederholungen 1/5/15/60/240 min, höchstens 5 Versuche, Eindeutigkeit je Meldung/Gerät/Version). Rechte, Konto, Einstellung und Lesestand werden unmittelbar vor dem Senden geprüft. Technischer Sendestand ≠ gelesen. In `TEST_MODUS` wird nur in `push_simuliert.jsonl` geschrieben.
+- **Service Worker:** zwischengespeichert werden nur statische Dateien, `/login` und das Manifest; vertrauliche Seiten nie.

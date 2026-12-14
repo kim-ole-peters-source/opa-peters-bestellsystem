@@ -867,3 +867,18 @@ Beim Testen gefunden und behoben: Überzuordnung eines bereits ausgeglichenen Be
 ## T-2026-12-12-AP10-NB – AP10-Nachbesserungen
 
 Künstliche Daten. `ap10test.py`: **114 von 114** (neu: Gruppe N – Übersicht der Vorgänge ohne Beleg mit Benutzer und Zeitpunkt, Regel-Entscheidung protokolliert, Gutschrift/Skonto-Verrechnung in CSV und PDF, Teilzahlung über zwei Monate, PDFs lesbar, jeder Beleg im Paket byte-gleich mit dem gespeicherten Original und seiner Prüfsumme, alle Belege gültige TESTDOKUMENT-PDFs, alle Prüfsummen der Paketdatei stimmen). `ap10test_web.py`: **90 von 90** (mit echten Test-PDFs). Stichprobe Regression: `ap09test_web` 119, `sicherungstest` 46. Gefunden und behoben: erneutes Zuordnen einer bereits zugeordneten Zahlung zu denselben Belegen rechnete mit falschem Rest. Die vollständige Regression folgt am Ende von AP11 (siehe T-2026-12-12-AP11).
+
+## T-2026-12-14-AP12 – Globale Suche, Meldungen, Push
+
+Alle Tests mit künstlichen Daten; Push nur simuliert (`push_simuliert.jsonl`), keine echten Mails.
+
+| Werkzeug | Ergebnis |
+|---|---|
+| `werkzeuge/ap12test_web.py` | **106 von 106** (inkl. 40.033 Indexeinträge) |
+| Regression: ap11test 161/161 · ap11test_web 58/58 · ap10test 114/114 · ap10test_web 90/90 · ap09test 85/85 · ap09nachbesserungstest 42/42 · ap09test_web 119/119 · produktionstest 90/90 · produktionstest_web 111/111 · auftragstest 68/68 · auftragstest_web 70/70 · shoptest 122/122 · shoptest_web 71/71 · sicherheitstest 31/31 · sicherungstest 58/58 · nachbesserungstest 42/42 · bestelltest 108/108 · stammdatentest `--alt <AP03-Stand>` 85/85 · lasttest 11/11 · oberflaechentest 16/16 | alle bestanden |
+
+**Abgedeckt:** Suche in allen 15 Bereichen; Teilbegriffe, Umlautvarianten, Nummern, Tippfehler; Telefon/E-Mail nur mit Recht; Rechtematrix je Rolle; keine vertraulichen Angaben in Treffern; Mandanten (inkl. manipulierter Parameter), SQL-/Sonderzeichen, Länge, ohne Anmeldung; Löschen/Deaktivieren/Umbenennen; Meldungen aus allen Quellen, keine Doppelten, Lesestand je Person, Lesen erledigt nichts, Erledigung in der Quelle, Wiederauftauchen; Einstellungen je Person; Geräte (Anmelden, fremde Geräte, Testnachricht, Widerruf, ungültig); Push nur neutral, nur mit Recht, Sammelmeldung; Wiederholungen begrenzt (5), 410 → ungültig, Absturz blockiert nichts; Rechteentzug und Kontosperre; Klick → Anmeldung → Rechteprüfung; manipuliertes Weiterleitungsziel; Neustart; Datensicherung enthält die neuen Tabellen und die Prüfwiederherstellung besteht; Index baut sich nach fehlendem Index selbst neu auf; Datenmenge.
+
+**Gefunden und behoben während der Tests:** Absturz der Urlaubs-Treffer (unbekannte Abwesenheitsart); Suchabfragen bei 20.000 Datensätzen bis 10 s → über Teilwortindex < 1 s; Handyansicht der Tabellen; Namenskollision der Klasse `vw-haken`.
+
+**Nicht ausgeführt:** echter Push an iPhone, iPad, MacBook; echte VAPID-Schlüssel; echter Server; echte STRATO-Mail; echte WordPress-Änderungen; Suche mit Produktivdatenmenge; Geräte-/Tablet-Prüfung.

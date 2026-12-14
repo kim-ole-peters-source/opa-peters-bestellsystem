@@ -481,3 +481,6 @@ AP03-12: Calder bleibt Wunschschrift, Barlow Condensed nur Ersatz. · AP03-13: A
 Umgesetzt auf Zweig `ap11-personalverwaltung`, zur Abnahme (Tests: TESTPROTOKOLL T-2026-12-12-AP11). Fachliche Annahmen und offene Rechts-/Steuerfragen: `docs/AP11_BERECHNUNGSANNAHMEN.md`.
 Stammdaten, Übernahme mit Vorschau, Vergütungsverlauf (verschlüsselt), Zeiterfassung am Standortgerät mit PIN, Auffälligkeiten ohne Korrektur, Freigaben (einzeln und gesammelt) mit unveränderbarem Verlauf, Arbeitszeitkonto, Urlaub nach vereinbarten Arbeitstagen, vier Abwesenheitsarten, Kalenderintegration, monatliche Lohnvorbereitung, Personalexport, Aufgabenstatistik ohne Rangliste, Dashboard-Kennzahlen, getrennte Rechte.
 **Bewusst nicht umgesetzt** (laut Auftrag): Lohn- und Sozialversicherungsrechnung, Zuschläge, Lohnbuchhaltung, Dienstplanung, zweiter Kalender, Mitarbeiterportal auf privaten Geräten, Leistungsbewertung, automatische Übermittlung. Push und Benachrichtigungen sind AP12.
+
+### AP12 – Umsetzungsstand (14.12.2026)
+AP12-1 bis AP12-12 umgesetzt und mit künstlichen Daten getestet (`werkzeuge/ap12test_web.py`). Offen bleibt der praktische Push-Test auf echten Geräten und die VAPID-Einrichtung auf dem Server. Siehe `docs/AP12_ABSCHLUSS.md`.

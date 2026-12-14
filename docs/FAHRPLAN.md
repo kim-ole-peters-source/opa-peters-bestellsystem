@@ -25,7 +25,7 @@ ist keine Freigabe zur produktiven Veröffentlichung.
 | AP09 | Rezepturen, Kalkulation, Einkaufspreise und Inventur | offen | AP04; Dokument-/Mail-Grundlage mit AP07/AP10 |
 | AP10 | Buchhaltungsassistent und Steuerberaterexport | offen | AP09 (gemeinsame Dokumentenablage) |
 | AP11 | Mitarbeiterverwaltung, Zeiterfassung, Urlaub und Lohnvorbereitung | zur Abnahme (12.12.2026, Branch `ap11-personalverwaltung`) | AP02 |
-| AP12 | Globale Suche, Benachrichtigungszentrale und Push | offen | AP04–AP11 (durchsucht und meldet deren Daten) |
+| AP12 | Globale Suche, Benachrichtigungszentrale und Push | zur Abnahme | AP04–AP11 (durchsucht und meldet deren Daten) |
 | AP13 | Gesamttests, Performance und kontrollierter Produktivbetrieb | offen | alle |
 
 **Status:** offen · in Arbeit · zur Abnahme · freigegeben · zurückgestellt

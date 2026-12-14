@@ -15,10 +15,10 @@ als Nächstes kommt.
 | **Auftrag** | `docs/MASTERAUFTRAG.md` Version 1.0 vom 08.12.2026 |
 | **Repository** | `kim-ole-peters-source/opa-peters-bestellsystem`, Zweig `main` |
 | **Produktivstand** | `https://bestellung.opapeters.de`, Commit `e37cbbe` vom 07.12.2026 – **unverändert** |
-| **Aktuelles Arbeitspaket** | AP11 – Mitarbeiterverwaltung, Zeiterfassung, Urlaub, Lohnvorbereitung |
+| **Aktuelles Arbeitspaket** | AP12 – Globale Suche, Benachrichtigungen, Push |
 | **Status** | **zur Abnahme** (AP02–AP10 bedingt abgenommen) |
-| **Branch** | `ap11-personalverwaltung` (aufbauend auf `ap10-buchhaltungsassistent`) |
-| **Nächster Schritt** | AP11 zur Abnahme. AP12 beginnt erst nach ausdrücklicher Freigabe |
+| **Branch** | `ap12-suche-benachrichtigungen` (aufbauend auf `ap11-personalverwaltung`) |
+| **Nächster Schritt** | AP12 zur Abnahme. AP13 beginnt erst nach ausdrücklicher Freigabe |
 | **Produktivdaten verändert** | nein |
 | **Geschäftsabläufe verändert** | nein |
 | **Programmcode verändert** | ja, in den Entwicklungszweigen – nichts eingespielt |
@@ -39,7 +39,7 @@ als Nächstes kommt.
 | AP09 Rezepturen, Kalkulation, Inventur | **zur Abnahme** (Branch `ap09-kalkulation-inventur`) | Tests siehe TESTPROTOKOLL T-2026-12-12-AP09. Offen: echte STRATO-Anbindung für den Rechnungsimport (Z4), Texterkennung für Scans nur mit lokal installiertem `tesseract`, praktische Prüfung mit echten Rechnungen und Tablets |
 | AP10 Buchhaltung und Steuerberaterexport | **bedingt abgenommen** (Nachbesserungen erledigt) (Branch `ap10-buchhaltungsassistent`) | Tests siehe TESTPROTOKOLL T-2026-12-12-AP10. Offen: echte STRATO-Anbindung und Lieferantenportal (Z4), praktische Prüfung mit echten Kontoauszügen, Mandantenbindung ist zentral (eine Buchhaltung = ein Unternehmen) |
 | AP11 Personal, Zeit, Urlaub, Lohnvorbereitung | **zur Abnahme** (Branch `ap11-personalverwaltung`) | Tests siehe TESTPROTOKOLL T-2026-12-12-AP11. Fachliche Annahmen in `AP11_BERECHNUNGSANNAHMEN.md` – **nicht verbindlich, mit dem Steuerberater zu klären** (Feiertage, Urlaubs-/Krankheitsentgelt, anteiliger Urlaub). Offen: praktische Prüfung mit echten Mitarbeitern und Geräten in der Testumgebung |
-| AP12 Suche, Benachrichtigungen, Push | offen | |
+| AP12 Suche, Benachrichtigungen, Push | **zur Abnahme** (Branch `ap12-suche-benachrichtigungen`) | Tests T-2026-12-14-AP12. Offen: echtes Push auf Geräten und VAPID-Schlüssel, Serverprüfung. Siehe `AP12_ABSCHLUSS.md` |
 | AP13 Gesamttests, Performance, Produktivbetrieb | offen | |
 
 ---
@@ -384,3 +384,13 @@ Offene Punkte / Beobachtungen außerhalb des Pakets:
 - Die Buchhaltung gehört genau einem Unternehmen. Ein zweites Unternehmen bleibt gesperrt (zentrale Sperre, kein Zeilenfilter). Für mehrere Unternehmen braucht es eine Entscheidung (eigene Buchhaltungsdatei je Unternehmen oder Umbau auf `unternehmen_id` in allen Abfragen) – vor Freigabe weiterer Unternehmen.
 - PDF-Kontoauszüge werden bewusst nicht gelesen (unzuverlässig); CAMT oder CSV der Bank verwenden.
 - Aufbewahrung: Die Software löscht keine Belege und keine Bankdaten selbst. Gesetzliche Aufbewahrungsfristen und die steuerrechtliche Eignung (GoBD/DATEV) sind **nicht** geprüft und werden nicht behauptet; die Beurteilung liegt beim Steuerberater.
+
+## AP12 – Globale Suche, Benachrichtigungszentrale, Push (14.12.2026)
+
+Umgesetzt auf Zweig `ap12-suche-benachrichtigungen`, **zur Abnahme**. Details, Push-Anleitung, Serverbericht und die zentrale AP13-Freigabecheckliste: `docs/AP12_ABSCHLUSS.md`. Tests: `docs/TESTPROTOKOLL.md` (T-2026-12-14-AP12), `werkzeuge/ap12test_web.py` **106/106**, vollständige Regression grün.
+
+Beobachtungen außerhalb des Pakets / Entscheidungen:
+- Der alte Push-Rundruf mit Klartext ist abgeschafft (vertrauliche Inhalte, keine Rechteprüfung). Bitte bewusst bestätigen.
+- VAPID-Schlüssel für echtes Push fehlen auf dem Server (Betreiber).
+- Suche bei sehr großen Datenmengen (40.000 Indexeinträge): im Mittel 0,33 s, schlechteste 0,84 s im Test.
+- Weitere Unternehmen bleiben gesperrt (B-6), Voraussetzungen in `AP12_ABSCHLUSS.md` §3.
