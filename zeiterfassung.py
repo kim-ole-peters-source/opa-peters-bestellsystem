@@ -392,9 +392,13 @@ def offene_zeiten(bis_datum=None, standort=None, jetzt=None):
 
 
 def eintrag(eid):
+    try:
+        eid = int(eid)      # AP13: eine manipulierte Kennung in der Adresszeile ist „nicht vorhanden“, kein Serverfehler
+    except (TypeError, ValueError):
+        return None
     con = con_()
     try:
-        z = con.execute("SELECT * FROM time_entries WHERE id=? AND unternehmen_id=?", (int(eid), U())).fetchone()
+        z = con.execute("SELECT * FROM time_entries WHERE id=? AND unternehmen_id=?", (eid, U())).fetchone()
         if not z:
             return None
         return {"z": dict(z), "auffaellig": auffaelligkeiten(con, z), "pausen": [dict(p) for p in _pausen(con, z["id"])],

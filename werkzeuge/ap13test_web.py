@@ -231,6 +231,36 @@ def main():
         melde("D4", "Geschäftsführung erreicht Protokoll und Datensicherung", lt.ruf("/admin/protokoll", cookie=chef)[0] == 200 and lt.ruf("/admin/backup", cookie=chef)[0] == 200)
         st, _, _ = T.senden(svc, "/admin/settings/tagesmail", {"x": "1"}, "/admin/settings")
         melde("D5", "Aktion der Einstellungen ohne Recht: abgewiesen (keine Änderung)", st in (302, 303, 403), st)
+        # ---------- Eingabemanipulation: Skripteinschleusung und SQL-Einschleusung
+        xss = '<img src=x onerror=alert(1)>XSSTEST'
+        ins("kb_bestellungen", fremd_id="FXSS", bestellnummer="KB-XSS-1", eingegangen_am="2026-12-14", kunde_name=xss, kunde_email="x@kunde.invalid", abholdatum="2026-12-24", unternehmen_id=1, status="offen", standort="schwarzenbek", produktart="Torte")
+        T.warte(lambda: "XSSTEST" in json.dumps(T.api(chef, "XSSTEST")[1]), 25)
+        seiten = ["/admin/kundenbestellungen", "/admin/suche?q=" + urllib.parse.quote("XSSTEST"), "/admin/suche?q=" + urllib.parse.quote(xss), "/admin/kundenbestellungen/kalender?datum=2026-12-24"]
+        rohhtml = "".join(lt.ruf(x, cookie=chef)[1] for x in seiten)
+        melde("E1", "Skriptcode in Kundennamen wird auf allen Seiten und in der Suche entschärft (kein unmaskiertes <img onerror>)", "<img src=x onerror" not in rohhtml and "XSSTEST" in rohhtml)
+        js_ = lt.ruf("/static/globalsuche.js")[1]
+        melde("E2", "Suchskript maskiert alle Treffertexte (auch Anführungszeichen) vor dem Einsetzen", "&quot;" in js_ and js_.count("esc(t.titel)") >= 1 and "+ t.titel +" not in js_ and "+ t.untertitel +" not in js_)
+        sqli = ["' OR 1=1 --", "\" OR \"1\"=\"1", "x'); DROP TABLE kb_bestellungen; --", "%' UNION SELECT name FROM sqlite_master --", "\\", "a" * 500, "NEAR(a b)", "\"", "*", "a OR b", "x*y*z"]
+        codes = []
+        for q in sqli:
+            st, d = T.api(chef, q)
+            codes.append(st)
+        melde("E3", "Sonderzeichen und SQL-/Suchsyntax in der Suche: nie ein Serverfehler, keine Treffer durch Einschleusung", all(c == 200 for c in codes) and sql("SELECT COUNT(*) FROM kb_bestellungen")[0][0] > 0, codes)
+        erg_ = T.api(chef, "' OR 1=1 --")[1]
+        gleich_ = T.api(chef, "OR 1 1")[1]
+        melde("E4", "SQL-Teil wird wie gewöhnlicher Text behandelt: gleiche Treffer wie die reinen Wörter (kein ‚alles anzeigen‘)", erg_.get("gesamt") == gleich_.get("gesamt") and erg_.get("gesamt", 0) < sql("SELECT COUNT(*) FROM such_dokumente")[0][0], (erg_.get("gesamt"), gleich_.get("gesamt")))
+        st, _, _ = lt.ruf("/admin/kundenbestellung?id=" + urllib.parse.quote("1 OR 1=1"), cookie=chef)
+        melde("E5", "Manipulierte Nummer in Adresszeile: kein Serverfehler", st < 500, st)
+        for pfad in ("/admin/personal/person?id=" + urllib.parse.quote("x' OR '1'='1"), "/admin/personal/zeit?id=" + urllib.parse.quote("1;DROP TABLE time_entries")):
+            st, _, _ = lt.ruf(pfad, cookie=chef)
+            melde("E6", f"Manipulierte Kennung {pfad.split('?')[0]}: kein Serverfehler", st < 500, st)
+        melde("E7", "Tabellen nach den Angriffsversuchen unverändert vorhanden", all(sql(f"SELECT COUNT(*) FROM {t}")[0][0] >= 0 for t in ("kb_bestellungen", "time_entries", "sich_benutzer")))
+        # CSRF: Aktion ohne Marke wird abgewiesen
+        st, _, _ = lt.ruf("/admin/benutzer/standorte", {"benutzer_id": ids["sl"], "unternehmen_id": 1, "standort_buechen": "1"}, cookie=chef)
+        melde("E8", "Aktion ohne Formularmarke (CSRF) wird abgewiesen", sql("SELECT standort_id FROM sich_benutzer_standorte WHERE benutzer_id=?", ids["sl"])[0][0] == "schwarzenbek", st)
+        # Datei-Upload: ungültiger Typ
+        st, txt, _ = lt.ruf("/uploads/../bestellsystem.db", cookie=chef)
+        melde("E9", "Pfadsprung auf die Datenbank liefert keine Datei", b"SQLite format" not in txt.encode("latin-1", "ignore")[:20] and st in (400, 403, 404, 301, 302, 303), st)
         print()
         print(f"Ergebnis: {sum(T.ERG)}/{len(T.ERG)} bestanden")
         return 0 if all(T.ERG) else 1

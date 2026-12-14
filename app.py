@@ -4863,6 +4863,15 @@ class App(BaseHTTPRequestHandler):
         Datensicherung. Sonst ließe sich über ihn die Zwei-Faktor-Anmeldung
         und das Rollensystem umgehen.
         """
+        # AP13: je Anfrage einmal berechnen (Navigation und Seitenprüfung fragen mehrfach)
+        zw_ = getattr(self, "_op_rechte_zw", None)
+        if zw_ is not None:
+            return set(zw_)
+        erg_ = self._aktuelle_rechte_berechnen()
+        self._op_rechte_zw = frozenset(erg_)
+        return set(erg_)
+
+    def _aktuelle_rechte_berechnen(self):
         person = self.angemeldeter_benutzer()
         if person:
             uid_ = self.aktuelles_unternehmen()

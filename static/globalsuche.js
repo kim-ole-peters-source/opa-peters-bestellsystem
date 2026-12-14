@@ -9,7 +9,7 @@
   if (!eingabe || !liste) return;
   var timer = null, abbruch = null, aktiv = -1, treffer = [], zaehler = 0;
 
-  function esc(t) { var d = document.createElement('div'); d.textContent = t == null ? '' : String(t); return d.innerHTML; }
+  function esc(t) { var d = document.createElement('div'); d.textContent = t == null ? '' : String(t); return d.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
   function zu() { liste.hidden = true; eingabe.setAttribute('aria-expanded', 'false'); aktiv = -1; }
   function auf() { liste.hidden = false; eingabe.setAttribute('aria-expanded', 'true'); }
 
