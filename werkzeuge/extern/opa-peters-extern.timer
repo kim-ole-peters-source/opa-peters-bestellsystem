@@ -1,0 +1,7 @@
+[Unit]
+Description=OPA PETERS externe Tagessicherung, täglich nach der Nachtsicherung (3 Uhr)
+[Timer]
+OnCalendar=*-*-* 04:30:00
+Persistent=true
+[Install]
+WantedBy=timers.target

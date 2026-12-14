@@ -132,7 +132,12 @@ Danach die Dateien aus `/tmp/einspielen` nach `/var/lib/opa-peters`
 zurückkopieren und starten:
 
 ```bash
+# 1. Dateien (Einstellungen, Dokumente, Bilder, Archive)
 sudo rsync -a /tmp/einspielen/daten/ /var/lib/opa-peters/
+# 2. Die DATENBANKEN liegen im Paket in einem eigenen Ordner "datenbanken" – sie gehören NICHT in "daten" und werden vom Schritt 1 nicht erfasst!
+sudo cp /tmp/einspielen/datenbanken/bestellsystem.db /var/lib/opa-peters/bestellsystem.db
+sudo cp /tmp/einspielen/datenbanken/buchhaltung.db /var/lib/opa-peters/buchhaltung/buchhaltung.db
+sudo rm -f /var/lib/opa-peters/bestellsystem.db-wal /var/lib/opa-peters/bestellsystem.db-shm /var/lib/opa-peters/buchhaltung/buchhaltung.db-wal /var/lib/opa-peters/buchhaltung/buchhaltung.db-shm
 sudo chown -R opa-peters:opa-peters /var/lib/opa-peters
 sudo systemctl start opa-peters
 sudo systemctl status opa-peters
@@ -282,3 +287,45 @@ Die neuen Tabellen (`kalk_*`, `rg_*`) und Spalten liegen in `bestellsystem.db` u
 ## 9. Ergänzung AP12 – Suche und Meldungen (14.12.2026)
 
 Die Tabellen `bn_*` (Meldungen, Lesestand, Einstellungen, Geräte, Sendewarteschlange) liegen in der Hauptdatenbank und sind in jeder Sicherung enthalten (im Test geprüft). Der Suchindex (`such_*`) ist abgeleitet: Fehlt er nach einer Wiederherstellung oder ist er leer, baut er sich nach dem Start selbst neu auf (kurz nach dem Start, im Hintergrund). Nach einer Wiederherstellung müssen Push-Geräte nicht neu angemeldet werden, sofern der Push-Schlüssel (VAPID) derselbe bleibt; **die Push-Schlüssel selbst gehören in die getrennte Schlüsselsicherung** (liegen unter `/etc/opa-peters/`, nicht in der Datensicherung).
+
+
+## 10. Ergänzung AP13 – Rückrollen mit neuen Daten: Was bleibt, was ist zu tun (14.12.2026)
+
+**Grundsatz:** Beim normalen Zurückrollen (`./update.sh zurueck`) wechselt nur das **Programm**; die Datenbank bleibt, wie sie ist. Dadurch geht nichts verloren,
+was seit dem Update entstanden ist. Ein altes Backup über die laufende Datenbank zu spielen würde genau diese neuen Daten vernichten – das geschieht **nie** ohne vorherige
+Verlustvorschau (`werkzeuge/verlustvorschau.py`).
+
+**Praktisch nachgewiesen** (`werkzeuge/ap13_rueckrollen.py`, künstliche Daten, Stand AP12 ↔ AP13, 23 Prüfungen): Nach dem Update entstanden neue Aufträge mit
+Produktionsaufgaben, Arbeitszeiten, geänderte Mitarbeiterdaten, ein neuer verschlüsselter Lohn, ein neues Konto und ein geändertes Kennwort. Mit dem **alten** Programm auf derselben
+Datenbank: Anmeldung (neues Kennwort gilt, altes nicht mehr), neues Konto, Standortanmeldung, neue Aufträge und ihre Aufgaben, Lohn und Personaldaten lesbar, Arbeitszeit am Gerät und
+Abholung funktionieren; Weiterarbeiten im alten Stand und erneutes Vorwärts auf AP13 verliert nichts; Integritätsprüfung der Datenbank „ok“.
+
+**Wichtig für den Alltag (Grenzen):**
+- Das Ergebnis gilt für AP12 ↔ AP13, deren Änderungen an der Datenbank nur **ergänzend** sind. Für ältere Sprünge (z. B. vor AP11) gilt zusätzlich Abschnitt 8 (`werkzeuge/verguetung_zurueck.py`) und `werkzeuge/zugaenge_zurueck.py` (Anmeldedaten im alten Format).
+- **Sicherheitsrückschritt beim Zurückrollen:** Der alte Stand kennt die **Standortzuordnung** (AP13) nicht. Konten mit eingeschränkten Standorten sähen dort **wieder alle Standorte**. Während ein alter Stand läuft, bitte Standortleitungs-Konten **nicht** nutzen oder sperren.
+- Neue Tabellen des neuen Stands (z. B. Standortzuordnung, Meldungen) bleiben unverwendet liegen, nichts wird gelöscht.
+- **Garantie:** Ein verlustfreies Zurückrollen ist **nur** für die oben getesteten Schritte nachgewiesen – nicht für Ihre echten Daten und nicht auf dem Server.
+
+**Wenn doch ein Backup eingespielt werden muss (Neustart- und Abgleichsplan):**
+1. Dienst anhalten. 2. **Sicherung des heutigen Stands** (3.2). 3. **Verlustvorschau** laufen lassen (3.3): sie nennt Aufträge, Arbeitszeiten, Rechnungen, die nach dem Backup entstanden sind.
+4. Backup einspielen (3.4, **mit den Datenbanken**) und die Schlüssel aus dem Schlüsselpaket zurücklegen. 5. Dienst starten, nachsehen (Anmeldung, letzte Aufträge, Lohnvorbereitung öffnet).
+6. **Abgleich:** die in Schritt 3 genannten neuen Datensätze aus der „Sicherung des heutigen Stands“ ansehen und fehlende Aufträge/Arbeitszeiten nachtragen (Arbeitszeiten über *Personal → Zeit manuell*, Aufträge erneut aus der Internetseite übergeben – die Übergabe ist doppelt-sicher). 7. Standorte informieren, dass in diesem Zeitraum Bestelltes ggf. neu zu erfassen ist.
+
+## 11. Ergänzung AP13 – Schlüsselpaket mit Push-Schlüsseln und Mailzugang; Externe Tagessicherung (14.12.2026)
+
+**Schlüsselpaket (getrennt von den Datensicherungen, Seite *Sicherheit → Sicherung*, eigenes Kennwort):** enthält jetzt außer `personal.key`, `zugang.key`, `app_secret` auch die
+Dateien **außerhalb** des Datenordners, die in keiner Datensicherung stehen: `push_private.pem`, `push_public.pem` (Pfade laut `PUSH_VAPID_*_KEY_FILE`, sonst `/etc/opa-peters/`) und
+`/etc/opa-peters/mail.env`. Sie werden aufgenommen, **sobald es sie gibt**. Zurücklegen: `sic.schluessel_zurueckspielen` (überschreibt nie eine abweichende vorhandene Datei, Rechte 600).
+Getestet (künstliche Dateien): `werkzeuge/ap13_ende_zu_ende.py` E7 – Paket enthält die Push-Schlüssel, nach dem Zurücklegen identisch, danach startet die neue Instanz und der Lohn ist lesbar.
+**Nicht getestet:** mit den echten Dateien, die es noch nicht gibt (Push-Schlüssel sind noch nicht erzeugt).
+
+**Weiterhin nötig:** Umgebungswerte (z. B. Webshop-Geheimnis, Kennwort der Sicherung) stehen nur in der Dienstkonfiguration; die Liste der Namen steht in `WIEDERHERSTELLUNG.txt` im Schlüsselpaket, die Werte
+bewahren Sie getrennt auf (Passwortmanager). Ohne `SICHERUNG_KENNWORT` sind die Pakete nicht lesbar.
+
+**Externe Tagessicherung (vorbereitet, noch nicht eingerichtet, ohne Kosten):** `werkzeuge/extern_sicherung.sh` kopiert täglich die **bereits verschlüsselten** Pakete an einen unabhängigen Ort.
+Es kopiert nur `*.verschluesselt` (jedes Paket wird vorher auf die Verschlüsselungskennung geprüft; Klartext bricht ab), prüft die Prüfsumme am Ziel und schreibt den Zeitpunkt in `sicherungen/extern_zuletzt`. **Hinweis:** Die Warnung des Programms bei veralteter externer Sicherung (36 Stunden) gilt nur, wenn der Zielort als Ordner eingebunden und in `SICHERUNG_EXTERN` eingetragen ist – dann übernimmt das Programm das Kopieren selbst und dieses Skript wird nicht gebraucht. Für Ziele über SSH/rclone gibt es diese Warnung noch **nicht**; bis dahin prüfen Sie wöchentlich, ob am Ziel ein Paket von heute liegt.
+Zugangsdaten stehen nicht im Skript, sondern in `/etc/opa-peters/extern.env` (Rechte 600, nicht im Repository): `EXTERN_ZIEL`, optional `EXTERN_SSH_SCHLUESSEL`, `EXTERN_BEHALTEN`.
+Einrichtung: `werkzeuge/extern/opa-peters-extern.{service,timer}` nach `/etc/systemd/system/` kopieren, `systemctl enable --now opa-peters-extern.timer` (täglich 4:30, nach der Nachtsicherung um 3:00).
+Mögliche **kostenlose** Ziele (Sie entscheiden, nichts wird ohne Ihre Zustimmung gebucht): (a) Ihr Mac holt die Pakete per `rsync` über SSH selbst ab; (b) ein vorhandener STRATO-Speicher (HiDrive/FTP-Anteil im Tarif, falls enthalten);
+(c) ein Cloud-Speicher, den Sie schon besitzen (über `rclone`; die Pakete sind verschlüsselt, der Anbieter kann sie nicht lesen).
+Getestet: Probelauf und Kopie auf ein lokales Ziel, Klartext wird verweigert, Aufräumen nach `EXTERN_BEHALTEN`. **Nicht getestet:** `rsync` über SSH und `rclone` gegen ein echtes Ziel (kein Zugang).

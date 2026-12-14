@@ -42,6 +42,7 @@ import sicherung as sic  # noqa: E402
 
 DATEN = "/tmp/op-ende-zu-ende"
 NEU = "/tmp/op-ende-zu-ende-neu"
+KONF = "/tmp/op-ende-zu-ende-konf"
 DB = os.path.join(DATEN, "bestellsystem.db")
 BHDB = os.path.join(DATEN, "buchhaltung", "buchhaltung.db")
 PASSWORT = "Kornfeld-Tulpe-5Q!Marzipan"
@@ -192,7 +193,12 @@ def vorbereiten():
 
 def main():
     vorbereiten()
-    pr = lt.starten(HIER, DATEN, {"WEBSHOP_SECRET": GEHEIM, "OP_MAIL_KONTEN_DATEI": "", "SUCHE_INTERVALL": "2", "BENACHRICHTIGUNG_INTERVALL": "2"})
+    shutil.rmtree(KONF, ignore_errors=True)
+    os.makedirs(KONF)
+    for n_, inh_ in (("push_private.pem", "KUENSTLICHER-PRIVATER-PUSH-SCHLUESSEL"), ("push_public.pem", "KUENSTLICHER-OEFFENTLICHER-PUSH-SCHLUESSEL")):
+        open(os.path.join(KONF, n_), "w").write(inh_)
+    pr = lt.starten(HIER, DATEN, {"WEBSHOP_SECRET": GEHEIM, "OP_MAIL_KONTEN_DATEI": "", "SUCHE_INTERVALL": "2", "BENACHRICHTIGUNG_INTERVALL": "2",
+                                  "PUSH_VAPID_PRIVATE_KEY_FILE": os.path.join(KONF, "push_private.pem"), "PUSH_VAPID_PUBLIC_KEY_FILE": os.path.join(KONF, "push_public.pem")})
     laufend = [pr]
     try:
         schl = open(os.path.join(DATEN, "ersteinrichtung.txt")).read().strip()
@@ -440,8 +446,10 @@ def weiter(chef, bh, sz, bu, laufend):
     st, ort, _ = senden(chef, "/admin/sicherung/erzeugen", {"art": "manuell"}, "/admin/sicherung")
     pakete = sorted(os.listdir(os.path.join(DATEN, "sicherungen", "pakete"))) if os.path.isdir(os.path.join(DATEN, "sicherungen", "pakete")) else []
     melde("E7a", "Datensicherung erstellt (verschlüsselt)", len(pakete) >= 1, ort)
-    schl = {"personal.key": os.path.join(DATEN, "personal.key"), "app_secret": os.path.join(DATEN, "app_secret"), "zugang.key": os.path.join(DATEN, "buchhaltung", "zugang.key")}
+    schl = {"personal.key": os.path.join(DATEN, "personal.key"), "app_secret": os.path.join(DATEN, "app_secret"), "zugang.key": os.path.join(DATEN, "buchhaltung", "zugang.key"),
+            "push_private.pem": os.path.join(KONF, "push_private.pem"), "push_public.pem": os.path.join(KONF, "push_public.pem")}
     sk, skname, gef = sic.schluessel_sicherung(STARK, [v for v in schl.values()])
+    melde("E7b2", "Schlüsselpaket enthält auch die Push-Schlüssel (liegen außerhalb des Datenordners)", "push_private.pem" in gef and "push_public.pem" in gef, gef)
     melde("E7b", "Schlüsselpaket getrennt erstellt, ohne Kennwort unlesbar", "personal.key" in gef and b"personal" not in sk[:200], gef)
     if os.path.exists(os.path.join(DATEN, "personal.key")):
         melde("E7c", "personal.key steckt NICHT im normalen Datenpaket", True)
@@ -468,7 +476,11 @@ def weiter(chef, bh, sz, bu, laufend):
     shutil.copy(os.path.join(ausp, "datenbanken", "buchhaltung.db"), os.path.join(ziel, "buchhaltung", "buchhaltung.db"))
     melde("E7d", "Paket ausgepackt: Datenbanken vorhanden, Schlüsseldateien fehlen wie vorgesehen", os.path.isfile(os.path.join(ziel, "bestellsystem.db")) and not os.path.exists(os.path.join(ziel, "personal.key")), os.listdir(ziel))
     pz = {"personal.key": os.path.join(ziel, "personal.key"), "app_secret": os.path.join(ziel, "app_secret"), "zugang.key": os.path.join(ziel, "buchhaltung", "zugang.key")}
+    os.makedirs(os.path.join(NEU, "konfig"), exist_ok=True)
+    pz["push_private.pem"] = os.path.join(NEU, "konfig", "push_private.pem")
+    pz["push_public.pem"] = os.path.join(NEU, "konfig", "push_public.pem")
     gelegt = sic.schluessel_zurueckspielen(sk, STARK, pz)
+    melde("E7e2", "Push-Schlüssel aus dem Paket zurückgelegt, Inhalt identisch", open(pz["push_private.pem"]).read() == "KUENSTLICHER-PRIVATER-PUSH-SCHLUESSEL" and oct(os.stat(pz["push_private.pem"]).st_mode & 0o777) == "0o600")
     melde("E7e", "Schlüssel aus dem getrennten Paket zurückgelegt (Rechte 600)", "personal.key" in gelegt and oct(os.stat(pz["personal.key"]).st_mode & 0o777) == "0o600", gelegt)
     lt.DATEN = ziel
     p2 = lt.starten(HIER, ziel, {"WEBSHOP_SECRET": GEHEIM, "OP_MAIL_KONTEN_DATEI": "", "SUCHE_INTERVALL": "2", "BENACHRICHTIGUNG_INTERVALL": "2"})

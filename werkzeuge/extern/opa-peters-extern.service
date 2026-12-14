@@ -1,0 +1,6 @@
+[Unit]
+Description=OPA PETERS externe Tagessicherung (nur verschlüsselte Pakete)
+[Service]
+Type=oneshot
+User=opa-peters
+ExecStart=/opt/opa-peters/app/werkzeuge/extern_sicherung.sh

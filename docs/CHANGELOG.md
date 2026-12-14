@@ -757,3 +757,12 @@ Neue Tabellen `bn_ereignisse`, `bn_gelesen`, `bn_einstellungen`, `bn_geraete`, `
 - Suche: Datensatz-/Standortrechte, Anführungszeichen im Suchskript maskiert; Einstellungsseite einklappbar; Cache-Kennung `v97-ap13`.
 - Behoben: Serverfehler bei manipulierter Arbeitszeit-Kennung.
 - Werkzeuge: `ap13test_web.py`, `ap13_zugangspruefung.py`, `ap13_messung.py`, `vapid_schluessel_erzeugen.py`; `stammdatentest.py` vergleicht die vorhandenen Altspalten.
+
+## AP13 – letzte Nachbesserungen (14.12.2026)
+
+- Standortfilter für alle Leseabfragen eingeschränkter Konten (`datenbank.FilterVerbindung`, `zugriffsstandorte.umschreiben/_bedingungen`); Meldungen, Zähler, Push-Ziele und Suche entsprechend. **Migration:** keine. **Rückrollen:** älteres Programm ignoriert die Standortzuordnung (Konten sehen dort wieder alles – siehe `WIEDERHERSTELLUNG.md` Abschnitt 10).
+- Neu: `systemstand.py`, `verwaltung_system.py` (Seite `/admin/system`), `werkzeuge/test_update_wrapper.sh`, neu gefasstes `testumgebung.sh` (Unterbefehle `daten`/`stand` entfallen). **Migration:** keine.
+- Neu: Schlüsselquellen `push_private.pem`, `push_public.pem`, `mail.env` im Schlüsselpaket. **Migration:** keine.
+- Neu: `werkzeuge/ap13_ende_zu_ende.py`, `ap13_rueckrollen.py`, `ap13_standortfilter_web.py`, `ap13_system_web.py`, `anforderungsmatrix.py`, `extern_sicherung.sh` mit Timer-Dateien.
+- Korrigiert (Dokumentation): `WIEDERHERSTELLUNG.md` 3.4 – Datenbanken liegen im Paket im Ordner `datenbanken`.
+- Keine Änderung am Produktivsystem, an WordPress oder an Datenbeständen.

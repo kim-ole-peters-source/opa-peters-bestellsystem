@@ -1,200 +1,88 @@
-# Testumgebung einrichten
+# Geschützte Entwicklungsinstanz – Anleitung für den Betreiber
 
-**Für den Betreiber. Keine Fachkenntnisse nötig.**
-Stand: 08.12.2026 · gehört zu AP02
+Stand: 14.12.2026 · Gilt für `testumgebung.sh` ab Arbeitspaket 13 (Nachbesserung). **Auf einem echten Server bisher nicht ausgeführt** – die
+Abläufe wurden nur auf dem Entwicklungsrechner mit Platzhaltern für `systemctl` und `pip` geprobt (siehe Abschnitt 8).
 
-Hier richten Sie eine zweite, geschützte Fassung des Bestellsystems auf
-demselben STRATO-Server ein. Dort probieren wir Änderungen aus, bevor sie in
-den Betrieb gehen.
+## 1. Kurz: was Sie tun müssen (einmalig, ca. 15 Minuten, Terminal auf dem MacBook)
 
-**Das ist kein zweites Bestellsystem.** Es ist dieselbe Software, nur mit
-eigenen, unkenntlich gemachten Daten und ohne Verbindung nach außen. Wenn die
-Testfassung Unsinn macht, merkt davon niemand etwas.
+Sie brauchen den Zugang `root` (oder einen Benutzer mit `sudo`) auf dem Server von `bestellung.opapeters.de` und Ihre Zugangsdaten bei GitHub.
 
----
+1. **Zwei Dateien auf den Server kopieren** (im Ordner des Projekts auf Ihrem Mac):
+   ```bash
+   scp testumgebung.sh werkzeuge/test_update_wrapper.sh root@<server>:/root/
+   ```
+2. **Einrichten** (läuft nur, wenn es darf; ändert nichts am Produktivsystem):
+   ```bash
+   ssh root@<server> 'bash /root/testumgebung.sh einrichten'
+   ```
+   Beim ersten Mal bricht das Skript am Ende mit **Code 2** ab und zeigt einen **öffentlichen Schlüssel** („Deploy-Schlüssel“, beginnt mit `ssh-ed25519`).
+3. **Schlüssel bei GitHub eintragen:** Repository → *Settings* → *Deploy keys* → *Add deploy key* → Schlüssel einfügen → **„Allow write access“ NICHT anhaken** → speichern.
+4. **Nochmal einrichten** (jetzt läuft es durch):
+   ```bash
+   ssh root@<server> 'bash /root/testumgebung.sh einrichten && bash /root/testumgebung.sh kuenstlich && bash /root/testumgebung.sh pruefen'
+   ```
+   `pruefen` muss mit „alles in Ordnung“ enden. Wenn nicht: den Text an mich schicken (enthält keine Geheimnisse).
+5. **Im Browser öffnen** (der Tunnel bleibt offen, solange das Terminalfenster läuft):
+   ```bash
+   ssh -L 8099:127.0.0.1:8099 root@<server>
+   ```
+   dann im Browser: **http://localhost:8099** – oben steht das Band „TESTBETRIEB – nicht die echten Daten“. Die Zugangsdaten des Test-Chefkontos stehen nach `kuenstlich` im Terminal.
 
-## 1. Was Sie brauchen
+Warum so? Die Instanz hört bewusst **nur auf dem Server selbst** (127.0.0.1). Der Tunnel macht sie nur für Sie sichtbar: keine DNS-Änderung, keine
+öffentliche Adresse, keine Zertifikate, nichts, was jemand anderes erreichen könnte.
 
-* Zugang zu Ihrem STRATO-Server über SSH – dasselbe Fenster, in dem Sie
-  sonst `./update.sh` aufrufen.
-* Etwa 15 Minuten.
-* Etwa 1 GB freien Speicherplatz.
+**Eigene Adresse (später, optional):** Für `https://zentrale-test.opapeters.de` (laut Prüfung vom 14.12.2026 **frei**: kein Eintrag außer dem üblichen
+Mail-Platzhalter; `bestellung.opapeters.de` zeigt auf 31.70.112.12, die Internetseite auf einen anderen Server) bräuchte es einen A-Eintrag auf 31.70.112.12,
+einen Webserver als Vorschaltung mit HTTPS und **Passwortschutz davor**. Ob auf dem Server ein Webserver läuft, ist mir unbekannt. Das mache ich erst nach Ihrer Freigabe.
 
-Sie brauchen **nicht**: eine neue Domain, ein neues Zertifikat, ein zweites
-Postfach, zusätzliche Kosten. Es entstehen keine laufenden Kosten.
+## 2. Was `einrichten` tut (und was nicht)
 
----
-
-## 2. Was die Einrichtung tut – und was sie nicht tut
-
-| Sie tut | Sie tut **nicht** |
+| Es tut | Es tut **nicht** |
 |---|---|
-| legt eine **eigene Arbeitskopie** des Programms an, geklont direkt aus GitHub | sie fasst `/opt/opa-peters/app` nicht an |
-| legt einen eigenen Datenordner an | sie schreibt nicht in `/var/lib/opa-peters` |
-| richtet einen zweiten Dienst auf Port 8099 ein, nur lokal erreichbar | sie ändert den Produktivdienst nicht |
-| kopiert Produktivdaten konsistent und macht sie unkenntlich | sie überträgt keine Dokumente, Belege, Bilder oder Schlüssel |
+| legt den Systembenutzer `opatest` an (kein Login, keine Rechte sonst) | ändert den Produktivdienst, `/opt/opa-peters`, `/var/lib/opa-peters`, `/etc/opa-peters` |
+| legt `/srv/opa-peters-test/{app,venv,daten,home}` an, alles gehört `opatest` | liest Produktivdaten oder -schlüssel (der Dienst darf sie technisch nicht einmal sehen) |
+| erzeugt **zufällige** Geheimnisse nur für die Testinstanz (`/etc/opa-peters-test/test.env`, nur root lesbar) | verwendet Produktivgeheimnisse, Mail- oder Push-Zugänge |
+| holt den Programmcode aus GitHub über den **schreibgeschützten** Deploy-Schlüssel, geprüft gegen den bekannten Fingerabdruck von github.com | führt GitHub-Code als root aus (Installation und Start laufen als `opatest`) |
+| installiert Python-Pakete **ohne root**, nur fertige Pakete (`--only-binary`) | lässt Pakete beim Installieren Programmcode ausführen |
+| richtet einen **stark eingeschränkten** Dienst ein: kein Netz außer dem eigenen Rechner, nur der eigene Datenordner beschreibbar, kein Zugriff auf `/var/lib/opa-peters`, `/opt/opa-peters`, `/etc/opa-peters`, `/root`, `/home` | gibt Rechte für alle Unterbefehle per `sudo` aus der Hand |
+| startet mit `TEST_MODUS=1`: Hinweisband, **keine Mails, kein Push, keine Schnittstellen** | |
 
-**Der Produktivbetrieb läuft während der ganzen Einrichtung weiter.** Kein
-Neustart, kein `git pull`, kein Umschalten – der laufende Stand bleibt genau
-wie er ist. Die Repository-Adresse wird aus den vorhandenen Einstellungen nur
-**gelesen**.
+Unterbefehle: `einrichten`, `pruefen`, `kuenstlich` (vollständig künstliche Testdaten, Regelfall), `start`, `stop`, `status`, `entfernen`.
+Echte Daten in die Testinstanz zu übernehmen gibt es **nicht mehr** (früher `daten`/`stand`): das war ein Risiko und wird nicht gebraucht.
 
----
+`pruefen` kontrolliert selbst: Benutzer ohne Login, Dienst läuft nicht als root, Netz gesperrt, Produktivordner unlesbar, Geheimdatei nur für root,
+keine Produktivgeheimnisse in der Testumgebung, Hinweisband sichtbar, kein Mailversand.
 
-## 3. Einmalige Einrichtung
+## 3. Aktualisieren der Testinstanz (ohne beliebige Befehle)
 
-Melden Sie sich per SSH am Server an und geben Sie ein:
+Auf der Seite **Verwaltung → System** (nur in der Testinstanz) sehen Sie: Programmversion, GitHub-Stand (Prüfnummer), Arbeitspaket, Betriebsart
+(Test/Produktiv) und das letzte erfolgreiche Update. Dort können Sie einen **bestimmten Stand** (volle Prüfnummer von 40 Zeichen) anfordern oder
+„zurück“ wählen. Die Webseite führt **nichts** aus: sie schreibt nur einen Wunsch in eine Datei. Ein getrennter Hilfsdienst (root-eigenes Skript
+`/usr/local/sbin/opa-test-update`) prüft den Wunsch streng und tut dann, als Benutzer `opatest`:
+Sicherung → Stand aus GitHub holen (nur wenn er auf einem Zweig des Repositories liegt) → Pakete → Syntaxprüfung → Neustart → Funktionsprobe
+(Anmeldeseite muss „TEST“ zeigen) → bei **jedem** Fehler automatisch zurück auf den vorherigen Stand.
+Auf der Produktivinstanz zeigt die Seite nur Informationen, kein Formular.
 
-```bash
-cd /opt/opa-peters/app
-sudo ./testumgebung.sh einrichten
-```
+## 4. Was die Testinstanz garantiert nicht kann
+Echte Mails, echtes Push, WordPress-Schnittstelle, echte Kundendaten, Zahlungen. Alles Weitere steht in `docs/AP13_ABSCHLUSS.md`.
 
-Das Skript geht fünf Schritte durch und sagt bei jedem, was es tut:
+## 5. Wieder loswerden
+`bash /root/testumgebung.sh entfernen` entfernt Dienst, Benutzer, Ordner und Konfiguration der Testinstanz. Das Produktivsystem bleibt unberührt.
 
-1. Arbeitskopie aus GitHub holen → `/opt/opa-peters/test`
-2. Python-Umgebung anlegen
-3. Datenordner anlegen → `/var/lib/opa-peters-test`
-4. Zweiten Dienst einrichten → `opa-peters-test`
-5. Dienst starten
+## 6. Prüfung der vorhandenen Produktiv-Skripte (nicht geändert)
+Befunde (nur dokumentiert; Änderungen am laufenden System nur mit Ihrer Freigabe):
+- `update.sh` läuft als root und führt `git pull` und `pip install -r requirements.txt` als root aus (ungepinnte, nicht hash-geprüfte Pakete: ein manipuliertes Paket könnte beim Installieren als root Code ausführen). Empfehlung: Abhängigkeiten als eigener Benutzer installieren, Versionen festschreiben.
+- `update.sh` zieht den Zweig, der gerade ausgecheckt ist; es gibt keine Liste freigegebener Stände. Empfehlung: nur auf eine freigegebene Prüfnummer wechseln.
+- `update.sh zurueck` ersetzt die Datenbank nicht (bewusst: nichts Neues geht verloren). Gut. Die Folgen sind in `docs/WIEDERHERSTELLUNG.md` Abschnitt 10 beschrieben und mit `werkzeuge/ap13_rueckrollen.py` getestet.
+- Datensicherungen enthalten `settings.json` (Rechte 600 – in Ordnung), aber **keine** Schlüssel (richtig, getrennt über das Schlüsselpaket).
+- `mail_einrichten.sh` legt das Mailkennwort nur für root lesbar ab (in Ordnung).
+- `/etc/opa-peters` (Mailzugang, Push-Schlüssel) ist in **keiner** Datensicherung – deshalb jetzt Teil des getrennten Schlüsselpakets (siehe `WIEDERHERSTELLUNG.md`).
 
-Am Ende steht, dass die Testfassung läuft, und unter welcher Adresse.
+## 7. Versionsanzeige
+Die Seite *System* zeigt dieselben Angaben auch auf dem Produktivsystem (nur lesend), sobald dieser Stand dort eingespielt ist.
 
-**Wenn etwas schiefgeht:** Das Skript bricht ab und sagt, bei welchem Schritt.
-Der Produktivbetrieb ist davon nicht betroffen – es wurde ja nichts an ihm
-geändert. Schicken Sie mir die letzten Zeilen der Ausgabe.
-
----
-
-## 4. Testdaten
-
-**Regelfall: vollständig künstliche Testdaten.** Es wird nichts aus dem Betrieb gelesen:
-
-```bash
-sudo ./testumgebung.sh kuenstlich
-```
-
-**Nur wenn es fachlich nötig ist:** Betriebsdaten anonymisiert übernehmen (siehe unten). Die Anonymisierung ersetzt jetzt **alles**, was nicht ausdrücklich als unbedenklich geführt ist, und prüft sich anschließend selbst, auch gegen Muster wie Mailadressen, IBAN und Telefonnummern.
-
-### 4.1 Betriebsdaten anonymisiert übernehmen
-
-```bash
-sudo ./testumgebung.sh daten
-```
-
-Das holt die Produktivdaten herüber und macht sie unkenntlich. Dabei:
-
-* **Mitkopiert und unkenntlich gemacht:** Namen, Mailadressen, Adressen,
-  Telefonnummern, Notizen, Freitexte, Bemerkungen, Betreffzeilen und
-  gespeicherte Mailinhalte in beiden Datenbanken.
-* **Vollständig geleert:** Benutzerkonten, Sitzungen, Geräte, Protokolle,
-  Fehlversuche, Push-Anmeldungen, Mailzugänge, Belege und Belegzuordnungen,
-  Kundendokumente.
-* **Auf 0 gesetzt:** alle Löhne und Stundenziele.
-* **Geleert:** alle Standort-Passwörter, der PIN-Hash, alle Mailadressen in
-  den Einstellungen und alle gespeicherten Geheimnisse.
-* **Gar nicht übernommen:** Dokumente, Belegarchiv, Bilder, Exporte,
-  Sicherungen, der Buchhaltungsschlüssel und das App-Geheimnis.
-* **Erhalten bleiben:** Artikelnamen, Packungsgrößen, Kategorien, Händler,
-  Rezeptnamen und Einheiten. Ohne die wäre nichts zu testen, und sie enthalten
-  keine Personendaten.
-
-Danach prüft das Skript sich selbst: es geht alle Textspalten beider
-Datenbanken noch einmal durch und sucht nach Resten. Findet es welche, **bricht
-es ab und lässt die Testfassung gestoppt** – lieber keine Testumgebung als eine
-mit echten Kundendaten darin.
-
-Am Ende sehen Sie eine Liste, was ersetzt wurde, und den Satz
-„keine personenbezogenen Reste gefunden".
-
-Wiederholen können Sie diesen Schritt jederzeit, so oft Sie wollen.
-
----
-
-## 5. Hineinschauen
-
-Die Testfassung ist absichtlich **nicht** aus dem Internet erreichbar. Sie
-hören nur auf `127.0.0.1:8099`, also auf dem Server selbst. Das ist der
-einfachste wirksame Schutz: was nicht erreichbar ist, kann niemand aufrufen.
-
-Um trotzdem vom eigenen Rechner hineinzusehen, bauen Sie eine Weiterleitung
-durch Ihre SSH-Verbindung. Auf **Ihrem** Mac im Terminal:
-
-```bash
-ssh -L 8099:127.0.0.1:8099 <benutzer>@<serveradresse>
-```
-
-Dieses Fenster offen lassen. Dann im Browser:
-
-```
-http://localhost:8099
-```
-
-Oben sehen Sie ein deutliches Hinweisband: **TESTBETRIEB**. Daran erkennen Sie
-jederzeit, dass Sie nicht im echten System sind.
-
-Beim ersten Aufruf fragt die Testfassung nach einem Einrichtungsschlüssel. Den
-zeigt:
-
-```bash
-sudo journalctl -u opa-peters-test -n 40 | grep -i einrichtung
-```
-
-Damit legen Sie ein Testkonto an. Die Standort-Passwörter setzen Sie in der
-Testverwaltung neu – die echten sind ja absichtlich nicht mitgekommen.
-
----
-
-## 6. Was die Testfassung garantiert nicht kann
-
-Diese sieben Punkte sind die Zusage, auf die Sie sich verlassen können:
-
-| Nr | Zusage | Wie das sichergestellt ist |
-|---|---|---|
-| 1 | Sie verschickt keine Mail | kein SMTP-Zugang gesetzt, zusätzlich `TEST_MODUS=1` |
-| 2 | Sie verschickt keine Push-Nachricht | keine Push-Schlüssel gesetzt |
-| 3 | Sie spricht nicht mit der WordPress-Seite | `WEBSHOP_SECRET` nicht gesetzt |
-| 4 | Sie spricht nicht mit dem Cockpit | `COCKPIT_API_TOKEN` nicht gesetzt |
-| 5 | Sie kommt an die Produktivdaten nicht heran | eigener Datenordner, eigener Dienstbenutzer |
-| 6 | Sie ist nicht aus dem Internet erreichbar | hört nur auf 127.0.0.1 |
-| 7 | Sie ist in der Oberfläche eindeutig erkennbar | Hinweisband auf jeder Seite |
-
-Die Hintergrundprozesse – Tagesmail-Uhr, Buchhaltungsabgleich, nächtliche
-Sicherung – laufen in der Testfassung mit, aber ausschließlich auf den
-Testdaten, und ohne Mailzugang und ohne Schnittstellen-Geheimnisse können sie
-nichts nach außen auslösen.
-
----
-
-## 7. Im Alltag
-
-```bash
-# einen Entwicklungsstand einspielen, den ich Ihnen genannt habe
-sudo ./testumgebung.sh stand ap02-fundament
-
-# Testdaten neu holen
-sudo ./testumgebung.sh daten
-
-# anhalten / starten / nachsehen
-sudo ./testumgebung.sh stop
-sudo ./testumgebung.sh start
-sudo ./testumgebung.sh status
-```
-
-`stand` holt den genannten Zweig aus GitHub. Auch hier wird der
-Produktivordner nicht angefasst.
-
----
-
-## 8. Wieder loswerden
-
-Falls Sie die Testfassung nicht mehr wollen:
-
-```bash
-sudo systemctl disable --now opa-peters-test
-sudo rm /etc/systemd/system/opa-peters-test.service
-sudo systemctl daemon-reload
-sudo rm -rf /opt/opa-peters/test /var/lib/opa-peters-test
-```
-
-Am Produktivbetrieb ändert das nichts.
+## 8. Was geprobt wurde und was nicht
+Geprobt (Entwicklungsrechner, Platzhalter für `systemctl`/`pip`, echte Programme `runuser`, `git`, `flock`): gültiges Update; kaputtes Programm → automatisch zurück;
+fehlgeschlagene Funktionsprobe → zurück; Einschleusversuche (Shell-Zeichen, Nicht-Hex) abgewiesen; unbekannter oder auf keinem Zweig liegender Stand abgewiesen;
+verlinkte Wunschdatei ignoriert; Rechte der Statusdateien 600. Von `systemd-analyze verify` wurden alle Schutzoptionen erkannt.
+**Nicht geprobt:** echtes `systemd`, echtes STRATO, echter GitHub-Zugriff mit Deploy-Schlüssel, `pruefen` auf einem echten Server.

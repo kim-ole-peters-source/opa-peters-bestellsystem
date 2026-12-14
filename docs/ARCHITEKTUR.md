@@ -766,3 +766,9 @@ jeweils letzten Eintrags. Der Verlust ist damit vor der Entscheidung bekannt.
 - **Meldungen:** `bn_ereignisse` entstehen durch Abgleich aus vorhandenen Quellen (`auf_aufgaben`, Mails, Produktion, Zeiten, Rechnungen, Kalkulation, Sicherung, Sicherheitsprotokoll). Eindeutig je Unternehmen/Art/Schlüssel; Wiederauftauchen erhöht `version`. Lesestand `bn_gelesen` je Person und Version. Erledigt wird nur in der Quelle.
 - **Push:** `bn_geraete` → `bn_zustellung` (Warteschlange, Wiederholungen 1/5/15/60/240 min, höchstens 5 Versuche, Eindeutigkeit je Meldung/Gerät/Version). Rechte, Konto, Einstellung und Lesestand werden unmittelbar vor dem Senden geprüft. Technischer Sendestand ≠ gelesen. In `TEST_MODUS` wird nur in `push_simuliert.jsonl` geschrieben.
 - **Service Worker:** zwischengespeichert werden nur statische Dateien, `/login` und das Manifest; vertrauliche Seiten nie.
+
+## AP13 – Ergänzung (14.12.2026)
+
+- **Standortfilter:** `datenbank.verbinden()` liefert eine `FilterVerbindung` (Unterklasse von `sqlite3.Connection`). Jede `SELECT`/`WITH`-Abfrage läuft vorher durch `LESE_FILTER`. `zugriffsstandorte` setzt je Anfrage (Pfade `/admin`, `/standort`, `/api`) einen Thread-Kontext mit den Rechten des Kontos und schreibt `FROM/JOIN <Tabelle>` in `(SELECT * FROM <Tabelle> WHERE <Standortbedingung>) AS …` um. Ohne Kontext oder für nicht eingeschränkte Konten bleibt die Abfrage unverändert. Hintergrundabgleiche nutzen `ohne_filter()`. Fehlerfall: strengster Filter (kein Standort).
+- **System-Seite und Update:** Seite schreibt nur eine Wunschdatei (`<Daten>/update/anforderung`, Modus 0600, nur im `TEST_MODUS`); ein root-eigenes Hilfsskript (per systemd-Pfadeinheit ausgelöst) prüft streng und führt alles Weitere als Benutzer `opatest` aus. Siehe `docs/TESTUMGEBUNG.md`.
+- **Schlüsselquellen:** `sicherung.SCHLUESSEL_QUELLEN` enthält zusätzlich Push-Schlüssel und `mail.env` (nicht „benötigt“, daher nie kritisch, aber im Schlüsselpaket).

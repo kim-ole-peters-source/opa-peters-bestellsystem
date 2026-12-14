@@ -885,3 +885,32 @@ Alle Tests mit künstlichen Daten; Push nur simuliert (`push_simuliert.jsonl`), 
 
 ## T-2026-12-14-AP13
 Alle Ergebnisse mit künstlichen Daten, Push simuliert, Entwicklungsrechner. Vollständige Liste, fehlgeschlagene und nicht ausgeführte Prüfungen: `docs/AP13_ABSCHLUSS.md` §17. Neu: ap13test_web 58/58, Zugangsprüfung 0 Befunde, Messung vorher/nachher (§16). Alle früheren Suiten erneut grün (siehe §17).
+
+## AP13 – letzte Nachbesserungen, vollständiger Lauf vom 14.12.2026 (Entwicklungsrechner, 2 Kerne, nur künstliche Daten, Push simuliert)
+
+Jedes Programm einzeln und nacheinander gestartet; Ergebnis aus dem Ausgabeprotokoll.
+
+| Programm | Ergebnis |
+|---|---|
+| ap13test_web | 58/58 |
+| ap13_standortfilter_web (F-1) | 18/18 |
+| ap13_system_web (Seite System, Wunschdatei) | 18/18 |
+| ap13_ende_zu_ende (Ketten E1–E7) | 70/70 |
+| ap13_rueckrollen (AP12 ↔ AP13, Datenbank bleibt) | 23/23 |
+| ap13_zugangspruefung (alle Adressen) | 502 Aufrufe, 0 Befunde (ohne Anmeldung erreichbar: nur `/shop`, `/api/shop/katalog`, `/api/shop/marke` – der öffentliche Shop, bleibt abgeschaltet) |
+| ap12test_web ohne Datenmenge / mit 40.000 Zeilen | 101/101 / 106/106 |
+| ap11test / ap11test_web | 161/161 / 58/58 |
+| ap10test / ap10test_web | 114/114 / 90/90 |
+| ap09test / ap09nachbesserungstest / ap09test_web | 85/85 / 42/42 / 119/119 |
+| produktionstest / produktionstest_web | 90/90 / 111/111 |
+| auftragstest / auftragstest_web / nachbesserungstest | 68/68 / 70/70 / 42/42 |
+| shoptest / shoptest_web | 122/122 / 71/71 |
+| bestelltest ohne Datenmenge / mit 2.000 Bestellungen | 108/108 / 118/118 |
+| sicherheitstest / sicherungstest / lasttest / oberflaechentest | 31/31 / 58/58 / 11/11 / 16/16 |
+| stammdatentest (gegen alten Stand) | 85/85 |
+| py_compile aller Module, `bash -n` (update.sh, testumgebung.sh, Update-Hilfsskript, extern_sicherung.sh), `node --check` aller Skripte | in Ordnung |
+
+Hinweis zum Lauf: Die Kette E2E schlug im ersten Gesamtlauf fehl, weil durch einen Bedienfehler kurz zwei Testläufe gleichzeitig dieselben Ports nutzten; einzeln wiederholt 70/70.
+Außerdem geprüft: Probelauf des Update-Hilfsskripts mit Platzhaltern (siehe `TESTUMGEBUNG.md` Abschnitt 8); Probe von `extern_sicherung.sh` mit lokalem Ziel.
+
+**Nicht ausgeführt:** alles auf einem echten Server (Einrichtung der Testinstanz, echtes systemd, GitHub-Deploy-Schlüssel, `testumgebung.sh pruefen`, Wiederherstellung dort), `rsync` über SSH und `rclone`, echte Mails, echtes Push, echte Geräte (iPhone, iPad, MacBook, Tablets), echte Rechnungen/CAMT/Produktivdaten, Messung auf dem Zielserver, Bildschirmfotos der Handy-Ansicht nach der Einklapp-Änderung, WordPress-Reservierung.

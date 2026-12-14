@@ -15086,6 +15086,14 @@ def main():
         {"name": "app_secret", "pfad": os.path.join(DATA_DIR, "app_secret"), "beschreibung": "Sitzungen und PIN-Prüfwerte der Mitarbeiter",
          "benoetigt": lambda: not os.environ.get("APP_SECRET")},
     ])
+    # Konfiguration außerhalb des Datenordners (liegt in keiner Datensicherung): Push-Schlüssel und Mailzugang gehören ins getrennte Schlüsselpaket
+    for _n, _env, _std, _text in (
+        ("push_private.pem", "PUSH_VAPID_PRIVATE_KEY_FILE", "/etc/opa-peters/push_private.pem", "geheimer Push-Schlüssel des Servers"),
+        ("push_public.pem", "PUSH_VAPID_PUBLIC_KEY_FILE", "/etc/opa-peters/push_public.pem", "öffentlicher Push-Schlüssel (Geräte sind darauf angemeldet)"),
+        ("mail.env", "", "/etc/opa-peters/mail.env", "Mailzugang des Servers (Umgebungsdatei)"),
+    ):
+        sic.SCHLUESSEL_QUELLEN.append({"name": _n, "pfad": os.environ.get(_env, _std) if _env else _std, "beschreibung": _text,
+                                       "benoetigt": lambda: False})
     sic.PERSONAL_LESETEST = per.entschluesseln
     sic.nachtlauf_starten()
     nicht_geschuetzt = dateirechte_schuetzen()

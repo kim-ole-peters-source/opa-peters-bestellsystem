@@ -61,7 +61,7 @@ Spalten: Anforderung · Umsetzung · Module · Tests (zuletzt grün) · Grenzen 
 - **Neu gefunden und behoben:** Eine Sitzung eines **abgeschalteten** Kontos galt weiter und fiel auf Notfall-Rechte zurück. Jetzt gilt sie sofort nicht mehr.
 - **Push-Sicherheit:** Nur Adressen der Dienste Google, Mozilla, Apple (und Microsoft) werden angenommen; keine IP-Adressen, internen Namen, Ports, Zugangsdaten, andere Protokolle. Vor jedem Senden wird der Name aufgelöst und interne Ziele werden verweigert; keine Weiterleitungen; Zeitlimit 10 s. Wechselt ein Gerät das Konto, werden **alle wartenden Meldungen des alten Kontos verworfen**. Push-Texte bleiben neutral.
 - **Handy-Einstellungsseite:** Bereiche sind einklappbar (auf dem Handy zunächst zu, Geräte offen). Kein neues Design.
-- **Nicht lösbar:** Auf **Verwaltungs-Listenseiten** (z. B. „Alle Kundenbestellungen“) werden Standortleitungen **nicht** nach Standort gefiltert; nur Suche, Detailseiten und Meldungen. Offener Befund **F-1**: Standortleitungen sollten vorerst das Standortgerät statt der Verwaltung nutzen, oder Sie entscheiden, die Listen ebenfalls zu filtern (eigenes Paket).
+- **Nicht lösbar:** Auf **Verwaltungs-Listenseiten** (z. B. „Alle Kundenbestellungen“) werden Standortleitungen **nicht** nach Standort gefiltert; nur Suche, Detailseiten und Meldungen. ~~Offener Befund F-1~~ **(behoben am 14.12.2026, Abschnitt 19)**: Standortleitungen sollten vorerst das Standortgerät statt der Verwaltung nutzen, oder Sie entscheiden, die Listen ebenfalls zu filtern (eigenes Paket).
 
 ## 4. Echte Altdatenmigration
 
@@ -110,7 +110,7 @@ Geprüft mit künstlichen Daten (Werkzeuge `ap13_zugangspruefung.py`, `ap13test_
 | Geheimnisse in Repository/Berichten | nicht gefunden (Suche nach Schlüsseln/Passwörtern; Tests schreiben keine in Berichte) |
 | Gleichzeitigkeit, Doppelbuchung | in den Fachtests und `lasttest.py` 11/11 |
 | Bot-Schutz (öffentlicher Shop) | **offen** (Z8, Kosten-Entscheidung); Shop bleibt aus |
-| Offene Sicherheitsbefunde | **F-1** (Listen ohne Standortfilter). Sonst keine bekannten |
+| Offene Sicherheitsbefunde | F-1 behoben (Abschnitt 19). Sonst keine bekannten |
 
 **Nicht geprüft (braucht Server):** Betriebssystem-Rechte der Dateien, Firewall, HTTPS-Einstellungen, Dienstbenutzer ohne Root-Rechte.
 
@@ -150,23 +150,22 @@ Die Freigabe eines weiteren Unternehmens ist **nicht** Teil dieses Go-Live.
 4. **Ort der externen Sicherung** wählen (Abschnitt 12).
 5. **Steuerberater/Arbeitsrecht** die Prüfliste (`PRUEFLISTE_STEUERBERATER_AP11.md`) beantworten lassen.
 6. **Gerätetests** (Abschnitt 14, ca. 30 Minuten).
-7. **Entscheidung F-1** (Standortleitung nur am Gerät oder Listen filtern).
+7. ~~Entscheidung F-1~~ – von Ihnen entschieden (Standortleitungen behalten persönliche Konten), umgesetzt: Abschnitt 19.
 8. **Calder-Schrift:** Datei mit Lizenz liefern, sonst bleibt die Ersatzschrift. Im Projekt und auf der Website **nicht** gefunden (Website nennt keine Schrift; Elementor mit Google-Schriften).
 
-## 11. STRATO-Zugang und geschützte Entwicklungsinstanz (höchste organisatorische Priorität)
+## 11. STRATO-Zugang und geschützte Entwicklungsinstanz (aktualisiert 14.12.2026)
 
-**Was Sie von Hand tun müssen (einmalig, ca. 20 Minuten, ohne Programmierkenntnisse):**
+**Geprüft, nicht angenommen:**
+- **Direkte SSH-Verbindung von meiner Umgebung aus: nicht möglich.** Probe: Port 22 zu drei verschiedenen Zielen (u. a. github.com) wird abgelehnt; ausgehend ist nur HTTPS über einen Vermittler erlaubt. Meine Umgebung ist zudem kurzlebig. Ein öffentlicher Schlüssel von mir würde also **nicht** dauerhaft nutzbar sein. Es gibt deshalb **kein** automatisches Einrichten durch mich.
+- **Vorgesehen:** Sie führen einmal vier kurze Terminal-Befehle auf Ihrem MacBook aus (genaue Schritte: `docs/TESTUMGEBUNG.md`, Abschnitt 1). Das Skript `testumgebung.sh` richtet alles Weitere selbst ein und prüft sich danach selbst (`pruefen`).
+- **Browser:** Zugriff über einen SSH-Tunnel auf `http://localhost:8099` – keine DNS-Änderung, keine öffentliche Adresse. Die Instanz hört nur auf dem Server selbst.
+- **Eigene Adresse (optional, später):** Geprüft: `zentrale-test.opapeters.de` ist **frei** (kein Eintrag außer dem üblichen Mail-Platzhalter). `bestellung.opapeters.de` zeigt auf 31.70.112.12; die Internetseite liegt auf einem anderen STRATO-Server (81.169.145.143, Name-Server bei STRATO). Es gibt in Ihrem WordPress-Konto **keine** Test-/Staging-Seiten (nur die eine Seite). Dafür bräuchte es einen A-Eintrag, einen Webserver mit HTTPS und Passwortschutz – erst nach Ihrer Freigabe; ob der Server einen Webserver hat, weiß ich nicht.
 
-1. Prüfen Sie im STRATO-Kundenservicebereich, welches Produkt Sie haben. Für Root-Zugang und Dienste braucht es einen **Server** (VPS/Root-Server oder Managed Server mit SSH). Reines Webhosting reicht nicht für `bestellung.opapeters.de` – Sie haben es bereits laufen, also existiert es. Notieren Sie nur den **Produktnamen**.
-2. Legen Sie auf dem Server einen **neuen Benutzer „entwicklung“** an (STRATO-Oberfläche oder per SSH) und hinterlegen Sie meinen **öffentlichen SSH-Schlüssel** (ich liefere ihn auf Anfrage, er ist harmlos). Kein Passwort wird im Chat geteilt.
-3. Dieser Benutzer darf **nur** (`sudo`-Regel auf genau diese Befehle): `/opt/opa-peters/app/testumgebung.sh` (alle Unterbefehle). **Kein** Zugriff auf `/var/lib/opa-peters` und `/etc/opa-peters`.
-4. Falls kein Root möglich ist: genügt ein **zweiter Ordner und ein zweiter Port**; sonst Alternative: kleine zweite STRATO-Instanz (kostet dann extra, nur mit Ihrer Zustimmung).
+**Schutz der Instanz (umgesetzt in `testumgebung.sh`, nur auf dem Entwicklungsrechner geprobt):** eigener Benutzer ohne Login und ohne root, kein Zugriff auf Produktivdaten, -konfiguration und -schlüssel, zufällige Geheimnisse nur für den Test, geschützte Konfigurationsdatei (nur root), kein pauschales `sudo`, kein GitHub-Code als root, Python-Pakete ohne root und ohne Bauskripte, ausgehendes Netz gesperrt, keine Mail-/Push-/Buchungsschnittstellen, nachvollziehbares Einrichten und Aktualisieren (Protokolle, Statusdatei).
 
-**Was ich danach einrichte:** `sudo ./testumgebung.sh einrichten` (eigener Ordner `/opt/opa-peters/test`, eigene Daten `/var/lib/opa-peters-test`, eigener Port 8099, nur von innen erreichbar, `TEST_MODUS=1`: kein Mail, kein Push). Dann `kuenstlich` (künstliche Daten). Für **Ihren Browser** brauche ich eine **geschützte HTTPS-Adresse**, z. B. `test.opapeters.de` hinter dem vorhandenen Webserver mit Zugangsschutz (Passwort) und Ihrer festen IP erlaubt. Dazu müssen Sie bei STRATO **einen DNS-Eintrag** für die Unterdomäne anlegen (Z6). Kosten: Unterdomäne und Zertifikat sind bei STRATO üblicherweise ohne Aufpreis, **ich führe keine Kosten ein ohne Ihre Zustimmung**.
+**Versionsanzeige und sicheres Update (nur Testinstanz):** Seite *Verwaltung → System*: Programmversion, GitHub-Stand, Arbeitspaket, Betriebsart, letztes erfolgreiches Update. Update nur auf eine **genannte Prüfnummer eines Repository-Zweigs**, mit Sicherung vorher, Funktionsprobe danach, automatischer Rückkehr bei Fehlern; die Webseite führt keine Befehle aus (siehe `TESTUMGEBUNG.md`, Abschnitt 3).
 
-Warum auf demselben Server? Das ist laut `CLAUDE.md` erlaubt (Testumgebung derselben Anwendung). **Bedingung:** Die Produktivdaten dürfen von der Testinstanz nicht lesbar sein (Dateirechte) und die Last darf den Betrieb nicht stören. Ist das auf dem Tarif nicht sicher machbar, ist die Alternative eine zweite kleine Instanz. Das entscheiden wir mit den realen Zahlen.
-
-**Dev-Updates (Abschnitt 11 der Aufgabe):** `testumgebung.sh stand <zweig>` setzt die Testinstanz auf einen freigegebenen Zweig aus GitHub; vorher wird automatisch gesichert, danach läuft eine Prüfung; zurück per `update.sh zurueck`-Prinzip. Es gibt **keinen** beliebigen Befehl aus der Verwaltung und keinen Root-Zugriff des Webservers. **Noch nicht umgesetzt:** Anzeige von Stand/Commit/Arbeitspaket/Datum in der Oberfläche – das braucht die Testinstanz zur Abnahme und wird mit ihr gebaut (kein zusätzlicher Funktionsumfang vor dem Test).
+**Prüfung der Produktiv-Skripte (nicht geändert):** Befunde in `TESTUMGEBUNG.md`, Abschnitt 6 (u. a. `update.sh` installiert Pakete als root ohne feste Versionen und zieht den ausgecheckten Zweig statt einer freigegebenen Prüfnummer).
 
 ## 12. Sicherung und vollständige Wiederherstellung
 
@@ -238,29 +237,68 @@ Je 1.500 Kundenbestellungen, Produktionsaufgaben, E-Mails, 3.000 Zeitbuchungen, 
 
 Grenzen: 15 gleichzeitige Benutzer, die alle zwölf Seiten nacheinander laden, sind auf 2 Kernen deutlich langsamer (95 %-Wert 7,3 s); für den realen Betrieb (wenige gleichzeitige Verwaltungsnutzer) unkritisch, **auf dem Zielserver neu zu messen** (B-10). Fehler: 0. Länger laufende Aufgaben (Mailabruf, Rechnungslesen, Sicherung, Export, Indexpflege, Meldungsverarbeitung) laufen im Hintergrund mit Wartezeit zwischen den Läufen (Indexpflege passt sich ihrer Dauer an) und blockierten in den Tests keine Bedienung. **Nicht gemessen:** öffentlicher Shop unter Last mit echten Bestellungen (Shop aus).
 
-## 17. Durchgängige Abläufe (Ende-zu-Ende)
+## 17. Durchgängige Abläufe (Ende-zu-Ende) – jetzt als zusammenhängende Ketten getestet
 
-Es gibt **keine** einzelne Testdatei, die alle 15 Abläufe am Stück ausführt. Jeder Ablauf ist durch bestehende Fachtests abgedeckt, die Abschnitte der Kette prüfen:
+`werkzeuge/ap13_ende_zu_ende.py` führt sieben echte Ketten in **einer** Instanz aus (echte Anfragen an die Oberfläche und die signierte Schnittstelle; Daten gehen von Schritt zu Schritt weiter):
 
-| Ablauf | Abgedeckt durch | Lücke |
-|---|---|---|
-| Eistorte von Bestellung bis Abholung | auftragstest(_web), produktionstest | Mail/Zahlung real |
-| Vitrine von Reservierung bis Rückgabe | shoptest, produktionstest (Rückgaben) | Reservierung in WordPress ungeklärt |
-| Mehrtagesreservierung, erneute Verfügbarkeit | shoptest T2h, termine | wie oben |
-| Änderungswunsch → Produktionsaufgabe | auftragstest, produktionstest | – |
-| Interne Bestellung → Lieferantenliste | bestelltest | – |
-| Lieferantenrechnung → Preisänderung | ap09test | echte Rechnungen |
-| Preisänderung → Kalkulation | ap09test, ap09nachbesserungstest | – |
-| Inventur → eingefrorene Bewertung | ap09test | – |
-| Kontoauszug → Steuerberaterpaket | ap10test | echtes CAMT |
-| Zeiterfassung → Freigabe → Lohnvorbereitung | ap11test, ap11test_web | fachliche Regeln offen |
-| Urlaub → Firmenkalender | ap11test_web | – |
-| Auftragsmail → Auftrag | auftragstest, nachbesserungstest | echtes Postfach |
-| Globale Suche, Meldungen | ap12test_web, ap13test_web | Push real |
-| Sicherung und Wiederherstellung | sicherungstest, lasttest | Server |
+| Kette | Verlauf (Übergaben zwischen den Bereichen) |
+|---|---|
+| E1 Eistorte | Webseite übergibt Bestellung → Auftrag mit Posten → Produktionsaufgaben (Herstellung, Dekoration) mit Fälligkeit → Meldung → Suche → nur der richtige Standort sieht sie → falsche PIN wirkungslos → Abholung mit PIN (abgeholt, bezahlt, Rechnung nötig, Mitarbeiter im Verlauf) → Rechnungswunsch erledigt → erneute Übergabe erzeugt nichts doppelt |
+| E2 Vitrine | Bestellung mit Rückgabetermin → eine Herstellungsaufgabe → Rückgabenseite und Kalender → Rückgabe erfassen → zweite Erfassung abgelehnt |
+| E3 Änderungswunsch | Wunsch am Standort (PIN) → Auftrag unverändert → Meldung → Genehmigung mit Bearbeitung → Auftrag **und Produktionsaufgaben** wandern auf den neuen Termin → Verlauf bewahrt den alten → erneute Webseiten-Übergabe überschreibt nichts → keine Kundenmail |
+| E4 Rechnung → Kalkulation | PDF hochladen → keine Preisänderung durch Upload → Sammelübernahme lässt die auffällige Position (+50 %) aus → Einzelbestätigung → neue Einkaufspreise mit Verlauf und Beleg → Rezeptkalkulation rechnet neu → Auswirkung offen, Verkaufspreis unverändert → bewusste Übernahme mit Prüfkennung → Preisverlauf |
+| E5 Kontoauszug → Steuerberater | CSV importieren, Doppelimport ohne Doppelbuchungen → Belege → Abgleich → Rest „kein Beleg“ → Monat vollständig/übergeben → Paket (ZIP, fünf Ordner, beide Beleg-PDFs, Bankbewegungen) |
+| E6 Zeit → Lohnvorbereitung | Übernahme (Löhne verschlüsselt, nicht mehr im Klartext) → PIN am Standortgerät → Beginn, Pause, Ende → Rohbuchungen → Freigabe → Lohnvorbereitung zeigt Stunden und Lohn (nur Geschäftsführung; Verwaltung und Standort sehen ihn nicht) |
+| E7 Wiederherstellung | Datensicherung + getrenntes Schlüsselpaket (inkl. Push-Schlüssel) → neue leere Instanz aus Paket und Schlüsseln → Aufträge, Aufgaben, Rechnungen, Arbeitszeiten, Buchhaltung vollständig → Lohn **wieder entschlüsselbar** → Freigabe bleibt bestätigt |
 
-**Alle Tests dieses Laufs (14.12.2026, künstliche Daten):** ap13test_web 58/58 · ap12test_web 101/101 (ohne Datenmenge; mit 40.000 Zeilen zuvor 106/106) · ap11test 161/161 · ap11test_web 58/58 · ap10test 114/114 · ap10test_web 90/90 · ap09test 85/85 · ap09nachbesserungstest 42/42 · ap09test_web 119/119 · produktionstest 90/90 · produktionstest_web 111/111 · auftragstest 68/68 · auftragstest_web 70/70 · shoptest 122/122 · shoptest_web 71/71 · bestelltest (ohne Datenmenge) 108/108 · nachbesserungstest 42/42 · sicherheitstest 31/31 · sicherungstest 58/58 · lasttest 11/11 · oberflaechentest 16/16 · stammdatentest 85/85 gegen beide alten Stände · Zugangsprüfung 0 Befunde. **Fehlgeschlagene Prüfungen im Verlauf (alle auf Ursache geprüft, keine Erwartung nur zur Grünfärbung geändert):** vier Rechte-Befunde der Zugangsprüfung und drei Eingabeprüfungen → **echte Fehler behoben** (F-2, F-3, F-4, Navigationslinks); zwei Testannahmen (Suchecho, unscharfe Treffer) waren falsch und wurden begründet korrigiert; drei Altest-Setups (ap11/ap12 Standortleitung) um die jetzt vorgeschriebene Standortzuordnung ergänzt. **Nicht ausgeführt:** `bestelltest` mit voller Datenmenge, Bildschirmfototests der AP12-Handyseite nach der Einklapp-Änderung, alle Tests auf dem Server.
+Dazu `ap13_rueckrollen.py` (Rückrollen mit neuen Daten, 23 Prüfungen) und die Mengentests (`bestelltest` mit 2.000 Bestellungen 118/118, `ap12test_web` mit 40.000 Suchzeilen 106/106).
+**Weiterhin nicht abgedeckt:** echtes Postfach (Auftragsmail → Auftrag), echte Rechnungen/CAMT, echtes Push, echter Server, echte Geräte, WordPress-Reservierung (Mehrtagesreservierung nur im neuen, abgeschalteten Shop: shoptest).
+Der nach der Reihenfolge des Masterauftrags „E-Mail-Zuordnung“ eines Szenarios bleibt durch auftragstest/nachbesserungstest abgedeckt.
+
+Ergebnisse aller Testprogramme: `docs/TESTPROTOKOLL.md`.
 
 ## 18. Personal (Prüfung)
 
 Die offene Checkliste für Steuerberater/Arbeitsrecht (`PRUEFLISTE_STEUERBERATER_AP11.md`, `AP11_BERECHNUNGSANNAHMEN.md`) bleibt verbindlich: Feiertage, Urlaubsentgelt, Krankheit, unregelmäßige Arbeitszeiten, Arbeitszeitkonten, Minusstunden, Vergütungsänderungen, Aufbewahrung. **Keine ungeprüfte Regel ist als endgültig aktiviert.** Die Lohnvorbereitung bleibt eine organisatorische Vorbereitung für den Steuerberater, keine Lohnabrechnung.
+
+## 19. Letzte Nachbesserungen vom 14.12.2026 (nach Ihrer bedingten Abnahme)
+
+### 19.1 F-1 Standortrechte – behoben
+Standortleitungen arbeiten weiter mit persönlichen Verwaltungskonten. Die Standortbeschränkung wird jetzt **zentral an der Datenbankverbindung** erzwungen (nicht pro Seite): Jede Leseabfrage eines eingeschränkten Kontos auf Verwaltungs-, Standort- und Schnittstellenadressen wird serverseitig auf die zugeordneten Standorte begrenzt.
+Abgedeckt: Kundenbestellungen (samt Posten, Verlauf, Änderungswünschen, Mails, Dokumenten), interne Bestellungen, Produktionsaufgaben, Kalenderereignisse, Arbeitszeiten, Mitarbeiterzuordnungen (Stammdaten, Vergütung, Abwesenheiten, Urlaub, Konten), Reservierungen, Suche, Meldungen (auch die Anzeige-Zähler und das Push-Ziel), Exporte, Schnittstellen und Kennzahlen des Dashboards.
+Regeln: Standortleitung ohne Zuordnung sieht nichts; mit Zuordnung nur diese Standorte; Datensätze ohne Standort sind für eingeschränkte Konten unsichtbar; andere Rollen ohne Zuordnung bleiben uneingeschränkt; Hintergrundabgleiche (Suchindex, Meldungen) laufen bewusst ohne Filter und prüfen danach je Konto. Schreibende Abfragen werden nicht verändert (dort gelten die bisherigen Rechteprüfungen).
+Nachweis: `werkzeuge/ap13_standortfilter_web.py` 18/18 plus alle bisherigen Tests. **Grenze:** Wer neue Lese-Abfragen auf Tabellen mit Standortbezug einführt, muss sie in `zugriffsstandorte._bedingungen()` eintragen – sonst sind sie ungefiltert (Hinweis in `CLAUDE.md`).
+
+### 19.2 Entwicklungsinstanz, Versionsanzeige, sicheres Update
+Siehe Abschnitt 11 und `docs/TESTUMGEBUNG.md`. Neu: Seite *System*, Modul `systemstand.py`, `verwaltung_system.py`, Hilfsskript `werkzeuge/test_update_wrapper.sh`, neu gefasstes `testumgebung.sh`. Nachweis: `ap13_system_web.py` 18/18; Probelauf des Update-Skripts mit Platzhaltern (gültiges Update, Rückkehr bei kaputtem Programm und bei fehlgeschlagener Funktionsprobe, Einschleusversuche, unbekannte Stände, verlinkte Wunschdatei).
+
+### 19.3 Ende-zu-Ende und Rückrollen
+Abschnitt 17 und `docs/WIEDERHERSTELLUNG.md` Abschnitt 10. **Gefunden und in der Anleitung korrigiert:** In `WIEDERHERSTELLUNG.md` 3.4 fehlte der Schritt, die **Datenbanken** (liegen im Paket im Ordner `datenbanken`) einzuspielen – nur der Ordner `daten` wäre zurückgekommen. Behoben und im Test E7 praktisch durchgespielt.
+**Gefunden (Sicherheit beim Zurückrollen):** Ein älterer Programmstand kennt die Standortzuordnung nicht; dort sehen Standortleitungen wieder alle Standorte. Siehe Abschnitt 10 der Wiederherstellungsanleitung.
+
+### 19.4 Anforderungsmatrix für alle nummerierten Anforderungen
+`docs/ANFORDERUNGSMATRIX.md` (erzeugt von `werkzeuge/anforderungsmatrix.py`): **alle 300** einzeln nummerierten Anforderungen des Pflichtenhefts (G, E, B, AP01-1 … AP13-11, N, A, FB, NB) mit Stand und Nachweis. **Ehrlich:** Der Nachweis ist der Prüfumfang des Arbeitspakets, **nicht** je Anforderung ein einzelner Testfall; Gerätetests, Druck, Server und echte Daten sind als offen markiert.
+
+### 19.5 WordPress und Vitrinenpreise
+Die künstlichen Preise des neuen Shops (120/270/420 €) sind **nicht verbindlich** (Ihre Festlegung). Nur lesend geprüft, nichts verändert:
+- Die Internetseite läuft als selbst gehostete WordPress-Seite (Jetpack-Anbindung) bei STRATO; Domain und Mail bei STRATO.
+- **Amelia** führt **einen** Dienst „Eisvitrine 4 Schalen“: 280 €, 24 Stunden, Kapazität 1, 0 Termine in den nächsten 90 Tagen. Varianten (groß/klein), Gerätebestand (geplant 3 große + 2 kleine), Reservierungsregeln, Mietdauer-Zuschläge und bestehende Reservierungen stehen dort **nicht** erkennbar.
+- Das eigene Plugin „OPA PETERS Bestell- & Reservierungssystem 2.0.0“ und „Abholkalender Saisonkorrektur“ geben **keine** lesbaren Schnittstellen frei. Welches System die Reservierung tatsächlich führt, ist **ohne Plugin-Export nicht feststellbar**.
+- **Deshalb nichts übernommen.** Weder Preise noch Bestand noch Regeln noch Reservierungen wurden in unser System übernommen (kein zweites produktives Reservierungssystem, Shop bleibt aus, Seite unverändert).
+- **Was ich von Ihnen brauche:** den Export laut `docs/ANLEITUNG_WORDPRESS_EXPORT.md` (oder Dateizugang), plus Ihre Entscheidung, welche Preise gelten. Danach prüfe ich und übernehme – geprüft, nicht blind.
+
+### 19.6 Sicherung
+Schlüsselpaket enthält jetzt auch Push-Schlüssel und Mailzugang (außerhalb des Datenordners). Tägliche verschlüsselte **externe** Sicherung ist vorbereitet (`werkzeuge/extern_sicherung.sh`, systemd-Timer), kostenlos, **noch nicht eingerichtet** (Ziel nach Ihrer Wahl; `WIEDERHERSTELLUNG.md` Abschnitt 11).
+
+### 19.7 Freigabe-Checkliste (aktualisiert)
+Bevor veröffentlicht wird, braucht es **alle** folgenden Punkte (jeder ist heute offen, außer wo anders vermerkt):
+1. Entwicklungsinstanz auf dem Server läuft, `pruefen` ist grün, Sie haben sie im Browser ausprobiert.
+2. Ein Probe-Update und ein Probe-Rückrollen auf der Testinstanz.
+3. Vollständige Wiederherstellung auf dem Server geprobt (Datenbanken **und** Schlüssel).
+4. Tägliche externe Sicherung läuft und ein Paket liegt dort.
+5. Vitrinenpreise/-bestand/-regeln entschieden und aus dem echten System übernommen.
+6. Mailzugang eingetragen und mit echtem Postfach getestet; Push-Schlüssel erzeugt und auf echten Geräten geprüft.
+7. Gerätetests (Abschnitt 14).
+8. Steuerberater-Prüfliste (Lohnvorbereitung, Buchhaltung).
+9. Messungen auf dem Zielserver wiederholt.
+10. Ihre ausdrückliche, **gesonderte** Freigabe der Veröffentlichung (die Abnahme eines Arbeitspakets ist keine Freigabe).

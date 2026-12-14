@@ -153,7 +153,10 @@ iPad und Standort-Tablets.
 | `suche_global.py` | AP12: Suchindex (FTS5) und globale Suche, Rechte und Unternehmen bei jeder Anfrage |
 | `benachrichtigungen.py` | AP12: Meldungen aus vorhandenen Aufgaben, Lesestand je Person, Einstellungen, Geräte, Sendewarteschlange, Web-Push |
 | `verwaltung_ap12.py` | AP12: Seiten `/admin/benachrichtigungen*`, `/admin/suche`, Schnittstellen, Kopfleiste (Suche, Glocke) |
-| `zugriffsstandorte.py` | AP13: Standortzuordnung je Konto (Datensatzrechte), Rechtetabelle für ältere Verwaltungsseiten (`ALTSEITEN_RECHTE`) |
+| `zugriffsstandorte.py` | AP13: Standortzuordnung je Konto (Datensatzrechte), Rechtetabelle für ältere Verwaltungsseiten (`ALTSEITEN_RECHTE`), **Standortfilter für alle Leseabfragen eingeschränkter Konten** (`_bedingungen()`, wirkt über `datenbank.FilterVerbindung`) |
+| `systemstand.py`, `verwaltung_system.py` | AP13: Versionsanzeige, Seite `/admin/system`, Aktualisierungswunsch (nur Testinstanz, führt nichts selbst aus) |
+
+**Neue Leseabfragen auf Tabellen mit Standortbezug** (Kundenbestellungen, interne Bestellungen, Aufgaben, Zeiten, Personal …) müssen in `zugriffsstandorte._bedingungen()` eingetragen werden, sonst sind sie für Standortleitungen ungefiltert.
 
 Neues wächst in eigenen Dateien, nicht in `app.py`. Eine Datenbankverbindung
 immer über `datenbank.verbinden`, ein mehrstufiger Schreibvorgang immer in
@@ -161,21 +164,12 @@ immer über `datenbank.verbinden`, ein mehrstufiger Schreibvorgang immer in
 
 ## 8b. Testbetrieb
 
-```bash
-sudo ./testumgebung.sh einrichten     # einmalig
-sudo ./testumgebung.sh kuenstlich     # vollständig künstliche Testdaten (Regelfall)
-sudo ./testumgebung.sh daten          # Produktivdaten anonymisiert übernehmen (nur wenn nötig)
-sudo ./testumgebung.sh stand <zweig>  # auf einen Entwicklungszweig setzen
-```
-
-Entwicklungstests laufen bevorzugt mit **vollständig künstlichen Testdaten**; in der Entwicklungsumgebung liegen keine Produktivdaten.
-Die Arbeitskopie wird **aus GitHub** geklont, nie aus `/opt/opa-peters/app`.
-Die Einrichtung darf den produktiven Programmstand nicht verändern.
-
-Die Testinstanz läuft mit `TEST_MODUS=1`: Hinweisband in der Oberfläche, kein
-Mailversand, kein Push, keine produktiven Schnittstellen, nur auf 127.0.0.1.
-Jede Änderung wird dort geprüft, bevor sie eingespielt wird.
-Anleitung für den Betreiber: `docs/TESTUMGEBUNG.md`.
+Die geschützte Entwicklungsinstanz wird **vom Betreiber** laut `docs/TESTUMGEBUNG.md` eingerichtet (zwei Dateien per `scp`, dann
+`testumgebung.sh einrichten | pruefen | kuenstlich | start | stop | status | entfernen`). Es gibt **keine** Übernahme von Betriebsdaten und keinen
+Unterbefehl `daten`/`stand` mehr. Eigener Benutzer `opatest` (kein root), eigene Geheimnisse, kein Netz nach außen, `TEST_MODUS=1` (Hinweisband, kein
+Mailversand, kein Push, keine produktiven Schnittstellen), nur auf 127.0.0.1:8099 (Zugriff per SSH-Tunnel). Aktualisierung nur über die Seite *System*
+(Wunschdatei) und das root-eigene Hilfsskript, nie mit beliebigen Befehlen. Entwicklungstests laufen mit **vollständig künstlichen Daten**.
+Die Arbeitskopie kommt **aus GitHub**, nie aus `/opt/opa-peters/app`.
 
 ## 8c. Werkzeuge
 
@@ -194,6 +188,12 @@ Anleitung für den Betreiber: `docs/TESTUMGEBUNG.md`.
 | `werkzeuge/ap11test.py`, `werkzeuge/ap11test_web.py` | AP11: Übernahme, Zeiterfassung, Freigaben, Konto, Urlaub, Lohnvorbereitung, Export, Rechte, Standortgerät (`--fotos <Ordner> --beispiel <Ordner>`) |
 | `werkzeuge/ap12test_web.py`, `werkzeuge/ap12_bildschirmfotos.py` | AP12: Suche, Meldungen, Push (simuliert), Geräte, Rechte, Mandanten, Datenmenge, Neustart, Sicherung; Bildschirmfotos (`<Zielordner>`) |
 | `werkzeuge/ap13test_web.py`, `werkzeuge/ap13_zugangspruefung.py`, `werkzeuge/ap13_messung.py`, `werkzeuge/vapid_schluessel_erzeugen.py` | AP13: Standortrechte, Push, Eingabeprüfung; alle Adressen ohne/mit unzureichendem Konto; Vorher/Nachher-Messung (`--code <Ordner>`); Push-Schlüssel auf dem Server erzeugen |
+| `werkzeuge/ap13_standortfilter_web.py`, `werkzeuge/ap13_system_web.py` | AP13: Standortfilter in allen Listen (F-1); Seite System, Versionsanzeige, Wunschdatei |
+| `werkzeuge/ap13_ende_zu_ende.py` | AP13: sieben zusammenhängende Ketten (Eistorte, Vitrine, Änderungswunsch, Rechnung→Kalkulation, Kontoauszug→Steuerberater, Zeit→Lohn, Sicherung→Wiederherstellung) |
+| `werkzeuge/ap13_rueckrollen.py <alter Stand>` | AP13: Programm zurück bei bleibender Datenbank (alter Stand z. B. per `git worktree add /tmp/ap12code c40bd1c`) |
+| `werkzeuge/anforderungsmatrix.py` | erzeugt `docs/ANFORDERUNGSMATRIX.md` (alle nummerierten Anforderungen) – **nach jedem Paket neu laufen lassen** |
+| `werkzeuge/extern_sicherung.sh`, `werkzeuge/extern/` | AP13: tägliche Kopie der verschlüsselten Sicherungspakete an einen Fernort (Timer vorbereitet, nicht eingerichtet) |
+| `werkzeuge/test_update_wrapper.sh`, `werkzeuge/update_wrapper_probelauf.sh` | AP13: root-eigenes Update-Hilfsskript der Testinstanz; Probelauf (**nur auf dem Entwicklungsrechner, nie auf dem Server**) |
 | `werkzeuge/personaldaten_pruefen.py`, `werkzeuge/verguetung_zurueck.py` | AP11: sucht Klartextlöhne in Datenordnern; schreibt beim Rückrollen die Stundenlöhne zurück |
 | `werkzeuge/sicherungstest.py`, `werkzeuge/sicherheitstest.py` | gezielte Tests von Sicherung und Zugang |
 | `werkzeuge/oberflaechentest.py` | Browsertest der Oberfläche mit Bildschirmfotos (`--fotos <Ordner>`) |
@@ -216,9 +216,12 @@ python -m py_compile app.py buchhaltung.py kundenbestellungen.py \
   kalkulation.py rechnungen.py inventur.py verwaltung_ap09.py belegabgleich.py verwaltung_ap10.py \
   personal.py zeiterfassung.py lohnvorbereitung.py verwaltung_ap11.py \
   benachrichtigungen.py suche_global.py verwaltung_ap12.py zugriffsstandorte.py \
+  systemstand.py verwaltung_system.py \
   werkzeuge/*.py
 bash -n update.sh
 bash -n testumgebung.sh
+bash -n werkzeuge/test_update_wrapper.sh
+bash -n werkzeuge/extern_sicherung.sh
 node --check static/app.js
 node --check static/verwaltung.js
 node --check static/shop.js
@@ -295,4 +298,4 @@ Code werden **markiert, nicht stillschweigend überschrieben**. Sie stehen in
 
 ---
 
-*Stand: 14.12.2026 · AP01 abgenommen, AP02–AP12 bedingt abgenommen, AP13 (Zweig `ap13-abschluss`) zur Abnahme. Keine Veröffentlichung ohne gesonderte Freigabe. Bericht: `docs/AP13_ABSCHLUSS.md`.*
+*Stand: 14.12.2026 (letzte Nachbesserungen, `docs/AP13_ABSCHLUSS.md` Abschnitt 19) · AP01 abgenommen, AP02–AP12 bedingt abgenommen, AP13 (Zweig `ap13-abschluss`) zur Abnahme. Keine Veröffentlichung ohne gesonderte Freigabe. Bericht: `docs/AP13_ABSCHLUSS.md`.*

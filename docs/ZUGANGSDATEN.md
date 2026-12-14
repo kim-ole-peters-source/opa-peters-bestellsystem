@@ -245,3 +245,12 @@ Verschlüsselt die Vergütungsbeträge (Stundenlohn, Monatsgehalt). Liegt im Dat
 ## Push-Schlüssel (VAPID, AP12)
 
 Für echtes Web-Push braucht der Server ein Schlüsselpaar: `PUSH_VAPID_PUBLIC_KEY_FILE` und `PUSH_VAPID_PRIVATE_KEY_FILE` (Standard `/etc/opa-peters/push_public.pem` / `push_private.pem`, Dateirechte nur für den Dienst) und `PUSH_CONTACT_EMAIL`. Der private Schlüssel gehört **nicht** ins Repository und nicht in Berichte; getrennt sichern. Geht er verloren, müssen alle Geräte Push einmal neu aktivieren. Ohne Schlüssel bleibt Push aus, alles andere funktioniert.
+
+## AP13 – Ergänzung (14.12.2026)
+
+| Geheimnis | Ort | Hinweis |
+|---|---|---|
+| Testinstanz: `APP_SECRET`, `SICHERUNG_KENNWORT` | `/etc/opa-peters-test/test.env` (root, 600) | zufällig bei der Einrichtung erzeugt, **nur** für die Testinstanz; nie Produktivwerte verwenden |
+| Deploy-Schlüssel für GitHub (nur lesend) | `/srv/opa-peters-test/home/.ssh/` (Benutzer `opatest`) | der **öffentliche** Teil wird bei GitHub als „Deploy key“ ohne Schreibrecht eingetragen |
+| Ziel der externen Sicherung | `/etc/opa-peters/extern.env` (600) und optional `/etc/opa-peters/extern_ed25519` | Zugangsdaten nie ins Repository; Schlüssel nur für diesen Zweck |
+| Push-Schlüssel, Mailzugang | `/etc/opa-peters/push_*.pem`, `mail.env` | seit AP13 im **getrennten Schlüsselpaket** (nicht in den Datensicherungen) |

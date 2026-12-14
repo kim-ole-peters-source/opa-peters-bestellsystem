@@ -400,3 +400,11 @@ Beobachtungen außerhalb des Pakets / Entscheidungen:
 Zweig `ap13-abschluss`, **zur Abnahme**. Bericht, Anforderungsmatrix, Blocker, Go-Live-Plan, Messungen: `docs/AP13_ABSCHLUSS.md`; Anleitungen `docs/HANDBUECHER.md`, `docs/TECHNIK.md`.
 - Behoben: Standort-Datensatzrechte (neu `zugriffsstandorte.py`), Push-Adressschutz und Kontenwechsel, einklappbare Handy-Einstellungen, **Sicherheitsbefunde F-2 (alte Seiten ohne Rechte, u. a. Datensicherungs-Download), F-3 (Sitzung abgeschalteter Konten), F-4 (Serverfehler bei manipulierter Kennung)**, Altdaten-Vergleich im Test.
 - Offen: F-1 (Verwaltungslisten nicht nach Standort gefiltert), kein Serverzugang, WordPress-Reservierung und Vitrinenpreis (120 € vs. 280 €) ungeklärt, Mailzugang, Push-Schlüssel, Geräte-, Wiederherstellungstest auf dem Server, Mandantentrennung (weitere Unternehmen gesperrt).
+
+## AP13 – letzte Nachbesserungen (14.12.2026)
+
+- **Erledigt:** F-1 Standortfilter zentral (18/18); abgesicherte Entwicklungsinstanz und Update-Hilfsskript (nur auf dem Entwicklungsrechner geprobt); Seite *System* (Version, GitHub-Stand, Arbeitspaket, Betriebsart, letztes Update); sieben Ende-zu-Ende-Ketten (70/70); Rückroll-Nachweis (23/23); Mengentests wiederholt (Bestelltest 118/118, AP12 106/106); Anforderungsmatrix für alle 300 nummerierten Anforderungen; Schlüsselpaket um Push-Schlüssel und Mailzugang erweitert; externes Tagesbackup vorbereitet; Wiederherstellungsanleitung korrigiert (Datenbanken fehlten in 3.4).
+- **Blockiert nur durch fehlenden Zugang/Entscheidung:** Einrichtung der Entwicklungsinstanz auf dem Server (Betreiber führt 4 Terminal-Befehle aus); externes Backup-Ziel; echte Mail-/Push-Tests; WordPress-Reservierung/Vitrinenpreise (Plugin-Export + Entscheidung); Gerätetests; Steuerberater-Prüfliste.
+- **Verifiziert:** Direkte SSH-Verbindung von der Entwicklungsumgebung ist nicht möglich (Port 22 gesperrt, nur HTTPS) – deshalb Betreiber-Installation.
+- **Beobachtungen außerhalb des Pakets (nicht geändert):** `update.sh` installiert Pakete als root ohne feste Versionen und zieht den ausgecheckten Zweig (siehe `TESTUMGEBUNG.md` Abschnitt 6); externe Sicherung über SSH/rclone hat keine Altersüberwachung.
+- **Nächster Schritt:** Ihre Abnahme der Nachbesserungen; dann Einrichtung der Entwicklungsinstanz (Betreiber) und Browser-Test. Kein weiteres Arbeitspaket ohne Zustimmung.
