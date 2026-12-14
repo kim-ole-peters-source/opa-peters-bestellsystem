@@ -254,3 +254,11 @@ Für echtes Web-Push braucht der Server ein Schlüsselpaar: `PUSH_VAPID_PUBLIC_K
 | Deploy-Schlüssel für GitHub (nur lesend) | `/srv/opa-peters-test/home/.ssh/` (Benutzer `opatest`) | der **öffentliche** Teil wird bei GitHub als „Deploy key“ ohne Schreibrecht eingetragen |
 | Ziel der externen Sicherung | `/etc/opa-peters/extern.env` (600) und optional `/etc/opa-peters/extern_ed25519` | Zugangsdaten nie ins Repository; Schlüssel nur für diesen Zweck |
 | Push-Schlüssel, Mailzugang | `/etc/opa-peters/push_*.pem`, `mail.env` | seit AP13 im **getrennten Schlüsselpaket** (nicht in den Datensicherungen) |
+
+
+## Abschluss (14.12.2026) – Einspielwerkzeuge
+
+* `update.sh` liest die **Umgebung des laufenden Dienstes** (`/proc/<PID>/environ`) in eine Datei mit Rechten 600 in einem frischen, nur für den Dienstbenutzer lesbaren Temp-Ordner und löscht sie am Ende. Werte werden nie ausgegeben oder gespeichert.
+* **Neues Geheimnis:** das Kennwort des Schlüsselpakets – wird beim Prüfen/Einspielen eingegeben (nicht gespeichert, nicht in Protokollen), bitte im Passwortmanager ablegen. Ohne dieses Kennwort ist das Schlüsselpaket nicht lesbar.
+* `werkzeuge/server_pruefung.sh` gibt nur Variablennamen (Werte nur für PORT, HOST, DATA_DIR, PUBLIC_BASE_URL, TEST_MODUS), Dateinamen, Rechte und Größen aus; Git-Adressen werden von Zugangsdaten bereinigt.
+* Die Migrationsprobe kopiert **nur** `personal.key` und `app_secret` in die temporäre Kopie (nicht `zugang.key`, nicht Push-/Mailschlüssel), startet ohne Netzzugang bzw. im Testbetrieb und löscht alles danach.

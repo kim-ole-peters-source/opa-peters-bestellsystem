@@ -1,5 +1,11 @@
 # Geschützte Entwicklungsinstanz – Anleitung für den Betreiber
 
+> **ENTFÄLLT – Entscheidung des Betreibers vom 14.12.2026 (Abschlussauftrag):** Es gibt **keinen zusätzlichen Testserver, keine dauerhaft laufende Testinstanz,
+> keine neue Subdomain und keine zusätzliche Software.** Diese Anleitung wird **nicht ausgeführt** und ist nur noch als Archiv und Referenz vorhanden
+> (`testumgebung.sh`, `werkzeuge/test_update_wrapper.sh` und die Update-Wunschfunktion der Seite *System* bleiben unverändert im Repository, werden aber nicht eingerichtet; nichts wird gelöscht).
+> Geprüft wird stattdessen **vor dem Einspielen** durch `update.sh pruefen` (verschlüsselte Sicherung, Wiederherstellungsprobe, Strukturänderung an einer temporären Kopie, ohne Netzzugang).
+> Maßgeblich ist jetzt **`docs/EINSPIELPLAN.md`**.
+
 Stand: 14.12.2026 · Gilt für `testumgebung.sh` ab Arbeitspaket 13 (Nachbesserung). **Auf einem echten Server bisher nicht ausgeführt** – die
 Abläufe wurden nur auf dem Entwicklungsrechner mit Platzhaltern für `systemctl` und `pip` geprobt (siehe Abschnitt 8).
 

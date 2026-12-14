@@ -154,6 +154,9 @@ iPad und Standort-Tablets.
 | `benachrichtigungen.py` | AP12: Meldungen aus vorhandenen Aufgaben, Lesestand je Person, Einstellungen, Geräte, Sendewarteschlange, Web-Push |
 | `verwaltung_ap12.py` | AP12: Seiten `/admin/benachrichtigungen*`, `/admin/suche`, Schnittstellen, Kopfleiste (Suche, Glocke) |
 | `zugriffsstandorte.py` | AP13: Standortzuordnung je Konto (Datensatzrechte), Rechtetabelle für ältere Verwaltungsseiten (`ALTSEITEN_RECHTE`), **Standortfilter für alle Leseabfragen eingeschränkter Konten** (`_bedingungen()`, wirkt über `datenbank.FilterVerbindung`) |
+| `werkzeuge/update_helfer.py`, `update.sh`, `requirements.lock` | Abschluss: Einspielen eines freigegebenen Commits (Sicherung, Wiederherstellungsprobe, Schlüsselpaket, Migrationsprobe, Funktionsprüfung, Rückweg); feste Paketversionen |
+| `werkzeuge/rueckroll_schutz.py` | Abschluss: sperrt beim Rückschritt Konten mit Standortzuordnung (ältere Stände kennen sie nicht), gibt sie beim Einspielen wieder frei |
+| `datenbank.py` (`SCHREIB_FILTER`, `SCHREIB_PRUEFUNG`), `zugriffsstandorte.py` | Abschluss: UPDATE/DELETE eingeschränkter Konten wirken nur auf erlaubte Standorte, INSERT für fremde Standorte wird abgewiesen (403) |
 | `systemstand.py`, `verwaltung_system.py` | AP13: Versionsanzeige, Seite `/admin/system`, Aktualisierungswunsch (nur Testinstanz, führt nichts selbst aus) |
 
 **Neue Leseabfragen auf Tabellen mit Standortbezug** (Kundenbestellungen, interne Bestellungen, Aufgaben, Zeiten, Personal …) müssen in `zugriffsstandorte._bedingungen()` eingetragen werden, sonst sind sie für Standortleitungen ungefiltert.
@@ -162,14 +165,12 @@ Neues wächst in eigenen Dateien, nicht in `app.py`. Eine Datenbankverbindung
 immer über `datenbank.verbinden`, ein mehrstufiger Schreibvorgang immer in
 `datenbank.transaktion`.
 
-## 8b. Testbetrieb
+## 8b. Testbetrieb (Stand 14.12.2026: entfällt als Dauereinrichtung)
 
-Die geschützte Entwicklungsinstanz wird **vom Betreiber** laut `docs/TESTUMGEBUNG.md` eingerichtet (zwei Dateien per `scp`, dann
-`testumgebung.sh einrichten | pruefen | kuenstlich | start | stop | status | entfernen`). Es gibt **keine** Übernahme von Betriebsdaten und keinen
-Unterbefehl `daten`/`stand` mehr. Eigener Benutzer `opatest` (kein root), eigene Geheimnisse, kein Netz nach außen, `TEST_MODUS=1` (Hinweisband, kein
-Mailversand, kein Push, keine produktiven Schnittstellen), nur auf 127.0.0.1:8099 (Zugriff per SSH-Tunnel). Aktualisierung nur über die Seite *System*
-(Wunschdatei) und das root-eigene Hilfsskript, nie mit beliebigen Befehlen. Entwicklungstests laufen mit **vollständig künstlichen Daten**.
-Die Arbeitskopie kommt **aus GitHub**, nie aus `/opt/opa-peters/app`.
+Der Betreiber hat entschieden: **kein zusätzlicher Testserver, keine dauerhaft laufende Testinstanz, keine neue Subdomain, keine zusätzliche Software, keine
+weiteren Arbeitspakete.** `testumgebung.sh`, `werkzeuge/test_update_wrapper.sh`, `docs/TESTUMGEBUNG.md` und die Wunschfunktion der Seite *System* werden **nicht
+eingerichtet**, aber nicht gelöscht. Entwicklungstests laufen weiterhin **nur auf dem Entwicklungsrechner** mit vollständig künstlichen Daten. Vor dem Einspielen
+prüft `update.sh pruefen` (Sicherung, Wiederherstellungsprobe, Migrationsprobe an einer temporären Kopie). Maßgeblich: `docs/EINSPIELPLAN.md`.
 
 ## 8c. Werkzeuge
 
@@ -189,6 +190,9 @@ Die Arbeitskopie kommt **aus GitHub**, nie aus `/opt/opa-peters/app`.
 | `werkzeuge/ap12test_web.py`, `werkzeuge/ap12_bildschirmfotos.py` | AP12: Suche, Meldungen, Push (simuliert), Geräte, Rechte, Mandanten, Datenmenge, Neustart, Sicherung; Bildschirmfotos (`<Zielordner>`) |
 | `werkzeuge/ap13test_web.py`, `werkzeuge/ap13_zugangspruefung.py`, `werkzeuge/ap13_messung.py`, `werkzeuge/vapid_schluessel_erzeugen.py` | AP13: Standortrechte, Push, Eingabeprüfung; alle Adressen ohne/mit unzureichendem Konto; Vorher/Nachher-Messung (`--code <Ordner>`); Push-Schlüssel auf dem Server erzeugen |
 | `werkzeuge/ap13_standortfilter_web.py`, `werkzeuge/ap13_system_web.py` | AP13: Standortfilter in allen Listen (F-1); Seite System, Versionsanzeige, Wunschdatei |
+| `werkzeuge/ap13_schreibrechte_web.py` | Abschluss: schreibende Zugriffe eingeschränkter Konten auf fremde Standorte (20 Befehle, Anlegen, Positivkontrolle) |
+| `werkzeuge/update_test.py`, `werkzeuge/update_skript_test.py` | Abschluss: Update-Hilfsprogramm; `update.sh` mit nachgebautem Dienst (Prüfen, Einspielen, Zurück, automatischer Rückweg) |
+| `werkzeuge/server_pruefung.sh` | Abschluss: rein lesende Bestandsaufnahme des Servers, ohne Geheimnisse |
 | `werkzeuge/ap13_ende_zu_ende.py` | AP13: sieben zusammenhängende Ketten (Eistorte, Vitrine, Änderungswunsch, Rechnung→Kalkulation, Kontoauszug→Steuerberater, Zeit→Lohn, Sicherung→Wiederherstellung) |
 | `werkzeuge/ap13_rueckrollen.py <alter Stand>` | AP13: Programm zurück bei bleibender Datenbank (alter Stand z. B. per `git worktree add /tmp/ap12code c40bd1c`) |
 | `werkzeuge/anforderungsmatrix.py` | erzeugt `docs/ANFORDERUNGSMATRIX.md` (alle nummerierten Anforderungen) – **nach jedem Paket neu laufen lassen** |
@@ -216,12 +220,13 @@ python -m py_compile app.py buchhaltung.py kundenbestellungen.py \
   kalkulation.py rechnungen.py inventur.py verwaltung_ap09.py belegabgleich.py verwaltung_ap10.py \
   personal.py zeiterfassung.py lohnvorbereitung.py verwaltung_ap11.py \
   benachrichtigungen.py suche_global.py verwaltung_ap12.py zugriffsstandorte.py \
-  systemstand.py verwaltung_system.py \
+  systemstand.py verwaltung_system.py werkzeuge/update_helfer.py werkzeuge/rueckroll_schutz.py \
   werkzeuge/*.py
 bash -n update.sh
 bash -n testumgebung.sh
 bash -n werkzeuge/test_update_wrapper.sh
 bash -n werkzeuge/extern_sicherung.sh
+bash -n werkzeuge/server_pruefung.sh
 node --check static/app.js
 node --check static/verwaltung.js
 node --check static/shop.js
@@ -241,16 +246,15 @@ hochzählen, sonst sehen Handy und iPad den alten Stand.
 
 ## 10. Einspielen
 
-Macht der Betreiber selbst:
+Macht der Betreiber selbst, **nur nach seiner gesonderten Freigabe** und nur mit einem **vollständigen, freigegebenen Commit** (`docs/EINSPIELPLAN.md`):
 
 ```bash
-cd /opt/opa-peters/app
-./update.sh          # Sicherung, neuer Stand, Prüfung, Neustart
-./update.sh zurueck  # letzten Schritt zurücknehmen
+sudo bash update.sh pruefen   <Commit>   # ändert nichts: Sicherung, Wiederherstellungsprobe, Schlüsselpaket, Migrationsprobe
+sudo bash update.sh einspielen <Commit>  # Prüfungen + Umschalten + Funktionsprüfung, bei Fehler automatisch zurück
+sudo bash update.sh zurueck              # nur das Programm zurück; Daten bleiben; Konten mit Standortzuordnung bis zum nächsten Einspielen gesperrt
 ```
 
-Nie Dateien von Hand auf den Server kopieren, nie die Datenbank auf dem Server
-direkt bearbeiten.
+Kein `git pull`, keine Branchnamen, nie Dateien von Hand auf den Server kopieren, nie die Datenbank auf dem Server direkt bearbeiten.
 
 ## 11. Commits
 
@@ -298,4 +302,4 @@ Code werden **markiert, nicht stillschweigend überschrieben**. Sie stehen in
 
 ---
 
-*Stand: 14.12.2026 (letzte Nachbesserungen, `docs/AP13_ABSCHLUSS.md` Abschnitt 19) · AP01 abgenommen, AP02–AP12 bedingt abgenommen, AP13 (Zweig `ap13-abschluss`) zur Abnahme. Keine Veröffentlichung ohne gesonderte Freigabe. Bericht: `docs/AP13_ABSCHLUSS.md`.*
+*Stand: 14.12.2026 (Abschlussauftrag: direktes Produktivupdate vorbereitet, siehe `docs/EINSPIELPLAN.md`; frühere Stände: letzte Nachbesserungen, `docs/AP13_ABSCHLUSS.md` Abschnitt 19) · AP01 abgenommen, AP02–AP12 bedingt abgenommen, AP13 (Zweig `ap13-abschluss`) zur Abnahme. Keine Veröffentlichung ohne gesonderte Freigabe. Bericht: `docs/AP13_ABSCHLUSS.md`.*

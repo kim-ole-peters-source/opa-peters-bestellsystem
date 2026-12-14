@@ -914,3 +914,16 @@ Hinweis zum Lauf: Die Kette E2E schlug im ersten Gesamtlauf fehl, weil durch ein
 Außerdem geprüft: Probelauf des Update-Hilfsskripts mit Platzhaltern (siehe `TESTUMGEBUNG.md` Abschnitt 8); Probe von `extern_sicherung.sh` mit lokalem Ziel.
 
 **Nicht ausgeführt:** alles auf einem echten Server (Einrichtung der Testinstanz, echtes systemd, GitHub-Deploy-Schlüssel, `testumgebung.sh pruefen`, Wiederherstellung dort), `rsync` über SSH und `rclone`, echte Mails, echtes Push, echte Geräte (iPhone, iPad, MacBook, Tablets), echte Rechnungen/CAMT/Produktivdaten, Messung auf dem Zielserver, Bildschirmfotos der Handy-Ansicht nach der Einklapp-Änderung, WordPress-Reservierung.
+
+
+## Abschlussauftrag 14.12.2026 – Einspielwerkzeuge und Schreibschutz (Entwicklungsrechner, künstliche Daten)
+
+| Test | Ergebnis | Inhalt |
+|---|---|---|
+| `ap13_schreibrechte_web.py` | 7/7 | 20 schreibende Befehle gegen fremden Standort (Status, Notiz, Löschen, Stornieren, Verschieben, Zeiten, Personen …) ändern nichts; Anlegen für fremden Standort wird abgewiesen; Positivkontrolle eigener Standort; Konto ohne Zuordnung; Geschäftsführung unbeschränkt. **Gegenprobe:** ohne den Schutz fielen S1, S1b, S3 durch (Lücke war real). |
+| `ap13_rueckrollen.py` | 29/29 | zusätzlich: ohne Schutz sieht eine Standortleitung im alten Stand fremde Aufträge (R4b); mit Schutz kommt sie nicht hinein (R5b); nach Freigabe wieder nur eigener Standort (R18b) |
+| `update_test.py` | 16/16 | Zählstand, verschlüsselte Sicherung + Wiederherstellungsprobe, Schlüsselpaket (schwaches Kennwort abgelehnt, Gegenprüfung), Migrationsprobe (AP12-Daten, neuer Stand), temporäre Kopie gelöscht, Funktionsprüfung schlägt bei Datenverlust/Ausfall an, beschädigtes Paket bricht ab |
+| `update_skript_test.py c40bd1c` | 20/20 | `update.sh` mit nachgebautem Dienst: ungültige Commits, Prüfen ändert nichts, falsche Bestätigung, Einspielen, Zurück (Daten bleiben), erneutes Einspielen, Stand der im Betrieb scheitert → automatischer Rückweg, nichts gelöscht |
+| Regression (alle bisherigen Web-Suiten, E2E, lasttest) | grün | ap13test_web 58, standortfilter 18, ap12test_web 101, ap11test_web 58, ap10test_web 90, ap09test_web 119, produktionstest_web 111, auftragstest_web 70, shoptest_web 71, E2E 70, lasttest 11 |
+
+**Nicht ausgeführt:** alles auf dem echten Server; echtes `systemd`/`runuser`; die Netzabschottung der Migrationsprobe (`unshare -n` + `ip`; auf dem Entwicklungsrechner fehlt `ip`, dort lief die Ersatzvariante mit TEST_MODUS); GitHub-Zugang des Servers; Python-Version und Paketinstallation auf dem Server.

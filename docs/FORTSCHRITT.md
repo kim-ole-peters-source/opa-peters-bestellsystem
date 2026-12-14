@@ -24,6 +24,19 @@ als Nächstes kommt.
 | **Programmcode verändert** | ja, in den Entwicklungszweigen – nichts eingespielt |
 | **Veröffentlicht** | nein |
 
+## Abschlussauftrag vom 14.12.2026 – direktes Produktivupdate (aktuell)
+
+Entscheidung des Betreibers: **kein Testserver, keine dauerhafte Testinstanz, keine Subdomain, keine zusätzliche Software, keine weiteren Arbeitspakete.** Aktualisiert wird
+das bestehende System unter `bestellung.opapeters.de`, **erst nach gesonderter Freigabe** und erfolgreicher Sicherungs-, Wiederherstellungs- und Migrationsprüfung.
+
+* **Erledigt (Entwicklungszweig `ap13-abschluss`, nichts eingespielt):** (1) `update.sh` neu geschrieben (freigegebener 40-stelliger Commit statt `git pull`, feste
+  Paketversionen `requirements.lock`, nicht als root, verschlüsselte Datensicherung + Wiederherstellungsprobe, getrenntes Schlüsselpaket, Migrationsprobe an temporärer
+  Kopie ohne Netz, automatische Funktionsprüfung, automatischer Rückweg); (2) **Lücke gefunden und geschlossen:** schreibende Zugriffe eingeschränkter Konten auf fremde
+  Standorte (vorher nur Lesezugriffe gefiltert); (3) Rückroll-Schutz: ältere Stände ignorieren die Standortzuordnung – beim Rückschritt werden betroffene Konten gesperrt;
+  (4) rein lesende Server-Bestandsaufnahme `werkzeuge/server_pruefung.sh`; (5) `docs/EINSPIELPLAN.md`.
+* **Offen / nächster Schritt:** Betreiber führt die Bestandsaufnahme aus (Schritt 1 des Einspielplans) und schickt den Bericht; danach `pruefen`; danach seine Freigabe.
+* **Nicht möglich von hier:** SSH auf den Server (Port 22 gesperrt) – alle Serverbefehle führt der Betreiber aus.
+
 ## Status der Arbeitspakete
 
 | Paket | Status | Bemerkung |

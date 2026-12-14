@@ -250,6 +250,8 @@ und gilt **nicht** als bestanden. „K“ = nur mit künstlichen Daten geprüft;
 | AP13-9 | AP13 – Gesamttests, Performa | Veröffentlichung nur mit: vollständiger konsistenter Sicherung, Wiederherstellungstest, dokumentiertem Einspie… | OFFEN – Freigabe | Wird erst mit Ihrer Freigabe und Serverzugang ausgeführt; Voraussetzungen siehe AP13_ABSCHLUSS.md (Freigabe-Checkliste) |
 | AP13-10 | AP13 – Gesamttests, Performa | Bedienungsanleitung für die Verwaltung, kurze Standortanleitung, Dokumentation von Server-/Zugangskonfiguratio… | umgesetzt | Anleitungen in docs/ (Bedienung, Standort, Betrieb, Wiederherstellung, Testumgebung) |
 | AP13-11 | AP13 – Gesamttests, Performa | Abschließender Prüfbericht mit bestandenen, fehlgeschlagenen und nicht durchgeführten Tests sowie bekannten Ei… | umgesetzt | docs/AP13_ABSCHLUSS.md und docs/TESTPROTOKOLL.md |
+| AP13-12 | AP13 – Gesamttests, Performa | Abschlussauftrag 14.12.2026: Produktivupdate **ohne** Testserver; `update.sh` installiert nur einen freigegebe… | teilweise – echte Umgebung fehlt | ap13test_web, ap13_standortfilter_web, ap13_system_web, ap13_ende_zu_ende, ap13_rueckrollen, ap13_zugangspruefung; mit echtem Server/echten Daten nie ausgeführt |
+| AP13-13 | AP13 – Gesamttests, Performa | Schreibende Zugriffe eingeschränkter Konten wirken nur auf erlaubte Standorte (Ändern, Löschen, Anlegen); Rück… | umgesetzt + Test | ap13test_web, ap13_standortfilter_web, ap13_system_web, ap13_ende_zu_ende, ap13_rueckrollen, ap13_zugangspruefung |
 | N1 | 5. Ausdrücklich nicht beauft | Dienstplanung (es gibt ein separates bestehendes System) | bewusst NICHT gebaut | kein Modul, keine Seite; Stichwortsuche im Code und AP13_ABSCHLUSS.md (Konsolidierung) |
 | N2 | 5. Ausdrücklich nicht beauft | Vollständige Finanz- oder Lohnbuchhaltung | bewusst NICHT gebaut | kein Modul, keine Seite; Stichwortsuche im Code und AP13_ABSCHLUSS.md (Konsolidierung) |
 | N3 | 5. Ausdrücklich nicht beauft | Automatische Zuschlagsberechnung (Sonntag, Feiertag, Nacht) | bewusst NICHT gebaut | kein Modul, keine Seite; Stichwortsuche im Code und AP13_ABSCHLUSS.md (Konsolidierung) |
@@ -312,18 +314,18 @@ und gilt **nicht** als bestanden. „K“ = nur mit künstlichen Daten geprüft;
 
 ## Zusammenfassung
 
-Anforderungen insgesamt: **300**
+Anforderungen insgesamt: **302**
 
 | Stand | Anzahl |
 |---|---|
-| umgesetzt + Test | 216 |
+| umgesetzt + Test | 217 |
 | Verfahrensregel – eingehalten | 37 |
 | bewusst NICHT gebaut | 14 |
 | erhalten (Regressionstest) | 14 |
 | OFFEN – Plugin/Entscheidung | 6 |
+| teilweise – echte Umgebung fehlt | 3 |
 | simuliert; echt OFFEN | 3 |
 | umgesetzt + Test; Sichtprüfung durch Sie | 2 |
-| teilweise – echte Umgebung fehlt | 2 |
 | umgesetzt | 2 |
 | eingehalten | 1 |
 | OFFEN – Betreiber | 1 |

@@ -349,6 +349,8 @@ gilt der Masterauftrag.
 | AP13-9 | Veröffentlichung nur mit: vollständiger konsistenter Sicherung, Wiederherstellungstest, dokumentiertem Einspielplan, ausdrücklicher Freigabe, anschließenden Smoke-Tests und Überwachung. Fehlen Voraussetzungen, wird nicht veröffentlicht. |
 | AP13-10 | Bedienungsanleitung für die Verwaltung, kurze Standortanleitung, Dokumentation von Server-/Zugangskonfiguration, Updates, Sicherung und Wiederherstellung. |
 | AP13-11 | Abschließender Prüfbericht mit bestandenen, fehlgeschlagenen und nicht durchgeführten Tests sowie bekannten Einschränkungen. Keine Behauptung vollständiger Betriebsfähigkeit ohne Nachweis. |
+| AP13-12 | Abschlussauftrag 14.12.2026: Produktivupdate **ohne** Testserver; `update.sh` installiert nur einen freigegebenen Commit mit festen Paketen, sichert verschlüsselt, prüft Wiederherstellung und Migration an einer Kopie, prüft nach dem Einspielen automatisch und kann ohne Datenverlust zurück. |
+| AP13-13 | Schreibende Zugriffe eingeschränkter Konten wirken nur auf erlaubte Standorte (Ändern, Löschen, Anlegen); Rückschritt auf ältere Stände darf keinem Konto zusätzliche Standorte öffnen. |
 
 ---
 

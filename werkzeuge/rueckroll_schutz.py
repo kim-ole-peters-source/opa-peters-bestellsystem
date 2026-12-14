@@ -54,6 +54,9 @@ def sperren(daten):
             "SELECT DISTINCT b.id FROM sich_benutzer b JOIN sich_benutzer_standorte s ON s.benutzer_id=b.id WHERE b.aktiv=1")]
         alt = _gemerkt(pf)
         merk = set(alt.get("ids", [])) | set(ids)
+        if not merk:
+            print("Kein Konto mit Standortzuordnung – nichts zu sperren.")
+            return 0
         # erst merken, dann sperren: bricht etwas ab, ist die Liste trotzdem vollständig
         _schreiben(pf, {"ids": sorted(merk), "seit": time.strftime("%Y-%m-%d %H:%M:%S")})
         con.execute("BEGIN IMMEDIATE")

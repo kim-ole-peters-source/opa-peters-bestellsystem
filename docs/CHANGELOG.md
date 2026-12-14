@@ -14,6 +14,17 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 14.12.2026 – AP13 Abschluss: sicheres Einspielen, Schreibschutz nach Standort, Rückroll-Schutz
+
+**Datenbank:** keine Änderung. **Rückrollen:** Programm: `update.sh zurueck` (Daten bleiben; Konten mit Standortzuordnung bleiben bis zum nächsten Einspielen gesperrt).
+
+- **Sicherheit (Lücke geschlossen):** Bisher filterte der Standortschutz nur *Lesen*. Eine Standortleitung konnte per Formularbefehl Aufträge, interne Bestellungen u. a. **fremder** Standorte ändern/löschen und Aufträge für fremde Standorte anlegen (nachgestellt: ohne den Schutz fielen 3 von 3 Prüfungen durch). Jetzt: `UPDATE`/`DELETE` werden um die Standortbedingung ergänzt (`datenbank.SCHREIB_FILTER`, `zugriffsstandorte.schreibend_umschreiben`), `INSERT` für einen fremden Standort wird zurückgerollt und mit „403 Kein Zugriff“ beantwortet (`do_POST` fängt `PermissionError` ab). Test `ap13_schreibrechte_web.py` (7 Prüfungen, mit Positivkontrolle und Gegenprobe ohne Schutz).
+- **Rückroll-Schutz:** `werkzeuge/rueckroll_schutz.py` sperrt beim Zurückschalten Konten mit Standortzuordnung (ältere Stände kennen sie nicht und hätten ihnen alle Standorte gezeigt – im Test nachgestellt) und gibt sie beim Einspielen frei. `ap13_rueckrollen.py` jetzt 29 Prüfungen.
+- **`update.sh` neu:** nur ein vollständiger, bei GitHub vorhandener, mit den ersten 8 Zeichen bestätigter Commit; Aufbau **neben** dem laufenden Stand (Umschalten durch Umbenennen, alter Stand bleibt vollständig); feste Paketversionen (`requirements.lock`, nur fertige Pakete, `pip check`) ohne root, wenn der Dienst einen eigenen Benutzer hat; verschlüsselte Datensicherung **und Wiederherstellungsprobe**; getrenntes Schlüsselpaket (eigenes Kennwort, gegengeprüft); Migrationsprobe an temporärer Kopie ohne Netz; Funktionsprüfung mit Zählstandvergleich; automatischer Rückweg. Hilfsprogramm `werkzeuge/update_helfer.py`; `app.py`: Sicherungseinrichtung als eigene Funktion `sicherung_einrichten()` (ohne Verhaltensänderung).
+- **Neu:** `werkzeuge/server_pruefung.sh` (rein lesend), `docs/EINSPIELPLAN.md`, `requirements.lock`.
+- **Geändert:** `docs/TESTUMGEBUNG.md`, CLAUDE.md §8b/§10 – Testserver/Subdomain entfallen (Betreiberentscheidung); nichts gelöscht.
+- **Tests:** `update_test.py` 16/16, `update_skript_test.py` 20/20, `ap13_rueckrollen.py` 29/29, `ap13_schreibrechte_web.py` 7/7, alle früheren Suiten unverändert grün (siehe TESTPROTOKOLL).
+
 ### 14.12.2026 – AP11-Nachbesserungen (Arbeitszeitkonto, vorläufige Monate, Schlüsselsicherung, Klartextlöhne)
 
 **Datenbank:** keine Änderung. **Rückrollen:** `./update.sh zurueck` (wie bei AP11).

@@ -329,3 +329,10 @@ Einrichtung: `werkzeuge/extern/opa-peters-extern.{service,timer}` nach `/etc/sys
 Mögliche **kostenlose** Ziele (Sie entscheiden, nichts wird ohne Ihre Zustimmung gebucht): (a) Ihr Mac holt die Pakete per `rsync` über SSH selbst ab; (b) ein vorhandener STRATO-Speicher (HiDrive/FTP-Anteil im Tarif, falls enthalten);
 (c) ein Cloud-Speicher, den Sie schon besitzen (über `rclone`; die Pakete sind verschlüsselt, der Anbieter kann sie nicht lesen).
 Getestet: Probelauf und Kopie auf ein lokales Ziel, Klartext wird verweigert, Aufräumen nach `EXTERN_BEHALTEN`. **Nicht getestet:** `rsync` über SSH und `rclone` gegen ein echtes Ziel (kein Zugang).
+
+
+## 12. Ergänzung Abschluss (14.12.2026) – Einspielen und Zurück
+
+* `update.sh einspielen` erzeugt **vor** dem Umschalten ein verschlüsseltes Datenpaket (Kennung `…_update_…`), **prüft dessen Wiederherstellung**, legt ein getrenntes **Schlüsselpaket** an (`/var/lib/opa-peters/update/schluessel/`, eigenes Kennwort – nicht das der Datensicherung) und – bei stehendem Dienst – eine letzte Kopie in `sicherungen/vor-update/`.
+* **Zurück** (`update.sh zurueck`) tauscht nur das Programm. Die Datenbank wird **nicht** ersetzt: alles seit dem Einspielen Eingegebene bleibt. Konten mit Standortzuordnung sind danach gesperrt (`rueckroll_gesperrt.json`), bis wieder eingespielt wird – oder von Hand: `python3 werkzeuge/rueckroll_schutz.py freigeben --daten /var/lib/opa-peters`, **nur** wenn wieder ein Stand ab AP13 läuft.
+* Ein **Zurückspielen der Daten** aus einem Paket bleibt ein Notfall (Abschnitte 3 und 10) und gehört nie zum normalen Zurück.

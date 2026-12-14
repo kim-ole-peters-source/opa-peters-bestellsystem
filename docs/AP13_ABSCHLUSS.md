@@ -302,3 +302,15 @@ Bevor veröffentlicht wird, braucht es **alle** folgenden Punkte (jeder ist heut
 8. Steuerberater-Prüfliste (Lohnvorbereitung, Buchhaltung).
 9. Messungen auf dem Zielserver wiederholt.
 10. Ihre ausdrückliche, **gesonderte** Freigabe der Veröffentlichung (die Abnahme eines Arbeitspakets ist keine Freigabe).
+
+
+## 20. Abschlussauftrag vom 14.12.2026 11:19 – direktes Produktivupdate
+
+**Entscheidung:** kein Testserver, keine dauerhafte Testinstanz, keine neue Subdomain, keine zusätzliche Software, keine weiteren Arbeitspakete (Abschnitte 11/17/19 zur Testinstanz sind damit gegenstandslos; nichts wurde gelöscht).
+
+1. **Einspielweg:** `update.sh` neu (siehe `docs/EINSPIELPLAN.md`, CHANGELOG). Unterschied zum alten Skript: bestimmter freigegebener Commit statt `git pull`; feste Pakete statt unfixierter Installation als root; verschlüsselte Sicherung mit Wiederherstellungsprobe; Schlüsselpaket; Migrationsprobe an Kopie; umfassende Funktionsprüfung; Rückweg ohne Datenverlust.
+2. **Befund und Korrektur (Schreibzugriffe nach Standort):** vorher nur Lesefilter. Jetzt Schreibfilter (UPDATE/DELETE) und Anlege-Prüfung (INSERT). Test mit Gegenprobe.
+3. **Befund und Korrektur (Rückschritt):** ältere Stände ignorieren die Standortzuordnung → Rückroll-Schutz sperrt betroffene Konten; im Test nachgestellt.
+4. **Server:** von hier nicht erreichbar (kein SSH). Rein lesende Bestandsaufnahme `werkzeuge/server_pruefung.sh`; Befehle für das MacBook im Einspielplan.
+5. **Bewusst aus:** öffentlicher Shop, neue Mailfunktionen, Push, weitere Unternehmen, endgültige Lohnvorbereitung. Bestehende Schnittstellen unverändert. WordPress/Mail der Internetseite blockieren das Einspielen nicht.
+6. **Freigabecheckliste (alle müssen erfüllt sein):** ① Bestandsaufnahme ausgewertet ② `update.sh pruefen` bestanden ③ Schlüsselpaket auf dem Mac, Kennwort im Passwortmanager ④ ausdrückliche Freigabe des Betreibers im Chat mit Commit ⑤ ruhige Zeit ohne Bestellbetrieb.
