@@ -1,6 +1,6 @@
 # Fortschritt – aktueller Entwicklungsstand
 
-**Letzte Aktualisierung:** 12. Dezember 2026 (AP11 umgesetzt, AP11 wartet auf Abnahme)
+**Letzte Aktualisierung:** 16. Dezember 2026 (Stand nachgeführt: AP13-Abschlussphase im Zweig `design-manufaktur-premium`)
 
 Einstieg in einem neuen Chat: Hier steht, wo wir stehen, was blockiert und was
 als Nächstes kommt.
@@ -13,16 +13,18 @@ als Nächstes kommt.
 |---|---|
 | **Projekt** | OPA PETERS Zentrale – Weiterentwicklung des Bestellsystems „OP Bestellung" |
 | **Auftrag** | `docs/MASTERAUFTRAG.md` Version 1.0 vom 08.12.2026 |
-| **Repository** | `kim-ole-peters-source/opa-peters-bestellsystem`, Zweig `main` |
-| **Produktivstand** | `https://bestellung.opapeters.de`, Commit `e37cbbe` vom 07.12.2026 – **unverändert** |
-| **Aktuelles Arbeitspaket** | AP12 – Globale Suche, Benachrichtigungen, Push |
-| **Status** | **zur Abnahme** (AP02–AP10 bedingt abgenommen) |
-| **Branch** | `ap12-suche-benachrichtigungen` (aufbauend auf `ap11-personalverwaltung`) |
-| **Nächster Schritt** | AP12 zur Abnahme. AP13 beginnt erst nach ausdrücklicher Freigabe |
-| **Produktivdaten verändert** | nein |
-| **Geschäftsabläufe verändert** | nein |
-| **Programmcode verändert** | ja, in den Entwicklungszweigen – nichts eingespielt |
-| **Veröffentlicht** | nein |
+| **Repository** | `kim-ole-peters-source/opa-peters-bestellsystem`. **Aktueller Entwicklungsstand im Zweig `design-manufaktur-premium`** (Kette `ap02-fundament` → … → `ap13-abschluss` → `design-manufaktur-premium`). `main` enthält nur den Dokumentationsstand bis AP02. |
+| **Produktivstand** | `https://bestellung.opapeters.de`. Ursprünglich Commit `e37cbbe` vom 07.12.2026. Laut Verlauf vom 16.12.2026 wurde mit `opa-update` bereits mindestens einmal aktualisiert (siehe „`origin`-Fehler nach dem ersten Update behoben“ unten). **Welcher Stand tatsächlich läuft, ist im Repository nicht belegt** – auf dem Server mit `sudo opa-update status` ansehen und hier eintragen. |
+| **Freigegebener Stand** | Markierung `freigabe` zeigt auf `4f27d79` (16.12.2026, „opa-update Nachtrag“). Die danach entstandenen Änderungen `5ddf556` (Bestell-PIN in der Personalakte) und `73efa05` (Auftragsakte) sind **nicht freigegeben** |
+| **Aktuelles Arbeitspaket** | AP13 – Gesamttests, Performance, Produktivbetrieb (Abschlussauftrag vom 14.12.2026 mit Zusatzaufträgen vom 16.12.2026) |
+| **Status** | **in Arbeit / zur Abnahme.** AP01 abgenommen; AP02–AP10 bedingt abgenommen; AP11 und AP12 zur Abnahme |
+| **Entscheidung des Betreibers (14.12.2026)** | kein Testserver, keine dauerhafte Testinstanz, keine weiteren Arbeitspakete. Aktualisiert wird das bestehende System, nur nach ausdrücklicher Freigabe, über `opa-update` |
+| **Branch** | `design-manufaktur-premium` (aufbauend auf `ap13-abschluss`) |
+| **Nächster Schritt** | 1. Betreiber prüft mit `sudo opa-update status`, welcher Stand läuft. 2. Abnahme der Änderungen vom 16.12.2026 (Design, Suche, Bedienung, PINs, Auftragsakte). 3. Bei Zustimmung: ausdrückliche Freigabe im Chat, dann wird die Markierung `freigabe` auf den neuen Stand gesetzt und der Betreiber spielt mit `opa-update` ein |
+| **Produktivdaten verändert** | durch die Entwicklung nein; Einspielungen nimmt nur der Betreiber vor |
+| **Geschäftsabläufe verändert** | in den Entwicklungszweigen ja (siehe Pakete), live nur soweit eingespielt |
+| **Programmcode verändert** | ja, in den Entwicklungszweigen |
+| **Veröffentlicht** | nur was der Betreiber selbst mit `opa-update` eingespielt hat (siehe Produktivstand) |
 
 ## UX- und Bedienungsoptimierung (16.12.2026, Zusatzauftrag, aktuell)
 Teilweise umgesetzt (Navigation, Übersicht, Standort, Kundenauftrags-Filter, Formularschutz); offen: §9 Rezept-Assistent, §10 Inventur-Schnellerfassung, §12 Kalender-Agenda, §13 Buchhaltungs-Ablauf, Prüfung auf echten Apple-Geräten. Siehe `docs/UX_KONZEPT.md`.
@@ -65,11 +67,11 @@ das bestehende System unter `bestellung.opapeters.de`, **erst nach gesonderter F
 | AP06 Öffentlicher Onlineshop | **bedingt abgenommen** (Branch `ap06-onlineshop`) | Shop bleibt ausgeschaltet. Offen: WordPress-Reservierungsplugin (Z3), praktische Prüfung auf dem Server |
 | AP07 Kundenaufträge, Abholung, E-Mail | **bedingt abgenommen** (Branch `ap07-kundenverwaltung`); Nachbesserungen erledigt | Offen: echte STRATO-IMAP/SMTP-Anbindung (Z4), Verhalten des STRATO-Gesendet-Ordners |
 | AP08 Produktionsplanung und Kalender | **bedingt abgenommen nach Nachbesserung** (Branch `ap08-nachbesserung`: Datensicherung, Zusammenführung der Produktionssysteme, Produktionsrolle, Rückgaben) | Tests siehe TESTPROTOKOLL T-2026-12-12-AP08; Übernahme vorhandener Aufträge nur nach Vorschau und Freigabe; nichts veröffentlicht |
-| AP09 Rezepturen, Kalkulation, Inventur | **zur Abnahme** (Branch `ap09-kalkulation-inventur`) | Tests siehe TESTPROTOKOLL T-2026-12-12-AP09. Offen: echte STRATO-Anbindung für den Rechnungsimport (Z4), Texterkennung für Scans nur mit lokal installiertem `tesseract`, praktische Prüfung mit echten Rechnungen und Tablets |
+| AP09 Rezepturen, Kalkulation, Inventur | **bedingt abgenommen**, Nachbesserungen erledigt 12.12.2026 (Branch `ap09-kalkulation-inventur`) | Tests siehe TESTPROTOKOLL T-2026-12-12-AP09. Offen: echte STRATO-Anbindung für den Rechnungsimport (Z4), Texterkennung für Scans nur mit lokal installiertem `tesseract`, praktische Prüfung mit echten Rechnungen und Tablets |
 | AP10 Buchhaltung und Steuerberaterexport | **bedingt abgenommen** (Nachbesserungen erledigt) (Branch `ap10-buchhaltungsassistent`) | Tests siehe TESTPROTOKOLL T-2026-12-12-AP10. Offen: echte STRATO-Anbindung und Lieferantenportal (Z4), praktische Prüfung mit echten Kontoauszügen, Mandantenbindung ist zentral (eine Buchhaltung = ein Unternehmen) |
 | AP11 Personal, Zeit, Urlaub, Lohnvorbereitung | **zur Abnahme** (Branch `ap11-personalverwaltung`) | Tests siehe TESTPROTOKOLL T-2026-12-12-AP11. Fachliche Annahmen in `AP11_BERECHNUNGSANNAHMEN.md` – **nicht verbindlich, mit dem Steuerberater zu klären** (Feiertage, Urlaubs-/Krankheitsentgelt, anteiliger Urlaub). Offen: praktische Prüfung mit echten Mitarbeitern und Geräten in der Testumgebung |
 | AP12 Suche, Benachrichtigungen, Push | **zur Abnahme** (Branch `ap12-suche-benachrichtigungen`) | Tests T-2026-12-14-AP12. Offen: echtes Push auf Geräten und VAPID-Schlüssel, Serverprüfung. Siehe `AP12_ABSCHLUSS.md` |
-| AP13 Gesamttests, Performance, Produktivbetrieb | offen | |
+| AP13 Gesamttests, Performance, Produktivbetrieb | **in Arbeit / zur Abnahme** (Branch `ap13-abschluss`, Fortsetzung in `design-manufaktur-premium`) | Abschlussbericht, Anforderungsmatrix, Go-Live-Plan (`AP13_ABSCHLUSS.md`), Einspielplan und `opa-update` (`EINSPIELPLAN.md`). Zusatzaufträge 16.12.2026: Design „Manufaktur Premium“, Suche, Bedienung, PIN-Anzeige, Auftragsakte. Offen: Geräteprüfung, Wiederherstellung auf dem Server, externe Sicherung, Mail- und Push-Zugänge, WordPress, Steuerberater-Prüfliste – siehe `AP13_ABSCHLUSS.md` Abschnitte 9 und 10 |
 
 ---
 
@@ -119,7 +121,7 @@ Abnahme AP03: bedingt, Designprüfung auf den Geräten des Betreibers später in
 
 | Nr. | Blocker | Blockiert | Was gebraucht wird |
 |---|---|---|---|
-| **B-1** | **Testinstanz auf dem Server noch nicht eingerichtet.** Grundsätzlich zugestimmt (FB5); das Skript `testumgebung.sh` liegt vor und ist geprüft. | das Einspielen von AP02 in den Produktivbetrieb | der Betreiber führt `sudo ./testumgebung.sh einrichten` aus. Kosten: keine. Schritte im Bericht. |
+| ~~B-1~~ | **Ersetzt durch Entscheidung des Betreibers vom 14.12.2026: kein Testserver.** Stattdessen prüft `opa-update` vor dem Umschalten (Sicherung, Wiederherstellungsprobe, Migrationsprobe, automatischer Rückweg). Ursprünglich: Testinstanz auf dem Server noch nicht eingerichtet. Grundsätzlich zugestimmt (FB5); das Skript `testumgebung.sh` liegt vor und ist geprüft. | das Einspielen von AP02 in den Produktivbetrieb | der Betreiber führt `sudo ./testumgebung.sh einrichten` aus. Kosten: keine. Schritte im Bericht. |
 | ~~B-2~~ | ~~Zuordnung Standort ↔ Unternehmen ungeklärt~~ | – | **erledigt** durch FB1: alle Bestandsdaten gehören zu OPA PETERS Eis, Standorte Schwarzenbek und Büchen |
 | **B-5** | **213 Abfragen in den Altmodulen filtern noch nicht nach Unternehmen.** Solange nur ein Unternehmen besteht, kann daraus nichts austreten; das Anlegen eines zweiten Unternehmens ist deshalb im Programm gesperrt. | ein zweites Unternehmen (FB3) | wird in AP03 bis AP11 abgebaut, wenn die Module ohnehin angefasst werden. Die Zahl steht in der Verwaltung unter Unternehmen. |
 | **B-6** | **VERBINDLICHER FREIGABEBLOCKER – Mandantentrennung der Buchhaltung ist NICHT umgesetzt.** Die Buchhaltung gehört genau einem Unternehmen und ist für alle anderen nur zentral gesperrt (Sperre vor jeder Seite, jedem Download, Export und Hintergrundlauf). Es gibt keine getrennte Buchhaltung je Unternehmen und keinen Filter in den Abfragen. Das ist **keine erledigte Mandantentrennung**. | die Freischaltung jedes weiteren Unternehmens (Entscheidung des Betreibers vom 12.12.2026) | vollständige Umsetzung vor der Freischaltung: entweder je Unternehmen eine eigene Buchhaltungsdatei oder `unternehmen_id` in allen Abfragen, jeweils mit Tests der Trennung (Seiten, Downloads, Exporte, Sicherung). Zuständig: Mandantenfreigabe, spätestens AP13. |
@@ -312,6 +314,19 @@ automatisches Verfahren gibt (Risiko R1).
 | 08.12.2026 | Vorbereitung | Repository geprüft, System erfasst, Dokumentationsgerüst angelegt, alte READMEs übernommen | `1563d70` |
 | 08.12.2026 | AP01 | Masterauftrag übernommen, Bestandsaufnahme, Ist/Soll-Matrix, Zielarchitektur, Migrations- und Sicherungsplan, 5 Testläufe mit 46 Prüfungen | `5a96ff3` |
 | 08.12.2026 | AP02 | Datensicherung mit geprüfter Wiederherstellung, 10 Sicherheitsbefunde behoben, paralleler Betrieb, Mandantenschicht, Benutzer und Rollen, Testbetrieb; 5 Testläufe mit 98 Prüfungen; eine Messung aus AP01 richtiggestellt | Branch `ap02-fundament` |
+| 08.12.2026 | AP03 | Firmendesign, Seitenmenü, Standortbereich, Mandantenfilter für Cockpit-Abfragen | Branch `ap03-design` |
+| 12.12.2026 | AP04 | Artikel- und Lieferantenstammdaten mit Nachbesserungen | Branch `ap04-stammdaten` |
+| 12.12.2026 | AP05 | Interne Warenbestellungen mit PIN, Doppelschutz, Einkaufslisten | Branch `ap05-bestellungen` |
+| 12.12.2026 | AP06 | Öffentlicher Onlineshop (ausgeschaltet), Abholzeiten, Umstellungsplan | Branch `ap06-onlineshop` |
+| 12.12.2026 | AP07 | Kunden- und Auftragsverwaltung, PIN-Abholung, Änderungswünsche, Mailbasis | Branch `ap07-kundenverwaltung` |
+| 12.12.2026 | AP08 | Produktionsplanung und Kalender, Zusammenführung der Produktionssysteme | Branch `ap08-nachbesserung` |
+| 12.12.2026 | AP09 | Rezepturen, Kalkulation, Rechnungserkennung, Inventur | Branch `ap09-kalkulation-inventur` |
+| 12.12.2026 | AP10 | Buchhaltungsassistent und Steuerberaterexport | Branch `ap10-buchhaltungsassistent` |
+| 14.12.2026 | AP11 | Personal, Zeiterfassung, Urlaub, Lohnvorbereitung, Nachbesserungen | Branch `ap11-personalverwaltung` |
+| 14.12.2026 | AP12 | Globale Suche, Benachrichtigungen, Web-Push | Branch `ap12-suche-benachrichtigungen` |
+| 14.12.2026 | AP13 | Gesamtprüfung, Standortrechte, neues `update.sh`, Einspielplan, Fehlerkorrektur Push | Branch `ap13-abschluss` |
+| 16.12.2026 | AP13 | Design „Manufaktur Premium“, Suche, Bedienung, `opa-update`, PIN-Anzeige, Bestell-PIN in der Personalakte, Auftragsakte | Branch `design-manufaktur-premium` |
+| 16.12.2026 | Doku | Fortschrittsseite auf den aktuellen Stand gebracht (nur Dokumentation) | Branch `design-manufaktur-premium` |
 
 ---
 
