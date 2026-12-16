@@ -1,8 +1,53 @@
 # Einspielplan – das vorhandene System unter bestellung.opapeters.de aktualisieren
 
-Stand: 14.12.2026 · Grundlage: Ihr verbindlicher Abschlussauftrag vom 14.12.2026 11:19 Uhr.
-**Entscheidung:** kein zusätzlicher Testserver, keine dauerhafte Testinstanz, keine neue Subdomain, keine zusätzliche Software, keine weiteren Arbeitspakete.
-Es wird ausschließlich Ihr bestehendes System aktualisiert. **Eingespielt wird erst nach Ihrer gesonderten Freigabe.**
+Stand: 16.12.2026 · Grundlage: Ihre Aufträge vom 14.12.2026 und 16.12.2026 (ein einziger Update-Befehl).
+**Entscheidung:** kein zusätzlicher Testserver, keine dauerhafte Testinstanz, keine neue Subdomain, keine zusätzliche Software.
+Es wird ausschließlich Ihr bestehendes System aktualisiert. **Eingespielt wird nur nach Ihrer Freigabe – und nur, wenn Sie sie am Ende selbst eintippen.**
+
+## DER EINE BEFEHL (ab der zweiten Aktualisierung)
+
+```bash
+sudo opa-update aktualisieren <40-stelliger Commit aus meiner Freigabe>
+```
+
+Mehr ist nicht nötig. Der Befehl macht der Reihe nach:
+
+1. Holt das Update-Skript **des freigegebenen Commits** selbst aus GitHub (das Skript ist nie älter als der Stand, den es einspielt) und prüft Commit, Platz, Dienst.
+2. **Prüft die bestehende Einrichtung**, ohne sie zu ändern: Dienst läuft als Benutzer `opa-peters-app`, der Benutzer darf Daten und Sicherungen schreiben, Arbeitsverzeichnis und `DATA_DIR` stimmen, Fingerabdruck der systemd-Dateien wird festgehalten (und am Ende verglichen). **Es wird keine systemd-Datei verändert.**
+3. Baut den neuen Stand **neben** dem laufenden auf (feste Paketversionen), mit **Eigentümer und Rechten des jetzigen Programmordners** (geschützt: der Dienstbenutzer kann im Programmordner nichts ändern, wenn er es bisher auch nicht konnte; die Proben laufen genau so).
+4. **Datenbankprüfung** der laufenden Datenbanken (Integrität). Bei einem Fehler wird nichts eingespielt.
+5. **Verschlüsselte Sicherung** (zusätzlich zu Ihren eingerichteten Sicherungen; vorhandene Pakete werden nicht angetastet, vorher/nachher-Anzahl steht im Protokoll) und **Wiederherstellungsprobe**.
+6. **Schlüsselpaket** (eigenes Kennwort, 20+ Zeichen – wird einmal abgefragt, in den Passwortmanager legen).
+7. **Isolierte Startprobe**: der neue Stand startet auf einer temporären Kopie der gesicherten Daten, ohne Netzzugang, im Testbetrieb (keine Mails, kein Push); Strukturänderungen, Integrität, „nichts verloren“. Danach wird die Kopie gelöscht.
+8. **Freigabe durch Sie**: Sie tippen die ersten 8 Zeichen des Commits (am Anfang) und `JA-EINSPIELEN` (am Ende) selbst ein. Ohne Ihre Eingabe geschieht nichts; vorbelegte Umgebungsvariablen werden im Echtbetrieb ignoriert.
+9. Dienst anhalten (ca. 1–2 Minuten Ausfall), letzte Kopie bei stehendem Dienst, Programm umschalten (alter Stand bleibt als Rückweg), Dienst starten.
+10. **Funktionsprüfung** des laufenden Dienstes (Seiten, Datenbank, keine Tabelle hat Zeilen verloren, keine Programmfehler im Protokoll). **Bei jedem Fehler automatischer Rückweg** auf den alten Stand; die Daten werden dabei nie zurückgespielt.
+
+Alles, was auf dem Bildschirm steht, wird zusätzlich in `/var/lib/opa-peters/update/lauf_<Zeitpunkt>.log` protokolliert (keine Kennwörter).
+Nur prüfen, ohne umzuschalten: `sudo opa-update pruefen <Commit>` (ändert nichts). Zurück (nur Programm, Daten bleiben): `sudo opa-update zurueck`. Stand ansehen: `opa-update status`.
+
+## Einmalige Einrichtung des Befehls (nur beim ersten Mal)
+
+Der Befehl `opa-update` ist eine Kopie des Update-Skripts in `/usr/local/sbin`. Einmalig (der Commit steht in meiner Freigabe):
+
+```bash
+sudo -u "$(stat -c %U /opt/opa-peters/app/.git)" git -C /opt/opa-peters/app fetch -q origin
+sudo bash -c "git -C /opt/opa-peters/app -c safe.directory='*' show <COMMIT>:update.sh > /usr/local/sbin/opa-update && chmod 750 /usr/local/sbin/opa-update"
+sudo opa-update aktualisieren <COMMIT>
+```
+
+Der erste Befehl holt den Stand von GitHub, der zweite legt das Skript an, der dritte ist schon die erste Aktualisierung. Danach genügt immer nur die letzte Zeile mit dem jeweils neuen Commit (das installierte Skript ersetzt sich bei jedem Lauf durch das des freigegebenen Commits).
+
+**Wichtig:** Ich führe nichts auf Ihrem Server aus. Ich nenne Ihnen Commit und Befehl; Sie geben ihn auf dem Server ein.
+
+## Wenn etwas nicht stimmt
+
+* Abbruch **vor** dem Umschalten: nichts wurde verändert. Der Text nennt den Grund; schicken Sie ihn mir.
+* Fehler **nach** dem Umschalten: automatischer Rückweg, Meldung „RÜCKWEG: …“. Der fehlgeschlagene Stand bleibt in `app.fehlgeschlagen-<Zeit>` zur Untersuchung.
+* Von Hand zurück: `sudo opa-update zurueck` (Konten mit Standortzuordnung sind danach gesperrt, bis wieder eingespielt wird).
+* Daten aus der Sicherung zurückspielen (nur im Notfall): `docs/WIEDERHERSTELLUNG.md`.
+
+## Ausführliche Fassung der einzelnen Schritte (bisheriger Plan)
 
 ## Die vier Schritte in einem Blick
 
@@ -32,8 +77,8 @@ Den Prüfstand holt sich der Server selbst aus GitHub (die exakt freigegebene Ve
 
 ```bash
 ssh root@IHR-SERVER
-cd /opt/opa-peters/app && git fetch origin && git show <COMMIT>:update.sh > /root/update.sh && chmod +x /root/update.sh
-sudo bash /root/update.sh pruefen <COMMIT>
+# (Befehl einmalig eingerichtet, siehe oben)
+sudo opa-update pruefen <COMMIT>
 ```
 
 Das Skript fragt einmal nach einem **eigenen Kennwort für das Schlüsselpaket** (20+ Zeichen; in Ihren Passwortmanager legen). Dann läuft vollautomatisch:
@@ -60,7 +105,7 @@ Sie schreiben mir im Chat sinngemäß: *„Einspielen freigegeben, Commit <die e
 Am besten außerhalb der Geschäftszeiten (nicht während Standorte bestellen):
 
 ```bash
-sudo bash /root/update.sh einspielen <COMMIT>
+sudo opa-update aktualisieren <COMMIT>
 ```
 
 Es wiederholt die Prüfungen mit frischer Sicherung, hält den Dienst an, legt eine letzte Kopie bei stehendem Dienst an, schaltet das **Programm** um (die alte Fassung bleibt ganz erhalten), startet, und prüft dann **automatisch**: Seiten antworten, Datenbank in Ordnung, **keine Tabelle hat Zeilen verloren**, keine Programmfehler im Protokoll. **Schlägt etwas fehl, geht das Skript von selbst auf den alten Stand zurück** und sagt es deutlich.
@@ -76,7 +121,7 @@ Es wiederholt die Prüfungen mit frischer Sicherung, hält den Dienst an, legt e
 ## Zurück, falls nötig (nur das Programm, Ihre Daten bleiben)
 
 ```bash
-sudo bash /root/update.sh zurueck
+sudo opa-update zurueck
 ```
 
 Das schaltet das **Programm** auf den vorigen Stand. **Alles, was Sie seit dem Einspielen eingegeben haben, bleibt erhalten** (es wird nichts zurückgespielt). Aus Sicherheitsgründen werden dabei Konten mit Standortzuordnung gesperrt, solange der ältere Stand läuft – er würde sie sonst nicht auf ihre Standorte beschränken. Nach dem nächsten Einspielen werden sie automatisch wieder freigegeben. Ein Zurückspielen **der Daten** aus einer Sicherung ist nur im Notfall nötig und steht in `docs/WIEDERHERSTELLUNG.md`.

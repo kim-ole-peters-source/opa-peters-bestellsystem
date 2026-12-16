@@ -74,6 +74,14 @@ def skript(*args, env_extra=None, exe=None, stdin=None):
                 "OP_SCHLUESSEL_KENNWORT": "Zitrone-Lakritz-Brombeer-Fjord-84", "OP_TESTLAUF": "1", "OP_DIENSTBENUTZER_ERWARTET": "",
                 "OP_SKRIPTDIR": W + "/skripte", "OP_INSTALLZIEL": BIN + "/opa-update"})
     env.update(env_extra or {})
+    # Nur Entwicklungsumgebung: das Zertifikatspaket des Netzzugangs liegt unter /root und wäre für den Dienstbenutzer unlesbar
+    ca = W + "/ca.crt"
+    for k in ("PIP_CERT", "REQUESTS_CA_BUNDLE", "SSL_CERT_FILE", "CURL_CA_BUNDLE", "NODE_EXTRA_CA_CERTS"):
+        if env.get(k, "").startswith("/root/"):
+            if not os.path.exists(ca):
+                shutil.copy(env[k], ca)
+                os.chmod(ca, 0o644)
+            env[k] = ca
     for k in [k for k, v in env.items() if v is None]:
         env.pop(k)
     befehl = ["bash", os.path.join(HIER, "update.sh"), *args] if exe is None else [exe, *args]
