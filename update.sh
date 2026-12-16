@@ -253,7 +253,8 @@ aufbau() {
   mkdir -p "$NEU"
   [ -n "$BAUBENUTZER" ] && chown "$BAUBENUTZER" "$NEU"
   # Der Programmordner gehört (geschützt) einem anderen Benutzer: die Ausnahme muss auch für die von git gestarteten Unterprogramme gelten
-  als env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*' git clone --quiet --no-checkout "$APP" "$NEU" || abbruch "Neuer Stand konnte nicht angelegt werden."
+  printf '[safe]\n\tdirectory = *\n' > "$TMPD/gitconfig"; chmod 644 "$TMPD/gitconfig"
+  als env GIT_CONFIG_GLOBAL="$TMPD/gitconfig" git clone --quiet --no-checkout "$APP" "$NEU" || abbruch "Neuer Stand konnte nicht angelegt werden."
   als git -C "$NEU" -c safe.directory='*' checkout --quiet --detach "$COMMIT" || abbruch "Der Commit konnte nicht ausgecheckt werden."
   als git -C "$NEU" remote set-url origin "$(git -C "$APP" -c safe.directory='*' remote get-url origin)"
   [ "$(git -C "$NEU" -c safe.directory='*' rev-parse HEAD)" = "$COMMIT" ] || abbruch "Der aufgebaute Stand entspricht nicht dem Commit."
