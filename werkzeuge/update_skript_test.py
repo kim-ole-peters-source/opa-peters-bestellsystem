@@ -108,7 +108,7 @@ def phase_b(neu):
     sh("id opa-peters-app >/dev/null 2>&1 || useradd -r -M -s /usr/sbin/nologin opa-peters-app")
     open(W + "/unit.service", "w").write("[Service]\nUser=opa-peters-app\nExecStart=x\n")
     open(W + "/user", "w").write("opa-peters-app")
-    sh(f"chown -R opa-peters-app:opa-peters-app {DATEN}; chmod 755 {W}; chown -R root:root {APP}; chmod -R go-w {APP}")
+    sh(f"chown -R opa-peters-app:opa-peters-app {DATEN}; chmod 755 {W}; chown -R root:root {APP}; chmod -R go-w {APP}; chown root:opa-peters-app {APP} {APP}/.git; chmod 710 {APP}/.git")   # wie auf dem echten Server: .git für den Dienstbenutzer nicht lesbar
     sh(f"{BIN}/systemctl start x")
     for _ in range(90):
         time.sleep(1)
@@ -138,6 +138,7 @@ def phase_b(neu):
     melde("B4b", "… nutzt das Skript des freigegebenen Commits", "Update-Skript des freigegebenen Standes" in aus)
     melde("B4c", "… Datenbankprüfung, Sicherung, Wiederherstellungsprobe, Startprobe liefen", all(x in aus for x in ("Integritätsprüfung vor dem Update", "Verschlüsseltes Datenpaket", "Wiederherstellungsprobe bestanden", "Neuer Programmstand startet auf der Kopie")), aus[-2500:])
     melde("B4d", "… Programmordner gehört root und ist für den Dienstbenutzer schreibgeschützt", sh(f"stat -c %U {APP}").stdout.strip() == "root" and sh(f"runuser -u opa-peters-app -- test -w {APP}").returncode != 0 and sh(f"runuser -u opa-peters-app -- test -w {APP}/app.py").returncode != 0)
+    melde("B4d2", "… .git bleibt für den Dienstbenutzer unlesbar wie bisher (Rechte unverändert)", sh(f"runuser -u opa-peters-app -- ls {APP}/.git").returncode != 0 and sh(f"stat -c %a {APP}/.git").stdout.strip() == "710", sh(f"stat -c %a {APP}/.git").stdout)
     melde("B4e", "… der Dienst läuft weiter als opa-peters-app", sh(f"ps -o user= -p $(cat {W}/pid)").stdout.strip().startswith("opa-peters"), sh(f"ps -o user= -p $(cat {W}/pid)").stdout)
     melde("B4f", "… systemd-Einrichtung unverändert, Protokolldatei vorhanden", "systemd-Einrichtung ist unverändert" in aus and any(f.startswith("lauf_einspielen_") for f in os.listdir(DATEN + "/update")))
     melde("B4g", "… keine Daten verloren, vorhandene Sicherungen bleiben, neue kam dazu", zeilen("kb_bestellungen") == n_vorher and len(os.listdir(DATEN + "/sicherungen/pakete")) > sicher_vorher)

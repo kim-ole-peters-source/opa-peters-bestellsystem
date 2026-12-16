@@ -254,9 +254,11 @@ aufbau() {
   [ -n "$BAUBENUTZER" ] && chown "$BAUBENUTZER" "$NEU"
   # Der Programmordner gehört (geschützt) einem anderen Benutzer: die Ausnahme muss auch für die von git gestarteten Unterprogramme gelten
   printf '[safe]\n\tdirectory = *\n' > "$TMPD/gitconfig"; chmod 644 "$TMPD/gitconfig"
-  als env GIT_CONFIG_GLOBAL="$TMPD/gitconfig" git clone --quiet --no-checkout "$APP" "$NEU" || abbruch "Neuer Stand konnte nicht angelegt werden."
-  als git -C "$NEU" -c safe.directory='*' checkout --quiet --detach "$COMMIT" || abbruch "Der Commit konnte nicht ausgecheckt werden."
-  als git -C "$NEU" remote set-url origin "$(git -C "$APP" -c safe.directory='*' remote get-url origin)"
+  # Das Klonen macht root: der Ordner .git des Programms ist geschützt und für den Dienstbenutzer nicht lesbar. Danach gehört der neue Ordner dem Bau-Benutzer.
+  env GIT_CONFIG_GLOBAL="$TMPD/gitconfig" git clone --quiet --no-checkout "$APP" "$NEU" || abbruch "Neuer Stand konnte nicht angelegt werden."
+  env GIT_CONFIG_GLOBAL="$TMPD/gitconfig" git -C "$NEU" checkout --quiet --detach "$COMMIT" || abbruch "Der Commit konnte nicht ausgecheckt werden."
+  git -C "$NEU" remote set-url origin "$(git -C "$APP" -c safe.directory='*' remote get-url origin)"
+  [ -z "$BAUBENUTZER" ] || chown -R "$BAUBENUTZER" "$NEU"
   [ "$(git -C "$NEU" -c safe.directory='*' rev-parse HEAD)" = "$COMMIT" ] || abbruch "Der aufgebaute Stand entspricht nicht dem Commit."
   # Dateien, die nicht in Git liegen (z. B. lokale Einstellungen), übernehmen – außer Umgebung und Zwischenspeicher
   local mitgenommen=0 f
@@ -281,6 +283,7 @@ PY
   # Der neue Programmordner bekommt EIGENTÜMER und RECHTE des jetzigen (geschützt: der Dienstbenutzer darf dort nichts ändern, wenn er es auch bisher nicht durfte).
   chown -R "$(stat -c %u:%g "$APP")" "$NEU"
   chmod -R go-w "$NEU"
+  [ ! -d "$APP/.git" ] || chmod "$(stat -c %a "$APP/.git")" "$NEU/.git"   # der Schutz von .git (z. B. nicht lesbar für den Dienstbenutzer) bleibt wie bisher
   if [ -n "$BAUBENUTZER" ] && [ "$(stat -c %U "$NEU")" != "$BAUBENUTZER" ]; then
     if als test -w "$NEU" || als test -w "$NEU/app.py"; then abbruch "Der Dienstbenutzer dürfte im neuen Programmordner schreiben, obwohl er das bisher nicht darf."; fi
     ok_zeile "Programmordner ist geschützt (Besitzer $(stat -c %U "$NEU"), Dienstbenutzer '$BAUBENUTZER' kann dort nichts verändern) – die Proben laufen genau so"
