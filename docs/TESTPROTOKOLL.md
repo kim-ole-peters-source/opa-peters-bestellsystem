@@ -991,3 +991,8 @@ Außerdem geprüft: Probelauf des Update-Hilfsskripts mit Platzhaltern (siehe `T
 | `py_compile`, `bash -n`, `node --check` | OK | |
 
 **Nicht ausgeführt:** echtes Safari/WebKit (in der Entwicklungsumgebung nicht vorhanden; iPhone/iPad nur als Chromium-Nachbildung), echte Geräte, echter Push-Dienst (alles simuliert), Server. Beobachtung außerhalb des Auftrags: auf dem iPhone werden die Knöpfe der Geräteliste (Testnachricht, Push widerrufen) am Rand abgeschnitten – nicht geändert.
+
+## 16.12.2026 – Update-Skript mit geschütztem `.git`
+
+- `werkzeuge/update_skript_test.py c40bd1c`: 35/35 (neu B4d2: `.git` 710 bleibt erhalten; Testordner bildet den Server nach).
+- Nicht geprüft: Lauf auf dem echten Server (der Betreiber führt `pruefen` selbst aus).

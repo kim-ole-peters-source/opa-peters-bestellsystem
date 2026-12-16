@@ -832,3 +832,8 @@ Neue Tabellen `bn_ereignisse`, `bn_gelesen`, `bn_einstellungen`, `bn_geraete`, `
 - Neu: `werkzeuge/ap13_ende_zu_ende.py`, `ap13_rueckrollen.py`, `ap13_standortfilter_web.py`, `ap13_system_web.py`, `anforderungsmatrix.py`, `extern_sicherung.sh` mit Timer-Dateien.
 - Korrigiert (Dokumentation): `WIEDERHERSTELLUNG.md` 3.4 – Datenbanken liegen im Paket im Ordner `datenbanken`.
 - Keine Änderung am Produktivsystem, an WordPress oder an Datenbeständen.
+
+## 16.12.2026 – Update-Skript: geschütztes `.git` (AP13)
+
+- Beim ersten echten Prüflauf auf dem Server brach der Aufbau ab: `.git` ist dort nur für root lesbar (710), der Dienstbenutzer konnte nicht klonen. Jetzt klont root, danach übernimmt der Baubenutzer; die Rechte von `.git` bleiben wie bisher.
+- Keine Migration, nur `update.sh` und `werkzeuge/update_skript_test.py`. Rückroll: früheren Commit nehmen.
