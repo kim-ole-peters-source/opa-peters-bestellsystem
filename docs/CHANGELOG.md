@@ -844,3 +844,9 @@ Neue Tabellen `bn_ereignisse`, `bn_gelesen`, `bn_einstellungen`, `bn_geraete`, `
 - **Bewusste Änderung der Regel „PINs nur als Prüfwert“ (PFLICHTENHEFT AP02-10):** auf Entscheidung des Betreibers. Auswirkung: Wer diese Seite sehen darf, kann sich mit der PIN einer Person ausgeben (Bestellung, Zeiterfassung am Standortgerät). Deshalb Protokoll und Beschränkung auf das Personalrecht.
 - **Bestehende PINs** haben nur den Prüfwert und bleiben gültig; sie werden erst einsehbar, wenn die PIN einmal neu vergeben wird (Hinweis auf der Seite).
 - **Migration:** keine (zusätzliches Feld in den Einstellungen). **Rückrollen:** alter Stand ignoriert das Feld `lesbar`; PINs gelten weiter. Wird `APP_SECRET` getauscht, werden wie bisher alle PINs ungültig.
+
+## 16.12.2026 – Update-Befehl `opa-update` ohne Angaben (AP13, Auftrag des Betreibers)
+
+- **Neu:** `ssh root@…` und `opa-update` genügen. Die Version kommt aus der Markierung `freigabe` bei GitHub (gesetzt erst nach Ihrer ausdrücklichen Freigabe); ohne Markierung oder bei bereits eingespielter Version wird nichts verändert. Nur noch **eine** Bestätigung (`JA-EINSPIELEN`); Schlüsselpaket-Kennwort nur, wenn sich die Schlüssel geändert haben (Kennwort mit bis zu 3 Versuchen und Zeichenanzahl-Anzeige); Pfeiltasten und versehentlich getippte Zeichen werden vor jeder Frage verworfen; geschützte Sitzung (tmux, wieder einhängbar nach Verbindungsabbruch); `trap '' HUP`; Fortschrittstexte auf Deutsch, Dauer am Ende.
+- **Behoben:** Nach einem Update zeigte `origin` im Programmordner auf den Ordner selbst (`git set-url` scheiterte an der Eigentümerprüfung, ohne Abbruch); spätere Abholungen fanden deshalb nichts. Jetzt wird die GitHub-Adresse aus Quelle ermittelt (nie der Programmordner), geprüft und im neuen Stand gesetzt; abgeholt wird direkt von der Quelle.
+- **Migration:** keine. **Rückrollen:** früheren Commit nehmen oder `opa-update zurueck`. Die Programm-Daten sind nicht betroffen.

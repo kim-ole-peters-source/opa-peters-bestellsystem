@@ -1002,3 +1002,9 @@ Außerdem geprüft: Probelauf des Update-Hilfsskripts mit Platzhaltern (siehe `T
 - `werkzeuge/bestelltest.py --ohne-volumen`: 112/112 (neu B1i–B1l: Anzeige, Protokoll ohne PIN, verschlüsselte Ablage, alte PIN ohne Anzeige).
 - `werkzeuge/ap11test_web.py` 58/58, `werkzeuge/sicherungstest.py` 58/58 (Gegenprobe: Sicherung und Personal nicht beeinflusst).
 - Nicht ausgeführt: Prüfung auf dem echten Server, Oberfläche auf iPhone/iPad.
+
+## 16.12.2026 – opa-update ohne Angaben
+
+- `werkzeuge/update_skript_test.py c40bd1c`: **42/42** (Phase B mit echtem Systembenutzer `opa-peters-app`, root-eigenem Programmordner, `.git` 710, `origin` auf sich selbst wie auf dem echten Server; neu: Aufruf ohne Angaben, fehlende Freigabe, Freigabe-Markierung, nur eine Bestätigung, Quelle statt Programmordner als `origin`, zweites Update ohne Kennwortabfrage, „bereits aktuell“, tmux-Sitzung (Attrappe), Pfeiltasten-Bereinigung, Rückweg).
+- `werkzeuge/update_test.py` 16/16.
+- Nicht geprüft: echtes systemd/journalctl, echtes tmux mit Terminal (nur Attrappe), GitHub-Zugang des Servers, Python-Version des Servers, echte Netzabschottung (`ip` fehlt hier).

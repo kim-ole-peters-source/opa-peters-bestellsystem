@@ -439,3 +439,5 @@ Zweig `ap13-abschluss`, **zur Abnahme**. Bericht, Anforderungsmatrix, Blocker, G
 - **Nächster Schritt:** Ihre Abnahme der Nachbesserungen; dann Einrichtung der Entwicklungsinstanz (Betreiber) und Browser-Test. Kein weiteres Arbeitspaket ohne Zustimmung.
 
 - **16.12.2026:** PIN-Anzeige für die Verwaltung (verschlüsselt abgelegt, protokolliert). Einspielen erst nach Freigabe des Betreibers.
+
+- **16.12.2026:** Update-Befehl `opa-update` (zwei Eingaben) mit Freigabe-Markierung; `origin`-Fehler nach dem ersten Update behoben. Die Markierung `freigabe` wird erst nach ausdrücklicher Freigabe gesetzt; das Einspielen macht der Betreiber selbst.
