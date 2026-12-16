@@ -67,6 +67,9 @@ def main():
 
         # Schlüsselpaket
         sk = DATEN + ".schluessel.verschluesselt"
+        for rest in (sk, sk + "0"):
+            if os.path.exists(rest):
+                os.remove(rest)          # Überbleibsel eines früheren Laufs
         rc0, t0 = helfer("schluessel", sk + "0", env_extra={"SCHLUESSEL_KENNWORT": "Zitrone-Lakritz-Brombeer-Fjord-84"})
         melde("U3a", "Ohne Schlüsseldateien: kein Fehler, nichts zu sichern", rc0 == 0 and not os.path.exists(sk + "0"), t0)
         with open(DATEN + "/personal.key", "wb") as f:
