@@ -155,7 +155,7 @@ def main():
     os.makedirs(W)
     # "GitHub": Kopie dieses Repositorys; "Server": Klon davon beim alten Stand
     sh(f"git clone -q {HIER} {ORIGIN}")
-    git("checkout", "-q", "-B", "main", "origin/ap13-abschluss" if sh("git rev-parse --verify -q origin/ap13-abschluss", cwd=ORIGIN).returncode == 0 else "HEAD")
+    git("checkout", "-q", "-B", "main", "HEAD")      # der aktuell ausgecheckte Stand dieses Repositorys
     neu = head(ORIGIN)
     sh(f"git clone -q {ORIGIN} {APP}")
     git("checkout", "-q", "--detach", ALT_COMMIT, cwd=APP)
