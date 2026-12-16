@@ -1214,3 +1214,20 @@
   }
 
 })();
+
+
+/* Manufaktur Premium: Seitenleiste am Computer ein- und ausklappen (Wunsch wird im Browser gemerkt; ohne Speicher funktioniert es trotzdem) */
+(function () {
+  var knopf = document.getElementById('navEinklappen');
+  if (!knopf) return;
+  function setze(zu) {
+    document.body.classList.toggle('nav-schmal', zu);
+    knopf.setAttribute('aria-pressed', zu ? 'true' : 'false');
+  }
+  try { setze(localStorage.getItem('op-nav-schmal') === '1'); } catch (e) { /* ohne Speicher: ausgeklappt */ }
+  knopf.addEventListener('click', function () {
+    var zu = !document.body.classList.contains('nav-schmal');
+    setze(zu);
+    try { localStorage.setItem('op-nav-schmal', zu ? '1' : '0'); } catch (e) { /* nicht schlimm */ }
+  });
+})();

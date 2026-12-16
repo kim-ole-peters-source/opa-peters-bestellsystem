@@ -44,7 +44,7 @@ def _datum(iso):
 
 
 def _marke(text, art="grau"):
-    farbe = {"gruen": "#2e7d32", "rot": "#a8423c", "honig": "#8a6d1c", "grau": "#555"}.get(art, "#555")
+    farbe = {"gruen": "var(--st-ok-fg)", "rot": "var(--st-fehler-fg)", "honig": "var(--op-muted)", "grau": "#555"}.get(art, "#555")
     return f'<span class="vw-marke {esc(art)}" style="color:{farbe};font-weight:600">{esc(text)}</span>'
 
 
@@ -119,7 +119,7 @@ def _monat_auswahl(aktuell, ziel, extra=""):
 
 def _zeilen(paare):
     return "<div style='margin:10px 0'>" + "".join(
-        f"<div style='display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid #e8e2d4'><span>{esc(t)}</span><span{' style=\"font-weight:700\"' if fett else ''}>{esc(w)}</span></div>"
+        f"<div style='display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid var(--op-border)'><span>{esc(t)}</span><span{' style=\"font-weight:700\"' if fett else ''}>{esc(w)}</span></div>"
         for t, w, fett in paare) + "</div>"
 
 
@@ -129,8 +129,8 @@ def _raster(*karten):
 
 def _balken(prozent):
     p = max(0, min(100, int(prozent)))
-    return (f'<div role="progressbar" aria-valuenow="{p}" aria-valuemin="0" aria-valuemax="100" style="background:#e8e2d4;border-radius:6px;height:14px;overflow:hidden">'
-            f'<div style="width:{p}%;background:#2e7d32;height:14px"></div></div>')
+    return (f'<div role="progressbar" aria-valuenow="{p}" aria-valuemin="0" aria-valuemax="100" style="background:var(--op-border);border-radius:6px;height:14px;overflow:hidden">'
+            f'<div style="width:{p}%;background:var(--st-ok-fg);height:14px"></div></div>')
 
 
 ZUSTAND = {"zugeordnet": ("zugeordnet", "gruen"), "ohne_beleg": ("braucht keinen Beleg", "grau"), "unvollstaendig": ("teilweise belegt", "honig"),
@@ -178,7 +178,7 @@ def seite_uebersicht(h, query):
     karte = (f'<section class="vw-karte"><h3>Monat {esc(monat[5:])}/{esc(monat[:4])} {_marke(st["text"], art)}</h3>{_balken(z["fortschritt"])}'
              f'<p class="vw-klein"><b>{z["fortschritt"]} %</b> der Bankbewegungen sind erledigt (zugeordnet oder bewusst ohne Beleg).</p>'
              f'{_zeilen([("Bankbewegungen", z["gesamt"], True), ("mit Beleg zugeordnet", z["zugeordnet"], False), ("brauchen keinen Beleg (mit Grund)", z["ohne_beleg"], False), ("teilweise belegt", z["unvollstaendig"], False), ("Vorschlag wartet auf Sie", z["vorschlag"], False), ("Beleg fehlt", z["offen"], False)])}'
-             + (f'<p class="vw-klein" style="color:#a8423c">{esc(st["hinweis"])}</p>' if st["hinweis"] else "")
+             + (f'<p class="vw-klein" style="color:var(--st-fehler-fg)">{esc(st["hinweis"])}</p>' if st["hinweis"] else "")
              + f'<div class="vw-knopfreihe"><a class="button" href="{PRAEFIX}/fehlend?monat={esc(monat)}">Fehlende Belege ({z["fehlend"]})</a> '
              f'<a class="button" href="{PRAEFIX}/vorschlaege?monat={esc(monat)}">Vorschläge prüfen</a> <a class="button primary" href="{PRAEFIX}/export?monat={esc(monat)}">Steuerberaterexport</a></div></section>')
     con = bh.db()
@@ -241,7 +241,7 @@ def seite_bank(h, query):
 # ================================================================== Zahlungsdetail
 
 def _gruende_html(gruende):
-    sym = {"ja": ("✔", "#2e7d32"), "nein": ("✖", "#a8423c"), "hinweis": ("●", "#8a6d1c")}
+    sym = {"ja": ("✔", "var(--st-ok-fg)"), "nein": ("✖", "var(--st-fehler-fg)"), "hinweis": ("●", "var(--op-muted)")}
     return "<ul class='vw-klein' style='list-style:none;padding-left:0'>" + "".join(
         f'<li><span style="color:{sym.get(z, sym["hinweis"])[1]}">{sym.get(z, sym["hinweis"])[0]}</span> {esc(t)}</li>' for z, t in gruende) + "</ul>"
 
@@ -278,7 +278,7 @@ def seite_buchung(h, query):
                      f'{" · Referenz " + esc(bu["referenz"]) if bu["referenz"] else ""}</p><p>{esc(bu["zweck"])}</p>'
                      + (f'<p class="vw-klein">Erkannte Rechnungsnummer: <b>{esc(bu["rechnungsnr_erkannt"])}</b></p>' if bu["rechnungsnr_erkannt"] else "")
                      + (f'<p class="vw-klein"><b>Grund „ohne Beleg“:</b> {esc(bu["ohne_beleg_grund"] or bu["notiz"])}</p>' if zustand == "ohne_beleg" else "")
-                     + (f'<p class="vw-klein" style="color:#8a6d1c">Noch nicht belegt: <b>{euro(rest)}</b></p>' if zustand == "unvollstaendig" else "") + "</section>")
+                     + (f'<p class="vw-klein" style="color:var(--op-muted)">Noch nicht belegt: <b>{euro(rest)}</b></p>' if zustand == "unvollstaendig" else "") + "</section>")
         zugeordnet = ""
         if zu:
             zeilen = []
@@ -461,7 +461,7 @@ def seite_export(h, query):
                 'Das Paket kann trotzdem erstellt werden, wird aber deutlich als UNVOLLSTÄNDIG gekennzeichnet.</div>')
     art = {"in_bearbeitung": "grau", "belege_fehlen": "honig", "vollstaendig": "gruen", "uebergeben": "gruen"}[st["status"]]
     status = (f'<section class="vw-karte"><h3>Status {esc(monat[5:])}/{esc(monat[:4])}: {_marke(st["text"], art)}</h3>{_balken(z["fortschritt"])}'
-              + (f'<p class="vw-klein" style="color:#a8423c">{esc(st["hinweis"])}</p>' if st["hinweis"] else "")
+              + (f'<p class="vw-klein" style="color:var(--st-fehler-fg)">{esc(st["hinweis"])}</p>' if st["hinweis"] else "")
               + (f'<p class="vw-klein">Markiert am {esc(st["markiert_am"][:16])}</p>' if st["markiert_am"] else "")
               + f'<form method="post" action="/admin/buchhaltung/monat/markieren" class="vw-formular"><input type="hidden" name="monat" value="{esc(monat)}">'
               f'<label>Notiz<input name="notiz" maxlength="300" value="{esc(st["notiz"])}"></label><div class="vw-knopfreihe">'

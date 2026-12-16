@@ -44,6 +44,7 @@ import verwaltung_ap09 as vap  # AP09: Seiten Rechnungen, Preisauswirkungen
 import verwaltung_ap10 as vap10  # AP10: Seiten der Buchhaltung (Zuordnung, fehlende Belege, Steuerberaterexport)
 import belegabgleich as bga  # AP10
 import verwaltung_auftraege as vau  # AP07: Seiten der Auftragsverwaltung
+import push_schluessel as psl  # Push: Prüfung des Schlüsselpaars (ändert nichts)
 import produktion as prod  # AP08: automatische Produktionsplanung (Logik)
 import verwaltung_produktion as vpr  # AP08: Seiten Produktion und Unternehmenskalender
 import shop_oeffentlich as sho  # AP06: öffentliche Seiten und Schnittstellen des Shops
@@ -237,9 +238,9 @@ DEFAULT_SETTINGS = {
 
 APP_NAME = "Opa Peters Bestellung"
 APP_SHORT_NAME = "OP Bestellung"
-THEME_COLOR = "#1e3a8a"
-ASSET_VERSION = "2026-12-24-ap13"
-BACKGROUND_COLOR = "#f6f7fb"
+THEME_COLOR = "#702E35"
+ASSET_VERSION = "2026-12-25-design"
+BACKGROUND_COLOR = "#F8F5F0"
 MAX_FORM_BYTES = 12 * 1024 * 1024
 MAX_CART_DRAFT_BYTES = 220 * 1024
 MAX_PUSH_SUBSCRIPTION_BYTES = 24 * 1024
@@ -2863,8 +2864,9 @@ def push_konfig():
     """Push-Einstellungen für die Benachrichtigungszentrale (AP12). Im Testbetrieb wird nur simuliert (keine echten Sendungen)."""
     if TEST_MODUS:
         return {"simulation": True, "konfiguriert": False, "oeffentlich": push_public_application_key()}
-    return {"simulation": False, "konfiguriert": push_is_configured(), "oeffentlich": push_public_application_key(),
-            "privat": push_private_key_for_webpush(), "kontakt": push_contact_email()}
+    paar = psl.pruefen(push_public_pem(), push_private_key_for_webpush())
+    return {"simulation": False, "konfiguriert": push_is_configured() and paar["status"] == "ok", "oeffentlich": push_public_application_key(),
+            "privat": push_private_key_for_webpush(), "kontakt": push_contact_email(), "paar": paar}
 
 
 def push_subscription_count(enabled_only=True):
@@ -3180,7 +3182,8 @@ ADMIN_NAV = [
     ("/admin", "Übersicht", "🏠", ["/admin"], False),
     ("/admin/orders", "Interne Bestellungen", "🧾", ["/admin/orders", "/admin/einkauf", "/admin/bestellungen", "/admin/bestellungen/standortliste", "/admin/bestellungen/pins"], False),
     ("/admin/kundenbestellungen", "Kundenaufträge", "🛒", ["/admin/kundenbestellungen", "/admin/kundenbestellung", "/admin/kundenbestellungen/kalender", "/admin/auftraege", "/admin/auftrag", "/admin/offene-punkte", "/admin/auftraege/mails", "/admin/auftraege/vorlagen"], False),
-    ("/admin/produktion", "Produktion", "🍨", ["/admin/produktion", "/admin/produktion/aufgabe", "/admin/produktion/neu", "/admin/produktion/auftrag", "/admin/produktion/rueckgaben", "/admin/produktion/regeln", "/admin/produktion/uebernahme", "/admin/kalender"], False),
+    ("/admin/produktion", "Produktion", "🍨", ["/admin/produktion", "/admin/produktion/aufgabe", "/admin/produktion/neu", "/admin/produktion/auftrag", "/admin/produktion/rueckgaben", "/admin/produktion/regeln", "/admin/produktion/uebernahme"], False),
+    ("/admin/kalender", "Kalender", "📅", ["/admin/kalender"], False),
     ("/admin/shop", "Onlineshop", "🛍️", ["/admin/shop", "/admin/shop/produkt", "/admin/shop/regeln", "/admin/shop/geraete", "/admin/shop/bestellungen"], False),
     ("/admin/messages", "Nachrichten", "✉️", ["/admin/messages"], False),
     ("/admin/products", "Sortiment", "📦", ["/admin/products", "/admin/edit-product", "/admin/categories", "/admin/import", "/admin/preisliste", "/admin/artikel", "/admin/artikel/detail", "/admin/lieferanten", "/admin/lieferanten/detail", "/admin/stammdaten/pruefliste"], True),
@@ -3190,8 +3193,16 @@ ADMIN_NAV = [
     ("/admin/buchhaltung", "Buchhaltung", "📒", ["/admin/buchhaltung"], True),
     ("/admin/locations", "Standorte", "📍", ["/admin/locations", "/admin/location", "/admin/visibility", "/admin/inventur"], True),
     ("/admin/sicherung", "Sicherheit", "🔒", ["/admin/sicherung", "/admin/benutzer", "/admin/geraete", "/admin/sitzungen", "/admin/unternehmen", "/admin/protokoll", "/admin/zwei-faktor"], True),
+    ("/admin/benachrichtigungen", "Benachrichtigungen", "🔔", ["/admin/benachrichtigungen"], False),
     ("/admin/settings", "Einstellungen", "⚙️", ["/admin/settings", "/admin/mehr"], True),
     ("/admin/mehr", "Mehr", "☰", ["/admin/mehr", "/admin/kalkulation", "/admin/kalkulation/rezept", "/admin/kalkulation/preise", "/admin/kalkulation/auswirkungen", "/admin/rezepte", "/admin/rezepte/blatt", "/admin/rechnungen", "/admin/buchhaltung", "/admin/products", "/admin/edit-product", "/admin/categories", "/admin/import", "/admin/locations", "/admin/location", "/admin/inventur", "/admin/settings", "/admin/sicherung", "/admin/benutzer", "/admin/geraete", "/admin/sitzungen", "/admin/unternehmen", "/admin/protokoll"], None),
+]
+
+
+NAV_GRUPPEN = [
+    ("Tagesgeschäft", ["/admin", "/admin/kundenbestellungen", "/admin/orders", "/admin/produktion", "/admin/kalender", "/admin/aufgaben", "/admin/messages"]),
+    ("Unternehmen", ["/admin/shop", "/admin/products", "/admin/kalkulation", "/admin/personal", "/admin/buchhaltung", "/admin/locations"]),
+    ("Verwaltung", ["/admin/benachrichtigungen", "/admin/settings", "/admin/sicherung"]),
 ]
 
 
@@ -3339,6 +3350,11 @@ ICONS = {
     "/admin/locations": "M12 21s7-6 7-12a7 7 0 10-14 0c0 6 7 12 7 12zM12 11a2.500 2.500 0 100-5 2.500 2.500 0 000 5z",
     "/admin/sicherung": "M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6zM9 12l2 2 4-4",
     "/admin/settings": "M12 15a3 3 0 100-6 3 3 0 000 6zM19 12a7 7 0 00-.1-1.200l2-1.500-2-3.400-2.300 1a7 7 0 00-2-1.200L14.300 3h-4l-.3 2.700a7 7 0 00-2 1.200l-2.300-1-2 3.400 2 1.500A7 7 0 005 12a7 7 0 00.1 1.200l-2 1.500 2 3.400 2.300-1a7 7 0 002 1.200l.3 2.700h4l.3-2.700a7 7 0 002-1.200l2.300 1 2-3.400-2-1.500c.1-.4.100-.8.100-1.200z",
+    "/admin/produktion": "M7 11a5 5 0 0110 0zM8 11l4 10 4-10M9.500 14.500l3 1M10.500 17.500l2.500.8",
+    "/admin/kalender": "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4",
+    "/admin/aufgaben": "M5 12l4 4 10-10M5 20h14",
+    "/admin/personal": "M9 11a3 3 0 100-6 3 3 0 000 6zM3 20c0-3 3-5 6-5s6 2 6 5M17 6a3 3 0 010 6M20 20c0-2-1-3.500-3-4",
+    "/admin/benachrichtigungen": "M6 16V11a6 6 0 0112 0v5l2 2H4zM10 20a2 2 0 004 0",
     "/cockpit": "M3 11l9-8 9 8M5 10v10h14V10",
     "/": "M3 4h3l2 12h10l2-8H7",
     "/time": "M12 21a9 9 0 100-18 9 9 0 000 18zM12 7v5l3 2",
@@ -3384,7 +3400,7 @@ def nav_recht(href):
 
 def admin_nav_html():
     dots = admin_zaehler()
-    links = []
+    eintraege = {}
     handler = getattr(_ANFRAGE, "handler", None)
     for href, label, icon, matches, desktop_only in ADMIN_NAV:
         if desktop_only is None:        # „Mehr“ gab es nur für das Handy
@@ -3393,10 +3409,17 @@ def admin_nav_html():
         if recht and handler is not None and not handler.darf(recht):
             continue                    # kein Menüpunkt, der zu einer Fehlermeldung führt
         dot = f'<span class="nav-dot" aria-label="{dots[href]} neu"></span>' if dots.get(href) else ""
-        links.append(
+        eintraege[href] = (
             f'<a href="{href}" title="{esc(label)}" data-match="{" ".join(matches)}">{symbol(href)}<span>{esc(label)}</span>{dot}</a>'
         )
-    return "".join(links)
+    teile = []
+    for titel, adressen in NAV_GRUPPEN:
+        links = [eintraege.pop(h) for h in adressen if h in eintraege]
+        if links:
+            teile.append(f'<div class="nav-gruppe" role="presentation">{esc(titel)}</div>' + "".join(links))
+    teile.extend(eintraege.values())    # später hinzugefügte Punkte ohne Gruppe gehen nicht verloren
+    return "".join(teile)
+
 
 FILTER_SEITEN = ("/admin", "/admin/aufgaben")
 
@@ -3433,6 +3456,8 @@ def admin_leiste():
     name = esc(getattr(_ANFRAGE, "person_name", "") or "Verwaltung")
     rolle = esc(getattr(_ANFRAGE, "person_rolle", "") or "")
     anfang = esc((getattr(_ANFRAGE, "person_name", "") or "V")[:1].upper())
+    erlaubt = not (nav_recht("/admin/settings") and handler is not None and not handler.darf(nav_recht("/admin/settings")))
+    einstellungen_link = '<a href="/admin/settings">Einstellungen</a>' if erlaubt else ""
     return f"""
     <header class="leiste">
       <label for="navtoggle" class="leiste-menue" aria-label="Menü öffnen"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></label>
@@ -3444,7 +3469,7 @@ def admin_leiste():
         {vap12.glocke(handler, zeilen if handler is not None and handler.ist_notzugang() else "")}
         <details class="profil"><summary><span class="avatar">{anfang}</span><span>{name}</span></summary>
           <div class="leiste-menue-box"><div class="person"><b>{name}</b><small>{rolle}</small></div>
-            <a href="/admin/zwei-faktor">Zwei-Faktor-Anmeldung</a><a href="/admin/sitzungen">Meine Sitzungen</a><a href="/admin/logout">Abmelden</a></div></details>
+            {einstellungen_link}<a href="/admin/zwei-faktor">Zwei-Faktor-Anmeldung</a><a href="/admin/sitzungen">Meine Sitzungen</a><a href="/admin/logout">Abmelden</a></div></details>
       </div>
     </header>"""
 
@@ -3516,7 +3541,7 @@ def page(title, body, admin=False, buyer_key=None):
 <aside class="seite" aria-label="Hauptnavigation">
   <a class="seite-marke" href="/admin">{marke_bild}<span>OPA PETERS<small>Zentrale</small></span></a>
   <div class="seite-nav" role="navigation" aria-label="Bereiche">{admin_nav_html()}</div>
-  <div class="seite-fuss">{esc(mand.STAMM_NAME)}<br>Schwarzenbek · Büchen</div>
+  <div class="seite-fuss"><span>{esc(mand.STAMM_NAME)}<br>Schwarzenbek · Büchen</span><button type="button" class="seite-einklappen" id="navEinklappen" aria-label="Menü ein- oder ausklappen" aria-pressed="false" title="Menü ein- oder ausklappen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button></div>
 </aside>
 <label for="navtoggle" class="seite-schleier" aria-label="Menü schließen"></label>
 <div class="shell-haupt">
@@ -7717,13 +7742,33 @@ class App(BaseHTTPRequestHandler):
         def kennzahl(zahl, text, link, dringend=False):
             klasse = "dringend" if (dringend and zahl) else ("ruhig" if not zahl else "")
             return f'<a class="kennzahl {klasse}" href="{link}"><b>{zahl}</b><span>{esc(text)}</span></a>'
-        kennzahlen_html = '<section class="kennzahlen" aria-label="Offene Vorgänge">' + "".join([
-            kennzahl(len(offene), "offene interne Bestellungen", "/admin/orders", True),
-            kennzahl(neue_kunden, "neue Kundenaufträge", "/admin/kundenbestellungen", True),
-            kennzahl(sum(t["unread_admin"] for t in threads), "ungelesene Nachrichten", "/admin/messages", True),
-            kennzahl(aufgaben_offen, "offene Tagesaufgaben", "/admin/aufgaben"),
-            kennzahl(len(heute_eintraege), "heute im Dienst", "/admin/time"),
-        ]) + "</section>"
+        # Prioritätskarten der Geschäftsführung: nur tatsächliche Zahlen, nur was das Konto sehen darf
+        try:
+            offene_punkte = aut.aufgaben_offen() if self.darf("kundenauftraege.verwalten") else []
+        except Exception:
+            offene_punkte = []
+        try:
+            prod_k = prod.kennzahlen() if self.darf("produktion.verwalten") else {}
+        except Exception:
+            prod_k = {}
+        try:
+            zeit_k = lvb.dashboard_zahlen() if self.darf(vap11.R_ZEITEN) else {}
+        except Exception:
+            zeit_k = {}
+        wuensche = sum(1 for a in offene_punkte if a["art"] in ("aenderung", "wunsch_haengt"))
+        rechnungen = sum(1 for a in offene_punkte if a["art"] == "rechnung")
+        karten = [kennzahl(len(offene), "offene interne Bestellungen", "/admin/orders", True)]
+        if self.darf("kundenauftraege.verwalten"):
+            karten += [kennzahl(neue_kunden, "neue Kundenaufträge", "/admin/kundenbestellungen", True),
+                       kennzahl(wuensche, "offene Änderungswünsche", "/admin/offene-punkte", True),
+                       kennzahl(rechnungen, "Rechnungsanforderungen", "/admin/offene-punkte", True),
+                       kennzahl(len(offene_punkte), "offene Aufgaben", "/admin/offene-punkte")]
+        if prod_k:
+            karten += [kennzahl(prod_k.get("abholungen_heute", 0), "heutige Abholungen", "/admin/kalender?ansicht=tag"),
+                       kennzahl(prod_k.get("offen", 0), "anstehende Produktionsaufträge" + (f" · {prod_k['ueberfaellig']} überfällig" if prod_k.get("ueberfaellig") else ""), "/admin/produktion", bool(prod_k.get("ueberfaellig")))]
+        if zeit_k:
+            karten.append(kennzahl(zeit_k.get("offene_freigaben", 0), "zu bestätigende Arbeitszeiten", "/admin/personal/freigaben", True))
+        kennzahlen_html = '<section class="kennzahlen" aria-label="Offene Vorgänge nach Dringlichkeit">' + "".join(karten) + "</section>"
         filter_text = f" · Standort {filter_ort['name']}" if filter_ort else ""
         body = f"""
         {admin_meldungen(self.query_text(query, 'msg'), self.query_text(query, 'error'))}

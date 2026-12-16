@@ -1054,9 +1054,9 @@ def seite_kalender(query_text):
         f'{_meldungen(query_text("msg"), query_text("error"))}{kopf}'
         f'<div class="vw-tabelle-wrap"><table class="kb-kalender"><tr>{kopfzeile}</tr>{wochen}</table></div>'
         '<p class="kb-kalender-legende">'
-        '<span><i style="background:#edf2f5"></i>Shop-Bestellung</span>'
-        '<span><i style="background:#f3e7df"></i>Vitrinen-Reservierung</span>'
-        '<span><i style="background:#e6efe6"></i>Eistonne</span></p>'
+        '<span><i style="background:var(--st-best-bg)"></i>Shop-Bestellung</span>'
+        '<span><i style="background:var(--op-background)"></i>Vitrinen-Reservierung</span>'
+        '<span><i style="background:var(--st-ok-bg)"></i>Eistonne</span></p>'
         f'{hinweis}'
     )
 
@@ -1102,89 +1102,89 @@ STIL = """
 <style id="kb-stil">
 .kb-kacheln{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin:0 0 18px}
 .kb-kachel{display:flex;flex-direction:column;gap:2px;padding:16px 18px;border-radius:10px;
-  background:#faf3e9;text-decoration:none;color:inherit;border:1px solid transparent;transition:border-color .15s}
-a.kb-kachel:hover{border-color:#58718d}
-.kb-kachel-zahl{font-family:"Barlow Condensed",sans-serif;font-size:30px;font-weight:700;line-height:1.05;color:#2a1f18}
-.kb-kachel-text{font-size:12px;letter-spacing:.4px;color:#6b7377}
-.kb-kachel.kb-betont{background:#58718d}
+  background:var(--op-background);text-decoration:none;color:inherit;border:1px solid transparent;transition:border-color .15s}
+a.kb-kachel:hover{border-color:var(--st-best-fg)}
+.kb-kachel-zahl{font-family:"Barlow Condensed",sans-serif;font-size:30px;font-weight:700;line-height:1.05;color:var(--op-text)}
+.kb-kachel-text{font-size:12px;letter-spacing:.4px;color:var(--st-best-fg)}
+.kb-kachel.kb-betont{background:var(--st-best-fg)}
 .kb-kachel.kb-betont .kb-kachel-zahl,.kb-kachel.kb-betont .kb-kachel-text{color:#fff}
 
 .kb-filter{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
 .kb-suche{display:flex;gap:8px;margin:0 0 18px;flex-wrap:wrap}
-.kb-suche input[type=search]{flex:1 1 240px;padding:9px 12px;border:1px solid #d9cbb8;border-radius:6px}
+.kb-suche input[type=search]{flex:1 1 240px;padding:9px 12px;border:1px solid var(--op-border);border-radius:6px}
 
 .kb-marke{display:inline-block;padding:3px 10px;border-radius:30px;font-size:12px;font-weight:700;white-space:nowrap}
-.kb-marke.kb-offen{background:#58718d;color:#fff}
-.kb-marke.kb-erledigt{background:#eee;color:#555}
+.kb-marke.kb-offen{background:var(--st-best-fg);color:#fff}
+.kb-marke.kb-erledigt{background:var(--op-border);color:var(--op-muted)}
 
 .kb-quelle{display:inline-block;margin-left:7px;padding:2px 8px;border-radius:4px;font-size:10px;
   font-weight:700;letter-spacing:.6px;text-transform:uppercase;vertical-align:1px;white-space:nowrap}
-.kb-quelle.kb-q-webshop{background:#e7eef3;color:#3f566f}
-.kb-quelle.kb-q-reservierung{background:#f3e7df;color:#8a5a3c}
-.kb-quelle.kb-q-eistonne{background:#e6efe6;color:#456b47}
+.kb-quelle.kb-q-webshop{background:var(--st-best-bg);color:var(--st-best-fg)}
+.kb-quelle.kb-q-reservierung{background:var(--op-background);color:var(--op-muted)}
+.kb-quelle.kb-q-eistonne{background:var(--st-ok-bg);color:var(--st-ok-fg)}
 .kb-filter-quelle{margin-top:-6px}
 .kb-filter-quelle .vw-chip{font-size:12px}
 
 .kb-tabelle tr.kb-zeile{cursor:pointer}
-.kb-tabelle tr.kb-zeile:hover{background:#faf8f4}
+.kb-tabelle tr.kb-zeile:hover{background:var(--op-background)}
 .kb-rechts{text-align:right}
-.kb-pfeil{color:#b5ada2;width:18px;text-align:right}
+.kb-pfeil{color:var(--op-muted);width:18px;text-align:right}
 .kb-wann{font-weight:700}
-.kb-zeile.kb-wann-heute .kb-wann{color:#58718d}
-.kb-zeile.kb-wann-vorbei .kb-wann{color:#a8423c}
-.kb-zeile.kb-wann-heute{box-shadow:inset 3px 0 0 #58718d}
-.kb-zeile.kb-wann-vorbei{box-shadow:inset 3px 0 0 #a8423c}
-.kb-summenzeile td{border-top:2px solid #e5dccd}
+.kb-zeile.kb-wann-heute .kb-wann{color:var(--st-best-fg)}
+.kb-zeile.kb-wann-vorbei .kb-wann{color:var(--st-fehler-fg)}
+.kb-zeile.kb-wann-heute{box-shadow:inset 3px 0 0 var(--st-best-fg)}
+.kb-zeile.kb-wann-vorbei{box-shadow:inset 3px 0 0 var(--st-fehler-fg)}
+.kb-summenzeile td{border-top:2px solid var(--op-border)}
 
 .kb-leiste{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:1px;
-  background:#e5dccd;border-radius:10px;overflow:hidden;margin:0 0 18px}
-.kb-leiste-haupt{background:#faf3e9;padding:16px 20px;display:flex;flex-direction:column;gap:3px}
-.kb-leiste-klein{font-size:11px;letter-spacing:1.2px;text-transform:uppercase;color:#8a8279}
-.kb-leiste-gross{font-family:"Barlow Condensed",sans-serif;font-size:26px;font-weight:700;line-height:1.1;color:#2a1f18}
-.kb-leiste.kb-wann-heute .kb-leiste-haupt:first-child .kb-leiste-gross{color:#58718d}
-.kb-leiste.kb-wann-vorbei .kb-leiste-haupt:first-child .kb-leiste-gross{color:#a8423c}
+  background:var(--op-border);border-radius:10px;overflow:hidden;margin:0 0 18px}
+.kb-leiste-haupt{background:var(--op-background);padding:16px 20px;display:flex;flex-direction:column;gap:3px}
+.kb-leiste-klein{font-size:11px;letter-spacing:1.2px;text-transform:uppercase;color:var(--op-muted)}
+.kb-leiste-gross{font-family:"Barlow Condensed",sans-serif;font-size:26px;font-weight:700;line-height:1.1;color:var(--op-text)}
+.kb-leiste.kb-wann-heute .kb-leiste-haupt:first-child .kb-leiste-gross{color:var(--st-best-fg)}
+.kb-leiste.kb-wann-vorbei .kb-leiste-haupt:first-child .kb-leiste-gross{color:var(--st-fehler-fg)}
 .kb-leiste-form{margin-top:6px}
 
 .kb-spalten{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:16px;align-items:start}
-.kb-block{background:#faf3e9;border-radius:10px;padding:18px 20px;margin-bottom:16px}
+.kb-block{background:var(--op-background);border-radius:10px;padding:18px 20px;margin-bottom:16px}
 .kb-block h3{margin:0 0 12px;font-size:15px;letter-spacing:.3px}
 .kb-name{font-size:17px;font-weight:700;margin:0 0 6px}
 .kb-knopfreihe{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .kb-kundennotiz{margin-top:14px;padding:12px 14px;background:#fff;border-radius:8px}
 .kb-kundennotiz p{margin:4px 0 0}
 
-.kb-loeschen{background:#fff;border:1px solid #e5dccd}
-.kb-loeschen summary{cursor:pointer;font-weight:700;font-size:14px;color:#a8423c;list-style:none}
+.kb-loeschen{background:#fff;border:1px solid var(--op-border)}
+.kb-loeschen summary{cursor:pointer;font-weight:700;font-size:14px;color:var(--st-fehler-fg);list-style:none}
 .kb-loeschen summary::-webkit-details-marker{display:none}
 .kb-loeschen summary::before{content:"▸ ";font-size:12px}
 .kb-loeschen[open] summary::before{content:"▾ "}
 .kb-loeschen p{margin:10px 0}
 .kb-sicher{display:flex;align-items:center;gap:8px;margin-bottom:10px;font-size:14px}
 .kb-sicher input{width:auto;min-height:0}
-.kb-knopf-rot{background:#a8423c !important;border-color:#a8423c !important;color:#fff !important}
-.kb-knopf-rot:hover{background:#8d3531 !important}
+.kb-knopf-rot{background:var(--st-fehler-fg) !important;border-color:var(--st-fehler-fg) !important;color:#fff !important}
+.kb-knopf-rot:hover{background:var(--st-fehler-fg) !important}
 
 .kb-dateien{display:flex;flex-direction:column;gap:8px;margin-bottom:12px}
 .kb-datei{display:flex;align-items:center;gap:12px;padding:10px 12px;background:#fff;border-radius:8px;
   text-decoration:none;color:inherit}
-.kb-datei:hover{background:#edf2f5}
-.kb-datei-art{font-size:10px;font-weight:700;letter-spacing:.5px;background:#58718d;color:#fff;
+.kb-datei:hover{background:var(--st-best-bg)}
+.kb-datei-art{font-size:10px;font-weight:700;letter-spacing:.5px;background:var(--st-best-fg);color:#fff;
   padding:4px 7px;border-radius:4px}
 
 .kb-kalender{width:100%;border-collapse:collapse;table-layout:fixed}
-.kb-kalender th{padding:8px 4px;font-size:12px;text-transform:uppercase;letter-spacing:1px;color:#58718d}
-.kb-kalender td{border:1px solid #e5dccd;vertical-align:top;height:96px;padding:4px;width:14.28%}
-.kb-kalender td.kb-leer{background:#faf8f4}
-.kb-kalender td.kb-wochenende{background:#faf8f4}
-.kb-kalender td.kb-heute{outline:2px solid #58718d;outline-offset:-2px}
-.kb-tagzahl{display:block;font-size:12px;font-weight:700;color:#8a8279;margin-bottom:3px}
+.kb-kalender th{padding:8px 4px;font-size:12px;text-transform:uppercase;letter-spacing:1px;color:var(--st-best-fg)}
+.kb-kalender td{border:1px solid var(--op-border);vertical-align:top;height:96px;padding:4px;width:14.28%}
+.kb-kalender td.kb-leer{background:var(--op-background)}
+.kb-kalender td.kb-wochenende{background:var(--op-background)}
+.kb-kalender td.kb-heute{outline:2px solid var(--st-best-fg);outline-offset:-2px}
+.kb-tagzahl{display:block;font-size:12px;font-weight:700;color:var(--op-muted);margin-bottom:3px}
 .kb-termin{display:block;font-size:11px;line-height:1.3;padding:3px 5px;margin-bottom:3px;border-radius:4px;
-  background:#edf2f5;color:#2a1f18;text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.kb-termin:hover{background:#58718d;color:#fff}
-.kb-termin.kb-t-reservierung{background:#f3e7df}
-.kb-termin.kb-t-eistonne{background:#e6efe6}
-.kb-termin.kb-erledigt{background:#eee;color:#777;text-decoration:line-through}
-.kb-kalender-legende{display:flex;gap:14px;flex-wrap:wrap;margin:10px 0 0;font-size:12px;color:#6b7377}
+  background:var(--st-best-bg);color:var(--op-text);text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kb-termin:hover{background:var(--st-best-fg);color:#fff}
+.kb-termin.kb-t-reservierung{background:var(--op-background)}
+.kb-termin.kb-t-eistonne{background:var(--st-ok-bg)}
+.kb-termin.kb-erledigt{background:var(--op-border);color:var(--op-muted);text-decoration:line-through}
+.kb-kalender-legende{display:flex;gap:14px;flex-wrap:wrap;margin:10px 0 0;font-size:12px;color:var(--st-best-fg)}
 .kb-kalender-legende span{display:flex;align-items:center;gap:6px}
 .kb-kalender-legende i{width:12px;height:12px;border-radius:3px;display:inline-block}
 
@@ -1197,11 +1197,11 @@ a.kb-kachel:hover{border-color:#58718d}
   .kb-kachel-zahl{font-size:24px}
   .kb-tabelle thead,.kb-tabelle tr:first-child th{display:none}
   .kb-tabelle,.kb-tabelle tbody,.kb-tabelle tr,.kb-tabelle td{display:block;width:auto}
-  .kb-tabelle tr.kb-zeile{background:#faf3e9;border-radius:10px;padding:12px 14px;margin-bottom:10px;position:relative}
+  .kb-tabelle tr.kb-zeile{background:var(--op-background);border-radius:10px;padding:12px 14px;margin-bottom:10px;position:relative}
   .kb-tabelle tr.kb-zeile td{border:0;padding:1px 0}
   .kb-tabelle td.kb-rechts{text-align:left}
   .kb-tabelle td.kb-pfeil{display:none}
-  .kb-spalte-inhalt{color:#6b7377;font-size:13px}
+  .kb-spalte-inhalt{color:var(--st-best-fg);font-size:13px}
   .kb-kalender td{height:auto;min-height:56px}
   .kb-termin{font-size:10px}
 }

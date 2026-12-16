@@ -155,9 +155,9 @@ def main():
                 seite.goto(host + "/admin/benachrichtigungen/einstellungen")
                 seite.evaluate("document.querySelectorAll('details').forEach(d=>d.setAttribute('open',''))")   # auf dem Handy sind Bereiche zunächst eingeklappt – wie beim Antippen aufklappen
                 boxen = seite.query_selector_all(".vw-haken-zeile input[type=checkbox]")
-                info = [seite.evaluate("e=>{const s=getComputedStyle(e);const r=e.getBoundingClientRect();return {app:s.appearance,w:r.width,h:r.height}}", b) for b in boxen]
-                gut = bool(info) and seite.query_selector(".vw-haken-zeile input:visible") is not None and all(i["app"] != "none" and i["w"] >= 18 and i["h"] >= 18 for i in info)
-                melde(f"H1 {gname}", f"Kontrollkästchen der Einstellungen sichtbar ({len(info)} Stück, Darstellung ≠ none, ≥ 18 px)", gut, info[:2])
+                info = [seite.evaluate("e=>{const s=getComputedStyle(e);const r=e.getBoundingClientRect();return {app:s.appearance,w:r.width,h:r.height,rand:parseFloat(s.borderTopWidth)||0,bg:s.backgroundColor,an:e.checked}}", b) for b in boxen]
+                gut = bool(info) and seite.query_selector(".vw-haken-zeile input:visible") is not None and all((i["app"] != "none" or i["rand"] >= 1) and i["w"] >= 18 and i["h"] >= 18 for i in info)
+                melde(f"H1 {gname}", f"Kontrollkästchen der Einstellungen sichtbar ({len(info)} Stück, eigene Darstellung mit sichtbarem Rand, ≥ 18 px)", gut, info[:2])
                 # Zustände eindeutig: Aussehen von angehakt und leer unterscheidet sich
                 if len(boxen) >= 2:
                     sichtbar = [b for b in boxen if b.is_visible()]
@@ -209,14 +209,14 @@ def main():
                     continue
                 besucht += 1
                 for b in s.query_selector_all("input[type=checkbox], input[type=radio]"):
-                    d = s.evaluate("e=>{const c=getComputedStyle(e);const r=e.getBoundingClientRect();return {app:c.appearance,w:r.width,h:r.height,vis:c.visibility,op:c.opacity,dis:c.display,pos:c.position,name:e.name,type:e.type,cls:e.className,par:e.parentElement.className}}", b)
+                    d = s.evaluate("e=>{const c=getComputedStyle(e);const r=e.getBoundingClientRect();return {rand:parseFloat(c.borderTopWidth)||0,app:c.appearance,w:r.width,h:r.height,vis:c.visibility,op:c.opacity,dis:c.display,pos:c.position,name:e.name,type:e.type,cls:e.className,par:e.parentElement.className}}", b)
                     if d["dis"] == "none" or d["vis"] == "hidden" or d["type"] == "hidden":
                         continue
                     # absichtlich unsichtbare Schalter (Klappschalter) werden an Größe 0/Position erkannt – hier nur die sichtbaren prüfen
-                    if d["w"] == 0 and d["h"] == 0:
+                    if (d["w"] == 0 and d["h"] == 0) or str(d["op"]) == "0":
                         continue
                     gesamt += 1
-                    if d["app"] == "none" and not str(d["par"]).startswith("vw-schalter"):
+                    if d["app"] == "none" and d["rand"] < 1 and not str(d["par"]).startswith("vw-schalter"):
                         schlecht.append((pf, d["name"], d["cls"], d["par"], d["app"], d["w"]))
             melde("H6", f"Alle sichtbaren Kontrollkästchen/Auswahlkreise auf {besucht} Verwaltungsseiten ({gesamt} Stück) haben eine sichtbare Darstellung", gesamt > 0 and not schlecht, schlecht[:5])
             ctx.close()

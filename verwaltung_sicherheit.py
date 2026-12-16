@@ -185,7 +185,7 @@ def seite_sicherung(handler, query):
 
     zeilen_s = "".join(
         f'<tr><td>{esc(z["name"])}</td><td>{esc(z["beschreibung"])}</td>'
-        f'<td>{"<b style=\"color:#b42318\">FEHLT – KRITISCH</b>" if z["kritisch"] else ("vorhanden" if z["vorhanden"] else "nicht nötig / noch nicht angelegt")}</td>'
+        f'<td>{"<b style=\"color:var(--st-fehler-fg)\">FEHLT – KRITISCH</b>" if z["kritisch"] else ("vorhanden" if z["vorhanden"] else "nicht nötig / noch nicht angelegt")}</td>'
         f'<td>{esc(z["fingerabdruck"])}</td></tr>' for z in zustand.get("schluessel", []))
     schluessel_tabelle = ('<table class="vw-tabelle"><thead><tr><th>Schlüssel</th><th>Wofür</th><th>Zustand</th><th>Fingerabdruck</th></tr></thead>'
                           f'<tbody>{zeilen_s}</tbody></table>') if zeilen_s else ""

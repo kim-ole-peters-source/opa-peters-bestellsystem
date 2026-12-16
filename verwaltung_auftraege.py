@@ -57,7 +57,7 @@ def _datum(iso):
 
 
 def _marke(text, art=""):
-    farbe = {"offen": "#8a6d1c", "abgeholt": "#2e7d32", "erledigt": "#2e7d32", "storniert": "#a8423c"}.get(art, "#555")
+    farbe = {"offen": "var(--op-muted)", "abgeholt": "var(--st-ok-fg)", "erledigt": "var(--st-ok-fg)", "storniert": "var(--st-fehler-fg)"}.get(art, "#555")
     return f'<span class="vw-marke" style="color:{farbe};font-weight:700">{esc(text)}</span>'
 
 

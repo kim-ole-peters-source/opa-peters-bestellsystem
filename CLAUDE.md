@@ -157,6 +157,8 @@ iPad und Standort-Tablets.
 | `werkzeuge/update_helfer.py`, `update.sh`, `requirements.lock` | Abschluss: Einspielen eines freigegebenen Commits (Sicherung, Wiederherstellungsprobe, Schlüsselpaket, Migrationsprobe, Funktionsprüfung, Rückweg); feste Paketversionen |
 | `werkzeuge/rueckroll_schutz.py` | Abschluss: sperrt beim Rückschritt Konten mit Standortzuordnung (ältere Stände kennen sie nicht), gibt sie beim Einspielen wieder frei |
 | `datenbank.py` (`SCHREIB_FILTER`, `SCHREIB_PRUEFUNG`), `zugriffsstandorte.py` | Abschluss: UPDATE/DELETE eingeschränkter Konten wirken nur auf erlaubte Standorte, INSERT für fremde Standorte wird abgewiesen (403) |
+| `static/design.css` (Designsystem „Manufaktur Premium“), `docs/DESIGNSYSTEM.md` | Tokens, Schriften, Bausteine, Rahmen – neue Farben nur über Tokens, nie als Hex-Wert |
+| `push_schluessel.py`, `werkzeuge/vapid_pruefen.py` | prüft nur lesend, ob öffentlicher und privater Push-Schlüssel zusammengehören |
 | `systemstand.py`, `verwaltung_system.py` | AP13: Versionsanzeige, Seite `/admin/system`, Aktualisierungswunsch (nur Testinstanz, führt nichts selbst aus) |
 
 **Neue Leseabfragen auf Tabellen mit Standortbezug** (Kundenbestellungen, interne Bestellungen, Aufgaben, Zeiten, Personal …) müssen in `zugriffsstandorte._bedingungen()` eingetragen werden, sonst sind sie für Standortleitungen ungefiltert.

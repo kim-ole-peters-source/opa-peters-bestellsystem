@@ -106,7 +106,7 @@ def seite_zentrale(h, query):
     zeilen = []
     for m in eintraege:
         status = []
-        status.append('<span class="vw-marke rot" style="color:#a8423c;font-weight:600">kritisch</span>' if m["kritisch"] and m["offen"] else "")
+        status.append('<span class="vw-marke rot" style="color:var(--st-fehler-fg);font-weight:600">kritisch</span>' if m["kritisch"] and m["offen"] else "")
         status.append("<span class='bn-gelesen'>gelesen</span>" if m["gelesen"] else "<b class='bn-neu'>ungelesen</b>")
         status.append("<span class='bn-offen'>Aufgabe offen</span>" if m["offen"] else f"<span class='bn-erledigt'>erledigt {esc(_zeit(m['erledigt_am']))}</span>")
         knopf = (f'<form method="post" action="{PRAEFIX}/aktion/{"ungelesen" if m["gelesen"] else "gelesen"}" class="vw-inline-form"><input type="hidden" name="id" value="{m["id"]}">'
@@ -127,13 +127,13 @@ def seite_zentrale(h, query):
 
 def _geraet_zeile(g):
     if g["ungueltig_seit"]:
-        status = '<span style="color:#a8423c;font-weight:600">ungültig – bitte auf dem Gerät neu aktivieren oder entfernen</span>' + (f'<br><small>{esc(g["letzter_fehler"])}</small>' if g["letzter_fehler"] else "")
+        status = '<span style="color:var(--st-fehler-fg);font-weight:600">ungültig – bitte auf dem Gerät neu aktivieren oder entfernen</span>' + (f'<br><small>{esc(g["letzter_fehler"])}</small>' if g["letzter_fehler"] else "")
     elif not g["aktiv"]:
-        status = '<span style="color:#8a6d1c;font-weight:600">pausiert (Push widerrufen)</span>'
+        status = '<span style="color:var(--op-muted);font-weight:600">pausiert (Push widerrufen)</span>'
     elif g["fehler_zaehler"]:
-        status = f'<span style="color:#8a6d1c;font-weight:600">aktiv, zuletzt Fehler: {esc(g["letzter_fehler"])}</span>'
+        status = f'<span style="color:var(--op-muted);font-weight:600">aktiv, zuletzt Fehler: {esc(g["letzter_fehler"])}</span>'
     else:
-        status = '<span style="color:#2e7d32;font-weight:600">aktiv</span>'
+        status = '<span style="color:var(--st-ok-fg);font-weight:600">aktiv</span>'
     erfolg = esc(_zeit(g["letzter_erfolg_am"])) if g["letzter_erfolg_am"] else "noch nie"
     kn = (f'<form method="post" action="{PRAEFIX}/aktion/geraet-test" class="vw-inline-form"><input type="hidden" name="id" value="{g["id"]}"><button class="button" type="submit"{"" if g["aktiv"] else " disabled"}>Testnachricht</button></form> '
           f'<form method="post" action="{PRAEFIX}/aktion/geraet-widerrufen" class="vw-inline-form"><input type="hidden" name="id" value="{g["id"]}"><button class="button" type="submit"{"" if g["aktiv"] else " disabled"}>Push widerrufen</button></form> '
@@ -254,7 +254,8 @@ def api_zaehler(h, query):
 
 def api_konfig(h, query):
     k = H["push_konfig"]()
-    return {"ok": True, "enabled": bool(k.get("simulation") or k.get("konfiguriert")), "publicKey": k.get("oeffentlich", ""), "kennung": bn.kennung(k.get("oeffentlich", "")), "konto": _hat_konto(h)}, 200
+    return {"ok": True, "enabled": bool(k.get("simulation") or k.get("konfiguriert")), "publicKey": k.get("oeffentlich", ""), "kennung": bn.kennung(k.get("oeffentlich", "")), "konto": _hat_konto(h),
+            "hinweis": ("" if (k.get("paar") or {}).get("status", "ok") in ("ok", "fehlt") else k["paar"]["text"])}, 200
 
 
 def api_geraet(h, payload):

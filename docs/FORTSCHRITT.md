@@ -24,6 +24,14 @@ als Nächstes kommt.
 | **Programmcode verändert** | ja, in den Entwicklungszweigen – nichts eingespielt |
 | **Veröffentlicht** | nein |
 
+## Designüberarbeitung „Manufaktur Premium“ (16.12.2026, aktuell)
+
+Zweig `design-manufaktur-premium` (aufbauend auf `ap13-abschluss` mit der Fehlerkorrektur `30af2f5`). **Nichts eingespielt, keine Datenbankänderung.** Beschreibung: `docs/DESIGNSYSTEM.md`, Änderungen: `docs/CHANGELOG.md`, Tests: `docs/TESTPROTOKOLL.md`. Einspielen erst nach unabhängiger Prüfung und gesonderter Freigabe, Rückweg `update.sh zurueck`.
+
+**Bestandsaufnahme (Phase A):** CSS bestand aus drei übereinanderliegenden Farbschichten in `style.css` (über 440 feste Farbwerte) und einer zweiten Gestaltung in `design.css` (anthrazit/beige); die Schriften Montserrat/Barlow wurden nur im öffentlichen Shop geladen, die Verwaltung nutzte Systemschrift; Menüpunkte Produktion/Personal/Aufgaben hatten keine Symbole; Kontrollkästchen waren nur durch einen Einzelfall-Fix sichtbar. Alle sind im Designsystem vereinheitlicht. Offene Beobachtung: Calder-Schrift liegt nicht vor (Ersatzschrift dokumentiert); das Original-Logo hat dunkle Schrift und liegt deshalb unverändert auf einer weißen Tafel in der Bordeaux-Leiste.
+
+**Offen für den Betreiber:** Prüfung auf echten Geräten (Safari, iPhone, iPad, echter Push); `werkzeuge/vapid_pruefen.py` auf dem Server ausführen; Entscheidung über das Einspielen.
+
 ## Abschlussauftrag vom 14.12.2026 – direktes Produktivupdate (aktuell)
 
 **Fehlerkorrektur 14.12.2026 (Kontrollkästchen, Push `VapidPkHashMismatch`):** erledigt im Zweig `ap13-abschluss`, nichts eingespielt, Details im CHANGELOG/TESTPROTOKOLL. Offen/Beobachtung: Geräteliste auf dem iPhone schneidet Knöpfe ab (Layout, nicht beauftragt). Echte Geräteprüfung (Safari, iPhone, iPad, echter Push) steht aus.

@@ -82,7 +82,7 @@ def _meld(query):
 
 
 def _marke(text, art="grau"):
-    farbe = {"gruen": "#2e7d32", "rot": "#a8423c", "honig": "#8a6d1c", "grau": "#555"}.get(art, "#555")
+    farbe = {"gruen": "var(--st-ok-fg)", "rot": "var(--st-fehler-fg)", "honig": "var(--op-muted)", "grau": "#555"}.get(art, "#555")
     return f'<span class="vw-marke {esc(art)}" style="color:{farbe}">{esc(text)}</span>'
 
 
@@ -190,7 +190,7 @@ def _position_html(con, uid, r, p, zuordnung_optionen):
     packung = f'{esc(p["packung_menge"] or "?")} {esc(p["packung_einheit"] or "")}'.strip()
     sicher = int(p["konfidenz"] or 0)
     konf = _marke(f"{sicher} %", "gruen" if sicher >= 90 else ("honig" if sicher >= 60 else "rot")) + (f'<br><small>{esc(p["match_grund"])}</small>' if p["match_grund"] else "")
-    warn_html = "".join(f'<div class="vw-klein" style="color:#a8423c">⚠ {esc(w)}</div>' for w in warn)
+    warn_html = "".join(f'<div class="vw-klein" style="color:var(--st-fehler-fg)">⚠ {esc(w)}</div>' for w in warn)
     nr = p["id"]
     aktionen = ""
     if p["art"] != "artikel":
@@ -250,12 +250,12 @@ def seite_rechnung(h, query):
         lief_form = ""
         if not r["lieferant_id"]:
             lief_form = ('<form method="post" action="/admin/rechnungen/aktion" class="vw-formular"><input type="hidden" name="aktion" value="lieferant">'
-                         f'<input type="hidden" name="rechnung" value="{r["id"]}"><p class="vw-klein" style="color:#a8423c">⚠ Der Lieferant wurde nicht eindeutig erkannt'
+                         f'<input type="hidden" name="rechnung" value="{r["id"]}"><p class="vw-klein" style="color:var(--st-fehler-fg)">⚠ Der Lieferant wurde nicht eindeutig erkannt'
                          f'{" (gelesen: " + esc(r["lieferant_name"]) + ")" if r["lieferant_name"] else ""}. Bitte wählen:</p>'
                          '<label>Lieferant<select name="lieferant" required><option value="">wählen …</option>'
                          + "".join(f'<option value="{l["id"]}">{esc(l["name"])}</option>' for l in lieferanten) + '</select></label><button class="primary" type="submit">Festlegen</button></form>')
         text, art = STATUS_TEXT.get(r["status"], (r["status"], "grau"))
-        hinweis = f'<p class="vw-klein" style="color:#8a6d1c">{esc(r["hinweis"])}</p>' if r["hinweis"] else ""
+        hinweis = f'<p class="vw-klein" style="color:var(--op-muted)">{esc(r["hinweis"])}</p>' if r["hinweis"] else ""
         kopf_form = ('<details class="vw-aufklapp"><summary>Rechnungsnummer oder Datum korrigieren</summary>'
                      '<form method="post" action="/admin/rechnungen/aktion" class="vw-formular"><input type="hidden" name="aktion" value="kopf">'
                      f'<input type="hidden" name="rechnung" value="{r["id"]}">'
@@ -311,7 +311,7 @@ def seite_auswirkungen(h, query):
         for a in offen:
             name = namen.get(a["rezept_id"], "Rezept")
             direkt = a["ausgeloest_artikel"] or "Unterrezept"
-            warn = (f'<p style="color:#a8423c"><b>⚠ Unter dem gewünschten Faktor {_zahl(a["ziel_faktor"], 2) if a["ziel_faktor"] else ""}</b></p>'
+            warn = (f'<p style="color:var(--st-fehler-fg)"><b>⚠ Unter dem gewünschten Faktor {_zahl(a["ziel_faktor"], 2) if a["ziel_faktor"] else ""}</b></p>'
                     if a["unter_ziel"] else "")
             vk = con.execute("SELECT verkaufspreis FROM rezepte WHERE id=? AND unternehmen_id=?", (a["rezept_id"], uid)).fetchone()
             # Gezeigt wird immer der heutige Stand (nicht der des Auslösezeitpunkts); die Kennung hält fest, worauf der Vorschlag beruht

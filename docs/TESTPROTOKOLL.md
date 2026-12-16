@@ -1,6 +1,6 @@
 # Testprotokoll
 
-**Letzte Aktualisierung:** 12. Dezember 2026 (AP05)
+**Letzte Aktualisierung:** 16. Dezember 2026 (Designüberarbeitung)
 
 Jeder Test wird hier festgehalten: was geprüft wurde, womit, was herauskam –
 und was **nicht** geprüft wurde. Ein Arbeitspaket gilt erst als fertig, wenn
@@ -8,6 +8,35 @@ seine Tests hier stehen.
 
 **Syntaxprüfungen sind kein Beleg für funktionierende Geschäftsprozesse.**
 Darum gibt es vier Stufen.
+
+## Designüberarbeitung „Manufaktur Premium“ (16.12.2026, Zweig `design-manufaktur-premium`)
+
+Alles auf dem Entwicklungsrechner, eigene Instanz, vollständig künstliche Daten, Testmodus (keine echten Mails, kein echter Push), Chromium. Reihen nacheinander ausgeführt.
+
+| Prüfung | Ergebnis |
+|---|---|
+| `werkzeuge/design_pruefung.py` (36 Verwaltungsseiten, 5 Standortseiten, 2 Anmeldeseiten × 6 Breiten 375/430/768/1024/1440/1920, 258 Ansichten) | waagerechter Überlauf **0**; Konsolenfehler nur die erwartete 404-Testseite; Kontrast: 0 Stellen unter 4,5:1 nach Nachbesserung (Zwischenstand 24 → 3 → 0; gezielte Nachmessung der betroffenen Seiten); kleine Bedienflächen von 183 auf unter 60 (Rest: Textlinks im Fließtext am Computer, Kalender-Tageslinks, „App installieren“ – nachgebessert, nur teilweise neu gemessen) |
+| `push_haken_web.py` | 34/34 (Prüfung der Kontrollkästchen an die neue Darstellung angepasst: eigene Darstellung mit sichtbarem Rand statt „native“) |
+| `push_schluessel_test.py` (neu) | 7/7 |
+| `ap12test_web.py --ohne-volumen` | 101/101 (Erwartung an die Cache-Kennung an `v100-design` angepasst) |
+| `ap13test_web.py` | 58/58 |
+| `oberflaechentest.py` | 16/16 |
+| `ap13_standortfilter_web.py` / `ap13_schreibrechte_web.py` | 18/18 / 7/7 |
+| `ap09test_web.py` / `ap10test_web.py` / `ap11test_web.py` | 119/119 / 90/90 / 58/58 |
+| `produktionstest_web.py` / `auftragstest_web.py` / `shoptest_web.py` | 111/111 / 70/70 / 71/71 |
+| `bestelltest.py --ohne-volumen` | 108/108 |
+| `ap13_system_web.py` / `ap13_ende_zu_ende.py` | 18/18 / 70/70 |
+| `sicherheitstest.py` / `sicherungstest.py` | 31/31 / 58/58 |
+
+**Gefunden und behoben durch diese Läufe:** (1) Beim automatischen Farbumstellen waren auch Farben der **PDF-Erzeugung** ersetzt worden (Packlisten, Lieferanten-PDF, Lohn-Export brachen ab); zurückgesetzt, Tests wieder grün. (2) Kalender-Kopf „heute“ war Bordeaux auf Bordeaux; behoben.
+
+**Nicht geprüft / offen:**
+- **Safari/WebKit, iPhone, iPad** und die **echte Push-Zustellung** auf Apple-Geräten: In dieser Umgebung ist nur Chromium vorhanden (Gerätegrößen werden nachgebildet). Eine erfolgreiche Simulation ist **kein** Nachweis der Zustellung. Vom Betreiber auf echten Geräten zu prüfen: Safari (Mac), iPhone und iPad (Menü, Kontrollkästchen, Standortgerät, Kalender), Push-Anmeldung und eine Test-Benachrichtigung.
+- **Produktive Push-Schlüssel:** nicht geprüft (kein Serverzugriff). Auf dem Server einmal `werkzeuge/vapid_pruefen.py` ausführen (nur lesend; Ausgabe: Status + Kennung).
+- Lasttest mit großen Datenmengen (`--ohne-volumen` bzw. nicht gesondert wiederholt), Ladezeitmessung `bestellmessung.py`: nicht neu ausgeführt; Änderung betrifft nur Stilregeln und eine Übersichtsseite.
+- Vollständige 6-Breiten-Messung nach der letzten Nachbesserung: nur für die geänderten Seiten wiederholt.
+- Barrierefreiheit mit Screenreader: nicht geprüft; Kontrast und Tastaturfokus nur rechnerisch/automatisch.
+
 
 ---
 

@@ -44,7 +44,7 @@ def _w(form, name, standard=""):
 
 
 def _marke(text, art="grau"):
-    farbe = {"gruen": "#2e7d32", "rot": "#a8423c", "honig": "#8a6d1c", "grau": "#555"}.get(art, "#555")
+    farbe = {"gruen": "var(--st-ok-fg)", "rot": "var(--st-fehler-fg)", "honig": "var(--st-warn-fg)", "grau": "#555"}.get(art, "#555")
     return f'<span class="vw-marke {esc(art)}" style="color:{farbe};font-weight:600">{esc(text)}</span>'
 
 
@@ -297,7 +297,7 @@ def seite_uebernahme(h, query):
 # ================================================================== Arbeitszeitfreigaben
 
 def _af_text(af):
-    return "<br>".join(f'<span style="color:#a8423c">{esc(t)}</span>' for _k, t in af) or _marke("in Ordnung", "gruen")
+    return "<br>".join(f'<span style="color:var(--st-fehler-fg)">{esc(t)}</span>' for _k, t in af) or _marke("in Ordnung", "gruen")
 
 
 def seite_freigaben(h, query):
@@ -517,7 +517,7 @@ def seite_konto(h, query):
         minus_feld = ('<label class="vw-haken-zeile"><input type="checkbox" name="minus_geprueft" value="1"> Die Minusstunden wurden geprüft (Arbeitseinteilung, Betriebsausfall, Klärung)</label>'
                       '<label>Begründung<input name="grund"></label>') if k.get("minus_pruefen") else ""
         inhalt = (f'<p>{status}</p>' + _tabelle(["Posten", "#Wert"], zeilen_k)
-                  + "".join(f'<p style="color:#8a6d1c">{esc(t)}</p>' for t in k["hinweise"])
+                  + "".join(f'<p style="color:var(--st-warn-fg)">{esc(t)}</p>' for t in k["hinweise"])
                   + (f'<p>{_marke("festgeschrieben von " + k["fest"]["festgeschrieben_von"] + " am " + k["fest"]["festgeschrieben_am"][:16], "gruen")}</p>' if k.get("fest") else
                      (_form("konto-fest", _hid(id=mid, monat=monat) + minus_feld + '<button class="button primary">Monat festschreiben</button>') if not k["vorlaeufig"] else
                       '<p class="vw-klein">Festschreiben ist erst möglich, wenn der Monat zu Ende ist, alle Zeiten freigegeben und alle Sachverhalte geklärt sind.</p>')))

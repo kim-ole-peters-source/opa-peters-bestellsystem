@@ -80,8 +80,8 @@ def _standorte():
     return [(l["name"], l["name"]) for l in H["get_locations"]() if l.get("name")]
 
 
-ART_FARBE = {"backen": "#8a6d3b", "torte": "#c0507a", "praline": "#7a4fb0", "vitrine": "#2f7fa8", "tonne": "#d9871c", "gemischt": "#6b6b6b", "sonstiges": "#6b6b6b",
-             "urlaub": "#4e8f5a", "krank": "#a8423c", "ueberstunden": "#8a8a2e", "unbezahlt": "#777"}
+ART_FARBE = {"backen": "var(--op-muted)", "torte": "var(--op-primary)", "praline": "var(--op-primary)", "vitrine": "var(--st-best-fg)", "tonne": "var(--st-warn-fg)", "gemischt": "var(--op-muted)", "sonstiges": "var(--op-muted)",
+             "urlaub": "var(--st-ok-fg)", "krank": "var(--st-fehler-fg)", "ueberstunden": "var(--st-warn-fg)", "unbezahlt": "#777"}
 TYP_NAME = {"herstellung": "Herstellung", "dekoration": "Dekoration", "abholung": "Kundenabholung", "rueckgabe": "Mietgeräterückgabe", "abwesenheit": "Abwesenheit"}
 TYP_KLASSE = {"herstellung": "ty-h", "dekoration": "ty-d", "abholung": "ty-a", "rueckgabe": "ty-r", "abwesenheit": "ty-w"}
 ART_NAMEN = {"backen": "Backen", "torte": "Torte", "praline": "Praline", "vitrine": "Vitrine", "tonne": "Tonne", "gemischt": "gemischt", "sonstiges": "Sonstiges"}
@@ -95,9 +95,9 @@ def _voll(h):
 
 
 def _status_marke(t):
-    farbe = {"offen": "#8a6d1c", "in_arbeit": "#2f7fa8", "fertig": "#2e7d32", "storniert": "#a8423c"}.get(t["status"], "#555")
+    farbe = {"offen": "var(--op-muted)", "in_arbeit": "var(--st-best-fg)", "fertig": "var(--st-ok-fg)", "storniert": "var(--st-fehler-fg)"}.get(t["status"], "#555")
     text = t["status_name"] + (" · ÜBERFÄLLIG" if t["ueberfaellig"] else "")
-    return f'<span class="vw-marke" style="color:{"#a8423c" if t["ueberfaellig"] else farbe};font-weight:700">{esc(text)}</span>'
+    return f'<span class="vw-marke" style="color:{"var(--st-fehler-fg)" if t["ueberfaellig"] else farbe};font-weight:700">{esc(text)}</span>'
 
 
 def _hinweise(t):

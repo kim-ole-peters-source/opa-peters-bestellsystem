@@ -1,6 +1,6 @@
 # Änderungsverzeichnis
 
-**Letzte Aktualisierung:** 12. Dezember 2026
+**Letzte Aktualisierung:** 16. Dezember 2026
 
 Alle Änderungen am System, neueste zuerst. Ab dem 8. Dezember 2026 wird jede
 Änderung beim Entstehen eingetragen; der Teil davor ist aus dem
@@ -13,6 +13,20 @@ Versionsverlauf des Repositorys zusammengestellt.
 ---
 
 ## Unveröffentlicht
+
+### 16.12.2026 – Designüberarbeitung „Manufaktur Premium“ (Zweig `design-manufaktur-premium`)
+
+**Datenbank:** keine Änderung, keine Migration. **Rückrollen:** nur Programmdateien: `sudo bash update.sh zurueck` (Daten, Konten, Schlüssel bleiben unberührt). Nichts eingespielt; Einspielen nur nach gesonderter Freigabe (`docs/EINSPIELPLAN.md`).
+
+- **Neu – Designsystem:** `static/design.css` ist jetzt das zentrale Designsystem mit den verbindlichen Farb-Tokens, Statusfarben, Schriften (Barlow Condensed als dokumentierter Ersatz für Calder, Montserrat) und allen Bausteinen (Schaltflächen, Karten, Formulare, Kontrollkästchen, Tabellen, Status, Dialoge, Reiter). Beschreibung: `docs/DESIGNSYSTEM.md`.
+- **Geändert – Farben:** Alle festen Farbwerte in `static/style.css` und in den Seitenvorlagen der Verwaltung wurden durch die Tokens ersetzt (`werkzeuge/farben_umstellen.py`). PDF-Farben, Logo-Farben, öffentlicher Shop und WordPress sind unverändert.
+- **Geändert – Navigation und Rahmen:** Bordeaux-Seitenleiste mit den Gruppen Tagesgeschäft / Unternehmen / Verwaltung, einheitliche Linien-Symbole (neu für Produktion, Kalender, Aufgaben, Personal, Benachrichtigungen), am Computer einklappbar; heller Kopfbereich; Standortgeräte mit großen Reitern und Kacheln; Anmeldeseiten im selben Stil. Alle Adressen, Rechte und Menüpunkte bleiben erhalten („Kalender“ und „Benachrichtigungen“ haben jetzt einen eigenen Menüpunkt).
+- **Geändert – Übersicht der Geschäftsführung:** Prioritätskarten (neue Kundenaufträge, offene interne Bestellungen, Abholungen heute, Änderungswünsche, Rechnungsanfragen, offene Aufgaben, zu bestätigende Arbeitszeiten, Produktionsaufträge) – nur mit dem jeweiligen Recht sichtbar, ohne neue Auswertungen.
+- **Geändert – Kontrollkästchen/Schalter:** eigene Darstellung (aktiv: Bordeaux mit weißem Häkchen, inaktiv: sichtbarer Rahmen); echte Eingabeelemente, Beschriftung klickbar, Tastatur/Touch unverändert.
+- **Geändert – Kalender:** Farbzuordnung der Terminarten, heutiger Tag deutlich markiert. Vorlaufzeiten, Produktionstage und Planungsregeln unverändert.
+- **Neu – Schlüsselpaar-Prüfung Push (`push_schluessel.py`, `werkzeuge/vapid_pruefen.py`):** prüft nur lesend, ob der veröffentlichte öffentliche Schlüssel zum signierenden privaten gehört; gibt nur Status und eine zwölfstellige Kennung aus; ersetzt oder erzeugt nie Schlüssel. Passt das Paar nicht, meldet die Push-Konfiguration „nicht eingerichtet“ und die Seite zeigt einen Hinweis.
+- **Behoben (Prüfung):** Die Messung deckte ein beim Farbumstellen entstandenes Problem in den PDF-Farben auf (Packlisten/Lohnexport); behoben, PDF-Farben wieder wie vorher.
+- Cache-Kennung `v100-design`, `ASSET_VERSION` `2026-12-25-design`. Neue Werkzeuge: `werkzeuge/design_pruefung.py`, `werkzeuge/push_schluessel_test.py`.
 
 ### 14.12.2026 – Fehlerkorrektur: Kontrollkästchen und Push-Registrierung (VapidPkHashMismatch)
 
