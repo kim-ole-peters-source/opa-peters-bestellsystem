@@ -257,6 +257,7 @@ hochzählen, sonst sehen Handy und iPad den alten Stand.
 Macht der Betreiber selbst, **nur nach seiner gesonderten Freigabe** und nur mit einem **vollständigen, freigegebenen Commit** (`docs/EINSPIELPLAN.md`):
 
 ```bash
+sudo opa-update aktualisieren <Commit>    # DER eine Befehl (alle Prüfungen, Freigabe tippt der Betreiber, Rückweg bei Fehler); einmalig: update.sh installieren
 sudo bash update.sh pruefen   <Commit>   # ändert nichts: Sicherung, Wiederherstellungsprobe, Schlüsselpaket, Migrationsprobe
 sudo bash update.sh einspielen <Commit>  # Prüfungen + Umschalten + Funktionsprüfung, bei Fehler automatisch zurück
 sudo bash update.sh zurueck              # nur das Programm zurück; Daten bleiben; Konten mit Standortzuordnung bis zum nächsten Einspielen gesperrt

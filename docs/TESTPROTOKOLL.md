@@ -9,6 +9,11 @@ seine Tests hier stehen.
 **Syntaxprüfungen sind kein Beleg für funktionierende Geschäftsprozesse.**
 Darum gibt es vier Stufen.
 
+## Update-Skript, ein Befehl (16.12.2026)
+
+`werkzeuge/update_skript_test.py c40bd1c` (nachgebauter Dienst statt systemd, künstliche Daten, **echter Systembenutzer `opa-peters-app`**, root-eigener Programmordner): **34/34** – Prüfen ändert nichts, Einspielen, Zurück, im Betrieb scheiternder Stand → automatischer Rückweg (S0–S8); Ein-Befehl-Aufruf mit Selbstaktualisierung des Skripts, falscher Dienstbenutzer → Abbruch, fehlende Eingabe der Freigabe → kein Einspielen auch mit gesetzten Umgebungsvariablen, geschützter Programmordner, Dienst bleibt `opa-peters-app`, systemd-Prüfsumme unverändert, Sicherungsbestand wächst, keine Kennwörter im Protokoll, Rückweg, beschädigte Datenbank wird erkannt (B1–B6b). `update_test.py` ok.
+**Nicht geprüft:** echtes `systemd`/`journalctl` (nachgebaut), abgeschottetes Netz der Startprobe (`ip` fehlt hier – Ersatz: Testbetrieb ohne Mail/Push), GitHub-Zugang und Python-Version Ihres Servers, die Unit-Datei Ihres Servers (z. B. `ProtectSystem`). Der erste Lauf auf dem Server ist deshalb `opa-update pruefen` (ändert nichts).
+
 ## UX- und Bedienungsoptimierung (16.12.2026, Zweig `design-manufaktur-premium`)
 
 Entwicklungsrechner, eigene Instanz je Test, künstliche Daten, Testmodus, Chromium (Geräte nachgebildet). Nacheinander ausgeführt.

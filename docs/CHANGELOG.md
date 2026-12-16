@@ -14,6 +14,16 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 16.12.2026 – Update-Skript: ein Befehl für künftige Aktualisierungen (Zweig `design-manufaktur-premium`)
+
+**Datenbank:** keine Änderung. **Rückrollen:** `sudo opa-update zurueck` bzw. `update.sh zurueck`. Nichts auf dem Produktivserver ausgeführt. Beschreibung: `docs/EINSPIELPLAN.md`.
+
+- **Neu:** `sudo opa-update aktualisieren <Commit>` – holt das `update.sh` des freigegebenen Commits, prüft, sichert, probt, fragt die Freigabe ab, schaltet um, prüft und geht bei Fehlern selbst zurück. Einmalige Einrichtung: `update.sh installieren`.
+- **Neu:** Prüfung der bestehenden systemd-Einrichtung (Dienstbenutzer `opa-peters-app`, Schreibrechte auf Daten/Sicherungen, Arbeitsverzeichnis, `DATA_DIR`), Fingerabdruck der Unit-Dateien vorher/nachher – das Skript ändert nie eine Unit-Datei.
+- **Neu:** Datenbankprüfung der laufenden Datenbanken vor der Sicherung (`update_helfer.py dbpruefen`); Bestand an Sicherungspaketen wird vorher/nachher gemeldet, bestehende Sicherungen bleiben unangetastet.
+- **Geändert:** neuer Programmordner übernimmt Eigentümer und Rechte des jetzigen (geschützt vor dem Dienstbenutzer); Proben laufen unter genau diesen Rechten. **Behoben:** Klon aus einem root-eigenen Programmordner scheiterte („dubious ownership“).
+- **Sicherheit:** vorbelegte Bestätigungen (`OP_JA`, `OP_BESTAETIGT`) gelten nur mit `OP_TESTLAUF` (Testläufe); im Echtbetrieb muss der Betreiber die Freigabe selbst eintippen. Protokolldatei je Lauf unter `update/`.
+
 ### 16.12.2026 – Systemweite UX- und Bedienungsoptimierung (Zweig `design-manufaktur-premium`)
 
 **Datenbank:** keine Änderung, keine Migration. **Rückrollen:** nur Programm-/Stildateien (`sudo bash update.sh zurueck`). Nichts eingespielt. Beschreibung und Klickzahlen: `docs/UX_KONZEPT.md`.
