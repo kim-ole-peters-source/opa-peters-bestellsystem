@@ -15093,7 +15093,8 @@ def main():
     rg.init(DB_PATH, {"artikel_anlegen": ap09_artikel_anlegen})        # AP09: Rechnungen (nutzt die gemeinsame Dokumentablage)
     vap10.init({"esc": esc, "admin_kopf": admin_kopf, "admin_meldungen": admin_meldungen, "firma": lambda: "OPA PETERS"})
     vap11.init({"esc": esc, "admin_kopf": admin_kopf, "admin_meldungen": admin_meldungen, "get_locations": get_locations, "standort_name": location_label,
-                "geheimnis": APP_SECRET, "pin_zuordnen": bw.pin_zuordnen, "mitarbeiter": mit})
+                "geheimnis": APP_SECRET, "pin_zuordnen": bw.pin_zuordnen, "mitarbeiter": mit,
+                "pins": bw, "sich": sich, "unternehmen": unternehmen_jetzt, "wer": lambda h: h.ap02_wer()})
     bn.init(DB_PATH, DATA_DIR, {"unternehmen_setzen": unternehmen_setzen_kontext, "aufgaben_offen": aut.aufgaben_offen, "unternehmen_liste": lambda: [u["id"] for u in mand.liste()],
                                 "benutzer": sich.benutzer, "rechte_von": rechte_mit_standort, "push_konfig": push_konfig, "sicherung_status": lambda: sic.status(),
                                 "gebremst": sich.gebremst})        # AP12: Benachrichtigungszentrale (additive Tabellen bn_*)

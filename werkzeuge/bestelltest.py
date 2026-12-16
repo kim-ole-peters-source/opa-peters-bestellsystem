@@ -255,6 +255,35 @@ def main():
     _, seite_b, _ = lt.ruf("/admin/bestellungen/pins?anzeigen=" + mid("Ben"), cookie=admin)
     melde("B1l", "Alte PIN (nur Prüfwert): keine Anzeige, Hinweis auf Neuvergabe; Bestellen damit funktioniert weiter",
           "7305" not in seite_b and "neu vergeben" in seite_b and zahl("SELECT COUNT(*) FROM sich_protokoll WHERE was='Bestell-PIN eingesehen'") == vor_prot + 1)
+    # ---- B1m–B1q Bestell-PIN in der Personalakte (dieselbe PIN, dieselben Schutzregeln)
+    akte = "/admin/personal/person?id="
+    _, akte_a, _ = lt.ruf(akte + mid("Anna"), cookie=admin)
+    melde("B1m", "Personalakte zeigt den PIN-Bereich, aber nicht von selbst die PIN", "Bestell-PIN" in akte_a and "PIN seit" in akte_a and "4821" not in akte_a)
+    vor_akte = zahl("SELECT COUNT(*) FROM sich_protokoll WHERE was='Bestell-PIN eingesehen (Personalakte)'")
+    _, akte_b, _ = lt.ruf(akte + mid("Anna") + "&pin=anzeigen", cookie=admin)
+    melde("B1n", "„PIN anzeigen“ in der Akte zeigt die PIN und protokolliert (ohne die PIN selbst)",
+          "4821" in akte_b and "7305" not in akte_b and zahl("SELECT COUNT(*) FROM sich_protokoll WHERE was='Bestell-PIN eingesehen (Personalakte)'") == vor_akte + 1
+          and zahl("SELECT COUNT(*) FROM sich_protokoll WHERE vorher LIKE '%4821%' OR was LIKE '%4821%' OR nachher LIKE '%4821%' OR objekt LIKE '%4821%'") == 0)
+    _, akte_ben, _ = lt.ruf(akte + mid("Ben") + "&pin=anzeigen", cookie=admin)
+    _, akte_cem, _ = lt.ruf(akte + mid("Cem"), cookie=admin)
+    melde("B1o", "Akte: alte PIN nicht lesbar (Hinweis), Person ohne PIN bekommt „PIN setzen“", "7305" not in akte_ben and "neu vergeben" in akte_ben and "keine PIN" in akte_cem and "PIN setzen" in akte_cem)
+    _, z1, _ = senden(admin, "/admin/personal/aktion/pin-setzen", {"id": mid("Cem"), "pin": "4821"}, akte + mid("Cem"))
+    _, z2, _ = senden(admin, "/admin/personal/aktion/pin-setzen", {"id": mid("Cem"), "pin": "2468"}, akte + mid("Cem"))
+    _, akte_cem2, _ = lt.ruf(akte + mid("Cem") + "&pin=anzeigen", cookie=admin)
+    melde("B1p", "PIN über die Akte setzen: doppelte PIN abgelehnt, neue PIN gespeichert, sofort lesbar, protokolliert",
+          "error=" in z1 and "msg=" in z2 and "2468" in akte_cem2 and zahl("SELECT COUNT(*) FROM sich_protokoll WHERE was='Bestell-PIN gesetzt (Personalakte)'") == 1)
+    _, seite_cem, _ = lt.ruf("/admin/bestellungen/pins", cookie=admin)
+    senden(sz, "/admin/personal/aktion/pin-setzen", {"id": mid("Ben"), "pin": "9753"}, "/")
+    senden(sz, "/admin/personal/aktion/pin-loeschen", {"id": mid("Ben")}, "/")
+    _, seite_cem_sz, _ = lt.ruf(akte + mid("Cem") + "&pin=anzeigen", cookie=sz)
+    melde("B1q", "Ein Standortkonto kann über die Akte weder PINs setzen/löschen noch ansehen; Übersicht unter Bestellungen kennt dieselbe PIN",
+          zahl("SELECT COUNT(*) FROM sich_protokoll WHERE was='Bestell-PIN gesetzt (Personalakte)'") == 1
+          and zahl("SELECT COUNT(*) FROM sich_protokoll WHERE was='Bestell-PIN gelöscht (Personalakte)'") == 0 and "2468" not in seite_cem_sz
+          and "PIN seit" in seite_cem)
+    _, z3, _ = senden(admin, "/admin/personal/aktion/pin-loeschen", {"id": mid("Cem")}, akte + mid("Cem"))
+    _, akte_cem3, _ = lt.ruf(akte + mid("Cem"), cookie=admin)
+    melde("B1r", "PIN über die Akte löschen funktioniert und wird protokolliert", "msg=" in z3 and "keine PIN" in akte_cem3
+          and zahl("SELECT COUNT(*) FROM sich_protokoll WHERE was='Bestell-PIN gelöscht (Personalakte)'") == 1)
     text, tok, vorgang = shop(sz)
     melde("B1f0", "Übergang: Auch mit vergebenen PINs bleibt bis zur Aktivierung das Namensfeld", 'name="ordered_by"' in text and 'name="pin"' not in text)
     vor_n = zahl("SELECT COUNT(*) FROM orders")

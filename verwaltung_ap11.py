@@ -71,6 +71,7 @@ SEITEN_RECHTE = {
 AKTIONEN_RECHTE = {
     PRAEFIX + "/aktion/person-speichern": [R_STAMM], PRAEFIX + "/aktion/person-neu": [R_STAMM], PRAEFIX + "/aktion/aktiv": [R_STAMM],
     PRAEFIX + "/aktion/verguetung": [R_STAMM, "loehne.sehen"], PRAEFIX + "/aktion/uebernahme": [R_STAMM, "loehne.sehen"],
+    PRAEFIX + "/aktion/pin-setzen": [R_STAMM, "personal.verwalten"], PRAEFIX + "/aktion/pin-loeschen": [R_STAMM, "personal.verwalten"],
     PRAEFIX + "/aktion/bestaetigen": [R_ZEITEN], PRAEFIX + "/aktion/sammel": [R_ZEITEN], PRAEFIX + "/aktion/aendern": [R_ZEITEN], PRAEFIX + "/aktion/stornieren": [R_ZEITEN],
     PRAEFIX + "/aktion/zuruecknehmen": [R_ZEITEN], PRAEFIX + "/aktion/manuell": [R_ZEITEN],
     PRAEFIX + "/aktion/urlaub-festlegen": [R_URLAUB], PRAEFIX + "/aktion/urlaub-anpassen": [R_URLAUB], PRAEFIX + "/aktion/abw-neu": [R_URLAUB],
@@ -229,6 +230,41 @@ def seite_uebersicht(h, query):
 
 # ================================================================== Stammdaten einer Person
 
+def _pin_bereich(h, mid, p, query):
+    """Bestell-PIN in der Personalakte: dieselbe PIN und dieselben Schutzregeln wie unter Bestellungen › PIN (keine zweite Datenhaltung)."""
+    if not h.darf("personal.verwalten") or H.get("pins") is None:
+        return ""
+    bw = H["pins"]
+    gesetzt = bw.pin_status().get(mid)
+    lesbar = mid in bw.pins_lesbar()
+    anzeige = ""
+    if _p(query, "pin") == "anzeigen":
+        pin, problem = bw.pin_lesen(mid)
+        if problem:
+            anzeige = f'<div class="vw-meldung fehler">{esc(problem)}</div>'
+        else:
+            H["sich"].protokollieren(H["wer"](h), "Bestellungen", mid, "Bestell-PIN eingesehen (Personalakte)", unternehmen_id=H["unternehmen"](), quelle="AP13")
+            anzeige = (f'<div class="vw-schaetzung"><b>PIN von {esc(p["name"])}:</b> <span style="font-size:1.6em;letter-spacing:.15em;font-weight:700">{esc(pin)}</span>'
+                       '<br><span class="vw-klein">Diese Ansicht wird im Protokoll festgehalten. Bitte nur der Person selbst nennen.</span></div>')
+    if gesetzt:
+        stand = _marke("PIN seit " + bw.tag_text(gesetzt), "gruen")
+    else:
+        stand = _marke("keine PIN", "grau")
+    knoepfe = ""
+    if lesbar:
+        knoepfe = f'<p><a class="button" href="{PRAEFIX}/person?id={esc(mid)}&amp;pin=anzeigen">PIN anzeigen</a></p>'
+    elif gesetzt:
+        knoepfe = '<p class="vw-klein">Diese PIN ist älter als die Anzeige-Funktion. Einmal neu vergeben, dann lässt sie sich hier ansehen.</p>'
+    neu = _form("pin-setzen", _hid(id=mid) + f'<label>{"Neue PIN" if gesetzt else "PIN"} ({bw.PIN_MIN} bis {bw.PIN_MAX} Ziffern)'
+                f'<input name="pin" type="password" inputmode="numeric" pattern="[0-9]*" minlength="{bw.PIN_MIN}" maxlength="{bw.PIN_MAX}" autocomplete="new-password" required></label>'
+                f'<button class="button primary">{"PIN ändern" if gesetzt else "PIN setzen"}</button>')
+    loeschen = (_form("pin-loeschen", _hid(id=mid) + f'<button class="button danger" data-vw-confirm="PIN von {esc(p["name"])} löschen? Die Person kann dann nicht mehr bestellen oder stempeln.">PIN löschen</button>')
+                if gesetzt else "")
+    return (f'<section class="vw-karte"><h3>Bestell-PIN</h3><p>{stand}</p>{anzeige}{knoepfe}{neu}{loeschen}'
+            '<p class="vw-klein">Mit dieser PIN bestellt die Person am Standort und stempelt am Zeitgerät. Die PIN wird verschlüsselt abgelegt, jede Ansicht, Änderung und Löschung steht im Protokoll. '
+            'Es ist dieselbe PIN wie unter Bestellungen › PIN, nur an einer zweiten Stelle erreichbar.</p></section>')
+
+
 def seite_person(h, query):
     mid = _p(query, "id")
     p = per.person_laden(mid)
@@ -272,7 +308,7 @@ def seite_person(h, query):
             f'{"" if uk["bestaetigt"] else " (Anspruch noch nicht bestätigt)"}</p>' + (f'<p><a class="button" href="{PRAEFIX}/urlaub?jahr={jahr}">Urlaub verwalten</a></p>' if h.darf(R_URLAUB) else "") + "</section>")
     protokoll = [[esc(r["zeit"][:16]), esc(r["benutzer"]), esc(r["aktion"]), esc(r["nachher"]), esc(r["grund"])] for r in per.log_lesen(mid, 30) if h.darf("loehne.sehen") or not str(r["aktion"]).startswith("verguetung")]
     return (f'{_meld(query)}{_kopf(h, "uebersicht", esc(p["name"]) + " · Kennung " + esc(mid))}<section class="vw-karte"><h3>Stammdaten</h3>{form}'
-            f'<p class="vw-klein">Die persönliche PIN wird unter Bestellungen → PIN vergeben; sie gehört zur dauerhaften Kennung und bleibt bei Namensänderungen erhalten.</p>{aktiv}</section>{verg}{info}'
+            f'<p class="vw-klein">Die persönliche PIN gehört zur dauerhaften Kennung und bleibt bei Namensänderungen erhalten.</p>{aktiv}</section>{_pin_bereich(h, mid, p, query)}{verg}{info}'
             f'<section class="vw-karte"><h3>Änderungen an den Stammdaten</h3>' + _tabelle(["Zeit", "Von", "Aktion", "Neu", "Grund"], protokoll, "Noch keine Änderungen.") + "</section>")
 
 
@@ -687,6 +723,22 @@ def aktion(h, path, form, wer):
         if a == "verguetung":
             per.verguetung_setzen(mid, _w(form, "modell"), _cent_aus_eingabe(_w(form, "betrag")), _w(form, "gueltig_ab"), _w(form, "grund"), wer)
             return (f"{PRAEFIX}/person?id={mid}", "Neuer Satz eingetragen. Der bisherige Verlauf bleibt erhalten.", "")
+        if a in ("pin-setzen", "pin-loeschen"):
+            ziel = f"{PRAEFIX}/person?id={mid}"
+            person = per.person_laden(mid)
+            if not person or H.get("pins") is None:
+                return (ziel, "", "Diese Person gibt es nicht.")
+            bw = H["pins"]
+            if a == "pin-loeschen":
+                if bw.pin_loeschen(mid):
+                    H["sich"].protokollieren(wer, "Bestellungen", mid, "Bestell-PIN gelöscht (Personalakte)", unternehmen_id=H["unternehmen"](), quelle="AP13")
+                    return (ziel, f"Die PIN von {person['name']} wurde gelöscht.", "")
+                return (ziel, "", "Für diese Person gibt es keine PIN.")
+            fehler = bw.pin_setzen(mid, _w(form, "pin"))
+            if fehler:
+                return (ziel, "", fehler)
+            H["sich"].protokollieren(wer, "Bestellungen", mid, "Bestell-PIN gesetzt (Personalakte)", unternehmen_id=H["unternehmen"](), quelle="AP13")
+            return (ziel, f"Die PIN von {person['name']} wurde gespeichert.", "")
         if a == "uebernahme":
             erg = per.uebernehmen(wer)
             return (PRAEFIX + "/uebernahme", f"Übernahme abgeschlossen: {erg['neu']} Person(en) angelegt, {erg['loehne']} Stundenlohn/-löhne verschlüsselt verschoben.", "")

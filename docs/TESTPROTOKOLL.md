@@ -1003,6 +1003,12 @@ Außerdem geprüft: Probelauf des Update-Hilfsskripts mit Platzhaltern (siehe `T
 - `werkzeuge/ap11test_web.py` 58/58, `werkzeuge/sicherungstest.py` 58/58 (Gegenprobe: Sicherung und Personal nicht beeinflusst).
 - Nicht ausgeführt: Prüfung auf dem echten Server, Oberfläche auf iPhone/iPad.
 
+## 16.12.2026 – Bestell-PIN in der Personalakte
+
+- `werkzeuge/bestelltest.py --ohne-volumen`: **118/118** (neu B1m–B1r: Bereich in der Akte, Anzeige mit Protokoll ohne PIN, alte PIN, Setzen mit Doppelschutz, Standortkonto ohne Zugriff, Löschen).
+- `werkzeuge/ap11test_web.py` 58/58; `werkzeuge/ap13_zugangspruefung.py` 506 Aufrufe, 0 Befunde; `py_compile` aller Dateien und Werkzeuge in Ordnung.
+- Nicht ausgeführt: Prüfung auf dem echten Server, Oberfläche auf iPhone/iPad, Rechte mit eigens angelegtem Konto ohne „Mitarbeiter und Arbeitszeiten“ (nur Standortkonto geprüft).
+
 ## 16.12.2026 – opa-update ohne Angaben
 
 - `werkzeuge/update_skript_test.py c40bd1c`: **42/42** (Phase B mit echtem Systembenutzer `opa-peters-app`, root-eigenem Programmordner, `.git` 710, `origin` auf sich selbst wie auf dem echten Server; neu: Aufruf ohne Angaben, fehlende Freigabe, Freigabe-Markierung, nur eine Bestätigung, Quelle statt Programmordner als `origin`, zweites Update ohne Kennwortabfrage, „bereits aktuell“, tmux-Sitzung (Attrappe), Pfeiltasten-Bereinigung, Rückweg).

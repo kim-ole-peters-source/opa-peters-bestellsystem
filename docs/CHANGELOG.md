@@ -14,6 +14,14 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 16.12.2026 – Bestell-PIN in der Personalakte (Zweig `design-manufaktur-premium`)
+
+**Datenbank:** keine Änderung, keine Migration. **Rückrollen:** nur Programm (`opa-update zurueck`); die PINs selbst bleiben unverändert in `settings.json`. Nichts eingespielt, die Markierung `freigabe` zeigt weiter auf den bisherigen Stand.
+
+- **Neu:** Auf der Personalakte (`/admin/personal/person`) gibt es den Bereich „Bestell-PIN“: Stand, „PIN anzeigen“, „PIN setzen/ändern“, „PIN löschen“. Es ist **dieselbe PIN** wie unter Bestellungen › PIN (gleiche Funktionen in `bestellwesen.py`, keine zweite Datenhaltung); die Seite unter Bestellungen bleibt als Gesamtübersicht.
+- **Sicherheit:** Bereich und Aktionen nur mit den Rechten „Personal-Stammdaten“ **und** „Mitarbeiter und Arbeitszeiten“ (wie bisher für PINs), serverseitig geprüft; Person muss zum aktuellen Unternehmen gehören. Jede Ansicht, Vergabe und Löschung steht im Änderungsprotokoll („… (Personalakte)“), nie mit der PIN selbst.
+- Dateien: `verwaltung_ap11.py` (`_pin_bereich`, Aktionen `pin-setzen`, `pin-loeschen`, Rechtetabelle), `app.py` (Übergabe von `bw`, `sich`, Unternehmen), `werkzeuge/bestelltest.py` (B1m–B1r).
+
 ### 16.12.2026 – Update-Skript: ein Befehl für künftige Aktualisierungen (Zweig `design-manufaktur-premium`)
 
 **Datenbank:** keine Änderung. **Rückrollen:** `sudo opa-update zurueck` bzw. `update.sh zurueck`. Nichts auf dem Produktivserver ausgeführt. Beschreibung: `docs/EINSPIELPLAN.md`.
