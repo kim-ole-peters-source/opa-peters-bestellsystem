@@ -146,6 +146,7 @@ def phase_b(neu):
     melde("B4d2", "… .git bleibt für den Dienstbenutzer unlesbar wie bisher (Rechte unverändert)", sh(f"runuser -u opa-peters-app -- ls {APP}/.git").returncode != 0 and sh(f"stat -c %a {APP}/.git").stdout.strip() == "710", sh(f"stat -c %a {APP}/.git").stdout)
     melde("B4d3", "… die GitHub-Adresse (origin) im neuen Stand zeigt auf die Quelle, nicht auf den Programmordner", sh(f"git -C {APP} -c safe.directory='*' config --get remote.origin.url").stdout.strip() == ORIGIN, sh(f"git -C {APP} -c safe.directory='*' config --get remote.origin.url").stdout)
     melde("B4d4", "… 'Das ist neu' zeigt die Änderungen, es wurde nur EINE Bestätigung verlangt", "Das ist neu gegenüber dem jetzigen Stand" in aus and "ersten 8 Zeichen" not in aus)
+    melde("B4m", "… der installierte Befehl wurde auf das Skript der eingespielten Version erneuert", open(ziel).read() == sh(f"git -C {ORIGIN} show {neu2}:update.sh").stdout, "")
     melde("B4e", "… der Dienst läuft weiter als opa-peters-app", sh(f"ps -o user= -p $(cat {W}/pid)").stdout.strip().startswith("opa-peters"), sh(f"ps -o user= -p $(cat {W}/pid)").stdout)
     melde("B4f", "… systemd-Einrichtung unverändert, Protokolldatei vorhanden", "systemd-Einrichtung ist unverändert" in aus and any(f.startswith("lauf_einspielen_") for f in os.listdir(DATEN + "/update")))
     melde("B4g", "… keine Daten verloren, vorhandene Sicherungen bleiben, neue kam dazu", zeilen("kb_bestellungen") == n_vorher and len(os.listdir(DATEN + "/sicherungen/pakete")) > sicher_vorher)
@@ -166,7 +167,7 @@ def phase_b(neu):
     os.chmod(BIN + "/tmux", 0o755)
     skript(exe=ziel, env_extra={"OP_OHNE_SITZUNG": None, "OP_SITZUNG_ERZWINGEN": "1"})
     args = open(W + "/tmux_args").read() if os.path.exists(W + "/tmux_args") else ""
-    melde("B4k", "Der Befehl läuft in einer geschützten Sitzung (tmux, wieder einhängbar)", "new-session -A -s opa-update" in args and "bash" in args, args[:300])
+    melde("B4k", "Der Befehl läuft in einer geschützten Sitzung (tmux, wieder einhängbar)", "new-session -A -s opa-update" in args and "bash" in args and "abschluss" in args, args[:300])
     os.remove(BIN + "/tmux")
     # Eingabe: versehentlich getippte Pfeiltasten (Steuerzeichen) stören die Bestätigung nicht
     r = subprocess.run(["bash", "-c", 'source <(sed -n "/^frage()/,/^}/p" "$1"); printf "\\x1b[B\\x1b[B\\x1b[AJA-EINSPIELEN  \\n" | { frage "" v; echo "[$v]"; }', "x", HIER + "/update.sh"], capture_output=True, text=True)

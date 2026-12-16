@@ -93,7 +93,7 @@ sitzung_starten() {   # läuft in einer geschützten tmux-Sitzung, die einen Ver
   command -v tmux >/dev/null || { rot "Hinweis: 'tmux' fehlt – das Update läuft ohne geschützte Sitzung. Reißt die Verbindung ab, vor dem Umschalten einfach neu starten."; return 0; }
   echo "Das Update läuft in einer geschützten Sitzung. Reißt Ihre Verbindung ab, geben Sie danach einfach wieder  opa-update  ein."
   local befehl; befehl="$(printf '%q ' env OP_IN_SITZUNG=1 bash "$0" "$@")"
-  exec tmux new-session -A -s opa-update "$befehl; echo; read -r -p 'Zum Schließen Enter drücken: ' _"
+  exec tmux new-session -A -s opa-update "$befehl; $(printf '%q ' bash "$0" abschluss)"
 }
 
 quelle_ermitteln() {   # woher kommt die freigegebene Version? Nie der Programmordner selbst; Adresse wird nie ausgegeben (kann Zugangsdaten enthalten)
@@ -161,6 +161,12 @@ cmd_installieren() {
   install -m 750 -o root -g root "$0" "$ziel" || abbruch "Installation nach $ziel misslungen."
   gruen "Installiert: $ziel"
   echo "Künftig genügt nach dem Anmelden am Server:  opa-update"
+}
+
+abschluss() {   # Ende der geschützten Sitzung: erst nach bewusster Eingabe schließen (zufällig vorher getippte Tasten werden verworfen), damit das Ergebnis lesbar bleibt
+  echo
+  while read -r -t 0.3 -n 1000 _ 2>/dev/null; do :; done
+  read -r -p "Zum Schließen Enter drücken: " _
 }
 
 dienst_aktiv() { systemctl is-active --quiet "$DIENST"; }
@@ -499,6 +505,11 @@ cmd_einspielen() {
   echo "Eigene Prüfung: Anmelden unter der Adresse des Systems, Bestellübersicht und Kundenaufträge öffnen, einen Standort-Tablet anmelden."
   echo "Zurücknehmen (nur das Programm, Daten bleiben):  opa-update zurueck"
   echo "Kopien: Datenpaket $(basename "$PAKET"), Schlüsselpaket $(basename "$SCHLUESSELPAKET"), Kopie bei stehendem Dienst $SICHER/vor-update"
+  # Der Befehl opa-update erneuert sich selbst auf das Skript der eingespielten Version (nur wenn er schon installiert ist)
+  local inst="${OP_INSTALLZIEL:-/usr/local/sbin/opa-update}"
+  if [ -e "$inst" ] && ! cmp -s "$0" "$inst"; then
+    install -m 750 -o root -g root "$0" "$inst" && echo "Der Befehl opa-update wurde auf die Version dieses Updates erneuert."
+  fi
 }
 
 # ------------------------------------------------------------------ zurueck
@@ -528,5 +539,6 @@ case "$CMD" in
   pruefen)    brauche_root "$@"; logstart; cmd_pruefen ;;
   einspielen) brauche_root "$@"; logstart; cmd_einspielen ;;
   zurueck)    brauche_root "$@"; logstart; cmd_zurueck ;;
+  abschluss)  abschluss ;;
   *) sed -n '2,20p' "$0"; exit 2 ;;
 esac
