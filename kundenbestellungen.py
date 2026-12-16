@@ -18,6 +18,7 @@ import hashlib
 import sqlite3
 import datenbank as dbk
 from datetime import datetime, date, timedelta
+from urllib.parse import parse_qs, quote_plus, urlencode
 
 DB_PATH = None
 
@@ -706,6 +707,19 @@ def _zeitraum(filter_name):
     return None, None
 
 
+def _rueck_query(roh):
+    """Filter und Suche der Liste für den Rückweg aus der Einzelansicht – nur bekannte Felder, sauber verschlüsselt."""
+    teile = parse_qs(roh or "")
+    ok = {}
+    if teile.get("sicht", [""])[0] in ("heute", "woche", "offen", "erledigt", "alle"):
+        ok["sicht"] = teile["sicht"][0]
+    if teile.get("quelle", [""])[0] in QUELLEN_NAMEN:
+        ok["quelle"] = teile["quelle"][0]
+    if teile.get("suche", [""])[0].strip():
+        ok["suche"] = teile["suche"][0][:80]
+    return ("?" + urlencode(ok)) if ok else ""
+
+
 def seite_liste(query_text):
     """Uebersicht aller Kundenbestellungen."""
     sicht = query_text("sicht") or "offen"
@@ -753,11 +767,11 @@ def seite_liste(query_text):
         )
 
     filter_knoepfe = [
-        ("offen", f'Offen ({werte["offen"]})'),
         ("heute", f'Heute ({werte["heute"]})'),
-        ("woche", "Nächste 7 Tage"),
+        ("woche", "Kommende (7 Tage)"),
+        ("offen", f'Offen ({werte["offen"]})'),
         ("erledigt", "Erledigt"),
-        ("alle", "Alle"),
+        ("alle", "Archiv (alle)"),
     ]
     chips = "".join(
         f'<a class="vw-chip" aria-pressed="{"true" if schluessel == sicht else "false"}" '
@@ -782,7 +796,7 @@ def seite_liste(query_text):
         zeit = f' · {esc(eintrag["abholzeit"])}' if eintrag.get("abholzeit") else ""
         telefon = eintrag.get("kunde_telefon")
         telefon_html = f'<small class="vw-klein-block">{esc(telefon)}</small>' if telefon else ""
-        ziel = f'/admin/kundenbestellung?id={eintrag["id"]}'
+        ziel = f'/admin/kundenbestellung?id={eintrag["id"]}&rueck=' + quote_plus(f"sicht={sicht}&quelle={quelle}&suche={suche}")     # Suche und Filter bleiben beim Zurückgehen erhalten
         zeilen.append(
             f'<tr class="kb-zeile kb-wann-{wann_art}" onclick="location.href=\'{ziel}\'">'
             f'<td class="kb-spalte-termin"><span class="kb-wann">{esc(wann_text)}</span>'
@@ -885,7 +899,7 @@ def seite_detail(bestell_id, query_text):
         esc(eintrag["kunde_name"]) or f'{art} {eintrag["bestellnummer"]}',
         f'{esc(art)} {esc(eintrag["bestellnummer"])} · {quelle_name(eintrag.get("quelle"))}'
         f' · eingegangen {esc(eintrag["eingegangen_am"][:16])}',
-        '<a class="button" href="/admin/kundenbestellungen">Zurück zur Liste</a>',
+        f'<a class="button" href="/admin/kundenbestellungen{_rueck_query(query_text("rueck"))}">Zurück zur Liste</a>',
     )
 
     return f"""{_meldungen(query_text('msg'), query_text('error'))}{kopf}

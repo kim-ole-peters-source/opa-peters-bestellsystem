@@ -9,6 +9,19 @@ seine Tests hier stehen.
 **Syntaxprüfungen sind kein Beleg für funktionierende Geschäftsprozesse.**
 Darum gibt es vier Stufen.
 
+## UX- und Bedienungsoptimierung (16.12.2026, Zweig `design-manufaktur-premium`)
+
+Entwicklungsrechner, eigene Instanz je Test, künstliche Daten, Testmodus, Chromium (Geräte nachgebildet). Nacheinander ausgeführt.
+
+| Prüfung | Ergebnis |
+|---|---|
+| `werkzeuge/uxtest_web.py` (neu): acht Bereiche, aktiver Bereich, Rollen (Buchhaltung, Verwaltung, Standortleitung, Service, Produktion: alle Menüziele erreichbar), Übersicht, Standort-Abläufe bis zur Buchung, Leisten bei 375/390/430/820/1180, Tabellen als Karten, Doppelklick, Verlassen-Warnung, Zifferntastatur, Kundenauftrags-Filter und Rückweg | 51/51 |
+| `design_pruefung.py` 55 Seiten × 9 Breiten (375–1920), nach Korrektur gezielt nachgemessen | Überlauf 0; Konsolenfehler nur erwartete 404-Seite; Kontrast 0 (Zwischenstand 250 → 0); kleine Bedienflächen: Rest nur Textlinks am Computer (≥ 1180 px) |
+| Regression: suchtest_regeln 16/16, suchtest_web 82/82, oberflaechentest 16/16, ap12test_web 101/101, ap13test_web 58/58, ap13_standortfilter_web 18/18, ap13_schreibrechte_web 7/7, ap13_system_web 18/18, ap11test_web 58/58, ap10test_web 90/90, ap09test_web 119/119, produktionstest_web 111/111, push_haken_web 34/34, sicherheitstest 31/31, ap13_ende_zu_ende 70/70, auftragstest_web 70/70, shoptest_web 71/71, bestelltest 108/108 | alle bestanden (nach Anpassung: Menü prüft Recht „Sortiment verwalten“; Aufgabenliste und Produktionskarte bleiben auf der Übersicht, eingeklappt) |
+| Syntax: `py_compile` aller `*.py`, `bash -n`, `node --check static/*.js` | ok |
+
+**Nicht ausgeführt / nicht möglich:** Safari/WebKit und echte iPhones/iPads (WebKit hier nicht installierbar); `stammdatentest.py` (braucht den Altstand `--alt`); Stoppuhr-Messung mit echten Mitarbeitern; Last-/Volumentests (`--ohne-volumen`); Tests der nicht umgesetzten Teile (Rezept-Assistent, Inventur-Schnellerfassung, Kalender-Agenda, Buchhaltungs-Ablauf).
+
 ## Designüberarbeitung „Manufaktur Premium“ (16.12.2026, Zweig `design-manufaktur-premium`)
 
 Alles auf dem Entwicklungsrechner, eigene Instanz, vollständig künstliche Daten, Testmodus (keine echten Mails, kein echter Push), Chromium. Reihen nacheinander ausgeführt.

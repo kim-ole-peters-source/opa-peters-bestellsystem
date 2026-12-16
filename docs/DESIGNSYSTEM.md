@@ -84,3 +84,6 @@ Einspielen ausschließlich wie in `docs/EINSPIELPLAN.md` (`update.sh pruefen`, d
 * Kontrollkästchen: Einzelfall-Fix → durchgehende Darstellung.
 * Fehlende Menüsymbole (Produktion, Personal, Aufgaben) → ergänzt; Kalender und Benachrichtigungen mit eigenem Menüpunkt.
 * Widerspruch zum Auftrag: Calder nicht vorhanden → dokumentierte Ersatzschrift.
+
+## UX-Bausteine (16.12.2026)
+Navigation: `.nav-bereich` (Seitenleiste), `.untere-leiste` (≤ 960 px, höchstens fünf Einträge), `.bereichsleiste` (Reiter des Bereichs, als `div` – nicht als `nav`, sonst greifen alte Handy-Regeln), `.bereich-zeile`/`.bereich-karte` (Mehr, Bereichsseite). Standort: `.aktion-flaeche`, `.aufgaben-balken`, `.abholung-zeile`, `.status-marke`, `.standort-unten`. Tabellen am Handy: `table.op-karten`. Berührungsflächen mindestens 44 px (Standortgeräte 88 px). Beschreibung: `docs/UX_KONZEPT.md`.

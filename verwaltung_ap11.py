@@ -783,20 +783,30 @@ def _sitzung_pruefen(text, ort):
         return None
 
 
-def _pin_seite(ort, meldung="", fehler=""):
+WUNSCH_TEXT = {"beginn": "Zum Einstempeln bitte die persönliche PIN eingeben.", "ende": "Zum Ausstempeln bitte die persönliche PIN eingeben.",
+               "pause": "Für die Pause bitte die persönliche PIN eingeben."}
+
+
+def _wunsch(w):
+    return w if w in WUNSCH_TEXT else ""
+
+
+def _pin_seite(ort, meldung="", fehler="", wunsch=""):
+    wunsch = _wunsch(wunsch)
+    lead = f'<p class="zeit-lead"><b>{esc(WUNSCH_TEXT[wunsch])}</b></p>' if wunsch else ""
     m = f'<p class="success">{esc(meldung)}</p>' if meldung else ""
     f = f'<p class="error">{esc(fehler)}</p>' if fehler else ""
     return (f'<section class="box"><h2>Zeiterfassung – {esc(ort[1])}</h2>{m}{f}<form method="post" action="/standort/zeit/aktion" class="zeit-pin">'
-            f'<input type="hidden" name="aktion" value="anmelden"><label>Persönliche PIN<input class="pin-eingabe" name="pin" type="password" inputmode="numeric" autocomplete="off" autofocus required></label>'
+            f'{lead}<input type="hidden" name="aktion" value="anmelden"><input type="hidden" name="wunsch" value="{esc(wunsch)}"><label>Persönliche PIN<input class="pin-eingabe" name="pin" type="password" inputmode="numeric" autocomplete="off" autofocus required></label>'
             '<button class="button primary">Weiter</button></form><p class="muted">Nach der PIN sehen Sie Ihren aktuellen Stand und können Arbeitsbeginn, Pause und Arbeitsende buchen.</p></section>')
 
 
 def standort_seite(ort, query):
     """``ort`` = (id, name). Zeigt nur die PIN-Eingabe – keine Namen, keine Zeiten anderer Personen."""
-    return _pin_seite(ort, _p(query, "msg"), _p(query, "error"))
+    return _pin_seite(ort, _p(query, "msg"), _p(query, "error"), _p(query, "wunsch"))
 
 
-def _status_seite(ort, mid, meldung="", fehler="", orte=None):
+def _status_seite(ort, mid, meldung="", fehler="", orte=None, wunsch=""):
     p = H["mitarbeiter"].nach_id(mid)
     if not p:
         return _pin_seite(ort, fehler="Bitte die PIN neu eingeben.")
@@ -808,13 +818,25 @@ def _status_seite(ort, mid, meldung="", fehler="", orte=None):
         return (f'<form method="post" action="/standort/zeit/aktion" class="zeit-knopf"><input type="hidden" name="aktion" value="buchen"><input type="hidden" name="art" value="{art}">'
                 f'<input type="hidden" name="sitzung" value="{esc(sitz)}"><input type="hidden" name="token" value="{os.urandom(8).hex()}">'
                 f'<button class="button{" primary" if primaer else ""}" style="min-height:64px;min-width:220px;font-size:1.2rem">{esc(text)}</button></form>')
-    aktionen = ""
+    wunsch = _wunsch(wunsch)
+    aktionen, hinweis = "", ""
     if s["zustand"] == "aus":
         aktionen = knopf("beginn", "Arbeitsbeginn", True)
+        if wunsch in ("ende", "pause"):
+            hinweis = "Sie sind noch nicht eingestempelt."
     elif s["zustand"] == "arbeit":
-        aktionen = knopf("pause_beginn", "Pause beginnen") + knopf("ende", "Arbeitsende", True)
+        if wunsch == "ende":
+            aktionen = knopf("ende", "Arbeitsende", True) + knopf("pause_beginn", "Pause beginnen")
+        elif wunsch == "pause":
+            aktionen = knopf("pause_beginn", "Pause beginnen", True) + knopf("ende", "Arbeitsende")
+        else:
+            aktionen = knopf("pause_beginn", "Pause beginnen") + knopf("ende", "Arbeitsende", True)
+        if wunsch == "beginn":
+            hinweis = "Sie sind bereits eingestempelt."
     else:
         aktionen = knopf("pause_ende", "Pause beenden", True)
+        if wunsch in ("beginn", "ende"):
+            hinweis = "Sie sind gerade in der Pause."
     bem = ('<form method="post" action="/standort/zeit/aktion" class="zeit-bem"><input type="hidden" name="aktion" value="bemerkung"><input type="hidden" name="sitzung" value="' + esc(sitz) + '">'
            '<label>Bemerkung zu heute (optional)<input name="bemerkung" maxlength="200"></label><button class="button">Bemerkung speichern</button></form>') if s["zustand"] != "aus" else ""
     m = f'<p class="success">{esc(meldung)}</p>' if meldung else ""
@@ -824,7 +846,7 @@ def _status_seite(ort, mid, meldung="", fehler="", orte=None):
         extra = f'<p>Bisher netto: <b>{esc(_st(s["netto_bisher_min"]))}</b> · Pausen: {s["pausen"]} ({s["pause_min"]} Min.)</p>'
     else:
         extra = f'<p>Heute bereits gearbeitet: <b>{esc(_st(s["heute_netto_min"]))}</b></p>'
-    return (f'<meta http-equiv="refresh" content="{SITZUNG_SEKUNDEN};url=/standort/zeit"><section class="box"><h2>Hallo {esc(p["name"])}</h2>{m}{f}<p style="font-size:1.3rem"><b>{esc(s["text"])}</b></p>{extra}'
+    return (f'<meta http-equiv="refresh" content="{SITZUNG_SEKUNDEN};url=/standort/zeit"><section class="box"><h2>Hallo {esc(p["name"])}</h2>{m}{f}<p style="font-size:1.3rem"><b>{esc(s["text"])}</b></p>{f'<p class="zeit-lead">{esc(hinweis)}</p>' if hinweis else ''}{extra}'
             f'<div class="vw-knopfreihe">{aktionen}</div>{bem}<p><a class="button" href="/standort/zeit">Fertig – nächste Person</a></p>'
             f'<p class="muted">Diese Seite kehrt nach {SITZUNG_SEKUNDEN // 60} Minuten von selbst zur PIN-Eingabe zurück.</p></section>')
 
@@ -835,8 +857,8 @@ def standort_post(ort, form):
     if a == "anmelden":
         person, fehler, _wartezeit = H["pin_zuordnen"](_w(form, "pin"), ort[0])
         if not person:
-            return _pin_seite(ort, fehler=fehler)
-        return _status_seite(ort, person["id"])
+            return _pin_seite(ort, fehler=fehler, wunsch=_w(form, "wunsch"))
+        return _status_seite(ort, person["id"], wunsch=_w(form, "wunsch"))
     mid = _sitzung_pruefen(_w(form, "sitzung"), ort[0])
     if not mid:
         return _pin_seite(ort, fehler="Die Sitzung ist abgelaufen. Bitte die PIN neu eingeben.")

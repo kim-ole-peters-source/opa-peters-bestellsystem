@@ -24,8 +24,11 @@ VERWALTUNG = ["/admin", "/admin?standort=schwarzenbek", "/admin/orders", "/admin
               "/admin/rezepte", "/admin/buchhaltung", "/admin/locations", "/admin/inventur", "/admin/sicherung", "/admin/benutzer", "/admin/unternehmen",
               "/admin/protokoll", "/admin/settings", "/admin/einkauf", "/admin/categories", "/admin/import", "/admin/zwei-faktor", "/admin/mehr",
               "/admin/kalender", "/admin/produktion", "/admin/auftraege", "/admin/rechnungen", "/admin/benachrichtigungen",
-              "/admin/benachrichtigungen/einstellungen", "/admin/shop", "/admin/system", "/admin/sitzungen", "/admin/seite-gibt-es-nicht"]
-STANDORT = ["/cockpit", "/meine-bestellungen", "/messages/select", "/standort/zeit", "/"]
+              "/admin/benachrichtigungen/einstellungen", "/admin/shop", "/admin/system", "/admin/sitzungen", "/admin/seite-gibt-es-nicht",
+              "/admin/bereich?b=bestellungen", "/admin/bereich?b=personal", "/admin/personal/urlaub", "/admin/personal/konto", "/admin/personal/statistik", "/admin/buchhaltung/fehlend",
+              "/admin/buchhaltung/export", "/admin/buchhaltung/auszuege", "/admin/lieferanten", "/admin/artikel", "/admin/offene-punkte", "/admin/produktion/rueckgaben",
+              "/admin/geraete", "/admin/kundenbestellungen/kalender", "/admin/kalkulation/rezept"]
+STANDORT = ["/cockpit", "/meine-bestellungen", "/messages/select", "/standort/zeit", "/", "/inventur", "/standort/auftraege", "/standort/produktion"]
 OFFEN = ["/admin/login", "/login"]
 
 MESS = """() => {
@@ -35,7 +38,7 @@ MESS = """() => {
   document.querySelectorAll('body *').forEach(e => { const q = e.getBoundingClientRect(); if (q.width > 0 && q.right > window.innerWidth + 2 && getComputedStyle(e).position !== 'fixed') { let p = e, innen = false; while (p = p.parentElement) { const o = getComputedStyle(p).overflowX; if (o === 'auto' || o === 'scroll' || o === 'hidden') { innen = true; break; } } if (!innen && breit.length < 3) breit.push((e.tagName + '.' + (e.className || '')).toString().slice(0, 50)); } });
   r.breite_elemente = breit;
   const klein = [];
-  document.querySelectorAll('a, button, input:not([type=hidden]), select, summary, label.vw-haken-zeile').forEach(e => { const q = e.getBoundingClientRect(); const s = getComputedStyle(e); const zu = e.parentElement && e.parentElement.closest('details:not([open])'); if (!zu && q.width > 0 && q.height > 0 && s.visibility !== 'hidden' && (q.height < 36 || q.width < 36) && e.type !== 'checkbox' && e.type !== 'radio' && klein.length < 4) klein.push((e.tagName + ':' + (e.textContent || e.name || '').trim().slice(0, 20) + ' ' + Math.round(q.width) + 'x' + Math.round(q.height))); });
+  document.querySelectorAll('a, button, input:not([type=hidden]), select, summary, label.vw-haken-zeile').forEach(e => { const q = e.getBoundingClientRect(); const s = getComputedStyle(e); const zu = e.parentElement && e.parentElement.closest('details:not([open])'); if (!zu && q.right > 0 && q.left < window.innerWidth && q.width > 0 && q.height > 0 && s.visibility !== 'hidden' && (q.height < 36 || q.width < 36) && e.type !== 'checkbox' && e.type !== 'radio' && klein.length < 4) klein.push((e.tagName + ':' + (e.textContent || e.name || '').trim().slice(0, 20) + ' ' + Math.round(q.width) + 'x' + Math.round(q.height))); });
   r.klein = klein;
   function lum(c) { const m = c.match(/[\\d.]+/g).map(Number); const f = v => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }; return .2126 * f(m[0]) + .7152 * f(m[1]) + .0722 * f(m[2]); }
   function hg(e) { let p = e; while (p) { const c = getComputedStyle(p).backgroundColor; const m = c.match(/[\\d.]+/g); if (m && (m.length < 4 || Number(m[3]) > .9)) return c; p = p.parentElement; } return 'rgb(255,255,255)'; }
@@ -103,7 +106,7 @@ def main():
                         pg.close()
                     ctx.close()
             lauf("verw", VERWALTUNG, admin, "admin")
-            lauf("standort", STANDORT, sz, "standort")
+            lauf("standort", STANDORT, sz, "buyer")
             lauf("offen", OFFEN, "", "")
             b.close()
     finally:

@@ -14,6 +14,18 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 16.12.2026 – Systemweite UX- und Bedienungsoptimierung (Zweig `design-manufaktur-premium`)
+
+**Datenbank:** keine Änderung, keine Migration. **Rückrollen:** nur Programm-/Stildateien (`sudo bash update.sh zurueck`). Nichts eingespielt. Beschreibung und Klickzahlen: `docs/UX_KONZEPT.md`.
+
+- **Neu – `navigation.py`:** die acht Hauptbereiche (Übersicht, Bestellungen, Produktion & Kalender, Artikel & Rezepturen, Personal, Buchhaltung, Kommunikation, Einstellungen) als einzige Quelle für Seitenleiste, untere Leiste (iPhone/iPad), Reiterleiste, „Mehr“-Liste (`/admin/mehr`) und Bereichsübersichten (`/admin/bereich?b=…`). Alle bisherigen Adressen und Rechte unverändert.
+- **Geändert – Übersicht der Verwaltung:** „Jetzt zu erledigen“ (sechs Dringlich-Kacheln) zuerst, dann „Heute und demnächst“; Aufgabenlisten/Kennzahlen eingeklappt; doppelte Karten entfernt; bei gewähltem Standort ehrliche Kennzeichnung „alle Standorte“.
+- **Geändert – Standort-Startseite:** große Aktionsflächen, Fortschrittsbalken der Tagesaufgaben, „Heutige Abholungen“ mit Zahlungsstatus, untere Leiste. Zeitbuchung: die gewählte Aktion (Einstempeln/Ausstempeln/Pause) steht nach der PIN bereit. PIN, Anmeldung, Protokoll unverändert.
+- **Geändert – Kundenaufträge:** Filter Heute · Kommende · Offen · Erledigt · Archiv; Rückweg aus dem Auftrag behält Filter und Suche.
+- **Neu – `static/bedienung.js`:** Doppelklick-Schutz, Warnung bei ungespeicherten Änderungen, Eingaben nach Fehlermeldung wiederherstellen, Zifferntastatur für Mengen/Preise/PIN, Tabellen als Karten am Handy.
+- **Behoben:** Menü bot Artikel-/Lieferantenseiten auch Konten ohne Recht „Sortiment verwalten“ an; alte Handy-Regel versteckte Reiterbeschriftungen; Kontrast der unteren Leiste; Berührungsflächen ≥ 44 px auf Handy/iPad.
+- Cache-Kennung `v106-ux`, `ASSET_VERSION` `2026-12-27-ux7`. Neues Werkzeug: `werkzeuge/uxtest_web.py`. **Nicht umgesetzt:** Rezept-Assistent (§9), Inventur-Schnellerfassung (§10), Kalender-Agenda am Handy (§12), Buchhaltungs-Ablaufführung (§13) – siehe `docs/UX_KONZEPT.md` Abschnitt 5.
+
 ### 16.12.2026 – Systemweite Suchoptimierung (Zweig `design-manufaktur-premium`)
 
 **Datenbank:** keine Änderung, keine Migration. **Rückrollen:** nur Programm-/Stildateien (`sudo bash update.sh zurueck`). Nichts eingespielt.

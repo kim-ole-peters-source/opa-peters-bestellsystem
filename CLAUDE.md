@@ -127,6 +127,8 @@ iPad und Standort-Tablets.
 | `geheimnisse.py` | Stärkeprüfung für Notfallzugang und Sicherungskennwörter |
 | `verwaltung_sicherheit.py` | die Verwaltungsseiten aus AP02 |
 | `suchhilfe.py`, `static/suche.js` | **Suche**: ein Regelwerk (Teilwort, Umlaute, Tippfehler, Relevanz), SQL-Funktion `op_passt`, durchsuchbare Auswahl – kein `LIKE '%…%'` in neuem Code, Standard in `docs/SUCHE.md` |
+| `navigation.py` | die acht Hauptbereiche: Seitenleiste, untere Leiste, Reiterleiste, Mehr, Bereichsseiten, Standort-Kacheln und -Leiste – neue Seiten nur hier eintragen (`docs/UX_KONZEPT.md`) |
+| `static/bedienung.js` | Formularschutz (Doppelklick, ungespeicherte Änderungen, Entwurf), Zifferntastatur, Tabellen als Karten |
 | `static/design.css` | das gesamte Firmendesign (nach `style.css` geladen) |
 | `mitarbeiter.py` | dauerhafte Personenkennung je Unternehmen – Grundlage für alle personenbezogenen Funktionen |
 | `bestellwesen.py` | AP05: PIN, Tagesmarkierung, Doppelschutz, Quellen, Einkaufslisten |
@@ -204,6 +206,7 @@ prüft `update.sh pruefen` (Sicherung, Wiederherstellungsprobe, Migrationsprobe 
 | `werkzeuge/personaldaten_pruefen.py`, `werkzeuge/verguetung_zurueck.py` | AP11: sucht Klartextlöhne in Datenordnern; schreibt beim Rückrollen die Stundenlöhne zurück |
 | `werkzeuge/suchtest_regeln.py`, `werkzeuge/suchtest_web.py`, `werkzeuge/suche_inventur.py` | Suche: Regeln (Browser = Server), Oberflächentest (`<Ordner>` für Bildschirmfotos), Bestandsaufnahme der Suchfelder |
 | `werkzeuge/sicherungstest.py`, `werkzeuge/sicherheitstest.py` | gezielte Tests von Sicherung und Zugang |
+| `werkzeuge/uxtest_web.py` | UX: acht Bereiche, Rollen, Übersicht, Standort-Abläufe, Leisten, Formularschutz (`<Fotoordner>`) |
 | `werkzeuge/oberflaechentest.py` | Browsertest der Oberfläche mit Bildschirmfotos (`--fotos <Ordner>`) |
 | `werkzeuge/lasttest.py` | Mehrbenutzertests mit realistischen Datenmengen, eigene Instanz, eigener Port |
 | `werkzeuge/zugaenge_zurueck.py` | holt beim Rückrollen die Anmeldedaten in das alte Format zurück |
@@ -224,7 +227,7 @@ python -m py_compile app.py buchhaltung.py kundenbestellungen.py \
   kalkulation.py rechnungen.py inventur.py verwaltung_ap09.py belegabgleich.py verwaltung_ap10.py \
   personal.py zeiterfassung.py lohnvorbereitung.py verwaltung_ap11.py \
   benachrichtigungen.py suche_global.py verwaltung_ap12.py zugriffsstandorte.py \
-  systemstand.py verwaltung_system.py werkzeuge/update_helfer.py werkzeuge/rueckroll_schutz.py \
+  navigation.py systemstand.py verwaltung_system.py werkzeuge/update_helfer.py werkzeuge/rueckroll_schutz.py \
   werkzeuge/*.py
 bash -n update.sh
 bash -n testumgebung.sh
@@ -235,6 +238,7 @@ node --check static/app.js
 node --check static/verwaltung.js
 node --check static/shop.js
 node --check static/suche.js
+node --check static/bedienung.js
 node --check static/onlineshop.js
 node --check static/service-worker.js
 node --check static/globalsuche.js

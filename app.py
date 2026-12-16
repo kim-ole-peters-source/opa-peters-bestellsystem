@@ -45,6 +45,7 @@ import verwaltung_ap10 as vap10  # AP10: Seiten der Buchhaltung (Zuordnung, fehl
 import belegabgleich as bga  # AP10
 import verwaltung_auftraege as vau  # AP07: Seiten der Auftragsverwaltung
 import suchhilfe as such  # durchsuchbare Auswahlfelder (static/suche.js)
+import navigation as nav8  # die acht Hauptbereiche der Verwaltung
 import push_schluessel as psl  # Push: Prüfung des Schlüsselpaars (ändert nichts)
 import produktion as prod  # AP08: automatische Produktionsplanung (Logik)
 import verwaltung_produktion as vpr  # AP08: Seiten Produktion und Unternehmenskalender
@@ -240,7 +241,7 @@ DEFAULT_SETTINGS = {
 APP_NAME = "Opa Peters Bestellung"
 APP_SHORT_NAME = "OP Bestellung"
 THEME_COLOR = "#702E35"
-ASSET_VERSION = "2026-12-26-suche"
+ASSET_VERSION = "2026-12-27-ux7"
 BACKGROUND_COLOR = "#F8F5F0"
 MAX_FORM_BYTES = 12 * 1024 * 1024
 MAX_CART_DRAFT_BYTES = 220 * 1024
@@ -3305,27 +3306,27 @@ def nav_recht(href):
     return (handler.ap05_recht_fuer(href) if handler is not None else "") or next(iter(zugs.altseiten_recht(href)), "")     # AP13: auch die älteren Seiten
 
 
-def admin_nav_html():
-    dots = admin_zaehler()
-    eintraege = {}
+def nav_erlaubt(href):
+    """Darf das angemeldete Konto diese Verwaltungsseite öffnen? (gleiche Prüfung wie bisher im Menü)"""
     handler = getattr(_ANFRAGE, "handler", None)
-    for href, label, icon, matches, desktop_only in ADMIN_NAV:
-        if desktop_only is None:        # „Mehr“ gab es nur für das Handy
-            continue
-        recht = nav_recht(href)
-        if recht and handler is not None and not handler.darf(recht):
-            continue                    # kein Menüpunkt, der zu einer Fehlermeldung führt
-        dot = f'<span class="nav-dot" aria-label="{dots[href]} neu"></span>' if dots.get(href) else ""
-        eintraege[href] = (
-            f'<a href="{href}" title="{esc(label)}" data-match="{" ".join(matches)}">{symbol(href)}<span>{esc(label)}</span>{dot}</a>'
-        )
-    teile = []
-    for titel, adressen in NAV_GRUPPEN:
-        links = [eintraege.pop(h) for h in adressen if h in eintraege]
-        if links:
-            teile.append(f'<div class="nav-gruppe" role="presentation">{esc(titel)}</div>' + "".join(links))
-    teile.extend(eintraege.values())    # später hinzugefügte Punkte ohne Gruppe gehen nicht verloren
-    return "".join(teile)
+    if handler is None:
+        return True
+    recht = nav_recht(href)
+    if href.split("?")[0] in vst.SEITEN:
+        recht = AP04_RECHT                       # Artikel- und Lieferantenseiten prüfen dieses Recht selbst (Pflicht auch im Menü)
+    if recht and not handler.darf(recht):
+        return False
+    try:
+        if handler.ap09_rechte_fehlen(href):
+            return False
+    except Exception:
+        pass
+    return True
+
+
+def admin_nav_html():
+    """Seitenleiste: die acht Hauptbereiche (navigation.py); der aktuelle Bereich zeigt seine Unterpunkte."""
+    return nav8.seitenleiste_html(getattr(_ANFRAGE, "pfad", ""), nav_erlaubt, admin_zaehler(), symbol)
 
 
 FILTER_SEITEN = ("/admin", "/admin/aufgaben")
@@ -3402,6 +3403,15 @@ def standort_nav_html(buyer_key, location):
     )
 
 
+def standort_unten_html(buyer_key, location):
+    try:
+        inv = bool(inventur_offen_fuer(buyer_key))
+    except Exception:
+        inv = False
+    return nav8.standort_untenleiste_html(getattr(_ANFRAGE, "pfad", ""), location_can_time(location), location_can_order(location),
+                                          count_unread_messages("location", buyer_key), inv, symbol)
+
+
 def page(title, body, admin=False, buyer_key=None):
     kopf = f"""<!doctype html>
 <html lang="de">
@@ -3436,6 +3446,7 @@ def page(title, body, admin=False, buyer_key=None):
 <script src="/static/suche.js?v={ASSET_VERSION}"></script>
 <script src="/static/globalsuche.js?v={ASSET_VERSION}" defer></script>
 <script src="/static/app.js?v={ASSET_VERSION}" defer></script>
+<script src="/static/bedienung.js?v={ASSET_VERSION}" defer></script>
 </body>
 </html>"""
     band = TEST_BAND if TEST_MODUS else ""
@@ -3453,9 +3464,11 @@ def page(title, body, admin=False, buyer_key=None):
 <label for="navtoggle" class="seite-schleier" aria-label="Menü schließen"></label>
 <div class="shell-haupt">
 {admin_leiste()}
+{nav8.bereichsleiste_html(getattr(_ANFRAGE, "pfad", ""), nav_erlaubt, admin_zaehler())}
 <main>{body}</main>
 </div>
-</div>"""
+</div>
+{nav8.untere_leiste_html(getattr(_ANFRAGE, "pfad", ""), nav_erlaubt, admin_zaehler(), symbol)}"""
     elif buyer_key:
         location = find_location(buyer_key)
         innen = f"""<body class="standort">
@@ -3463,7 +3476,8 @@ def page(title, body, admin=False, buyer_key=None):
 <header class="standort-kopf">{marke_bild}<div class="titel">{esc(location["name"])}<small>Opa Peters · Standort</small></div>
 <div class="rechts"><a class="abmelden" href="/logout">Abmelden</a></div></header>
 <div class="standort-tabs" role="navigation" aria-label="Standortbereiche">{standort_nav_html(buyer_key, location)}</div>
-<main class="standort-haupt">{body}</main>"""
+<main class="standort-haupt">{body}</main>
+{standort_unten_html(buyer_key, location)}"""
     else:
         innen = f"""<body class="offen">
 {band}
@@ -5263,6 +5277,8 @@ class App(BaseHTTPRequestHandler):
             return self.show_kundenbestellung(query=parse_qs(parsed.query))
         if path == "/admin/mehr":
             return self.show_admin_more(query=parse_qs(parsed.query))
+        if path == nav8.BEREICHSSEITE:
+            return self.show_admin_bereich(query=parse_qs(parsed.query))
         if path == vsys.SEITE:      # AP13: Version / System (Recht einstellungen.verwalten, zentral geprüft)
             if not self.is_admin():
                 return self.redirect("/admin/login")
@@ -5907,20 +5923,35 @@ class App(BaseHTTPRequestHandler):
         abholungen_heute = [i for i in cockpit_orders if i.get("pickup_date") == heute_iso_text]
         aufgaben_erledigt = sum(1 for t in tasks if state_details.get(("task", t["id"]), {}).get("state") == "done")
         wochentag = WOCHENTAGE_KURZ[berlin_now().weekday()]
-        kacheln = []
-        if location_can_order(location):
-            kacheln.append(f'<a class="tag-kachel" href="/">{symbol("/")}<span>Intern bestellen<small>Ware für den Standort</small></span></a>')
-        if location_can_time(location):
-            kacheln.append(f'<a class="tag-kachel" href="/standort/zeit">{symbol("/time")}<span>Zeit erfassen<small>Arbeitszeiten eintragen</small></span></a>')
-        kacheln.append('<a class="tag-kachel hell" href="/beleg"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4zM12 17a4 4 0 100-8 4 4 0 000 8z"/></svg><span>Beleg fotografieren<small>Quittung ablegen</small></span></a>')
+        try:
+            _inv_offen = bool(inventur_offen_fuer(buyer_key))
+        except Exception:
+            _inv_offen = False
+        _ungelesen = count_unread_messages("location", buyer_key)
+        kacheln_html = nav8.standort_kacheln_html(location_can_time(location), location_can_order(location), _ungelesen, _inv_offen, symbol)
+        try:
+            _ort = (location["id"], location["name"])
+            _heute_liste = aut.heutige_abholungen(_ort)
+        except Exception:
+            _heute_liste = []
+        _zeilen = []
+        for e in _heute_liste[:12]:
+            produkt = "; ".join((str(int(p["menge"])) + "× " if p.get("menge") else "") + str(p["produkt"]) for p in e["posten"][:2])
+            zahl = aut.ZAHL_NAMEN.get(e["zahl_bestaetigt"], "")
+            rechnung = '<span class="status-marke warn">Rechnung gewünscht</span>' if e.get("rechnung_noetig") else ""
+            zeit = esc(e["abholzeit"]) if e.get("abholzeit") else "–"
+            _zeilen.append(
+                f'<a class="abholung-zeile" href="/standort/auftrag?id={e["id"]}"><b class="abholung-zeit">{zeit}</b>'
+                f'<span class="abholung-text"><b>{esc(e["kunde_name"])}</b><small>{esc(produkt)}</small>'
+                f'<span class="abholung-marken">{f"<span class=status-marke>{esc(zahl)}</span>" if zahl else ""}{rechnung}</span></span>'
+                '<span class="vw-pfeil" aria-hidden="true">›</span></a>')
+        abholungen_html = (f'<section class="box cockpit-panel abholungen-heute"><div class="section-head"><div><h2>Heutige Abholungen</h2>'
+                           f'<p class="muted">Antippen zum Bearbeiten: bezahlt, bereits bezahlt oder Rechnung gewünscht.</p></div><span class="pill">{len(_heute_liste)}</span></div>'
+                           f'<div class="abholung-liste">{"".join(_zeilen) if _zeilen else "<p class=muted>Heute stehen keine Abholungen an.</p>"}</div></section>')
+        _prozent = round(100 * aufgaben_erledigt / len(tasks)) if tasks else 0
         tag_kopf = f"""
         <div class="tag-kopf"><div><h2>Tagesübersicht</h2><p>{esc(location['name'])} · {wochentag}, {berlin_now().strftime('%d.%m.%Y')}</p></div></div>
-        <div class="tag-zahlen">
-            <div class="tag-zahl"><b>{aufgaben_erledigt}/{len(tasks)}</b><span>Tagesaufgaben erledigt</span></div>
-            <div class="tag-zahl"><b>{len(abholungen_heute)}</b><span>Kundenabholungen heute</span></div>
-            <div class="tag-zahl"><b>{len(cockpit_infos)}</b><span>Betriebliche Infos</span></div>
-        </div>
-        <div class="tag-kacheln">{''.join(kacheln)}</div>"""
+        {kacheln_html}"""
         body = f"""
         {f'<div class="success box narrow">{esc(msg)}</div>' if msg else ''}
         <div class="task-complete-modal" id="taskCompleteModal" hidden>
@@ -5948,11 +5979,13 @@ class App(BaseHTTPRequestHandler):
         {tag_kopf}
         <section class="cockpit-grid">
             <section class="box cockpit-panel">
-                <div class="section-head"><div><h2>Tagesaufgaben</h2><p class="muted">Zum Erledigen antippen.</p></div><span class="pill">{len(tasks)}</span></div>
+                <div class="section-head"><div><h2>Tagesaufgaben</h2><p class="muted">Zum Erledigen antippen.</p></div><span class="pill">{aufgaben_erledigt}/{len(tasks)}</span></div>
+                <div class="aufgaben-balken" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{_prozent}"><span style="width:{_prozent}%"></span></div>
                 <div class="cockpit-list">{''.join(task_cards) if task_cards else '<p class="muted">Für diesen Standort sind aktuell keine Tagesaufgaben hinterlegt.</p>'}</div>
             </section>
-            {info_section}
+            {abholungen_html}
             {order_section}
+            {info_section}
         </section>
         {production_section}
         """
@@ -7633,23 +7666,19 @@ class App(BaseHTTPRequestHandler):
             <div class="vw-karte-fuss"><a class="button primary" href="/admin/time">Zeiten</a><a class="button" href="/admin/aufgaben">Aufgaben</a></div>
         </section>"""
 
-        hinweise = admin_hinweise()
+        hinweise = list(admin_hinweise())
         hinweis_html = ""
-        if hinweise:
-            hinweis_html = '<section class="vw-hinweise"><h3>Zu erledigen</h3>' + "".join(
-                f'<div class="vw-hinweis"><span>{esc(text)}</span><a class="button" href="{esc(link)}">{esc(label)}</a></div>'
-                for text, link, label in hinweise
-            ) + "</section>"
         produkte = get_products(False)
         try:
             neue_kunden = kb.kennzahlen()["offen"]
         except Exception:
             neue_kunden = 0
 
-        def kennzahl(zahl, text, link, dringend=False):
+        def kennzahl(zahl, text, link, dringend=False, gefiltert=True):
             klasse = "dringend" if (dringend and zahl) else ("ruhig" if not zahl else "")
-            return f'<a class="kennzahl {klasse}" href="{link}"><b>{zahl}</b><span>{esc(text)}</span></a>'
-        # Prioritätskarten der Geschäftsführung: nur tatsächliche Zahlen, nur was das Konto sehen darf
+            alle = '<small class="kz-alle">alle Standorte</small>' if (filter_ort and not gefiltert) else ""
+            return f'<a class="kennzahl {klasse}" href="{link}"><b>{zahl}</b><span>{esc(text)}</span>{alle}</a>'
+        # Dringendes zuerst: nur tatsächliche Zahlen, nur was das Konto sehen darf; jede Karte führt direkt zur Bearbeitung
         try:
             offene_punkte = aut.aufgaben_offen() if self.darf("kundenauftraege.verwalten") else []
         except Exception:
@@ -7664,54 +7693,77 @@ class App(BaseHTTPRequestHandler):
             zeit_k = {}
         wuensche = sum(1 for a in offene_punkte if a["art"] in ("aenderung", "wunsch_haengt"))
         rechnungen = sum(1 for a in offene_punkte if a["art"] == "rechnung")
-        karten = [kennzahl(len(offene), "offene interne Bestellungen", "/admin/orders", True)]
+        karten = []
         if self.darf("kundenauftraege.verwalten"):
-            karten += [kennzahl(neue_kunden, "neue Kundenaufträge", "/admin/kundenbestellungen", True),
-                       kennzahl(wuensche, "offene Änderungswünsche", "/admin/offene-punkte", True),
-                       kennzahl(rechnungen, "Rechnungsanforderungen", "/admin/offene-punkte", True),
-                       kennzahl(len(offene_punkte), "offene Aufgaben", "/admin/offene-punkte")]
-        if prod_k:
-            karten += [kennzahl(prod_k.get("abholungen_heute", 0), "heutige Abholungen", "/admin/kalender?ansicht=tag"),
-                       kennzahl(prod_k.get("offen", 0), "anstehende Produktionsaufträge" + (f" · {prod_k['ueberfaellig']} überfällig" if prod_k.get("ueberfaellig") else ""), "/admin/produktion", bool(prod_k.get("ueberfaellig")))]
+            karten += [kennzahl(neue_kunden, "neue Kundenaufträge", "/admin/kundenbestellungen", True, False),
+                       kennzahl(wuensche, "offene Änderungswünsche", "/admin/offene-punkte", True, False),
+                       kennzahl(rechnungen, "Rechnungsanforderungen", "/admin/offene-punkte", True, False)]
         if zeit_k:
-            karten.append(kennzahl(zeit_k.get("offene_freigaben", 0), "zu bestätigende Arbeitszeiten", "/admin/personal/freigaben", True))
-        kennzahlen_html = '<section class="kennzahlen" aria-label="Offene Vorgänge nach Dringlichkeit">' + "".join(karten) + "</section>"
+            karten.append(kennzahl(zeit_k.get("offene_freigaben", 0), "zu bestätigende Arbeitszeiten", "/admin/personal/freigaben", True, False))
+        karten.append(kennzahl(len(offene), "offene interne Bestellungen", "/admin/orders", True, True))
+        if prod_k:
+            karten.append(kennzahl(prod_k.get("ueberfaellig", 0), "überfällige Produktionsaufträge", "/admin/produktion?status=ueberfaellig", True, False))
+        filter_hinweis = ""
+        if filter_ort:
+            filter_hinweis = (f'<p class="vw-filterhinweis">Standortfilter <b>{esc(filter_ort["name"])}</b>: gilt für interne Bestellungen, Nachrichten, '
+                              'Dienstzeiten und Tagesaufgaben. Karten mit „alle Standorte“ zeigen immer das ganze Unternehmen.</p>')
+        kennzahlen_html = ('<section class="kennzahlen-block" aria-label="Jetzt zu erledigen"><h3 class="vw-abschnitt">Jetzt zu erledigen</h3>'
+                           '<div class="kennzahlen">' + "".join(karten) + "</div></section>" + filter_hinweis)
+        if prod_k:
+            for text, n, link in (("Terminkonflikte durch geänderte Aufträge", prod_k.get("konflikte", 0), "/admin/produktion?status=konflikt"),
+                                  ("Fehlgeschlagene Aktualisierungen der Produktionsplanung", prod_k.get("fehler", 0), "/admin/produktion?fehler=1")):
+                if n:
+                    hinweise.append((f"{n} {text}", link, "Ansehen"))
+        if hinweise:
+            hinweis_html = '<section class="vw-hinweise"><h3>Hinweise</h3>' + "".join(
+                f'<div class="vw-hinweis"><span>{esc(text)}</span><a class="button" href="{esc(link)}">{esc(label)}</a></div>'
+                for text, link, label in hinweise
+            ) + "</section>"
+        # Heute: Abholungen, Rückgaben, Produktion – nur wenn das Konto die Produktion sehen darf
+        heute_karte = ""
+        if prod_k:
+            zeilen_h = [("Kundenabholungen heute", prod_k.get("abholungen_heute", 0), "/admin/kalender?ansicht=tag&typ=abholung"),
+                        ("Mietgeräterückgaben heute", prod_k.get("rueckgaben_heute", 0), "/admin/kalender?ansicht=tag&typ=rueckgabe"),
+                        ("Produktion heute", prod_k.get("heute", 0), "/admin/produktion?zeitraum=heute&typ=herstellung"),
+                        ("Dekorationen heute", prod_k.get("dekoration_heute", 0), "/admin/produktion?zeitraum=heute&typ=dekoration"),
+                        ("Anstehende Produktionsaufgaben", prod_k.get("offen", 0), "/admin/produktion")]
+            li = "".join(f'<a class="vw-zeile" href="{z}"><span><b>{n}</b> {esc(t)}</span><span class="vw-pfeil" aria-hidden="true">›</span></a>' for t, n, z in zeilen_h)
+            alle_hinweis = '<p class="vw-klein">Alle Standorte</p>' if filter_ort else ""
+            heute_karte = (f'<section class="vw-karte"><div class="vw-karte-kopf"><h3>Heute</h3></div><div class="vw-liste">{li}</div>{alle_hinweis}'
+                           '<div class="vw-karte-fuss"><a class="button primary" href="/admin/kalender?ansicht=tag">Tageskalender</a></div></section>')
+        weitere = vau.karte_aufgaben() + vpr.karte_dashboard(self) + vap.karte_dashboard(self) + vap11.karte_dashboard(self)
+        weitere_html = f'<details class="vw-weitere"><summary>Weitere Aufgaben und Kennzahlen (Aufträge, Produktion, Kalkulation, Rechnungen, Personal)</summary><div class="vw-raster-3">{weitere}</div></details>' if weitere else ""
         filter_text = f" · Standort {filter_ort['name']}" if filter_ort else ""
         body = f"""
         {admin_meldungen(self.query_text(query, 'msg'), self.query_text(query, 'error'))}
         {ap02_warnungen()}
-        {admin_kopf('Übersicht', f'{WOCHENTAGE_KURZ[heute.weekday()]}, {heute.strftime("%d.%m.%Y")} · {len(produkte)} Produkte · {len(get_locations())} Standorte{esc(filter_text)}')}
+        {admin_kopf('Übersicht', f'{WOCHENTAGE_KURZ[heute.weekday()]}, {heute.strftime("%d.%m.%Y")}{esc(filter_text)}')}
         {kennzahlen_html}
-        <div class="vw-raster-3">{vap.karte_dashboard(self)}{vpr.karte_dashboard(self)}{vap11.karte_dashboard(self)}{vau.karte_aufgaben()}{kb.karte_uebersicht()}{bestell_karte}{nachrichten_karte}{dienst_karte}</div>
         {hinweis_html}
+        <h3 class="vw-abschnitt">Heute und demnächst</h3>
+        <div class="vw-raster-3">{heute_karte}{kb.karte_uebersicht()}{dienst_karte}</div>
+        <h3 class="vw-abschnitt">Bestellungen und Nachrichten</h3>
+        <div class="vw-raster-3">{bestell_karte}{nachrichten_karte}</div>
+        {weitere_html}
         """
         self.admin_seite("Verwaltung", kb.STIL + body)
 
     def show_admin_more(self, query=None):
         if not self.is_admin():
             return self.redirect("/admin/login")
-        punkte = [
-            ("/admin/products", "📦", "Sortiment", "Produkte, Warengruppen, Import"),
-            ("/admin/personal", "👥", "Personal", "Mitarbeiter, Zeiten, Urlaub, Lohnvorbereitung"),
-            ("/admin/aufgaben", "✅", "Aufgaben", "Tagesaufgaben und Aufträge der Standorte"),
-            ("/admin/kalkulation", "🧮", "Kalkulation", "Einkaufspreise, Zielmarge, Mindestpreise"),
-            ("/admin/rezepte", "📖", "Rezepte", "Zutaten, Chargen umrechnen, Rezeptblatt drucken"),
-            ("/admin/rechnungen", "🧾", "Rechnungen", "Lieferantenrechnungen lesen, Einkaufspreise prüfen"),
-            ("/admin/buchhaltung", "📒", "Buchhaltung", "Belege, Kontoauszüge, Monatsexport"),
-            ("/admin/locations", "📍", "Standorte", "Zugänge, Sortiment je Standort, Mindestbestand"),
-            ("/admin/inventur", "📋", "Inventur", "Zählen je Standort, Inventurdokument"),
-            ("/admin/settings", "⚙️", "Einstellungen", "E-Mail, PIN, Push, Sicherung"),
-            ("/admin/system", "🔖", "System", "Version, GitHub-Stand, letztes Update"),
-            ("/admin/logout", "↩", "Abmelden", "Verwaltung verlassen"),
-        ]
-        # AP13: nur Punkte zeigen, deren Seite dieses Konto öffnen darf
-        punkte = [pu for pu in punkte if not (self.ap05_recht_fuer(pu[0]) and not self.darf(self.ap05_recht_fuer(pu[0])))
-                  and not self.ap09_rechte_fehlen(pu[0])]
-        body = admin_kopf("Mehr") + '<div class="vw-liste vw-mehr">' + "".join(
-            f'<a class="vw-zeile" href="{href}"><span class="vw-symbol">{icon}</span><span><b>{esc(t)}</b><small>{esc(u)}</small></span><span class="vw-pfeil">›</span></a>'
-            for href, icon, t, u in punkte
-        ) + "</div>"
+        body = admin_kopf("Mehr", "Alle Bereiche der Zentrale") + nav8.mehr_html(nav_erlaubt, admin_zaehler(), symbol) + \
+            '<p class="bereich-abmelden"><a class="button" href="/admin/logout">Abmelden</a></p>'
         self.admin_seite("Mehr", body)
+
+    def show_admin_bereich(self, query=None):
+        """Übersicht eines Hauptbereichs mit allen Unterfunktionen (nur, was das Konto öffnen darf)."""
+        if not self.is_admin():
+            return self.redirect("/admin/login")
+        ergebnis = nav8.bereichsseite_html(self.query_text(query or {}, "b"), nav_erlaubt, admin_zaehler(), symbol)
+        if not ergebnis:
+            return self.redirect("/admin/mehr")
+        titel, inhalt = ergebnis
+        self.admin_seite(titel, admin_kopf(titel) + inhalt)
 
     # ---------------------------------------------------------- Produkte
     def show_products(self, query=None):

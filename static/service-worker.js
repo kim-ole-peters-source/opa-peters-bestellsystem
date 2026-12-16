@@ -1,10 +1,11 @@
-const CACHE_NAME = 'opa-peters-bestellung-v101-suche';
+const CACHE_NAME = 'opa-peters-bestellung-v106-ux';
 const STATIC_ASSETS = [
   '/login',
   '/static/style.css',
   '/static/design.css',
   '/static/app.js',
   '/static/suche.js',
+  '/static/bedienung.js',
   '/static/shop.js',
   '/static/verwaltung.js',
   '/static/globalsuche.js',

@@ -24,7 +24,10 @@ als Nächstes kommt.
 | **Programmcode verändert** | ja, in den Entwicklungszweigen – nichts eingespielt |
 | **Veröffentlicht** | nein |
 
-## Suchoptimierung (16.12.2026, Zusatzauftrag, aktuell)
+## UX- und Bedienungsoptimierung (16.12.2026, Zusatzauftrag, aktuell)
+Teilweise umgesetzt (Navigation, Übersicht, Standort, Kundenauftrags-Filter, Formularschutz); offen: §9 Rezept-Assistent, §10 Inventur-Schnellerfassung, §12 Kalender-Agenda, §13 Buchhaltungs-Ablauf, Prüfung auf echten Apple-Geräten. Siehe `docs/UX_KONZEPT.md`.
+
+## Suchoptimierung (16.12.2026, Zusatzauftrag)
 Umgesetzt und getestet (siehe `docs/SUCHE.md`, `docs/TESTPROTOKOLL.md`). Offen: Prüfung auf echten iPhones/iPads/Safari durch den Betreiber; keine Einspielung ohne Freigabe.
 
 ## Designüberarbeitung „Manufaktur Premium“ (16.12.2026, aktuell)

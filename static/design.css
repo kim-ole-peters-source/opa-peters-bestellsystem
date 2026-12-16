@@ -593,3 +593,150 @@ details.glocke .leiste-menue-box a, details.profil .leiste-menue-box a { display
 .op-auswahl-leer { margin: 0; padding: 14px 12px; color: var(--st-inaktiv-fg); }
 .op-auswahl.hat-wert .op-auswahl-eingabe { font-weight: 600; }
 @media (max-width: 640px) { .op-auswahl-liste { max-height: 40vh; } }
+
+/* ============================================================ Acht Hauptbereiche (UX-Überarbeitung 16.12.2026) */
+.nav-bereich { display: flex; flex-direction: column; }
+.seite-nav .nav-bereich-link { min-height: 44px; font-size: 14.5px; font-weight: 600; }
+.nav-unter { display: flex; flex-direction: column; gap: 1px; margin: 2px 0 8px 22px; padding-left: 12px; border-left: 1px solid rgba(255, 255, 255, .25); }
+.seite-nav .nav-unter a { min-height: 36px; padding: 6px 10px; font-size: 13.5px; font-weight: 500; border-left: 0; color: rgba(255, 255, 255, .86); }
+.seite-nav .nav-unter a[aria-current="page"] { background: rgba(255, 255, 255, .17); color: #fff; font-weight: 700; }
+body.nav-schmal .nav-unter { display: none; }
+
+.bereichsleiste, .untere-leiste { display: none; }
+
+/* „Mehr“ und Bereichsseiten: große, gut treffbare Zeilen */
+.bereich-liste { background: var(--op-surface); border: 1px solid var(--op-border); border-radius: var(--radius-xl); box-shadow: var(--shadow-tiny); }
+.bereich-zeile, .bereich-karte { display: flex; align-items: center; gap: 16px; min-height: 64px; padding: 14px 18px; text-decoration: none; color: var(--op-text); }
+.bereich-zeile + .bereich-zeile { border-top: 1px solid var(--op-border); }
+.bereich-zeile:hover, .bereich-karte:hover { background: var(--op-selected); }
+.bereich-symbol svg { width: 26px; height: 26px; stroke: var(--op-primary); fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; display: block; }
+.bereich-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.bereich-text b { font-size: 17px; font-weight: 700; }
+.bereich-text small { font-size: 14px; color: var(--op-muted); line-height: 1.35; }
+.bereich-raster { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+.bereich-karte { background: var(--op-surface); border: 1px solid var(--op-border); border-radius: var(--radius-xl); box-shadow: var(--shadow-tiny); }
+.bereich-abmelden { margin: 18px 4px 4px; }
+
+@media (max-width: 1100px) {
+  .bereichsleiste { display: flex; gap: 8px; padding: 10px 14px; overflow-x: auto; background: var(--op-surface); border-bottom: 1px solid var(--op-border); scrollbar-width: none; }
+  .bereichsleiste::-webkit-scrollbar { display: none; }
+  body.vw .bereichsleiste a, .bereichsleiste a { flex: none; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: 22px; border: 1px solid var(--op-border); background: var(--op-surface); color: var(--op-text); text-decoration: none; font-size: 14.5px; font-weight: 600; white-space: nowrap; }
+  body.vw .bereichsleiste a { font-size: 14.5px; padding: 0 16px; display: inline-flex; border-radius: 22px; background: var(--op-surface); }
+  body.vw .bereichsleiste a[aria-current="page"] { background: var(--op-primary); color: #fff; }
+  .bereichsleiste a[aria-current="page"] { background: var(--op-primary); border-color: var(--op-primary); color: #fff; }
+  .bereichsleiste b { min-width: 20px; padding: 1px 6px; border-radius: 10px; background: var(--st-fehler-fg); color: #fff; font-size: 12px; text-align: center; }
+  /* Seiten mit eigenen Reitern zeigen diese Leiste nicht doppelt */
+  .shell-haupt:has(main .vw-reiter) > .bereichsleiste { display: none; }
+}
+
+@media (max-width: 960px) {
+  body.mit-seitenleiste { padding-bottom: calc(68px + env(safe-area-inset-bottom, 0px)); }
+  .untere-leiste { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; background: var(--op-surface); border-top: 1px solid var(--op-border); box-shadow: 0 -4px 14px -10px rgba(56, 38, 41, .4); padding: 4px 4px calc(4px + env(safe-area-inset-bottom, 0px)); }
+  body.vw .untere-leiste a, .untere-leiste a { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 56px; border-radius: var(--radius-md); color: var(--op-muted); text-decoration: none; font-size: 11.5px; font-weight: 600; }
+  body.vw .untere-leiste a { font-size: 11.5px; padding: 0; }
+  body.vw .untere-leiste a::before { content: none; }
+  .untere-leiste a svg { width: 24px; height: 24px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .untere-leiste a[aria-current="page"] { color: var(--op-primary); background: var(--op-selected); }
+  .untere-leiste .nav-dot { position: absolute; top: 6px; left: 54%; width: 10px; height: 10px; border-radius: 50%; background: var(--st-fehler-fg); }
+  .shell-haupt > main { padding-bottom: 24px; }
+}
+@media (max-width: 380px) { .untere-leiste a { font-size: 10.5px; } }
+
+/* Übersicht: Abschnitte, Filterhinweis, weitere Kennzahlen */
+.vw-abschnitt { margin: 22px 0 10px; font-family: var(--kopfschrift); font-size: 22px; font-weight: 600; letter-spacing: .02em; color: var(--op-text); }
+.kennzahlen-block .vw-abschnitt { margin-top: 6px; }
+.kz-alle { display: block; margin-top: 2px; font-size: 11.5px; font-weight: 600; color: var(--op-muted); }
+.vw-filterhinweis { margin: -6px 0 14px; padding: 9px 12px; border-radius: var(--radius-md); background: var(--st-best-bg); color: var(--st-best-fg); font-size: 13.5px; }
+.vw-weitere { margin: 22px 0 8px; }
+.vw-weitere > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 700; color: var(--op-primary); }
+.op-entwurf-hinweis { margin: 0 0 12px; padding: 9px 12px; border-radius: var(--radius-md); background: var(--st-warn-bg); color: var(--st-warn-fg); font-weight: 600; }
+button.op-sendet, .button.op-sendet { opacity: .65; cursor: progress; }
+
+/* ============================================================ Tabellen auf dem Handy: Karten statt Seitwärtswischen
+   (bedienung.js setzt die Klasse .op-karten und die Beschriftung je Zelle; fachliche Vergleichstabellen tragen data-fest) */
+@media (max-width: 640px) {
+  main table.op-karten, .vw-karte table.op-karten { display: block !important; width: 100%; min-width: 0 !important; overflow: visible !important; border: 0; background: transparent; }
+  table.op-karten thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  table.op-karten tbody, table.op-karten tfoot { display: block; }
+  table.op-karten tr.op-kopfzeile { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); padding: 0; border: 0; margin: 0; }
+  table.op-karten tr { display: block; margin: 0 0 12px; padding: 4px 14px; background: var(--op-surface); border: 1px solid var(--op-border); border-radius: var(--radius-xl); box-shadow: var(--shadow-tiny); }
+  table.op-karten tr:hover { background: var(--op-surface); }
+  table.op-karten td, table.op-karten tbody th { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 44px; padding: 8px 0; border: 0; border-bottom: 1px solid var(--op-border); text-align: right; background: transparent; position: static; word-break: break-word; }
+  table.op-karten td:last-child, table.op-karten tbody th:last-child { border-bottom: 0; }
+  table.op-karten td::before, table.op-karten tbody th::before { content: attr(data-label); flex: 0 0 36%; max-width: 40%; text-align: left; font-size: 12.5px; font-weight: 700; letter-spacing: .02em; color: var(--op-muted); }
+  table.op-karten td:not([data-label])::before, table.op-karten td[data-label=""]::before { display: none; }
+  table.op-karten td:not([data-label]) { justify-content: flex-start; text-align: left; }
+  table.op-karten td:empty { display: none; }
+  table.op-karten td > form, table.op-karten td > .button, table.op-karten td > a.button { margin-left: auto; }
+  table.op-karten td input:not([type="checkbox"]):not([type="radio"]), table.op-karten td select { max-width: 60%; }
+  .vw-tabelle-wrap:has(> table.op-karten) { border: 0; background: transparent; overflow: visible; }
+}
+
+/* ============================================================ Standortgeräte: große Aktionsflächen, Abholungen, untere Leiste */
+.aktionsflaechen { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; margin: 0 0 18px; }
+.aktion-flaeche { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; min-height: 104px; padding: 16px 12px; text-align: center; text-decoration: none;
+  background: var(--op-surface); color: var(--op-primary); border: 1px solid var(--op-border); border-radius: var(--radius-xl); box-shadow: var(--shadow-tiny); font-size: 17px; font-weight: 700; line-height: 1.2; }
+.aktion-flaeche svg { width: 30px; height: 30px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.aktion-flaeche:hover { border-color: var(--op-primary); box-shadow: var(--shadow-soft); }
+.aktion-flaeche.primaer { background: var(--op-primary); border-color: var(--op-primary); color: #fff; }
+.aktion-zahl { position: absolute; top: 8px; right: 10px; min-width: 24px; padding: 2px 7px; border-radius: 12px; background: var(--st-fehler-fg); color: #fff; font-style: normal; font-size: 13px; }
+@media (max-width: 700px) { .aktionsflaechen { grid-template-columns: 1fr 1fr; gap: 10px; } .aktion-flaeche { min-height: 96px; font-size: 16px; } }
+.aufgaben-balken { height: 8px; margin: 0 0 12px; border-radius: 4px; background: var(--op-selected); overflow: hidden; }
+.aufgaben-balken span { display: block; height: 100%; background: var(--op-primary); border-radius: 4px; }
+.abholung-liste { display: flex; flex-direction: column; }
+.abholung-zeile { display: flex; align-items: center; gap: 14px; min-height: 64px; padding: 10px 4px; text-decoration: none; color: var(--op-text); border-top: 1px solid var(--op-border); }
+.abholung-zeile:first-child { border-top: 0; }
+.abholung-zeile:hover { background: var(--op-selected); }
+.abholung-zeit { flex: none; min-width: 56px; font-family: var(--kopfschrift); font-size: 22px; font-weight: 600; color: var(--op-primary); }
+.abholung-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.abholung-text small { color: var(--op-muted); font-size: 14px; }
+.abholung-marken { display: flex; gap: 6px; flex-wrap: wrap; }
+.status-marke { display: inline-block; padding: 2px 9px; border-radius: 12px; background: var(--st-ok-bg); color: var(--st-ok-fg); font-size: 12.5px; font-weight: 700; }
+.status-marke.warn { background: var(--st-warn-bg); color: var(--st-warn-fg); }
+.zeit-lead { margin: 0 0 12px; font-size: 18px; }
+
+.standort-unten { display: none; }
+@media (max-width: 700px) {
+  body.standort { padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
+  .standort-tabs { display: none; }
+  .standort-unten { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; background: var(--op-surface); border-top: 1px solid var(--op-border);
+    box-shadow: 0 -4px 14px -10px rgba(56, 38, 41, .4); padding: 4px 4px calc(4px + env(safe-area-inset-bottom, 0px)); }
+  .standort-unten > a, .standort-unten summary { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 60px; border-radius: var(--radius-md);
+    color: var(--op-muted); text-decoration: none; font-size: 12px; font-weight: 600; list-style: none; cursor: pointer; }
+  .standort-unten summary::-webkit-details-marker { display: none; }
+  .standort-unten svg { width: 26px; height: 26px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .standort-unten a[aria-current="page"], .standort-unten summary[aria-current="page"] { color: var(--op-primary); background: var(--op-selected); }
+  .standort-unten .nav-dot { position: absolute; top: 8px; left: 56%; width: 11px; height: 11px; border-radius: 50%; background: var(--st-fehler-fg); }
+  .standort-mehr { position: relative; }
+  .standort-mehr-blatt { position: absolute; right: 0; bottom: calc(100% + 8px); width: min(78vw, 300px); display: flex; flex-direction: column; background: var(--op-surface); border: 1px solid var(--op-border); border-radius: var(--radius-xl); box-shadow: var(--shadow); overflow: hidden; }
+  .standort-mehr-blatt a { display: flex; align-items: center; min-height: 56px; padding: 0 18px; color: var(--op-text); text-decoration: none; font-size: 16px; font-weight: 600; border-top: 1px solid var(--op-border); }
+  .standort-mehr-blatt a:first-child { border-top: 0; }
+}
+@media (min-width: 701px) { .standort-unten { display: none !important; } }
+
+/* ===== UX: Berührungsflächen mindestens 44 px auf Handy und iPad ===== */
+@media (pointer: coarse), (max-width: 1100px) {
+  td > a, td > button, td form button, td .knopf-klein, .kal-kopf a, .kalender-tage a, td input[type=submit], td input[type=checkbox], form button.klein {
+    min-height: 44px; display: inline-flex; align-items: center; justify-content: center; padding-inline: 12px;
+  }
+  td input[type=checkbox] { min-width: 44px; }
+  button, .knopf, input[type=submit] { min-height: 44px; }
+}
+@media (pointer: coarse), (max-width: 1100px) {
+  .button, a.button, button.button { min-height: 44px; }
+  main a[href*="/admin/kalender?"], main td a, main th a { min-height: 44px; display: inline-flex; align-items: center; }
+  main input[type=password], main input[type=text], main input[type=email], main input[type=search], main input[type=number], main select { min-height: 44px; }
+}
+
+main td a { min-width: 44px; justify-content: center; }
+
+/* Alte Emoji-Symbole der früheren Menüleiste dürfen in den neuen unteren Leisten nicht erscheinen */
+.untere-leiste a::before, .standort-unten a::before, .standort-unten summary::before, .bereichsleiste a::before, .seite-nav a::before { content: none !important; }
+@media (max-width: 960px) {
+  .untere-leiste a { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+}
+.untere-leiste a, .standort-unten a, .standort-unten summary { color: var(--st-inaktiv-fg); }
+.untere-leiste a[aria-current="page"], .standort-unten a[aria-current="page"], .standort-unten summary[aria-current="page"] { color: var(--op-primary); }
+.untere-leiste a[aria-current="page"], .standort-unten a[aria-current="page"], .standort-unten summary[aria-current="page"] { color: var(--op-brand); }
+body.vw .untere-leiste a { color: var(--st-inaktiv-fg); }
+body.vw .untere-leiste a[aria-current="page"] { color: var(--op-brand); background: var(--op-selected); }

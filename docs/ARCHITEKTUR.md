@@ -58,6 +58,9 @@ Außerdem angebunden:
 ## 1a. Suche (seit 16.12.2026)
 Ein Regelwerk, zwei Fassungen: `suchhilfe.py` (Server, SQL-Funktion `op_passt`) und `static/suche.js` (Browser, `opSuche.auswahl`); Globale Suche über `suche_global.py`. Standard für neue Module: `docs/SUCHE.md`.
 
+## 1b. Navigation und Bedienung (seit 16.12.2026)
+Alle Menüs der Verwaltung stammen aus `navigation.py` (acht Bereiche, je mit Unterpunkten); `app.py` ruft sie über `nav8` und prüft je Menüpunkt weiterhin Rechte (`nav_erlaubt`). Standortgeräte nutzen `standort_kacheln_html` und `standort_untenleiste_html`. Clientseitiger Formularschutz in `static/bedienung.js`. Keine Datenbankänderung. Einzelheiten: `docs/UX_KONZEPT.md`.
+
 ## 2. Dateien im Repository
 
 | Datei / Ordner | Zeilen | Aufgabe |
