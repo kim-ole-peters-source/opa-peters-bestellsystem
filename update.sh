@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
 # update.sh – kontrolliertes Einspielen eines FREIGEGEBENEN Programmstands (AP13, Abschlussauftrag).
 #
-#   sudo opa-update aktualisieren <Commit>   DER EINE BEFEHL: holt das freigegebene Skript des Commits, führt alle Prüfungen aus (Datenbankprüfung,
-#                                           verschlüsselte Sicherung, Wiederherstellungsprobe, Schlüsselpaket, isolierte Startprobe) und schaltet erst nach Ihrer
-#                                           Eingabe der Freigabe um; bei Fehlern automatischer Rückweg. (einmalig vorher: ./update.sh installieren)
+#   opa-update                              DER EINE BEFEHL: holt die FREIGEGEBENE Version von GitHub (Markierung "freigabe"), holt das Skript dieser Version,
+#                                           führt alle Prüfungen aus (Datenbankprüfung, verschlüsselte Sicherung, Wiederherstellungsprobe, Schlüsselpaket,
+#                                           isolierte Startprobe) und schaltet erst nach Ihrer Eingabe von JA-EINSPIELEN um; bei Fehlern automatischer Rückweg.
+#                                           Läuft in einer geschützten Sitzung: reißt die Verbindung ab, genügt danach erneut "opa-update".
+#   opa-update pruefen                      alle Prüfungen, ändert am laufenden System NICHTS
+#   opa-update zurueck                      schaltet das PROGRAMM auf den vorigen Stand zurück; die Daten bleiben unangetastet
+#   opa-update status                       zeigt Stand, Dienst, letzte Berichte (ändert nichts)
 #   ./update.sh installieren                kopiert dieses Skript nach /usr/local/sbin/opa-update (nur einmal nötig)
-#   ./update.sh status                      zeigt Stand, Dienst, letzte Berichte (ändert nichts)
-#   ./update.sh pruefen   <Commit>          alle Prüfungen, ändert am laufenden System NICHTS
-#   ./update.sh einspielen <Commit>         Prüfungen + Umschalten + Funktionsprüfung (bei Fehler automatisch zurück)
-#   ./update.sh zurueck                     schaltet das PROGRAMM auf den vorigen Stand zurück; die Daten bleiben unangetastet
+#   opa-update aktualisieren <Commit>       wie ohne Zusatz, aber mit einer bestimmten vollständigen, 40-stelligen Kennung statt der Freigabe-Markierung
 #
-# <Commit> ist die vollständige, 40-stellige Kennung des freigegebenen Standes (steht in der Freigabe). Kein "git pull", kein Branchname.
+# Freigegeben ist, worauf die Markierung "freigabe" bei GitHub zeigt. Sie wird erst nach Ihrer ausdrücklichen Freigabe gesetzt. Kein "git pull", kein Branchname.
 #
 # Das Skript ändert nie die Datenbank von Hand. Der laufende Stand wird erst umgeschaltet, wenn
 #   1. der neue Stand fertig, mit festen Paketversionen, aufgebaut und geprüft ist,
@@ -18,6 +19,7 @@
 #   3. ein getrenntes, verschlüsseltes Schlüsselpaket erzeugt und gegengeprüft wurde,
 #   4. die Strukturänderungen an einer TEMPORÄREN KOPIE der Daten ohne Netzzugang erfolgreich liefen (nichts verloren, Integrität ok).
 set -uo pipefail
+trap '' HUP        # ein abgerissener Verbindungsaufbau (SSH) darf ein laufendes Update nie mitten im Umschalten beenden
 
 APP="${OP_APP:-/opt/opa-peters/app}"
 DATEN="${OP_DATEN:-/var/lib/opa-peters}"
@@ -30,6 +32,9 @@ STEMPEL="$(date +%Y-%m-%d_%H-%M-%S)"
 SKRIPTDIR="${OP_SKRIPTDIR:-/var/lib/opa-update-skripte}"      # nur für root: hier liegt das aus dem freigegebenen Commit geholte Skript
 ERWARTET="${OP_DIENSTBENUTZER_ERWARTET-opa-peters-app}"       # der Dienst muss unter diesem Benutzer laufen (leer = nicht prüfen, nur für Testläufe)
 # Die Bestätigungen JA-EINSPIELEN / Commit-Anfang kann nur ein Testlauf vorbelegen – im Echtbetrieb tippt sie immer der Betreiber selbst.
+FREIGABE_TAG="${OP_FREIGABE_TAG:-freigabe}"                    # die Markierung bei GitHub, die den freigegebenen Stand bezeichnet
+STANDARDQUELLE="${OP_STANDARDQUELLE:-https://github.com/kim-ole-peters-source/opa-peters-bestellsystem}"
+QUELLE="${OP_QUELLE:-}"
 if [ -z "${OP_TESTLAUF:-}" ]; then unset OP_JA OP_BESTAETIGT; fi
 MERKER="$DATEN/.letzter_stand"
 AKTUELL="$DATEN/.aktueller_stand"
@@ -70,13 +75,73 @@ logstart() {   # alles, was auf dem Bildschirm steht, wird zusätzlich in eine P
   echo "Protokoll: $LOG"
 }
 
+maskiert() { sed 's#//[^@/]*@#//***@#' <<<"$1"; }   # Zugangsdaten in einer Adresse nie ausgeben
+
+frage() {   # frage "Text" Variable – verwirft vorher versehentlich getippte Zeichen (z. B. Pfeiltasten) und entfernt Steuerzeichen aus der Antwort
+  local x="" antwort=""
+  if [ -t 0 ]; then
+    while read -r -t 0.2 -n 1000 x 2>/dev/null; do :; done
+  fi
+  read -r -p "$1" antwort
+  antwort="$(printf '%s' "$antwort" | sed 's/\x1b\[[0-9;]*[A-Za-z]//g' | tr -d '[:space:]')"
+  printf -v "$2" '%s' "$antwort"
+}
+
+sitzung_starten() {   # läuft in einer geschützten tmux-Sitzung, die einen Verbindungsabbruch übersteht (beim nächsten Aufruf hängt man sich wieder ein)
+  [ -z "${OP_IN_SITZUNG:-}${TMUX:-}${STY:-}${OP_OHNE_SITZUNG:-}" ] || return 0
+  { [ -t 0 ] && [ -t 1 ]; } || [ -n "${OP_SITZUNG_ERZWINGEN:-}" ] || return 0
+  command -v tmux >/dev/null || { rot "Hinweis: 'tmux' fehlt – das Update läuft ohne geschützte Sitzung. Reißt die Verbindung ab, vor dem Umschalten einfach neu starten."; return 0; }
+  echo "Das Update läuft in einer geschützten Sitzung. Reißt Ihre Verbindung ab, geben Sie danach einfach wieder  opa-update  ein."
+  local befehl; befehl="$(printf '%q ' env OP_IN_SITZUNG=1 bash "$0" "$@")"
+  exec tmux new-session -A -s opa-update "$befehl; echo; read -r -p 'Zum Schließen Enter drücken: ' _"
+}
+
+quelle_ermitteln() {   # woher kommt die freigegebene Version? Nie der Programmordner selbst; Adresse wird nie ausgegeben (kann Zugangsdaten enthalten)
+  [ -z "${QUELLE:-}" ] || return 0
+  local kandidaten=() k u gespeichert="$SKRIPTDIR/quelle.txt"
+  [ -n "${OP_QUELLE:-}" ] && kandidaten+=("$OP_QUELLE")
+  [ -s "$gespeichert" ] && kandidaten+=("$(head -1 "$gespeichert")")
+  u="$(git -C "$APP" -c safe.directory='*' config --get remote.origin.url 2>/dev/null || true)"; [ -n "$u" ] && kandidaten+=("$u")
+  if [ -d "$ALT" ]; then u="$(git -C "$ALT" -c safe.directory='*' config --get remote.origin.url 2>/dev/null || true)"; [ -n "$u" ] && kandidaten+=("$u"); fi
+  kandidaten+=("$STANDARDQUELLE")
+  for k in "${kandidaten[@]}"; do
+    case "$k" in "$APP"|"$APP"/*|"$APP".*|"$ALT"|"$ALT"/*|"$NEU"|"$NEU"/*) continue;; esac
+    if alsgit git -c safe.directory='*' ls-remote --exit-code "$k" HEAD >/dev/null 2>&1; then QUELLE="$k"; break; fi
+  done
+  [ -n "${QUELLE:-}" ] || abbruch "GitHub ist nicht erreichbar, oder die Adresse des Repositorys ist unbekannt. Bitte Internetverbindung des Servers prüfen."
+  mkdir -p "$SKRIPTDIR"; chmod 700 "$SKRIPTDIR"
+  ( umask 077; printf '%s\n' "$QUELLE" > "$gespeichert" )
+  export OP_QUELLE="$QUELLE"
+}
+
+holen() {   # holt alle Zweige und Markierungen von GitHub in den Programmordner (nur die Git-Ablage, nie die Programmdateien)
+  quelle_ermitteln
+  alsgit git -C "$APP" -c safe.directory='*' fetch --quiet --prune --force "$QUELLE" '+refs/heads/*:refs/remotes/origin/*' '+refs/tags/*:refs/tags/*' \
+    || abbruch "GitHub ist nicht erreichbar (Abholen der Version)."
+}
+
+commit_bestimmen() {   # ohne Angabe: der freigegebene Stand (Markierung bei GitHub)
+  if [ -z "$COMMIT" ]; then
+    COMMIT="$(alsgit git -C "$APP" -c safe.directory='*' rev-parse --verify --quiet "refs/tags/$FREIGABE_TAG^{commit}" || true)"
+    [ -n "$COMMIT" ] || abbruch "Es ist noch keine Version zum Einspielen freigegeben (bei GitHub fehlt die Markierung '$FREIGABE_TAG'). Die Freigabe erteilen Sie im Gespräch mit Claude."
+    echo "Freigegebene Version bei GitHub: ${COMMIT:0:12}"
+  fi
+  [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || abbruch "Der Commit muss die vollständige 40-stellige Kennung sein (nicht gekürzt, kein Branchname)."
+  alsgit git -C "$APP" -c safe.directory='*' cat-file -e "$COMMIT^{commit}" 2>/dev/null || abbruch "Dieser Commit existiert im Repository nicht."
+}
+
 selbst_aktualisieren() {   # nimmt IMMER das update.sh des freigegebenen Commits – so ist das Skript nie älter als der Stand, den es einspielt
   [ -z "${OP_SELBST:-}" ] || return 0
-  [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || abbruch "Der Commit muss die vollständige 40-stellige Kennung sein (nicht gekürzt, kein Branchname)."
   umgebung_ermitteln
   [ -d "$APP/.git" ] || abbruch "$APP ist kein Git-Ordner."
-  alsgit git -C "$APP" -c safe.directory='*' fetch --quiet --prune origin || abbruch "GitHub ist nicht erreichbar (git fetch)."
-  alsgit git -C "$APP" -c safe.directory='*' cat-file -e "$COMMIT^{commit}" 2>/dev/null || abbruch "Dieser Commit existiert im Repository nicht."
+  schritt "Vorab  Freigegebene Version von GitHub holen"
+  holen
+  commit_bestimmen
+  local aktuell; aktuell="$(alsgit git -C "$APP" -c safe.directory='*' rev-parse HEAD)"
+  if [ "$aktuell" = "$COMMIT" ]; then
+    gruen "Ihr Server läuft bereits auf der freigegebenen Version (${COMMIT:0:12}). Es gibt nichts zu aktualisieren."
+    exit 0
+  fi
   mkdir -p "$SKRIPTDIR"; chmod 700 "$SKRIPTDIR"
   local ziel="$SKRIPTDIR/update_${COMMIT:0:12}_$STEMPEL.sh"
   git -C "$APP" -c safe.directory='*' show "$COMMIT:update.sh" > "$ziel" 2>/dev/null || abbruch "In diesem Stand liegt kein update.sh."
@@ -85,7 +150,7 @@ selbst_aktualisieren() {   # nimmt IMMER das update.sh des freigegebenen Commits
   if cmp -s "$ziel" "$0"; then
     rm -f "$ziel"
   else
-    echo "Es wird das Update-Skript des freigegebenen Standes ${COMMIT:0:12} verwendet (Prüfsumme $(sha256sum "$ziel" | cut -c1-16))."
+    echo "Es wird das Update-Skript der freigegebenen Version ${COMMIT:0:12} verwendet (Prüfsumme $(sha256sum "$ziel" | cut -c1-16))."
     OP_SELBST=1 exec bash "$ziel" einspielen "$COMMIT"
   fi
 }
@@ -95,7 +160,7 @@ cmd_installieren() {
   mkdir -p "$(dirname "$ziel")"
   install -m 750 -o root -g root "$0" "$ziel" || abbruch "Installation nach $ziel misslungen."
   gruen "Installiert: $ziel"
-  echo "Künftig genügt:  sudo opa-update aktualisieren <40-stelliger Commit>"
+  echo "Künftig genügt nach dem Anmelden am Server:  opa-update"
 }
 
 dienst_aktiv() { systemctl is-active --quiet "$DIENST"; }
@@ -194,26 +259,22 @@ vorpruefung() {
   [ -n "$BAUBENUTZER" ] && chown -R "$BAUBENUTZER" "$UPD"
 
   schritt "2/7  Freigegebenen Stand prüfen"
-  [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || abbruch "Der Commit muss die vollständige 40-stellige Kennung sein (nicht gekürzt, kein Branchname)."
-  alsgit git -C "$APP" -c safe.directory='*' fetch --quiet --prune origin || abbruch "GitHub ist nicht erreichbar (git fetch)."
-  alsgit git -C "$APP" -c safe.directory='*' cat-file -e "$COMMIT^{commit}" 2>/dev/null || abbruch "Dieser Commit existiert im Repository nicht."
+  holen
+  commit_bestimmen
   local zweige
   zweige="$(alsgit git -C "$APP" -c safe.directory='*' branch -r --contains "$COMMIT" 2>/dev/null | tr -d ' ' | tr '\n' ' ')"
   [ -n "$zweige" ] || abbruch "Dieser Commit liegt auf keinem Zweig bei GitHub (nicht veröffentlicht)."
   AKTUELLER="$(alsgit git -C "$APP" -c safe.directory='*' rev-parse HEAD)"
   echo "Neuer Stand : $(alsgit git -C "$APP" -c safe.directory='*' log -1 --format='%h  %ad  %s' --date=short "$COMMIT")"
-  echo "Auf Zweigen : $zweige"
   echo "Jetziger    : ${AKTUELLER:0:12}"
   if [ "$AKTUELLER" = "$COMMIT" ]; then abbruch "Dieser Stand ist bereits eingespielt."; fi
-  if ! alsgit git -C "$APP" -c safe.directory='*' merge-base --is-ancestor "$AKTUELLER" "$COMMIT" 2>/dev/null; then
+  if alsgit git -C "$APP" -c safe.directory='*' merge-base --is-ancestor "$AKTUELLER" "$COMMIT" 2>/dev/null; then
+    echo "Das ist neu gegenüber dem jetzigen Stand ($(alsgit git -C "$APP" -c safe.directory='*' rev-list --count "$AKTUELLER..$COMMIT") Änderungen, zuletzt):"
+    alsgit git -C "$APP" -c safe.directory='*' log --format='   - %s' -n 8 "$AKTUELLER..$COMMIT"
+  else
     rot "Hinweis: Der neue Stand baut NICHT auf dem jetzigen auf (Rückschritt oder anderer Zweig)."
   fi
-  if [ "$MODUS" = einspielen ]; then
-    local eingabe="${OP_BESTAETIGT:-}"
-    if [ -z "$eingabe" ]; then read -r -p "Zur Bestätigung die ersten 8 Zeichen der Commit-Kennung eintippen: " eingabe; fi
-    [ "$eingabe" = "${COMMIT:0:8}" ] || abbruch "Bestätigung stimmt nicht."
-  fi
-  ok_zeile "Commit ist vollständig, liegt bei GitHub und wurde bestätigt"
+  ok_zeile "Die Version ist vollständig, liegt bei GitHub und wurde geprüft"
 }
 
 ok_zeile() { gruen "OK     $*"; }
@@ -257,7 +318,7 @@ aufbau() {
   # Das Klonen macht root: der Ordner .git des Programms ist geschützt und für den Dienstbenutzer nicht lesbar. Danach gehört der neue Ordner dem Bau-Benutzer.
   env GIT_CONFIG_GLOBAL="$TMPD/gitconfig" git clone --quiet --no-checkout "$APP" "$NEU" || abbruch "Neuer Stand konnte nicht angelegt werden."
   env GIT_CONFIG_GLOBAL="$TMPD/gitconfig" git -C "$NEU" checkout --quiet --detach "$COMMIT" || abbruch "Der Commit konnte nicht ausgecheckt werden."
-  git -C "$NEU" remote set-url origin "$(git -C "$APP" -c safe.directory='*' remote get-url origin)"
+  git -C "$NEU" -c safe.directory='*' remote set-url origin "$QUELLE" || abbruch "Die GitHub-Adresse (origin) konnte im neuen Stand nicht gesetzt werden."   # nie der Programmordner selbst
   [ -z "$BAUBENUTZER" ] || chown -R "$BAUBENUTZER" "$NEU"
   [ "$(git -C "$NEU" -c safe.directory='*' rev-parse HEAD)" = "$COMMIT" ] || abbruch "Der aufgebaute Stand entspricht nicht dem Commit."
   # Dateien, die nicht in Git liegen (z. B. lokale Einstellungen), übernehmen – außer Umgebung und Zwischenspeicher
@@ -295,25 +356,46 @@ PY
 
 sicherungen() {
   schritt "4/7  Zählstand, verschlüsselte Datensicherung und Wiederherstellungsprobe"
+  echo "(Ihre Daten werden gesichert und die Sicherung wird testweise wiederhergestellt – das dauert einige Minuten.)"
   "${HELFER[@]}" dbpruefen "$DATEN" || abbruch "Die Datenbankprüfung der LAUFENDEN Daten meldet Fehler. Es wird nichts eingespielt."
   "${HELFER[@]}" zaehlen "$DATEN" "$TMPD/zaehlen_vorher.json" || abbruch "Zählstand misslungen."
   "${HELFER[@]}" sichern "$TMPD/sicherung.json" || abbruch "Datensicherung oder Wiederherstellungsprobe misslungen."
   PAKET="$("$PY_NEU" -c 'import json,sys;print(json.load(open(sys.argv[1]))["pfad"])' "$TMPD/sicherung.json")"
 
   schritt "5/7  Schlüsselpaket (getrennt von den Daten, mit eigenem Kennwort)"
-  local kw="${OP_SCHLUESSEL_KENNWORT:-}"
-  if [ -z "$kw" ]; then
-    echo "Bitte ein EIGENES, langes Kennwort für das Schlüsselpaket wählen (mindestens 20 Zeichen, mehrere Wörter) und im Passwortmanager ablegen."
-    read -r -s -p "Kennwort: " kw; echo; local kw2; read -r -s -p "Wiederholen: " kw2; echo
-    [ "$kw" = "$kw2" ] || abbruch "Die Kennwörter stimmen nicht überein."
-  fi
+  local stand stand_datei="$UPD/schluessel/stand.sha256" vorhandenes
+  stand="$("${HELFER[@]}" schluesselstand 2>/dev/null | tail -1)"
+  vorhandenes="$(ls -1t "$UPD"/schluessel/*.verschluesselt 2>/dev/null | head -1 || true)"
   SCHLUESSELPAKET="$UPD/schluessel/opa-peters-schluessel_$STEMPEL.tar.gz.verschluesselt"
-  SCHLUESSEL_KENNWORT="$kw" "${HELFER[@]}" schluessel "$SCHLUESSELPAKET" || abbruch "Schlüsselpaket misslungen."
-  unset kw kw2
+  if [ -z "$stand" ]; then
+    ok_zeile "Es gibt noch keine Schlüsseldateien zu sichern – ein Schlüsselpaket ist nicht nötig"
+  elif [ -n "$vorhandenes" ] && [ -f "$stand_datei" ] && [ "$(cat "$stand_datei")" = "$stand" ]; then
+    SCHLUESSELPAKET="$vorhandenes"
+    ok_zeile "Die Schlüssel sind unverändert seit dem letzten Schlüsselpaket ($(basename "$vorhandenes")). Ein neues Kennwort ist nicht nötig."
+  else
+    local kw="${OP_SCHLUESSEL_KENNWORT:-}" kw2 versuch=0
+    while :; do
+      if [ -z "${OP_SCHLUESSEL_KENNWORT:-}" ]; then
+        echo "Bitte ein EIGENES, langes Kennwort für das Schlüsselpaket wählen (mindestens 20 Zeichen, mehrere Wörter) und im Passwortmanager ablegen."
+        if [ -t 0 ]; then while read -r -t 0.2 -n 1000 kw 2>/dev/null; do :; done; fi
+        read -r -s -p "Kennwort: " kw; echo; read -r -s -p "Wiederholen: " kw2; echo
+        echo "   (eingegeben: ${#kw} und ${#kw2} Zeichen)"
+        if [ "$kw" != "$kw2" ]; then rot "Die beiden Eingaben sind nicht gleich."; kw=""; fi
+      fi
+      if [ -n "$kw" ] && SCHLUESSEL_KENNWORT="$kw" "${HELFER[@]}" schluessel "$SCHLUESSELPAKET"; then break; fi
+      versuch=$((versuch+1))
+      [ -z "${OP_SCHLUESSEL_KENNWORT:-}" ] && [ "$versuch" -lt 3 ] || abbruch "Schlüsselpaket misslungen."
+      rot "Bitte noch einmal ($versuch von 3 Versuchen)."
+    done
+    unset kw kw2
+    ( umask 077; printf '%s\n' "$stand" > "$stand_datei" )
+    [ -n "$BAUBENUTZER" ] && chown "$BAUBENUTZER" "$stand_datei"
+  fi
 }
 
 migrationsprobe() {
   schritt "6/7  Strukturänderungen an einer temporären KOPIE der Daten ausprobieren"
+  echo "(Der neue Stand startet probeweise auf einer Kopie Ihrer Daten. Ihre echten Daten bleiben unberührt.)"
   local isol=""
   if command -v unshare >/dev/null && command -v ip >/dev/null && [ "$(id -u)" = 0 ]; then
     isol="ja"
@@ -350,7 +432,7 @@ cmd_pruefen() {
   gruen "ALLE PRÜFUNGEN BESTANDEN – am laufenden System wurde nichts verändert."
   echo "Prüfbericht:      $BERICHT"
   echo "Schlüsselpaket:   $SCHLUESSELPAKET   (bitte auf den eigenen Rechner kopieren, siehe Einspielplan)"
-  echo "Eingespielt wird erst mit:  sudo ./update.sh einspielen $COMMIT   (nach Ihrer Freigabe)"
+  echo "Eingespielt wird erst mit:  opa-update   (nach Ihrer Freigabe)"
 }
 
 # ------------------------------------------------------------------ Umschalten
@@ -368,11 +450,18 @@ schalten_zurueck() {   # $1 = Grund. Programm auf $ALT zurück, Daten unberührt
 
 cmd_einspielen() {
   MODUS=einspielen
+  START_ZEIT=$(date +%s)
+  echo
+  echo "UPDATE IN 7 SCHRITTEN (etwa 8 bis 12 Minuten). Ihr Betrieb läuft bis Schritt 7 ganz normal weiter."
+  echo "Es wird nichts umgeschaltet, bevor alles geprüft ist und Sie es ausdrücklich bestätigen."
   vorpruefung; aufbau; sicherungen; migrationsprobe; bericht
   schritt "7/7  Umschalten"
   gruen "Alle Prüfungen bestanden."
   local ja="${OP_JA:-}"
-  if [ -z "$ja" ]; then read -r -p "Jetzt wird der Dienst für ca. 1–2 Minuten angehalten und der neue Stand eingespielt. Zum Fortfahren JA-EINSPIELEN eintippen: " ja; fi
+  if [ -z "$ja" ]; then
+    echo "Version, die jetzt eingespielt wird: ${COMMIT:0:12}  ($(alsgit git -C "$APP" -c safe.directory='*' log -1 --format='%ad  %s' --date=short "$COMMIT"))"
+    frage "Jetzt wird der Dienst für ca. 1–2 Minuten angehalten und der neue Stand eingespielt. Zum Fortfahren JA-EINSPIELEN eintippen: " ja
+  fi
   [ "$ja" = "JA-EINSPIELEN" ] || abbruch "Nicht bestätigt."
   local start
   start="$(date '+%Y-%m-%d %H:%M:%S')"
@@ -406,9 +495,9 @@ cmd_einspielen() {
   summe2="$( { systemctl show -p FragmentPath -p DropInPaths --value "$DIENST" 2>/dev/null | tr ' ' '\n' | grep '^/' | sort | xargs -r sha256sum; } 2>/dev/null | sha256sum | cut -c1-16)"
   [ "$summe2" = "${UNITSUMME:-}" ] && ok_zeile "Die systemd-Einrichtung ist unverändert" || rot "Hinweis: Die Unit-Dateien haben sich während des Laufs geändert – bitte prüfen."
   echo
-  gruen "FERTIG. Neuer Stand läuft: ${COMMIT:0:12}"
+  gruen "FERTIG. Neuer Stand läuft: ${COMMIT:0:12}   (Dauer: $(( ($(date +%s) - ${START_ZEIT:-$(date +%s)}) / 60 )) Minuten)"
   echo "Eigene Prüfung: Anmelden unter der Adresse des Systems, Bestellübersicht und Kundenaufträge öffnen, einen Standort-Tablet anmelden."
-  echo "Zurücknehmen (nur das Programm, Daten bleiben): sudo ./update.sh zurueck"
+  echo "Zurücknehmen (nur das Programm, Daten bleiben):  opa-update zurueck"
   echo "Kopien: Datenpaket $(basename "$PAKET"), Schlüsselpaket $(basename "$SCHLUESSELPAKET"), Kopie bei stehendem Dienst $SICHER/vor-update"
 }
 
@@ -422,7 +511,7 @@ cmd_zurueck() {
   echo "Das PROGRAMM wird auf den vorherigen Stand zurückgeschaltet ($(git -C "$ALT" -c safe.directory='*' rev-parse --short HEAD))."
   echo "Alle Daten bleiben, wie sie sind – auch alles, was seit dem Einspielen neu eingegeben wurde."
   echo "Konten mit Standortzuordnung werden bis zum nächsten Einspielen gesperrt, damit der ältere Stand sie nicht uneingeschränkt arbeiten lässt."
-  if [ -z "$ja" ]; then read -r -p "Zum Fortfahren JA-ZURUECK eintippen: " ja; fi
+  if [ -z "$ja" ]; then frage "Zum Fortfahren JA-ZURUECK eintippen: " ja; fi
   [ "$ja" = "JA-ZURUECK" ] || abbruch "Nicht bestätigt."
   PAKET="(keines – es werden keine Daten zurückgespielt)"
   PY_RUECK="$APP/.venv/bin/python"; [ -x "$PY_RUECK" ] || PY_RUECK=python3
@@ -431,13 +520,13 @@ cmd_zurueck() {
 }
 
 # ------------------------------------------------------------------ Start
-CMD="${1:-}"; COMMIT="${2:-}"
+CMD="${1:-aktualisieren}"; COMMIT="${2:-}"
 case "$CMD" in
   status)       cmd_status ;;
   installieren) brauche_root "$@"; cmd_installieren ;;
-  aktualisieren) brauche_root "$@"; [ -n "$COMMIT" ] || { echo "Aufruf: sudo opa-update aktualisieren <40-stelliger Commit>"; exit 2; }; selbst_aktualisieren; logstart; cmd_einspielen ;;
-  pruefen)    brauche_root "$@"; [ -n "$COMMIT" ] || { echo "Aufruf: ./update.sh pruefen <40-stelliger Commit>"; exit 2; }; logstart; cmd_pruefen ;;
-  einspielen) brauche_root "$@"; [ -n "$COMMIT" ] || { echo "Aufruf: ./update.sh einspielen <40-stelliger Commit>"; exit 2; }; logstart; cmd_einspielen ;;
+  aktualisieren) brauche_root "$@"; sitzung_starten aktualisieren "$COMMIT"; selbst_aktualisieren; logstart; cmd_einspielen ;;
+  pruefen)    brauche_root "$@"; logstart; cmd_pruefen ;;
+  einspielen) brauche_root "$@"; logstart; cmd_einspielen ;;
   zurueck)    brauche_root "$@"; logstart; cmd_zurueck ;;
-  *) sed -n '2,22p' "$0"; exit 2 ;;
+  *) sed -n '2,20p' "$0"; exit 2 ;;
 esac

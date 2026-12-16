@@ -180,6 +180,15 @@ def cmd_schluessel(ausgabe):
     return 0
 
 
+def cmd_schluesselstand():
+    """Fingerabdruck der vorhandenen Schlüsseldateien (leer, wenn es keine gibt). Dient nur der Frage, ob ein neues Schlüsselpaket nötig ist."""
+    app = app_laden()
+    import hashlib
+    teile = [f"{z['name']}:{z['fingerabdruck']}" for z in app.sic.schluessel_zustand() if z.get("vorhanden")]
+    print(hashlib.sha256("|".join(sorted(teile)).encode()).hexdigest() if teile else "")
+    return 0
+
+
 def freier_port():
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
@@ -353,6 +362,8 @@ def main(argv):
             return cmd_sichern(*a)
         if befehl == "schluessel" and len(a) == 1:
             return cmd_schluessel(*a)
+        if befehl == "schluesselstand" and not a:
+            return cmd_schluesselstand()
         if befehl == "migrationsprobe" and len(a) == 2:
             return cmd_migrationsprobe(*a)
         if befehl == "nachpruefung" and len(a) == 2:

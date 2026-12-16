@@ -72,7 +72,7 @@ def skript(*args, env_extra=None, exe=None, stdin=None):
     env = dict(os.environ)
     env.update({"PATH": BIN + ":" + os.environ["PATH"], "OP_APP": APP, "OP_DATEN": DATEN, "OP_DIENST": "opa-peters-test",
                 "OP_SCHLUESSEL_KENNWORT": "Zitrone-Lakritz-Brombeer-Fjord-84", "OP_TESTLAUF": "1", "OP_DIENSTBENUTZER_ERWARTET": "",
-                "OP_SKRIPTDIR": W + "/skripte", "OP_INSTALLZIEL": BIN + "/opa-update"})
+                "OP_SKRIPTDIR": W + "/skripte", "OP_INSTALLZIEL": BIN + "/opa-update", "OP_OHNE_SITZUNG": "1", "OP_STANDARDQUELLE": ORIGIN})
     env.update(env_extra or {})
     # Nur Entwicklungsumgebung: das Zertifikatspaket des Netzzugangs liegt unter /root und wäre für den Dienstbenutzer unlesbar
     ca = W + "/ca.crt"
@@ -109,6 +109,7 @@ def phase_b(neu):
     open(W + "/unit.service", "w").write("[Service]\nUser=opa-peters-app\nExecStart=x\n")
     open(W + "/user", "w").write("opa-peters-app")
     sh(f"chown -R opa-peters-app:opa-peters-app {DATEN}; chmod 755 {W}; chown -R root:root {APP}; chmod -R go-w {APP}; chown root:opa-peters-app {APP} {APP}/.git; chmod 710 {APP}/.git")   # wie auf dem echten Server: .git für den Dienstbenutzer nicht lesbar
+    sh(f"git -C {APP} -c safe.directory='*' remote set-url origin {APP}")      # wie auf dem echten Server: origin zeigt auf den Programmordner selbst
     sh(f"{BIN}/systemctl start x")
     for _ in range(90):
         time.sleep(1)
@@ -127,24 +128,51 @@ def phase_b(neu):
     # falscher Dienstbenutzer erwartet -> Abbruch ohne Änderung
     r = skript("aktualisieren", neu2, exe=ziel, env_extra={"OP_DIENSTBENUTZER_ERWARTET": "anderer-benutzer", "OP_BESTAETIGT": neu2[:8], "OP_JA": "JA-EINSPIELEN"})
     melde("B2", "Dienst läuft unter anderem Benutzer als erwartet: Abbruch, nichts geändert", r.returncode != 0 and "erwartet wird" in r.stdout and head(APP) == neu and antwortet(), r.stdout[-800:])
+    # noch keine Freigabe-Markierung bei GitHub: ohne Angabe wird nichts eingespielt
+    r = skript(exe=ziel, env_extra={"OP_DIENSTBENUTZER_ERWARTET": None})
+    melde("B2a", "Ohne Freigabe-Markierung: Hinweis auf fehlende Freigabe, nichts geändert", r.returncode != 0 and "noch keine Version zum Einspielen freigegeben" in r.stdout and head(APP) == neu and antwortet(), (r.stdout + r.stderr)[-600:])
+    git("tag", "-f", "freigabe", neu2)                       # die Freigabe: die Markierung zeigt auf den freigegebenen Stand
     # Ohne Testlauf-Kennzeichen werden vorbelegte Bestätigungen ignoriert (Freigabe muss getippt werden) – hier ohne Eingabe
-    r = skript("aktualisieren", neu2, exe=ziel, env_extra={"OP_DIENSTBENUTZER_ERWARTET": None, "OP_TESTLAUF": None, "OP_BESTAETIGT": neu2[:8], "OP_JA": "JA-EINSPIELEN"}, stdin=subprocess.DEVNULL)
+    r = skript(exe=ziel, env_extra={"OP_DIENSTBENUTZER_ERWARTET": None, "OP_TESTLAUF": None, "OP_JA": "JA-EINSPIELEN"}, stdin=subprocess.DEVNULL)
     melde("B3", "Ohne eigene Bestätigung (Eingabe fehlt) wird NICHT eingespielt, auch wenn Umgebungsvariablen gesetzt sind", r.returncode != 0 and head(APP) == neu and antwortet() and not os.path.exists(APP + ".neu.fertig"), (r.stdout + r.stderr)[-800:])
     # das installierte Skript veralten lassen: es muss das des Commits nehmen
     open(ziel, "a").write("\n# veraltet\n")
-    r = skript("aktualisieren", neu2, exe=ziel, env_extra={"OP_DIENSTBENUTZER_ERWARTET": None, "OP_BESTAETIGT": neu2[:8], "OP_JA": "JA-EINSPIELEN"})
+    r = skript(exe=ziel, env_extra={"OP_DIENSTBENUTZER_ERWARTET": None, "OP_JA": "JA-EINSPIELEN"})        # der Befehl ohne jede Angabe: nimmt die freigegebene Version
     aus = r.stdout + r.stderr
-    melde("B4", "Der eine Befehl gelingt vollständig", r.returncode == 0 and "FERTIG" in aus and head(APP) == neu2 and antwortet(), aus[-2500:])
-    melde("B4b", "… nutzt das Skript des freigegebenen Commits", "Update-Skript des freigegebenen Standes" in aus)
+    melde("B4", "Der eine Befehl (ohne Angaben) gelingt vollständig", r.returncode == 0 and "FERTIG" in aus and head(APP) == neu2 and antwortet(), aus[-2500:])
+    melde("B4b", "… nutzt das Skript des freigegebenen Commits", "Update-Skript der freigegebenen Version" in aus)
     melde("B4c", "… Datenbankprüfung, Sicherung, Wiederherstellungsprobe, Startprobe liefen", all(x in aus for x in ("Integritätsprüfung vor dem Update", "Verschlüsseltes Datenpaket", "Wiederherstellungsprobe bestanden", "Neuer Programmstand startet auf der Kopie")), aus[-2500:])
     melde("B4d", "… Programmordner gehört root und ist für den Dienstbenutzer schreibgeschützt", sh(f"stat -c %U {APP}").stdout.strip() == "root" and sh(f"runuser -u opa-peters-app -- test -w {APP}").returncode != 0 and sh(f"runuser -u opa-peters-app -- test -w {APP}/app.py").returncode != 0)
     melde("B4d2", "… .git bleibt für den Dienstbenutzer unlesbar wie bisher (Rechte unverändert)", sh(f"runuser -u opa-peters-app -- ls {APP}/.git").returncode != 0 and sh(f"stat -c %a {APP}/.git").stdout.strip() == "710", sh(f"stat -c %a {APP}/.git").stdout)
+    melde("B4d3", "… die GitHub-Adresse (origin) im neuen Stand zeigt auf die Quelle, nicht auf den Programmordner", sh(f"git -C {APP} -c safe.directory='*' config --get remote.origin.url").stdout.strip() == ORIGIN, sh(f"git -C {APP} -c safe.directory='*' config --get remote.origin.url").stdout)
+    melde("B4d4", "… 'Das ist neu' zeigt die Änderungen, es wurde nur EINE Bestätigung verlangt", "Das ist neu gegenüber dem jetzigen Stand" in aus and "ersten 8 Zeichen" not in aus)
     melde("B4e", "… der Dienst läuft weiter als opa-peters-app", sh(f"ps -o user= -p $(cat {W}/pid)").stdout.strip().startswith("opa-peters"), sh(f"ps -o user= -p $(cat {W}/pid)").stdout)
     melde("B4f", "… systemd-Einrichtung unverändert, Protokolldatei vorhanden", "systemd-Einrichtung ist unverändert" in aus and any(f.startswith("lauf_einspielen_") for f in os.listdir(DATEN + "/update")))
     melde("B4g", "… keine Daten verloren, vorhandene Sicherungen bleiben, neue kam dazu", zeilen("kb_bestellungen") == n_vorher and len(os.listdir(DATEN + "/sicherungen/pakete")) > sicher_vorher)
     melde("B4h", "… keine Kennwörter im Protokoll", "Zitrone-Lakritz" not in aus and KW not in aus)
+    # zweite Freigabe: die Schlüssel sind unverändert, es wird kein neues Kennwort verlangt; danach „bereits aktuell“
+    open(ORIGIN + "/docs/UPDATE_PROBE.md", "a").write("zweite harmlose Änderung\n")
+    git("add", "-A")
+    git("commit", "-q", "-m", "harmlos 2")
+    neu3 = head(ORIGIN)
+    git("tag", "-f", "freigabe", neu3)
+    r = skript(exe=ziel, env_extra={"OP_DIENSTBENUTZER_ERWARTET": None, "OP_JA": "JA-EINSPIELEN", "OP_SCHLUESSEL_KENNWORT": None}, stdin=subprocess.DEVNULL)
+    aus3 = r.stdout + r.stderr
+    melde("B4i", "Zweites Update: gelingt ohne Kennwortabfrage, weil die Schlüssel unverändert sind", r.returncode == 0 and "Ein neues Kennwort ist nicht nötig" in aus3 and head(APP) == neu3 and antwortet(), aus3[-1500:])
+    r = skript(exe=ziel, env_extra={"OP_DIENSTBENUTZER_ERWARTET": None, "OP_JA": "JA-EINSPIELEN"})
+    melde("B4j", "Ist die freigegebene Version schon eingespielt: freundlicher Hinweis, nichts passiert", r.returncode == 0 and "bereits auf der freigegebenen Version" in r.stdout and head(APP) == neu3, r.stdout[-400:])
+    # geschützte Sitzung: der Befehl startet tmux mit eigenem Namen, hängt sich beim nächsten Mal wieder ein (-A)
+    open(BIN + "/tmux", "w").write('#!/usr/bin/env bash\necho "$@" > ' + W + '/tmux_args\n')
+    os.chmod(BIN + "/tmux", 0o755)
+    skript(exe=ziel, env_extra={"OP_OHNE_SITZUNG": None, "OP_SITZUNG_ERZWINGEN": "1"})
+    args = open(W + "/tmux_args").read() if os.path.exists(W + "/tmux_args") else ""
+    melde("B4k", "Der Befehl läuft in einer geschützten Sitzung (tmux, wieder einhängbar)", "new-session -A -s opa-update" in args and "bash" in args, args[:300])
+    os.remove(BIN + "/tmux")
+    # Eingabe: versehentlich getippte Pfeiltasten (Steuerzeichen) stören die Bestätigung nicht
+    r = subprocess.run(["bash", "-c", 'source <(sed -n "/^frage()/,/^}/p" "$1"); printf "\\x1b[B\\x1b[B\\x1b[AJA-EINSPIELEN  \\n" | { frage "" v; echo "[$v]"; }', "x", HIER + "/update.sh"], capture_output=True, text=True)
+    melde("B4l", "Pfeiltasten-Steuerzeichen und Leerzeichen werden aus der Bestätigung entfernt", "[JA-EINSPIELEN]" in r.stdout, r.stdout + r.stderr)
     r = skript("zurueck", env_extra={"OP_DIENSTBENUTZER_ERWARTET": None, "OP_JA": "JA-ZURUECK"})
-    melde("B5", "Rückweg als Dienstbenutzer-Aufbau: alter Stand läuft wieder, Daten bleiben", r.returncode == 0 and head(APP) == neu and antwortet() and zeilen("kb_bestellungen") == n_vorher, (r.stdout + r.stderr)[-800:])
+    melde("B5", "Rückweg als Dienstbenutzer-Aufbau: alter Stand läuft wieder, Daten bleiben", r.returncode == 0 and head(APP) == neu2 and antwortet() and zeilen("kb_bestellungen") == n_vorher, (r.stdout + r.stderr)[-800:])
     # beschädigte Datenbank blockiert
     schlecht = W + "/schlecht"
     os.makedirs(schlecht, exist_ok=True)
@@ -205,7 +233,7 @@ def main():
     melde("S3d", "… Schlüsselpaket liegt geschützt vor und kein Klartextkennwort im Protokoll", bool(os.listdir(DATEN + "/update/schluessel")) and "Zitrone-Lakritz" not in aus)
 
     # --- Einspielen, ohne Bestätigung
-    r = skript("einspielen", neu, env_extra={"OP_BESTAETIGT": "falsch", "OP_JA": "JA-EINSPIELEN"})
+    r = skript("einspielen", neu, env_extra={"OP_JA": "NEIN"})
     melde("S4", "einspielen mit falscher Bestätigung bricht ab, nichts geändert", r.returncode != 0 and head(APP) == alt and antwortet())
 
     # --- Einspielen
