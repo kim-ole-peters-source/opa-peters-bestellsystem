@@ -55,6 +55,9 @@ Außerdem angebunden:
 - **STRATO-Mailkonten** für Versand (SMTP) und Belegabholung (IMAP)
 - **Web-Push** auf die Handys
 
+## 1a. Suche (seit 16.12.2026)
+Ein Regelwerk, zwei Fassungen: `suchhilfe.py` (Server, SQL-Funktion `op_passt`) und `static/suche.js` (Browser, `opSuche.auswahl`); Globale Suche über `suche_global.py`. Standard für neue Module: `docs/SUCHE.md`.
+
 ## 2. Dateien im Repository
 
 | Datei / Ordner | Zeilen | Aufgabe |

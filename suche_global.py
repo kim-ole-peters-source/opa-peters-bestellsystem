@@ -141,8 +141,11 @@ def _a_intern(con, uid, ids):
 
 
 def _b_artikel(con, uid):
-    for z in con.execute("SELECT id, name, artikelnummer, package_size, category FROM products WHERE unternehmen_id=? AND deleted_at IS NULL AND zusammengefuehrt_in IS NULL", (uid,)):
-        yield str(z["id"]), _text(z["name"], z["artikelnummer"], z["package_size"], z["category"])
+    bezug = {}
+    for h in con.execute("SELECT product_id, haendler, artikelnummer FROM produkt_haendler WHERE unternehmen_id=?", (uid,)):
+        bezug.setdefault(h["product_id"], []).extend(x for x in (h["haendler"], h["artikelnummer"]) if x)   # Lieferant und Lieferantennummer (keine Preise)
+    for z in con.execute("SELECT id, name, artikelnummer, package_size, category, source FROM products WHERE unternehmen_id=? AND deleted_at IS NULL AND zusammengefuehrt_in IS NULL", (uid,)):
+        yield str(z["id"]), _text(z["name"], z["artikelnummer"], z["package_size"], z["category"], z["source"], *bezug.get(z["id"], []))
 
 
 def _a_artikel(con, uid, ids):
@@ -518,8 +521,16 @@ def _fts_kandidaten(con, uid, bereich, woerter, grenze):
     for w in kurz:
         sql += " AND f.text LIKE ?"
         par.append("%" + w + "%")
+    sql = sql.replace("SELECT d.obj_id FROM", "SELECT d.obj_id, f.text FROM", 1)
     sql += " ORDER BY d.id DESC LIMIT ?"
-    return [z[0] for z in con.execute(sql, par + [grenze])]
+    zeilen = con.execute(sql, par + [max(grenze, 2000)]).fetchall()
+    # Kandidaten nach Relevanz vorsortieren (Wortanfang vor „mitten im Wort“, dann alphabetisch), damit gute Treffer nicht durch
+    # die Obergrenze verdrängt werden. Die endgültige Reihenfolge ergibt sich später aus Titel und Zusatzzeile (rang()).
+    def vor(z):
+        tw = z[1].split()
+        return (0 if all(any(x.startswith(w) for x in tw) for w in woerter) else 1, z[1])
+    zeilen.sort(key=vor)
+    return [z[0] for z in zeilen[:grenze]]
 
 
 def _fuzzy_kandidaten(con, uid, bereich, woerter, grenze):
@@ -559,6 +570,20 @@ def _fuzzy_kandidaten(con, uid, bereich, woerter, grenze):
     return erg
 
 
+def rang(titel, untertitel, woerter):
+    """Relevanz eines Treffers (kleiner = besser): 0 Titel exakt · 2 Wortanfang im Titel · 3 mitten im Titel · 4 nur in weiteren Feldern."""
+    t = falten(titel)
+    if t.replace(" ", "") == "".join(woerter):
+        return 0
+    tw = t.split()
+    stufe = 2
+    for w in woerter:
+        if any(x.startswith(w) for x in tw):
+            continue
+        stufe = max(stufe, 3 if w in t.replace(" ", "") else 4)
+    return stufe
+
+
 def suchen(uid, rechte, q, je_bereich=JE_BEREICH_KURZ, nur_bereich=""):
     """-> {"q", "gruppen": [{"bereich","titel","gruppe","treffer":[{"titel","untertitel","link"}],"mehr"}], "gesamt"}"""
     q = (q or "").strip()[:MAX_LAENGE]
@@ -580,7 +605,7 @@ def suchen(uid, rechte, q, je_bereich=JE_BEREICH_KURZ, nur_bereich=""):
         for schl in erlaubt:
             b = BEREICH[schl]
             erlaubt_ort = zs.erlaubte(rechte)
-            grenze = je_bereich * 3 + 1 if erlaubt_ort is None else 400
+            grenze = max(je_bereich * 3 + 1, 150) if erlaubt_ort is None else 400   # genug Kandidaten, damit die Relevanz-Sortierung greift
 
             def _freigegeben(kandidaten, schl=schl, erlaubt_ort=erlaubt_ort):
                 """Datensatzrechte: eingeschränkte Konten bekommen nur Treffer ihrer Standorte (bevor irgendetwas gezählt oder angezeigt wird)."""
@@ -601,6 +626,7 @@ def suchen(uid, rechte, q, je_bereich=JE_BEREICH_KURZ, nur_bereich=""):
             with H["unternehmen_setzen"](uid):
                 live = b[5](uid, ids) if b[6] else b[5](con, uid, ids)
             treffer = [{"titel": live[i][0], "untertitel": live[i][1], "link": live[i][2]} for i in ids if i in live]
+            treffer.sort(key=lambda t: (rang(t["titel"], t["untertitel"], woerter), falten(t["titel"])))   # Relevanz, dann alphabetisch
             if not treffer:
                 continue
             mehr = len(treffer) > je_bereich

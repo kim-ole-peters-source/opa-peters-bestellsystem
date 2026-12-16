@@ -7,6 +7,7 @@
 
 Alle Texte aus Rechnungen werden maskiert ausgegeben. Preise sehen nur Benutzer mit dem Recht ``einkaufspreise.sehen``.
 """
+import suchhilfe as such
 import html
 import json
 import os
@@ -165,11 +166,12 @@ def _optionen_zuordnung(con, uid, r):
                               "WHERE ph.unternehmen_id=? AND ph.lieferant_id=? AND p.deleted_at IS NULL ORDER BY p.name COLLATE NOCASE", (uid, r["lieferant_id"])).fetchall()
         if quellen:
             teile.append('<optgroup label="Vorhandene Bezugszeilen dieses Lieferanten">')
-            teile += [f'<option value="bezug:{q["id"]}">{esc(q["name"])} · {esc(q["package_size"] or "")} · {esc(q["artikelnummer"] or "ohne Nr.")}</option>' for q in quellen]
+            teile += [f'<option value="bezug:{q["id"]}" data-suche="{esc(q["artikelnummer"] or "")}" data-nummer="{esc(q["artikelnummer"] or "")}" data-info="Art.-Nr. {esc(q["artikelnummer"] or "ohne Nr.")}">{esc(q["name"])} · {esc(q["package_size"] or "")}</option>' for q in quellen]
             teile.append("</optgroup>")
-    produkte = con.execute("SELECT id, name, package_size FROM products WHERE unternehmen_id=? AND deleted_at IS NULL ORDER BY name COLLATE NOCASE", (uid,)).fetchall()
+    produkte = con.execute("SELECT id, name, package_size, artikelnummer, category, source FROM products WHERE unternehmen_id=? AND deleted_at IS NULL ORDER BY name COLLATE NOCASE", (uid,)).fetchall()
+    bezug = such.bezugsinfo(con, uid)
     teile.append('<optgroup label="Neue Bezugsquelle bei vorhandenem Artikel">')
-    teile += [f'<option value="neu:{x["id"]}">{esc(x["name"])} · {esc(x["package_size"] or "")}</option>' for x in produkte]
+    teile += [such.artikel_option(x, bezug, wert=f"neu:{x['id']}") for x in produkte]
     teile.append("</optgroup>")
     return "".join(teile)
 

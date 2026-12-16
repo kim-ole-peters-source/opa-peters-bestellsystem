@@ -40,6 +40,11 @@ Alles auf dem Entwicklungsrechner, eigene Instanz, vollständig künstliche Date
 
 ---
 
+## Suche (16.12.2026, Zweig `design-manufaktur-premium`)
+
+Ausgeführt (Chromium, künstliche Daten, nacheinander): `suchtest_regeln.py` 16/16 (inkl. Gleichlauf Browser/Server, 84 Fälle); `suchtest_web.py` 82/82 auf Computer (1280), iPhone (390, Emulation), iPad (820, Touch-Emulation): Rezept/Kalkulator mit Mehlsorten, Reihenfolge, Umlaute, Tippfehler, Artikelnummer, Lieferant, gleichnamige Artikel, 300 Treffer (Nachladen), Enter ohne Absenden, Freitext gesperrt, richtige ID gespeichert, neue/umbenannte Artikel, Mindestbestand ohne Preise, Globale Suche (Relevanz, Unternehmensgrenze), Kundenbestellungen, Standortgerät sieht nur eigene Aufträge. Gesamtregression danach: ap09 119, ap10 90, ap11 58, ap12 101, ap13 58, Oberfläche 16, Produktion 111, Aufträge 70, Shop 71, Bestellung 108, Ende-zu-Ende 70, Sicherheit 31, Standortfilter 18, Push 34; Schreibrechte 7/7.
+**Nicht ausgeführt:** Safari/WebKit und echte Geräte (hier nicht verfügbar); `stammdatentest.py` (benötigt Altdatenbank-Ordner, lieferte ohne Argumente keine Ausgabe).
+
 ## Wie geprüft wird
 
 ### Stufe 1 – Startfähigkeit (vor jedem Commit)

@@ -14,6 +14,16 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 16.12.2026 – Systemweite Suchoptimierung (Zweig `design-manufaktur-premium`)
+
+**Datenbank:** keine Änderung, keine Migration. **Rückrollen:** nur Programm-/Stildateien (`sudo bash update.sh zurueck`). Nichts eingespielt.
+
+- **Behoben:** Rezept-Zutaten und Kalkulator fanden „Mehl“ nur am Wortanfang (gewöhnliches Auswahlmenü). Jetzt Suchfeld mit Trefferliste: findet Weizenmehl, Dinkelmehl, Mandelmehl, Roggenvollkornmehl, Mehl glutenfrei …
+- **Neu – `suchhilfe.py`:** eine zentrale Fassung der Suchregeln für den Server (Teilwort, Umlaute, mehrere Begriffe, Tippfehler, Relevanz); SQL-Funktion `op_passt` in jeder Datenbankverbindung (`datenbank.py`).
+- **Neu – `static/suche.js`:** `opSuche.auswahl` (durchsuchbare Auswahl, automatisch ab 15 Einträgen), Relevanz (`bewerten`, `rangliste`), Hervorhebung. Stil in `static/design.css`.
+- **Geändert:** Kundenbestellungen, Aufträge, interne Bestellungen suchen mit denselben Regeln (vorher einfaches `LIKE`); Globale Suche sortiert nach Relevanz und findet Artikel auch über Lieferant/Lieferantennummer; Artikelliste durchsucht Lieferanten; Rechnungszuordnung und Mindestbestand mit durchsuchbarer Auswahl. Rechte, Standort- und Unternehmensgrenzen unverändert; keine zusätzlichen vertraulichen Daten im Browser (Einkaufspreise nur auf der Kalkulationsseite).
+- Cache-Kennung `v101-suche`, `ASSET_VERSION` `2026-12-26-suche`. Neue Werkzeuge: `werkzeuge/suchtest_regeln.py`, `werkzeuge/suchtest_web.py`, `werkzeuge/suche_inventur.py`. Maßgebliche Beschreibung: `docs/SUCHE.md`.
+
 ### 16.12.2026 – Designüberarbeitung „Manufaktur Premium“ (Zweig `design-manufaktur-premium`)
 
 **Datenbank:** keine Änderung, keine Migration. **Rückrollen:** nur Programmdateien: `sudo bash update.sh zurueck` (Daten, Konten, Schlüssel bleiben unberührt). Nichts eingespielt; Einspielen nur nach gesonderter Freigabe (`docs/EINSPIELPLAN.md`).

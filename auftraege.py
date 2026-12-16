@@ -318,9 +318,11 @@ def uebersicht(filter=None, standort=None, mit_kontakt=True, grenze=500):
         bed.append("storniert=0 AND (status='erledigt' OR abholstatus='abgeholt')")
     suche = (f.get("suche") or "").strip()
     if suche:
-        felder = ["kunde_name", "bestellnummer"] + (["kunde_telefon", "kunde_email"] if mit_kontakt else [])
-        bed.append("(" + " OR ".join(f"{x} LIKE ?" for x in felder) + ")")
-        arg += [f"%{suche}%"] * len(felder)
+        # Kontaktdaten nur durchsuchbar, wenn das Konto sie sehen darf (sonst ließe sich über die Treffer auf sie schließen)
+        felder = ["kunde_name", "bestellnummer", "standort", "abholdatum", "substr(abholdatum,9,2)||'.'||substr(abholdatum,6,2)||'.'||substr(abholdatum,1,4)"] + (["kunde_telefon", "kunde_email"] if mit_kontakt else [])
+        bed.append("op_passt(" + "||' '||".join(f"COALESCE({x},'')" for x in felder)
+                   + "||' '||COALESCE((SELECT group_concat(COALESCE(p.produkt,'')||' '||COALESCE(p.variante,''), ' ') FROM kb_posten p WHERE p.bestellung_id=kb_bestellungen.id), ''), ?)")
+        arg.append(suche)
     if standort is not None:
         sid, sname = standort
         bed.append("lower(standort) IN (?,?) AND standort!=''")

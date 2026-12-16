@@ -784,11 +784,10 @@ def _bestellfilter(unternehmen_id, erledigt, standort="", monat="", suche=""):
         par.append(monat)
     suche = (suche or "").strip()
     if suche:
-        muster = f"%{suche}%"
-        wo.append("(o.order_number LIKE ? OR o.ordered_by LIKE ? OR o.note LIKE ? OR o.location LIKE ? OR EXISTS "
-                  "(SELECT 1 FROM order_items i WHERE i.order_id=o.id AND i.unternehmen_id=o.unternehmen_id "
-                  "AND i.deleted_at IS NULL AND (i.product_name LIKE ? OR i.source LIKE ?)))")
-        par += [muster] * 6
+        wo.append("op_passt(COALESCE(o.order_number,'')||' '||COALESCE(o.ordered_by,'')||' '||COALESCE(o.note,'')||' '||COALESCE(o.location,'')||' '||COALESCE(o.tag,'')||' '||"
+                  "COALESCE((SELECT group_concat(COALESCE(i.product_name,'')||' '||COALESCE(i.source,''), ' ') FROM order_items i WHERE i.order_id=o.id "
+                  "AND i.unternehmen_id=o.unternehmen_id AND i.deleted_at IS NULL), ''), ?)")
+        par.append(suche)
     return " AND ".join(wo), par
 
 

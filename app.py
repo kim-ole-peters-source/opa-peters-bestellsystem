@@ -44,6 +44,7 @@ import verwaltung_ap09 as vap  # AP09: Seiten Rechnungen, Preisauswirkungen
 import verwaltung_ap10 as vap10  # AP10: Seiten der Buchhaltung (Zuordnung, fehlende Belege, Steuerberaterexport)
 import belegabgleich as bga  # AP10
 import verwaltung_auftraege as vau  # AP07: Seiten der Auftragsverwaltung
+import suchhilfe as such  # durchsuchbare Auswahlfelder (static/suche.js)
 import push_schluessel as psl  # Push: Prüfung des Schlüsselpaars (ändert nichts)
 import produktion as prod  # AP08: automatische Produktionsplanung (Logik)
 import verwaltung_produktion as vpr  # AP08: Seiten Produktion und Unternehmenskalender
@@ -239,7 +240,7 @@ DEFAULT_SETTINGS = {
 APP_NAME = "Opa Peters Bestellung"
 APP_SHORT_NAME = "OP Bestellung"
 THEME_COLOR = "#702E35"
-ASSET_VERSION = "2026-12-25-design"
+ASSET_VERSION = "2026-12-26-suche"
 BACKGROUND_COLOR = "#F8F5F0"
 MAX_FORM_BYTES = 12 * 1024 * 1024
 MAX_CART_DRAFT_BYTES = 220 * 1024
@@ -1397,107 +1398,13 @@ def normalize_text_key(text):
 #   die ohne Neuladen filtern). Aenderungen bitte an beiden Stellen.
 # =================================================================
 
-def suche_falten(text):
-    """'Weizenmehl Typ 550, 2,5 KG' -> 'weizenmehl typ 550 25 kg'"""
-    t = (text or "").strip().lower()
-    for alt, neu in (("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("ß", "ss"),
-                     ("é", "e"), ("è", "e"), ("á", "a"), ("à", "a"), ("ç", "c"), ("ñ", "n")):
-        t = t.replace(alt, neu)
-    t = re.sub(r"(\d)[.,](\d)", r"\1\2", t)          # 2,5 kg und 2.5 kg sind dasselbe
-    return re.sub(r"[^a-z0-9]+", " ", t).strip()
-
-
-def suche_ziel(text):
-    """Bereitet einen Text einmal auf, damit die Suche ihn schnell pruefen kann."""
-    worte = suche_falten(text).split()
-    return {
-        "worte": worte,
-        "kompakt": "".join(worte),
-        "initialen": "".join(w[:1] for w in worte),
-    }
-
-
-def suche_abstand(a, b, maximum):
-    """Levenshtein-Abstand, bricht ab sobald er groesser als das Maximum ist."""
-    if abs(len(a) - len(b)) > maximum:
-        return maximum + 1
-    if a == b:
-        return 0
-    vorher = list(range(len(b) + 1))
-    for i, zeichen_a in enumerate(a, start=1):
-        aktuell = [i]
-        bester = i
-        for j, zeichen_b in enumerate(b, start=1):
-            kosten = 0 if zeichen_a == zeichen_b else 1
-            wert = min(vorher[j] + 1, aktuell[j - 1] + 1, vorher[j - 1] + kosten)
-            aktuell.append(wert)
-            bester = min(bester, wert)
-        if bester > maximum:
-            return maximum + 1
-        vorher = aktuell
-    return vorher[-1]
-
-
-def suche_token_passt(ziel, token):
-    """Ein einzelner Suchbegriff: Teilstueck, Wortanfang, Initialen oder Tippfehler."""
-    if not token:
-        return True
-    if token in ziel["kompakt"]:
-        return True
-    if len(token) >= 2 and token in ziel["initialen"]:
-        return True
-    if len(token) < 3 or any(z.isdigit() for z in token):
-        return False
-    # zwei Tippfehler erst bei langen Woertern ("straciatela"),
-    # bei kurzen fuehrt das sonst zu Unsinn ("frische" -> "Flasche")
-    maximum = 2 if len(token) >= 9 else 1
-    for wort in ziel["worte"]:
-        if len(wort) < 3:
-            continue
-        if suche_abstand(wort, token, maximum) <= maximum:
-            return True
-        if len(wort) > len(token) and suche_abstand(wort[:len(token) + maximum], token, maximum) <= maximum:
-            return True
-    # Tippfehler in einem zusammengeschriebenen Suchbegriff
-    # ("weizemehlsonnengold" fuer "Weizenmehl Sonnengold").
-    # Erst ab 6 Zeichen und nur gleich lange Stuecke – sonst findet
-    # "mehl" auch "Karamellsosse" und "kirsche" jedes "Daenische".
-    if len(token) >= 6:
-        kompakt = ziel["kompakt"]
-        anfang = (token[0], token[1])
-        laenge = len(token)
-        for i, zeichen in enumerate(kompakt):
-            if zeichen not in anfang or i + laenge > len(kompakt):
-                continue
-            # hier nur ein Tippfehler erlaubt: mit zwei wuerde "kirsche"
-            # auch "Tuerkische" und "frische" auch "Flasche" finden
-            if suche_abstand(kompakt[i:i + laenge], token, 1) <= 1:
-                return True
-    return False
-
-
-def suche_passt(text_oder_ziel, anfrage):
-    """True, wenn jeder Suchbegriff irgendwie in dem Text steckt."""
-    tokens = suche_falten(anfrage).split()
-    if not tokens:
-        return True
-    ziel = text_oder_ziel if isinstance(text_oder_ziel, dict) else suche_ziel(text_oder_ziel)
-    return all(suche_token_passt(ziel, t) for t in tokens)
-
-
-def suche_filter(eintraege, anfrage, text_von):
-    """Filtert eine Liste. text_von(eintrag) liefert den durchsuchbaren Text."""
-    if not (anfrage or "").strip():
-        return list(eintraege)
-    tokens = suche_falten(anfrage).split()
-    if not tokens:
-        return list(eintraege)
-    treffer = []
-    for eintrag in eintraege:
-        ziel = suche_ziel(text_von(eintrag))
-        if all(suche_token_passt(ziel, t) for t in tokens):
-            treffer.append(eintrag)
-    return treffer
+# Suchregeln: zentral in suchhilfe.py (Browserseite: static/suche.js)
+suche_falten = such.falten
+suche_ziel = such.ziel
+suche_abstand = such.abstand
+suche_token_passt = such.token_passt
+suche_passt = such.passt
+suche_filter = such.filtern
 
 
 def suchfeld(kennung, platzhalter, zeilen_wahl, gruppen_wahl="", einheit="Einträge", klasse="vw-suche vw-suche-block",
@@ -7818,6 +7725,9 @@ class App(BaseHTTPRequestHandler):
         alle_standorte = set(location_ids())
         zaehler = {}
         zeilen = []
+        _cb = db()
+        _such_bezug = such.bezugsinfo(_cb, unternehmen_jetzt())
+        _cb.close()
         for p in produkte:
             kategorien = product_categories(p)
             for k in kategorien:
@@ -7837,7 +7747,8 @@ class App(BaseHTTPRequestHandler):
             preis_text = (f'<span class="vw-produkt-preis">{geld(basis_preis)}/{BASIS_NAME.get(basis_einheit, basis_einheit or "?")}</span>'
                           if basis_preis is not None else '<span class="vw-produkt-preis vw-grau">kein Preis</span>')
             suche = " ".join([p["name"] or "", p["package_size"] or "", p["source"] or "",
-                              " ".join(kategorien), (p["artikelnummer"] if "artikelnummer" in p.keys() else "") or ""])
+                              " ".join(kategorien), (p["artikelnummer"] if "artikelnummer" in p.keys() else "") or "",
+                              " ".join(_such_bezug.get(p["id"], ([], []))[0] + _such_bezug.get(p["id"], ([], []))[1])])   # Lieferanten und Lieferantennummern
             status = "" if p["active"] else '<span class="vw-marke grau">ausgeblendet</span>'
             zeilen.append(f"""
             <div class="vw-produkt {'ist-aus' if not p['active'] else ''}" id="p-{p['id']}" data-id="{p['id']}" data-suche="{esc(suche)}"
@@ -9221,9 +9132,10 @@ class App(BaseHTTPRequestHandler):
             inhalt = self.standort_sortiment_html(location)
         elif tab == "mindestbestand":
             produkte = get_products(False, sort="category")
-            optionen = '<option value="">Produkt wählen</option>' + "".join(
-                f'<option value="{p["id"]}">{esc(p["name"])} · {esc(p["package_size"])}</option>' for p in produkte
-            )
+            _con_s = db()
+            _bezug_s = such.bezugsinfo(_con_s, unternehmen_jetzt())
+            _con_s.close()
+            optionen = '<option value="">Produkt wählen</option>' + "".join(such.artikel_option(p, _bezug_s) for p in produkte)
             eintraege = normalize_min_stock_items(location.get("min_stock_items", [])) or [{"product_id": "", "quantity": ""}]
             prefix = "min"
             def zeile(i, item):
@@ -10541,17 +10453,16 @@ class App(BaseHTTPRequestHandler):
 
         con = db()
         produkte = con.execute(
-            "SELECT id, name, package_size, einkaufspreis FROM products WHERE active=1 AND unternehmen_id=? ORDER BY name COLLATE NOCASE",
+            "SELECT id, name, package_size, einkaufspreis, artikelnummer, category, source FROM products WHERE active=1 AND deleted_at IS NULL AND unternehmen_id=? ORDER BY name COLLATE NOCASE",
             (unternehmen_jetzt(),)
         ).fetchall()
+        artikel_bezug = such.bezugsinfo(con, unternehmen_jetzt())
         unter_rezepte = con.execute("SELECT id, name FROM rezepte WHERE unternehmen_id=? AND id<>? ORDER BY name COLLATE NOCASE", (unternehmen_jetzt(), rezept["id"])).fetchall()
         shop_liste = con.execute("SELECT id, name FROM shop_produkte WHERE unternehmen_id=? ORDER BY name COLLATE NOCASE", (unternehmen_jetzt(),)).fetchall() if dbk.hat_tabelle(con, "shop_produkte") else []
         vk_verlauf = kalk.vk_historie(con, unternehmen_jetzt(), rezept["id"], 10)
         kennung_vorschlag = kalk.vorschlag_kennung(con, unternehmen_jetzt(), rezept["id"])
         con.close()
-        auswahl = "".join(
-            f'<option value="{p["id"]}">{esc(p["name"])} · {esc(p["package_size"] or "")}'
-            f'{"" if p["einkaufspreis"] is not None else " (kein Preis)"}</option>' for p in produkte)
+        auswahl = "".join(such.artikel_option(p, artikel_bezug, mit_preis=True, geld=geld, ohne_preis_hinweis=True) for p in produkte)
         unter_auswahl = "".join(f'<option value="{u["id"]}">{esc(u["name"])}</option>' for u in unter_rezepte)
 
         if k["status"] == "unter_ziel":

@@ -343,9 +343,10 @@ def liste(status=None, von=None, bis=None, suche=None, grenze=300, quelle=None):
         bedingungen.append("abholdatum <= ?")
         argumente.append(bis)
     if suche:
-        bedingungen.append("(kunde_name LIKE ? OR bestellnummer LIKE ? OR kunde_email LIKE ?)")
-        muster = f"%{suche}%"
-        argumente.extend([muster, muster, muster])
+        bedingungen.append("op_passt(COALESCE(kunde_name,'')||' '||COALESCE(bestellnummer,'')||' '||COALESCE(kunde_email,'')||' '||COALESCE(kunde_telefon,'')||' '||"
+                           "COALESCE(standort,'')||' '||COALESCE(abholdatum,'')||' '||substr(COALESCE(abholdatum,''),9,2)||'.'||substr(COALESCE(abholdatum,''),6,2)||'.'||substr(COALESCE(abholdatum,''),1,4)||' '||COALESCE((SELECT group_concat(COALESCE(p.produkt,'')||' '||COALESCE(p.variante,''), ' ') "
+                           "FROM kb_posten p WHERE p.bestellung_id=kb_bestellungen.id), ''), ?)")
+        argumente.append(suche)
 
     wo = (" WHERE " + " AND ".join(bedingungen)) if bedingungen else ""
     con = _db()

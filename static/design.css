@@ -570,3 +570,26 @@ details.glocke .leiste-menue-box a, details.profil .leiste-menue-box a { display
   .pr-tag h4 a, .pr-heute h4 a { min-height: 44px; line-height: 44px; }
   form button, td button, .bn-tabelle button { min-height: 44px; }
 }
+
+/* ===== Durchsuchbare Auswahl (static/suche.js: opSuche.auswahl) ===== */
+.op-auswahl { position: relative; display: block; width: 100%; }
+.op-auswahl-versteckt { position: absolute !important; width: 1px !important; height: 1px !important; min-height: 0 !important; opacity: 0; pointer-events: none; overflow: hidden; }
+.op-auswahl-feld { position: relative; }
+.op-auswahl-eingabe { width: 100%; box-sizing: border-box; padding-left: 38px !important; padding-right: 40px !important;
+  background: var(--op-surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2378666A' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='M20 20l-3.5-3.5'/%3E%3C/svg%3E") no-repeat 11px center / 18px 18px; }
+.op-auswahl-weg { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); min-height: 36px !important; width: 36px; padding: 0 !important; border: 0 !important; background: none !important; color: var(--op-muted); font-size: 22px; line-height: 1; cursor: pointer; border-radius: 8px; }
+.op-auswahl-weg:hover { background: var(--op-selected) !important; color: var(--op-primary); }
+.op-auswahl-liste { position: absolute; z-index: 70; left: 0; right: 0; top: calc(100% + 4px); min-width: min(100%, 320px); background: var(--op-surface); border: 1px solid var(--op-border); border-radius: var(--radius-lg, 10px); box-shadow: 0 10px 24px rgba(56, 38, 41, .16); max-height: min(60vh, 420px); overflow-y: auto; overscroll-behavior: contain; }
+.op-auswahl-liste[hidden] { display: none; }
+.op-auswahl-zahl { position: sticky; top: 0; background: var(--op-background); color: var(--st-inaktiv-fg); font-size: 12.5px; font-weight: 600; padding: 6px 12px; border-bottom: 1px solid var(--op-border); z-index: 1; }
+.op-auswahl-zahl:empty { display: none; }
+.op-auswahl-eintrag { padding: 10px 12px; min-height: 44px; box-sizing: border-box; border-bottom: 1px solid var(--op-border); cursor: pointer; }
+.op-auswahl-eintrag:last-child { border-bottom: 0; }
+.op-auswahl-eintrag b { display: block; font-size: 15px; font-weight: 600; line-height: 1.3; color: var(--op-text); }
+.op-auswahl-eintrag small { display: block; margin-top: 2px; color: var(--st-inaktiv-fg); font-size: 13px; line-height: 1.35; }
+.op-auswahl-eintrag.ist-aktiv { background: var(--op-selected); }
+.op-auswahl-eintrag.ist-gewaehlt b::after { content: " ✓"; color: var(--st-ok-fg); }
+.op-auswahl-eintrag mark { background: var(--st-warn-bg); color: inherit; border-radius: 3px; padding: 0 1px; box-shadow: inset 0 -2px 0 var(--st-warn-rand); }
+.op-auswahl-leer { margin: 0; padding: 14px 12px; color: var(--st-inaktiv-fg); }
+.op-auswahl.hat-wert .op-auswahl-eingabe { font-weight: 600; }
+@media (max-width: 640px) { .op-auswahl-liste { max-height: 40vh; } }

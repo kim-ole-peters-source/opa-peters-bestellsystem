@@ -126,6 +126,7 @@ iPad und Standort-Tablets.
 | `sicherung.py` | Datensicherung (immer verschlüsselt) und Wiederherstellung |
 | `geheimnisse.py` | Stärkeprüfung für Notfallzugang und Sicherungskennwörter |
 | `verwaltung_sicherheit.py` | die Verwaltungsseiten aus AP02 |
+| `suchhilfe.py`, `static/suche.js` | **Suche**: ein Regelwerk (Teilwort, Umlaute, Tippfehler, Relevanz), SQL-Funktion `op_passt`, durchsuchbare Auswahl – kein `LIKE '%…%'` in neuem Code, Standard in `docs/SUCHE.md` |
 | `static/design.css` | das gesamte Firmendesign (nach `style.css` geladen) |
 | `mitarbeiter.py` | dauerhafte Personenkennung je Unternehmen – Grundlage für alle personenbezogenen Funktionen |
 | `bestellwesen.py` | AP05: PIN, Tagesmarkierung, Doppelschutz, Quellen, Einkaufslisten |
@@ -201,6 +202,7 @@ prüft `update.sh pruefen` (Sicherung, Wiederherstellungsprobe, Migrationsprobe 
 | `werkzeuge/extern_sicherung.sh`, `werkzeuge/extern/` | AP13: tägliche Kopie der verschlüsselten Sicherungspakete an einen Fernort (Timer vorbereitet, nicht eingerichtet) |
 | `werkzeuge/test_update_wrapper.sh`, `werkzeuge/update_wrapper_probelauf.sh` | AP13: root-eigenes Update-Hilfsskript der Testinstanz; Probelauf (**nur auf dem Entwicklungsrechner, nie auf dem Server**) |
 | `werkzeuge/personaldaten_pruefen.py`, `werkzeuge/verguetung_zurueck.py` | AP11: sucht Klartextlöhne in Datenordnern; schreibt beim Rückrollen die Stundenlöhne zurück |
+| `werkzeuge/suchtest_regeln.py`, `werkzeuge/suchtest_web.py`, `werkzeuge/suche_inventur.py` | Suche: Regeln (Browser = Server), Oberflächentest (`<Ordner>` für Bildschirmfotos), Bestandsaufnahme der Suchfelder |
 | `werkzeuge/sicherungstest.py`, `werkzeuge/sicherheitstest.py` | gezielte Tests von Sicherung und Zugang |
 | `werkzeuge/oberflaechentest.py` | Browsertest der Oberfläche mit Bildschirmfotos (`--fotos <Ordner>`) |
 | `werkzeuge/lasttest.py` | Mehrbenutzertests mit realistischen Datenmengen, eigene Instanz, eigener Port |

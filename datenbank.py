@@ -16,6 +16,7 @@ WAL, ohne Wartezeit und ohne Transaktionen.
 
 import os
 import sqlite3
+import suchhilfe as _suchhilfe
 import threading
 from contextlib import contextmanager
 
@@ -72,6 +73,11 @@ class _FilterCursor(sqlite3.Cursor):
 
 
 class FilterVerbindung(sqlite3.Connection):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Suche: op_passt(text, anfrage) = 1, wenn alle Suchbegriffe passen (Teilwort, Umlaute, Reihenfolge, Tippfehler) – gleiche Regeln wie überall
+        self.create_function("op_passt", 2, lambda t, q: 1 if _suchhilfe.passt(t or "", q or "") else 0, deterministic=True)
+
     def execute(self, sql, *args):
         f, w = LESE_FILTER, SCHREIB_FILTER
         neu = f(sql) if f else sql

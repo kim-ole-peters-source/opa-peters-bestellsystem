@@ -24,6 +24,9 @@ als Nächstes kommt.
 | **Programmcode verändert** | ja, in den Entwicklungszweigen – nichts eingespielt |
 | **Veröffentlicht** | nein |
 
+## Suchoptimierung (16.12.2026, Zusatzauftrag, aktuell)
+Umgesetzt und getestet (siehe `docs/SUCHE.md`, `docs/TESTPROTOKOLL.md`). Offen: Prüfung auf echten iPhones/iPads/Safari durch den Betreiber; keine Einspielung ohne Freigabe.
+
 ## Designüberarbeitung „Manufaktur Premium“ (16.12.2026, aktuell)
 
 Zweig `design-manufaktur-premium` (aufbauend auf `ap13-abschluss` mit der Fehlerkorrektur `30af2f5`). **Nichts eingespielt, keine Datenbankänderung.** Beschreibung: `docs/DESIGNSYSTEM.md`, Änderungen: `docs/CHANGELOG.md`, Tests: `docs/TESTPROTOKOLL.md`. Einspielen erst nach unabhängiger Prüfung und gesonderter Freigabe, Rückweg `update.sh zurueck`.
