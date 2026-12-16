@@ -5275,6 +5275,21 @@ class App(BaseHTTPRequestHandler):
             return self.show_kundenbestellungen_kalender(query=parse_qs(parsed.query))
         if path == "/admin/kundenbestellung":
             return self.show_kundenbestellung(query=parse_qs(parsed.query))
+        if path == "/admin/kundenbestellung/druck":      # komplette Bestellung zum Ausdrucken (Recht oben geprüft)
+            if not self.is_admin():
+                return self.redirect("/admin/login")
+            try:
+                druck_id = int((parse_qs(parsed.query).get("id") or ["0"])[0])
+            except ValueError:
+                druck_id = 0
+            druck = vau.druck_html(self, druck_id)
+            if druck is None:
+                return self.redirect("/admin/kundenbestellungen?error=" + quote_plus("Diesen Vorgang gibt es nicht."))
+            return self.send_html(druck.encode("utf-8"))
+        if path == "/admin/auftrag" and self.is_admin():      # früher eigene Seite, jetzt Teil der Auftragsakte (alte Links bleiben gültig)
+            return self.redirect("/admin/kundenbestellung?id=" + quote_plus((parse_qs(parsed.query).get("id") or [""])[0]))
+        if path == "/admin/offene-punkte" and self.is_admin():
+            return self.redirect("/admin/kundenbestellungen#offen")
         if path == "/admin/mehr":
             return self.show_admin_more(query=parse_qs(parsed.query))
         if path == nav8.BEREICHSSEITE:
@@ -7696,8 +7711,8 @@ class App(BaseHTTPRequestHandler):
         karten = []
         if self.darf("kundenauftraege.verwalten"):
             karten += [kennzahl(neue_kunden, "neue Kundenaufträge", "/admin/kundenbestellungen", True, False),
-                       kennzahl(wuensche, "offene Änderungswünsche", "/admin/offene-punkte", True, False),
-                       kennzahl(rechnungen, "Rechnungsanforderungen", "/admin/offene-punkte", True, False)]
+                       kennzahl(wuensche, "offene Änderungswünsche", "/admin/kundenbestellungen#offen", True, False),
+                       kennzahl(rechnungen, "Rechnungsanforderungen", "/admin/kundenbestellungen#offen", True, False)]
         if zeit_k:
             karten.append(kennzahl(zeit_k.get("offene_freigaben", 0), "zu bestätigende Arbeitszeiten", "/admin/personal/freigaben", True, False))
         karten.append(kennzahl(len(offene), "offene interne Bestellungen", "/admin/orders", True, True))
@@ -14740,7 +14755,7 @@ class App(BaseHTTPRequestHandler):
         if not self.is_admin():
             return self.redirect("/admin/login")
         query = query or {}
-        body = kb.STIL + kb.seite_liste(lambda name: self.query_text(query, name))
+        body = kb.STIL + vau.offene_vorgaenge_box() + kb.seite_liste(lambda name: self.query_text(query, name))
         return self.admin_seite("Bestellungen und Reservierungen", body)
 
     def show_kundenbestellungen_kalender(self, query=None):
@@ -14762,7 +14777,8 @@ class App(BaseHTTPRequestHandler):
         if inhalt is None:
             return self.redirect("/admin/kundenbestellungen?error=" + quote_plus("Diesen Vorgang gibt es nicht."))
         eintrag = kb.details(bestell_id)
-        return self.admin_seite(kb.quelle_art(eintrag.get("quelle") if eintrag else None), kb.STIL + inhalt)
+        zusatz = vau.akte_zusatz(self, bestell_id, query) if self.darf("kundenauftraege.verwalten") else ""
+        return self.admin_seite(kb.quelle_art(eintrag.get("quelle") if eintrag else None), kb.STIL + inhalt + zusatz)
 
     def handle_webshop_bestellung(self):
         """Nimmt eine Bestellung von opapeters.de entgegen."""

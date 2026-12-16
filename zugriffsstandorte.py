@@ -93,6 +93,7 @@ def standort_ok(rechte, standort):
 # ob der Datensatz zu einem erlaubten Standort gehört (Suchtreffer sind nur ein Weg dorthin; Links lassen sich auch tippen).
 DETAILSEITEN = {
     "/admin/kundenbestellung": ("kb", "id"),
+    "/admin/kundenbestellung/druck": ("kb", "id"),
     "/admin/auftrag": ("kb", "id"),
     "/admin/produktion/auftrag": ("kb", "id"),
     "/admin/produktion/aufgabe": ("prod", "id"),

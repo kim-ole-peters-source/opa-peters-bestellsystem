@@ -438,6 +438,7 @@ Zweig `ap13-abschluss`, **zur Abnahme**. Bericht, Anforderungsmatrix, Blocker, G
 - **Beobachtungen außerhalb des Pakets (nicht geändert):** `update.sh` installiert Pakete als root ohne feste Versionen und zieht den ausgecheckten Zweig (siehe `TESTUMGEBUNG.md` Abschnitt 6); externe Sicherung über SSH/rclone hat keine Altersüberwachung.
 - **Nächster Schritt:** Ihre Abnahme der Nachbesserungen; dann Einrichtung der Entwicklungsinstanz (Betreiber) und Browser-Test. Kein weiteres Arbeitspaket ohne Zustimmung.
 
+- **16.12.2026:** Auftragsakte: Kundenaufträge, Änderungswünsche, Rechnungen und Mailverlauf in einem; Bearbeiten (Größen, Dekowünsche, Posten), Bestellung drucken. Auf Entwicklungszweig, noch nicht eingespielt. Offen: Zugang zum Kundenpostfach auf dem Server prüfen (Betreiber, siehe `docs/ZUGANGSDATEN.md` Z4).
 - **16.12.2026:** Bestell-PIN zusätzlich in der Personalakte (anzeigen, setzen, löschen; dieselbe PIN, protokolliert). Auf Entwicklungszweig, noch nicht eingespielt.
 - **16.12.2026:** PIN-Anzeige für die Verwaltung (verschlüsselt abgelegt, protokolliert). Einspielen erst nach Freigabe des Betreibers.
 

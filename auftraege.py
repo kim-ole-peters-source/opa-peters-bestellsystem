@@ -795,6 +795,105 @@ def _entscheiden_ausfuehren(w, wunsch_id, entscheidung, wer, kommentar, bearbeit
     return "Änderung übernommen." if felder else "Gespeichert (keine Datenänderung nötig)."
 
 
+# ------------------------------------------------------------------ Direkt im Auftrag ändern (Auftragsakte)
+
+def _zahl_aus_text(text, name, minimum=None):
+    t = str(text or "").strip().replace(" ", "").replace("€", "")
+    if "," in t:
+        t = t.replace(".", "").replace(",", ".")
+    try:
+        z = float(t)
+    except ValueError:
+        raise Fehler(f"{name}: bitte eine Zahl eintragen.")
+    if z != z or abs(z) > 1_000_000 or (minimum is not None and z < minimum):
+        raise Fehler(f"{name}: dieser Wert ist nicht möglich.")
+    return z
+
+
+def direkt_aendern(bestell_id, felder, wer):
+    """Kontaktdaten, Termin und Sonderwunsch direkt im Auftrag ändern (ohne Änderungswunsch eines Standorts).
+
+    Nutzt dieselbe geprüfte Ausführung wie eine genehmigte Änderung: Terminumbuchung von Mietgeräten, Verlauf mit vorher/nachher,
+    Vormerkung für den Produktionsabgleich. Preise ändern sich dabei nie."""
+    e = laden(bestell_id)
+    if not e:
+        raise Fehler("Diesen Auftrag gibt es nicht.")
+    felder = {k: str(v).strip() for k, v in felder.items() if k in AENDERBARE_NAMEN}
+    if "kunde_name" in felder and not felder["kunde_name"]:
+        raise Fehler("Der Name der Kundschaft darf nicht leer sein.")
+    w = {"bestellung_id": bestell_id, "wunsch": "{}", "bestellnummer": e["bestellnummer"]}
+    with _auftrag_sperre(bestell_id):
+        meldung = _entscheiden_ausfuehren(w, 0, "genehmigt", wer, "Direkt im Auftrag geändert", felder)
+    _nachlauf(bestell_id)
+    return meldung
+
+
+def posten_aendern(bestell_id, zeilen, neu, entfernen, summe, wer):
+    """Größe/Variante, Menge, Dekowunsch (Hinweis) und Bezeichnung der Posten ändern, Posten hinzufügen oder entfernen.
+
+    Preise bleiben, wie sie sind: nur ein ausdrücklich eingetragener neuer Preis (neuer Posten, Feld „Summe“) ändert etwas.
+    Alles steht mit vorher/nachher im Verlauf; die Produktionsaufgaben werden über die Warteschlange abgeglichen."""
+    e = laden(bestell_id)
+    if not e:
+        raise Fehler("Diesen Auftrag gibt es nicht.")
+    if e.get("storniert"):
+        raise Fehler("Der Auftrag ist storniert. Bitte zuerst die Stornierung zurücknehmen.")
+    entfernen = set(entfernen or [])
+    vorher, nachher = {}, {}
+    with _auftrag_sperre(bestell_id):
+        con = _con()
+        try:
+            with dbk.transaktion(con):
+                vorhanden = {z["id"]: dict(z) for z in con.execute("SELECT * FROM kb_posten WHERE bestellung_id=? ORDER BY id", (bestell_id,)).fetchall()}
+                verbleibend = len([i for i in vorhanden if i not in entfernen]) + (1 if (neu or {}).get("produkt", "").strip() else 0)
+                if vorhanden and verbleibend < 1:
+                    raise Fehler("Ein Auftrag braucht mindestens einen Posten.")
+                for pid, f in (zeilen or {}).items():
+                    if pid not in vorhanden or pid in entfernen:
+                        continue
+                    alt = vorhanden[pid]
+                    werte = {"produkt": str(f.get("produkt", "")).strip() or alt["produkt"],      # fehlt ein Feld im Formular, bleibt der bisherige Wert
+                             "variante": str(f["variante"]).strip() if "variante" in f else str(alt["variante"] or ""),
+                             "menge": _zahl_aus_text(f.get("menge", alt["menge"]), "Menge", 0.0001),
+                             "hinweis": str(f["hinweis"]).strip() if "hinweis" in f else str(alt["hinweis"] or "")}
+                    if len(werte["produkt"]) > 200 or len(werte["variante"]) > 200 or len(werte["hinweis"]) > 2000:
+                        raise Fehler("Ein Text ist zu lang.")
+                    geaendert = {k: v for k, v in werte.items()
+                                 if (abs(float(alt["menge"] or 0) - v) > 1e-9 if k == "menge" else str(alt.get(k) or "") != v)}
+                    if geaendert:
+                        con.execute(f"UPDATE kb_posten SET {', '.join(k + '=?' for k in geaendert)} WHERE id=? AND bestellung_id=?", list(geaendert.values()) + [pid, bestell_id])
+                        vorher[f"Posten {alt['produkt']}"] = {k: alt.get(k) for k in geaendert}
+                        nachher[f"Posten {alt['produkt']}"] = geaendert
+                for pid in entfernen:
+                    if pid in vorhanden:
+                        con.execute("DELETE FROM kb_posten WHERE id=? AND bestellung_id=?", (pid, bestell_id))
+                        a = vorhanden[pid]
+                        vorher[f"Posten {a['produkt']}"] = {"variante": a["variante"], "menge": a["menge"], "gesamtpreis": a["gesamtpreis"], "hinweis": a["hinweis"]}
+                        nachher[f"Posten {a['produkt']}"] = "entfernt"
+                if neu and str(neu.get("produkt", "")).strip():
+                    menge = _zahl_aus_text(neu.get("menge") or "1", "Menge", 0.0001)
+                    preis = _zahl_aus_text(neu.get("preis") or "0", "Preis", 0)
+                    n = {"produkt": str(neu["produkt"]).strip()[:200], "variante": str(neu.get("variante", "")).strip()[:200], "menge": menge,
+                         "gesamtpreis": preis, "hinweis": str(neu.get("hinweis", "")).strip()[:2000]}
+                    con.execute("INSERT INTO kb_posten (bestellung_id, produkt, variante, menge, einzelpreis, gesamtpreis, hinweis) VALUES (?,?,?,?,?,?,?)",
+                                (bestell_id, n["produkt"], n["variante"], menge, round(preis / menge, 2), preis, n["hinweis"]))
+                    nachher[f"Neuer Posten {n['produkt']}"] = n
+                if str(summe or "").strip():
+                    neue_summe = _zahl_aus_text(summe, "Summe", 0)
+                    if abs(float(e.get("summe") or 0) - neue_summe) > 0.004:
+                        con.execute("UPDATE kb_bestellungen SET summe=? WHERE id=? AND unternehmen_id=?", (neue_summe, bestell_id, uid()))
+                        vorher["Summe"], nachher["Summe"] = e.get("summe"), neue_summe
+                if not vorher and not nachher:
+                    return "Es gab nichts zu ändern."
+                con.execute("UPDATE kb_bestellungen SET sync_geschuetzt=1, geaendert_am=? WHERE id=? AND unternehmen_id=?", (zeitstempel(), bestell_id, uid()))
+                verlauf_schreiben(bestell_id, "posten_geaendert", wer, vorher=vorher, nachher=nachher, bemerkung="Direkt im Auftrag geändert", con=con)
+                aktualisierung_anfordern(con, bestell_id, "aenderung", uid())
+        finally:
+            con.close()
+    _nachlauf(bestell_id)
+    return "Gespeichert. Preise haben sich nicht von selbst geändert; die Produktion wird angepasst."
+
+
 # ------------------------------------------------------------------ Stornierung
 
 def stornieren(bestell_id, wer, grund=""):

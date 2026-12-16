@@ -114,7 +114,7 @@ def main():
         auftrag("WP-5001", "Anke Abholerin", "Schwarzenbek", heute, "14:00")
         melde("V1b", "doppelt gesendet = ein Auftrag", sql("SELECT COUNT(*) FROM kb_bestellungen WHERE bestellnummer='WP-5001'")[0][0] == 1)
         ids = {r[0]: r[1] for r in sql("SELECT bestellnummer, id FROM kb_bestellungen")}
-        for pfad_ in ("/admin/auftraege", "/admin/offene-punkte", "/admin/auftraege/mails", "/admin/auftraege/vorlagen", f"/admin/auftrag?id={ids['WP-5001']}"):
+        for pfad_ in ("/admin/auftraege", "/admin/kundenbestellungen", "/admin/auftraege/mails", "/admin/auftraege/vorlagen", f"/admin/kundenbestellung?id={ids['WP-5001']}"):
             st, t, _ = lt.ruf(pfad_, cookie=admin)
             melde("V1c", f"Verwaltungsseite lädt: {pfad_}", st == 200 and "Traceback" not in t)
         _, t, _ = lt.ruf("/admin/auftraege?suche=Bernd", cookie=admin)
@@ -123,7 +123,7 @@ def main():
         melde("V1e", "Filter Standort + Produktart", "WP-5001" in t and "WP-5002" not in t)
         _, t, _ = lt.ruf("/admin", cookie=admin)
         melde("V1f", "Dashboard zeigt offene Aufgaben (4 neue Aufträge)", "Offene Aufgaben" in t and "Neuer Kundenauftrag" in t)
-        _, t, _ = lt.ruf("/admin/offene-punkte", cookie=admin)
+        _, t, _ = lt.ruf("/admin/kundenbestellungen", cookie=admin)
         melde("V1g", "Aufgabenliste nennt die neuen Aufträge", t.count("Neuer Kundenauftrag") >= 4)
 
         print("\nV2 Standort: Sicht und Schutz")
@@ -156,39 +156,39 @@ def main():
         st, ziel, _ = senden(sz, "/standort/auftrag/abholung", {"id": a, "abgeholt": "1", "zahlung": "bezahlt", "rechnung": "1", "pin": "4821"}, f"/standort/auftrag?id={a}")
         z = sql("SELECT abholstatus, zahl_bestaetigt, rechnung_noetig, abgeholt_von, abgeholt_von_id, abgeholt_standort FROM kb_bestellungen WHERE id=?", a)[0]
         melde("V3c", "mit richtiger PIN: abgeholt, bezahlt, Rechnung – Person, Standort, Kennung gespeichert", z[:3] == ("abgeholt", "bezahlt", 1) and z[3] == "Anna" and z[4] == mid("Anna") and z[5] == "Schwarzenbek", z)
-        _, t, _ = lt.ruf("/admin/offene-punkte", cookie=admin)
+        _, t, _ = lt.ruf("/admin/kundenbestellungen", cookie=admin)
         melde("V3d", "Rechnungsaufgabe sofort im Dashboard", "Rechnung erstellen" in t and "WP-5001" in t)
         melde("V3e", "PIN steht nirgends im Protokoll/Verlauf", "4821" not in json.dumps(sql("SELECT * FROM kb_verlauf")) and "4821" not in json.dumps(sql("SELECT * FROM sich_protokoll")))
-        senden(admin, "/admin/auftraege/aktion", {"aktion": "rechnung_erledigt", "id": a}, f"/admin/auftrag?id={a}")
-        _, t, _ = lt.ruf("/admin/offene-punkte", cookie=admin)
+        senden(admin, "/admin/auftraege/aktion", {"aktion": "rechnung_erledigt", "id": a}, f"/admin/kundenbestellung?id={a}")
+        _, t, _ = lt.ruf("/admin/kundenbestellungen", cookie=admin)
         melde("V3f", "nach „Rechnung erstellt“ verschwindet die Aufgabe", "Rechnung erstellen" not in t)
 
         print("\nV4 Änderungswunsch")
         c = ids["WP-5003"]
         st, ziel, _ = senden(sz, "/standort/auftrag/aenderung", {"id": c, "text": "Kundin möchte später kommen", "f_abholzeit": "15:00", "bemerkung": "wichtig", "pin": "7305"}, f"/standort/auftrag?id={c}")
         melde("V4a", "Wunsch erfasst; Auftrag unverändert", sql("SELECT abholzeit FROM kb_bestellungen WHERE id=?", c)[0][0] == "10:00" and sql("SELECT COUNT(*) FROM kb_aenderungswuensche WHERE status='offen'")[0][0] == 1)
-        _, t, _ = lt.ruf("/admin/offene-punkte", cookie=admin)
+        _, t, _ = lt.ruf("/admin/kundenbestellungen", cookie=admin)
         melde("V4b", "Wunsch sofort als Aufgabe", "Änderungswunsch" in t)
-        _, t, _ = lt.ruf(f"/admin/auftrag?id={c}", cookie=admin)
+        _, t, _ = lt.ruf(f"/admin/kundenbestellung?id={c}", cookie=admin)
         melde("V4c", "Detailseite zeigt Original und Wunsch mit Person", "10:00" in t and "15:00" in t and "Ben" in t)
         wid = sql("SELECT id FROM kb_aenderungswuensche")[0][0]
         form = {"aktion": "entscheiden", "id": c, "wunsch": wid, "entscheidung": "genehmigt", "kommentar": "ok"}
         for k in ("abholdatum", "abholzeit", "kunde_name", "kunde_telefon", "kunde_email", "kundennotiz"):
             form["f_" + k] = {"abholzeit": "15:30"}.get(k, sql(f"SELECT {k} FROM kb_bestellungen WHERE id=?", c)[0][0] or "")
-        senden(admin, "/admin/auftraege/aktion", form, f"/admin/auftrag?id={c}")
+        senden(admin, "/admin/auftraege/aktion", form, f"/admin/kundenbestellung?id={c}")
         melde("V4d", "genehmigt mit Bearbeitung: 15:30 gilt, Verlauf bewahrt Original", sql("SELECT abholzeit, sync_geschuetzt FROM kb_bestellungen WHERE id=?", c)[0] == ("15:30", 1) and '"10:00"' in sql("SELECT vorher FROM kb_verlauf WHERE art='aenderung_genehmigt'")[0][0])
         auftrag("WP-5003", "Carla Später", "Schwarzenbek", morgen, "10:00")
         melde("V4e", "erneute Übergabe der Webseite überschreibt die Änderung nicht", sql("SELECT abholzeit FROM kb_bestellungen WHERE id=?", c)[0][0] == "15:30")
         senden(sz, "/standort/auftrag/aenderung", {"id": c, "text": "Name falsch", "f_kunde_name": "Carla Spät", "pin": "4821"}, f"/standort/auftrag?id={c}")
         w2 = sql("SELECT id FROM kb_aenderungswuensche WHERE status='offen'")[0][0]
-        senden(admin, "/admin/auftraege/aktion", {"aktion": "entscheiden", "id": c, "wunsch": w2, "entscheidung": "abgelehnt", "kommentar": "nein"}, f"/admin/auftrag?id={c}")
+        senden(admin, "/admin/auftraege/aktion", {"aktion": "entscheiden", "id": c, "wunsch": w2, "entscheidung": "abgelehnt", "kommentar": "nein"}, f"/admin/kundenbestellung?id={c}")
         melde("V4f", "abgelehnt: Name unverändert", sql("SELECT kunde_name FROM kb_bestellungen WHERE id=?", c)[0][0] == "Carla Später")
         melde("V4g", "keine E-Mail an die Kundschaft entstanden", sql("SELECT COUNT(*) FROM mail_nachrichten WHERE richtung='aus'")[0][0] == 0)
 
         print("\nV5 E-Mail im Testbetrieb, Rechte")
         st, ziel, _ = senden(admin, "/admin/auftraege/aktion", {"aktion": "mail_abrufen"}, "/admin/auftraege/mails")
         melde("V5a", "Testbetrieb: kein echter Abruf, verständliche Meldung", "error=" in ziel and sql("SELECT COUNT(*) FROM mail_nachrichten")[0][0] == 0)
-        st, ziel, _ = senden(admin, "/admin/auftraege/aktion", {"aktion": "antworten", "id": a, "betreff": "x", "text": "y"}, f"/admin/auftrag?id={a}")
+        st, ziel, _ = senden(admin, "/admin/auftraege/aktion", {"aktion": "antworten", "id": a, "betreff": "x", "text": "y"}, f"/admin/kundenbestellung?id={a}")
         melde("V5b", "Testbetrieb: kein echter Versand", "error=" in ziel and sql("SELECT COUNT(*) FROM mail_nachrichten WHERE richtung='aus'")[0][0] == 0)
         # simulierte Mail und Anhang direkt in die Testdatenbank (Verwaltung liest sie)
         import mailbasis as mb
@@ -201,7 +201,7 @@ def main():
         mb.nachricht_einlesen(m.as_bytes(), "info")
         m2 = EmailMessage(); m2["From"] = "fremd@example.net"; m2["To"] = "info@opapeters.de"; m2["Subject"] = "Unklare Anfrage"; m2["Message-ID"] = "<t2@test>"; m2.set_content("Hallo"); 
         mb.nachricht_einlesen(m2.as_bytes(), "info")
-        _, t, _ = lt.ruf(f"/admin/auftrag?id={a}", cookie=admin)
+        _, t, _ = lt.ruf(f"/admin/kundenbestellung?id={a}", cookie=admin)
         melde("V5c", "zugeordnete Mail erscheint im Auftrag, Skript wird maskiert", "Frage zu WP-5001" in t and "<script>alert" not in t and "&lt;script&gt;" in t)
         aid = sql("SELECT id FROM mail_anhaenge")[0][0]
         st, daten, kopf = lt.ruf(f"/admin/auftrag/anhang?id={aid}", cookie=admin)
@@ -210,7 +210,7 @@ def main():
         melde("V5e", "Anhang ohne Anmeldung nicht abrufbar", st in (301, 302, 303, 401, 403))
         st, _, _ = lt.ruf("/admin/auftrag/anhang?id=99999", cookie=admin)
         melde("V5f", "unbekannter Anhang: 403 statt Fehlerseite", st == 403)
-        _, t, _ = lt.ruf("/admin/offene-punkte", cookie=admin)
+        _, t, _ = lt.ruf("/admin/kundenbestellungen", cookie=admin)
         melde("V5g", "ungeklärte Mail steht als Aufgabe im Dashboard", "E-Mail ohne sichere Zuordnung" in t and "Unklare Anfrage" in t)
         _, t, _ = lt.ruf("/admin/auftraege/mails", cookie=admin)
         melde("V5h", "Mail-Seite zeigt sie mit Zuordnen-Knopf", "Unklare Anfrage" in t and "Zuordnen" in t)
@@ -237,7 +237,7 @@ def main():
             ck[mail_] = lt.cookie_von(kopf_, "admin")
         melde("V8a", "Zusatzbenutzer können sich anmelden", all(ck.values()))
         a1 = ids["WP-5001"]
-        for pfad_ in ("/admin/kundenbestellungen", f"/admin/kundenbestellung?id={a1}", "/admin/auftraege", f"/admin/auftrag?id={a1}", "/admin/offene-punkte", "/admin/auftraege/mails"):
+        for pfad_ in ("/admin/kundenbestellungen", f"/admin/kundenbestellung?id={a1}", "/admin/auftraege", "/admin/auftraege/mails"):
             st_, t_, _ = lt.ruf(pfad_, cookie=ck["prod@example.invalid"])
             melde("V8b", f"ohne Recht gesperrt (403, kein Inhalt): {pfad_}", st_ == 403 and "Anke" not in t_ and "WP-5001" not in t_)
             st_, t_, _ = lt.ruf(pfad_, cookie=ck["buero@example.invalid"])
@@ -247,6 +247,7 @@ def main():
         # Fremdes Unternehmen: Auftrag eines anderen Mandanten ist weder sichtbar noch änderbar
         con_ = sqlite3.connect(os.path.join(DATEN, "bestellsystem.db"), timeout=30)
         con_.execute("UPDATE kb_bestellungen SET unternehmen_id=2 WHERE bestellnummer='WP-5003'")
+        con_.execute("UPDATE auf_aufgaben SET unternehmen_id=2 WHERE bezug_id=(SELECT id FROM kb_bestellungen WHERE bestellnummer='WP-5003')")      # die Aufgaben gehören zum Unternehmen des Auftrags
         con_.commit(); con_.close()
         fremd = sql("SELECT id FROM kb_bestellungen WHERE bestellnummer='WP-5003'")[0][0]
         _, t_, _ = lt.ruf("/admin/auftraege", cookie=admin)
@@ -260,6 +261,73 @@ def main():
         con_ = sqlite3.connect(os.path.join(DATEN, "bestellsystem.db"), timeout=30)
         con_.execute("UPDATE kb_bestellungen SET unternehmen_id=1 WHERE bestellnummer='WP-5003'")
         con_.commit(); con_.close()
+        print("\nV9 Auftragsakte: Kundenaufträge, Änderungswünsche und Rechnungen in einem")
+        d4 = ids["WP-5004"]
+        akte = f"/admin/kundenbestellung?id={d4}"
+        _, t, _ = lt.ruf(akte, cookie=admin)
+        melde("V9a", "Akte enthält Bearbeiten, E-Mail-Verlauf, Änderungswünsche, Rechnung/Stand, Verlauf, Druck und Produktionsauftrag",
+              all(x in t for x in ("Auftrag bearbeiten", "E-Mail-Verlauf mit der Kundschaft", "Änderungswünsche der Standorte", "Stand und Aktionen", "Bestellung drucken", "Produktionsauftrag", "Verlauf")))
+        st9, _, kopf9 = lt.ruf(f"/admin/auftrag?id={d4}", cookie=admin)
+        melde("V9b", "alte Auftragsseite leitet in die Akte um (alte Links bleiben gültig)", st9 in (301, 302, 303, 307) and "/admin/kundenbestellung?id=" in (kopf9.get("Location") or ""))
+        st9, _, kopf9 = lt.ruf("/admin/offene-punkte", cookie=admin)
+        _, liste9, _ = lt.ruf("/admin/kundenbestellungen", cookie=admin)
+        melde("V9c", "Seite „Änderungswünsche und Rechnungen“ gibt es nicht mehr: Umleitung, Vorgänge oben in den Kundenaufträgen, Eintrag aus dem Menü",
+              st9 in (301, 302, 303, 307) and "Offene Vorgänge" in liste9 and "Änderungswünsche und Rechnungen" not in liste9)
+        preis_vorher = sql("SELECT summe FROM kb_bestellungen WHERE id=?", d4)[0][0]
+        senden(admin, "/admin/auftraege/aktion", {"aktion": "direkt", "id": d4, "f_abholdatum": heute, "f_abholzeit": "16:15", "f_kunde_name": "Dora Früh", "f_kunde_telefon": "040 5559999",
+                                                  "f_kunde_email": "dora@example.org", "f_kundennotiz": "Bitte mit Schleife und Beschriftung"}, akte)
+        z = sql("SELECT abholzeit, kundennotiz, kunde_telefon, summe, sync_geschuetzt FROM kb_bestellungen WHERE id=?", d4)[0]
+        melde("V9d", "Termin, Kontakt und Sonderwunsch direkt im Auftrag ändern: gespeichert, Preis unverändert, vor Neuimport geschützt",
+              z[0] == "16:15" and z[1] == "Bitte mit Schleife und Beschriftung" and z[2] == "040 5559999" and z[3] == preis_vorher and z[4] == 1)
+        melde("V9e", "Änderung steht mit vorher/nachher im Verlauf", sql("SELECT COUNT(*) FROM kb_verlauf WHERE bestellung_id=? AND art='aenderung_genehmigt' AND bemerkung LIKE '%Direkt%'", d4)[0][0] == 1)
+        pid = sql("SELECT id FROM kb_posten WHERE bestellung_id=?", d4)[0][0]
+        senden(admin, "/admin/auftraege/aktion", {"aktion": "posten", "id": d4, f"p_{pid}_produkt": "Testtorte", f"p_{pid}_variante": "Klein (12 Stück)", f"p_{pid}_menge": "2",
+                                                  f"p_{pid}_hinweis": "Deko: Erdbeeren, Name Dora", "neu_produkt": "", "summe": ""}, akte)
+        pz = sql("SELECT variante, menge, hinweis, gesamtpreis FROM kb_posten WHERE id=?", pid)[0]
+        melde("V9f", "Größe, Menge und Dekowunsch ändern: gespeichert; Preise und Summe bleiben von allein stehen",
+              pz[0] == "Klein (12 Stück)" and pz[1] == 2 and pz[2] == "Deko: Erdbeeren, Name Dora" and pz[3] == 30 and sql("SELECT summe FROM kb_bestellungen WHERE id=?", d4)[0][0] == preis_vorher)
+        melde("V9g", "Verlauf „Posten geändert“ und Produktionsabgleich vorgemerkt/erledigt",
+              sql("SELECT COUNT(*) FROM kb_verlauf WHERE bestellung_id=? AND art='posten_geaendert'", d4)[0][0] == 1
+              and sql("SELECT COUNT(*) FROM auf_aktualisierung WHERE bestell_id=?", d4)[0][0] == 1)
+        _, t, _ = lt.ruf(akte, cookie=admin)
+        melde("V9h", "Akte zeigt den neuen Dekowunsch, den neuen Termin und den Verlaufseintrag", "Erdbeeren" in t and "16:15" in t and "Posten geändert" in t)
+        senden(admin, "/admin/auftraege/aktion", {"aktion": "posten", "id": d4, f"p_{pid}_produkt": "Testtorte", f"p_{pid}_menge": "2", "neu_produkt": "Eispralinen", "neu_variante": "6er",
+                                                  "neu_menge": "1", "neu_preis": "9,50", "neu_hinweis": "ohne Nüsse", "summe": "39,50"}, akte)
+        n2 = sql("SELECT COUNT(*) FROM kb_posten WHERE bestellung_id=?", d4)[0][0]
+        melde("V9i", "Posten hinzufügen und Summe bewusst ändern", n2 == 2 and abs(sql("SELECT summe FROM kb_bestellungen WHERE id=?", d4)[0][0] - 39.5) < 0.001
+              and sql("SELECT hinweis FROM kb_posten WHERE produkt='Eispralinen' AND bestellung_id=?", d4)[0][0] == "ohne Nüsse")
+        alle = [r[0] for r in sql("SELECT id FROM kb_posten WHERE bestellung_id=?", d4)]
+        _, ziel9, _ = senden(admin, "/admin/auftraege/aktion", {"aktion": "posten", "id": d4, **{f"p_{i}_weg": "1" for i in alle}}, akte)
+        melde("V9j", "Alle Posten entfernen wird abgelehnt (mindestens einer bleibt)", "error=" in ziel9 and sql("SELECT COUNT(*) FROM kb_posten WHERE bestellung_id=?", d4)[0][0] == 2)
+        _, ziel9, _ = senden(admin, "/admin/auftraege/aktion", {"aktion": "posten", "id": d4, f"p_{alle[-1]}_weg": "1"}, akte)
+        melde("V9k", "Einzelnen Posten entfernen: weg, Vorher-Werte im Verlauf", sql("SELECT COUNT(*) FROM kb_posten WHERE bestellung_id=?", d4)[0][0] == 1
+              and "entfernt" in (sql("SELECT nachher FROM kb_verlauf WHERE bestellung_id=? AND art='posten_geaendert' ORDER BY id DESC LIMIT 1", d4)[0][0] or ""))
+        _, ziel9, _ = senden(admin, "/admin/auftraege/aktion", {"aktion": "posten", "id": d4, f"p_{pid}_menge": "abc"}, akte)
+        melde("V9l", "Ungültige Menge wird abgelehnt, nichts verändert", "error=" in ziel9 and sql("SELECT menge FROM kb_posten WHERE id=?", pid)[0][0] == 2)
+        st9, druck, kopf9 = lt.ruf(f"/admin/kundenbestellung/druck?id={d4}", cookie=admin)
+        melde("V9m", "Bestellung drucken: komplette Seite mit Nummer, Kunde, Termin, Posten, Dekowunsch, Summe; keine anderen Aufträge",
+              st9 == 200 and all(x in druck for x in ("WP-5004", "Dora", "16:15", "Erdbeeren", "Klein (12 Stück)", "Summe", "window.print")) and "WP-5001" not in druck and "Anke" not in druck,
+              (st9, [x for x in ("WP-5004", "Dora", "16:15", "Erdbeeren", "Klein (12 Stück)", "Summe", "window.print") if x not in druck], "WP-5001" in druck, "Anke" in druck))
+        st9, _, _ = lt.ruf(f"/admin/kundenbestellung/druck?id={d4}")
+        st9b, t9b, _ = lt.ruf(f"/admin/kundenbestellung/druck?id={d4}", cookie=ck["prod@example.invalid"])
+        melde("V9n", "Druckseite nur mit Anmeldung und Recht", st9 in (301, 302, 303, 401, 403) and st9b == 403 and "Dora" not in t9b)
+        con_ = sqlite3.connect(os.path.join(DATEN, "bestellsystem.db"), timeout=30)
+        con_.execute("UPDATE kb_bestellungen SET unternehmen_id=2 WHERE id=?", (d4,))
+        con_.commit(); con_.close()
+        st9, t9, kopf9 = lt.ruf(f"/admin/kundenbestellung/druck?id={d4}", cookie=admin)
+        stf, zielf, rumpf = senden(admin, "/admin/auftraege/aktion", {"aktion": "direkt", "id": d4, "f_abholzeit": "07:00"}, "/admin/kundenbestellungen")
+        melde("V9o", "Fremdes Unternehmen: Druck nicht möglich, Ändern abgelehnt", "Dora" not in t9 and ("error=" in zielf or stf == 403) and sql("SELECT abholzeit FROM kb_bestellungen WHERE id=?", d4)[0][0] == "16:15",
+              ("Dora" in t9, st9, stf, zielf[:120], str(rumpf)[:150], sql("SELECT abholzeit FROM kb_bestellungen WHERE id=?", d4)[0][0]))
+        con_ = sqlite3.connect(os.path.join(DATEN, "bestellsystem.db"), timeout=30)
+        con_.execute("UPDATE kb_bestellungen SET unternehmen_id=1 WHERE id=?", (d4,))
+        con_.commit(); con_.close()
+        senden(ck["prod@example.invalid"], "/admin/auftraege/aktion", {"aktion": "direkt", "id": d4, "f_abholzeit": "06:00"}, "/admin/kundenbestellungen")
+        senden(sz, "/admin/auftraege/aktion", {"aktion": "posten", "id": d4, f"p_{pid}_hinweis": "Standort-Eingriff"}, "/standort/auftraege")
+        melde("V9p", "Ohne Recht und als Standortkonto lässt sich der Auftrag nicht ändern",
+              sql("SELECT abholzeit FROM kb_bestellungen WHERE id=?", d4)[0][0] == "16:15" and sql("SELECT hinweis FROM kb_posten WHERE id=?", pid)[0][0] != "Standort-Eingriff")
+        _, t, _ = lt.ruf(f"/admin/kundenbestellung?id={a}", cookie=admin)
+        melde("V9q", "Mailverlauf im Auftrag: Antwort der Kundschaft steht in der Akte, mit Antwortformular", "Antwort der Kundschaft" in t and "Frage zu WP-5001" in t and 'name="aktion" value="antworten"' in t)
+
         print("\nV6 Alte Seiten unverändert")
         for pfad_ in ("/admin/kundenbestellungen", "/admin/kundenbestellung?id=%d" % a, "/admin/orders", "/admin/shop", "/admin/aufgaben", "/admin/personal/zeiten"):
             melde("V6", f"läuft weiter: {pfad_}", lt.ruf(pfad_, cookie=admin)[0] == 200)
@@ -292,7 +360,7 @@ def browser(fotos, admin, standort, ids):
                 pg.screenshot(path=os.path.join(fotos, f"{datei}_{name}.png"), full_page=True)
                 melde("B", f"Seite {pfad} ohne Fehler ({name})", "Traceback" not in pg.content())
             ctx.close()
-        sitzung("computer", admin, 1280, 900, [("auftraege_uebersicht", "/admin/auftraege"), ("auftrag_detail", f"/admin/auftrag?id={ids['WP-5003']}"), ("offene_punkte", "/admin/offene-punkte"), ("mails_zuordnung", "/admin/auftraege/mails"), ("dashboard", "/admin")])
+        sitzung("computer", admin, 1280, 900, [("auftraege_uebersicht", "/admin/auftraege"), ("auftrag_detail", f"/admin/kundenbestellung?id={ids['WP-5003']}"), ("offene_vorgaenge", "/admin/kundenbestellungen"), ("mails_zuordnung", "/admin/auftraege/mails"), ("dashboard", "/admin")])
         sitzung("handy", standort, 390, 800, [("standort_auftraege", "/standort/auftraege"), ("standort_auftrag", f"/standort/auftrag?id={ids['WP-5001']}")])
         b.close()
 

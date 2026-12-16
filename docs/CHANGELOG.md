@@ -14,6 +14,17 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 16.12.2026 – Auftragsakte: Kundenaufträge, Änderungswünsche, Rechnungen und Mails in einem (Zweig `design-manufaktur-premium`)
+
+**Datenbank:** keine Änderung, keine Migration (nur vorhandene Tabellen `kb_bestellungen`, `kb_posten`, `kb_verlauf`, `auf_aktualisierung`). **Rückrollen:** nur Programm (`opa-update zurueck`); die Daten bleiben unverändert und mit älterem Stand lesbar. Nichts eingespielt.
+
+- **Geändert:** Es gibt eine einzige Auftragsakte unter *Kundenaufträge* (`/admin/kundenbestellung?id=…`). Sie enthält Bestellung, Produktionsauftrag, **Auftrag bearbeiten**, **E-Mail-Verlauf mit der Kundschaft** (eingegangene und gesendete Mails zeitlich als Gespräch, Antwortformular mit Vorlagen, „Postfach jetzt abrufen“), Änderungswünsche der Standorte, Rechnungsstand und Verlauf.
+- **Neu:** Direkt im Auftrag ändern: Termin, Kontakt, Sonderwunsch (gleiche geprüfte Ausführung wie eine genehmigte Änderung, inkl. Umbuchung von Mietgeräten), Größe/Variante, Menge, Dekowunsch (Hinweis) der Posten, Posten hinzufügen/entfernen (mindestens einer bleibt). **Preise ändern sich nie von allein**, nur die Summe lässt sich ausdrücklich eintragen. Jede Änderung steht mit vorher/nachher im Verlauf, die Produktionsaufgaben werden über die Warteschlange abgeglichen, der Auftrag ist vor Neuimport geschützt.
+- **Neu:** „Bestellung drucken“ (`/admin/kundenbestellung/druck?id=…`): komplette Bestellung mit Angaben, Posten, Dekowünschen, Summe als Druckseite (Papier oder PDF über den Druckdialog). Der Produktionsauftrag bleibt wie bisher.
+- **Entfernt (Oberfläche):** Menüpunkt „Änderungswünsche und Rechnungen“. `/admin/offene-punkte` leitet auf die Kundenaufträge um; die offenen Vorgänge stehen oben in der Kundenauftragsliste. `/admin/auftrag?id=…` leitet in die Akte um, alte Links bleiben gültig. Es wurde keine Funktion und kein Datensatz gelöscht.
+- **Sicherheit:** Recht „Kundenaufträge bearbeiten“, serverseitig; Standortkonten und fremde Unternehmen können weder ändern noch drucken (Datensatzrecht für die Druckseite ergänzt).
+- Dateien: `auftraege.py` (`direkt_aendern`, `posten_aendern`), `verwaltung_auftraege.py` (`akte_zusatz`, `druck_html`, `offene_vorgaenge_box`, Aktionen `direkt`, `posten`, `mail_abrufen_akte`), `app.py`, `navigation.py`, `zugriffsstandorte.py`, `werkzeuge/auftragstest_web.py` (V9a–V9q).
+
 ### 16.12.2026 – Bestell-PIN in der Personalakte (Zweig `design-manufaktur-premium`)
 
 **Datenbank:** keine Änderung, keine Migration. **Rückrollen:** nur Programm (`opa-update zurueck`); die PINs selbst bleiben unverändert in `settings.json`. Nichts eingespielt, die Markierung `freigabe` zeigt weiter auf den bisherigen Stand.

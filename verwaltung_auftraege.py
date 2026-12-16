@@ -7,6 +7,8 @@ Nichts davon zeigt Einkaufspreise. Alle Texte aus Mails und Aufträgen werden ma
 """
 import html
 import os
+import re
+from datetime import datetime
 from urllib.parse import quote_plus
 
 import auftraege as au
@@ -83,7 +85,7 @@ def seite_uebersicht(h, query):
     for e in liste:
         st = au.status_von(e)
         zeilen.append(
-            f'<tr><td><a href="/admin/auftrag?id={e["id"]}"><b>{esc(e["bestellnummer"])}</b></a><br><span class="vw-klein">{esc(au.herkunft_name(e))}</span></td>'
+            f'<tr><td><a href="{AKTE}?id={e["id"]}"><b>{esc(e["bestellnummer"])}</b></a><br><span class="vw-klein">{esc(au.herkunft_name(e))}</span></td>'
             f'<td>{esc(e["kunde_name"])}<br><span class="vw-klein">{esc(e["kunde_telefon"])}</span></td>'
             f'<td>{esc(_datum(e["abholdatum"]))} {esc(e["abholzeit"])}<br><span class="vw-klein">{esc(e["standort"] or "– kein Standort –")}</span></td>'
             f'<td>{esc(dict(au.PRODUKTARTEN).get(e["produktart"], e["produktart"] or ""))}</td>'
@@ -134,72 +136,99 @@ def karte_aufgaben():
         zaehl[a["name"]] = zaehl.get(a["name"], 0) + 1
     inhalt = "".join(f"<li><b>{n}</b> × {esc(k)}</li>" for k, n in zaehl.items()) or "<li>Keine offenen Aufgaben.</li>"
     return (f'<section class="vw-karte"><h3>Offene Aufgaben <span class="vw-zahl">{len(liste)}</span></h3><ul>{inhalt}</ul>'
-            '<a class="button primary" href="/admin/offene-punkte">Alle ansehen</a></section>')
+            '<a class="button primary" href="/admin/kundenbestellungen#offen">Alle ansehen</a></section>')
 
 
 def _wert_zeile(name, wert):
     return f"<tr><th>{esc(name)}</th><td>{esc(wert)}</td></tr>"
 
 
-def seite_detail(h, query):
-    if not h.darf("kundenauftraege.verwalten"):
-        return _kopf("Auftrag", "", "auftraege") + '<div class="vw-meldung fehler">Dafür fehlt die Berechtigung.</div>'
-    try:
-        bid = int(_p(query, "id"))
-    except ValueError:
-        bid = 0
+AKTE = "/admin/kundenbestellung"      # die eine Auftragsakte (Kundenaufträge): Bestellung, Bearbeiten, Mailverlauf, Änderungswünsche, Rechnung, Verlauf
+
+
+def _knopf_form(aktion, bid, text, klasse="button", extra=""):
+    return (f'<form method="post" action="/admin/auftraege/aktion" style="display:inline"><input type="hidden" name="aktion" value="{aktion}">'
+            f'<input type="hidden" name="id" value="{bid}">{extra}<button class="{klasse}">{text}</button></form>')
+
+
+def akte_zusatz(h, bid, query):
+    """Alles, was zur Auftragsakte gehört und über die Grunddaten (Posten, Kundschaft, Produktionsauftrag) hinausgeht."""
     e = au.laden(bid)
     if not e:
-        return _kopf("Auftrag", "", "auftraege") + '<div class="vw-meldung fehler">Diesen Auftrag gibt es nicht.</div>'
+        return ""
     st = au.status_von(e)
-    posten = "".join(f'<tr><td>{esc(p["produkt"])}</td><td>{esc(p["variante"])}</td><td>{esc(p["menge"])}</td><td>{esc(_geld(p["einzelpreis"]))}</td><td>{esc(_geld(p["gesamtpreis"]))}</td><td>{esc(p["hinweis"])}</td></tr>' for p in e["posten"])
-    stamm = "".join([
-        _wert_zeile("Herkunft", au.herkunft_name(e)), _wert_zeile("Bestellt am", (e["bestellt_am"] or e["eingegangen_am"] or "")[:16]),
-        _wert_zeile("Kundschaft", e["kunde_name"]), _wert_zeile("Telefon", e["kunde_telefon"]), _wert_zeile("E-Mail", e["kunde_email"]),
-        _wert_zeile("Abholort", e["standort"] or "– nicht festgelegt –"), _wert_zeile("Abholung", f"{_datum(e['abholdatum'])} {e['abholzeit'] or ''}"),
-        _wert_zeile("Rückgabe (Miete)", e["rueckgabe"] or ""), _wert_zeile("Zahlart", e["zahlart"] or ""), _wert_zeile("Summe", _geld(e["summe"])),
-        _wert_zeile("Sonderwunsch", e["kundennotiz"] or ""),
-    ])
     status = (f'<p>{_marke(au.STATUS_NAMEN[st], st)} · Zahlung: <b>{esc(au.ZAHL_NAMEN.get(e["zahl_bestaetigt"]))}</b> · '
               f'Produktion: <b>{esc(e["produktionsstatus"])}</b>'
               + (f' · abgeholt {esc(e["abgeholt_am"][:16])} von {esc(e["abgeholt_von"])} ({esc(e["abgeholt_standort"])})' if e["abholstatus"] == "abgeholt" else "")
-              + (' · <b>Rechnung gewünscht</b>' + (f' (erledigt {esc(e["rechnung_erledigt_am"][:10])})' if e["rechnung_erledigt_am"] else "") if e["rechnung_noetig"] else "") + "</p>")
+              + (' · <b>Rechnung gewünscht</b>' + (f' (erledigt {esc(e["rechnung_erledigt_am"][:10])})' if e["rechnung_erledigt_am"] else " (noch offen)") if e["rechnung_noetig"] else " · Keine Rechnung gewünscht") + "</p>")
     knoepfe = []
     if e["rechnung_noetig"] and not e["rechnung_erledigt_am"]:
-        knoepfe.append(f'<form method="post" action="/admin/auftraege/aktion" style="display:inline"><input type="hidden" name="aktion" value="rechnung_erledigt"><input type="hidden" name="id" value="{bid}"><button class="button primary">Rechnung ist erstellt</button></form>')
+        knoepfe.append(_knopf_form("rechnung_erledigt", bid, "Rechnung ist erstellt", "button primary"))
     if any(a["art"] == "neue_bestellung" and a["ziel"].endswith(f"id={bid}") for a in au.aufgaben_offen()):
-        knoepfe.append(f'<form method="post" action="/admin/auftraege/aktion" style="display:inline"><input type="hidden" name="aktion" value="uebernommen"><input type="hidden" name="id" value="{bid}"><button class="button primary">Neuen Auftrag übernommen</button></form>')
+        knoepfe.append(_knopf_form("uebernommen", bid, "Neuen Auftrag übernommen", "button primary"))
     if e["storniert"]:
-        knoepfe.append(f'<form method="post" action="/admin/auftraege/aktion" style="display:inline"><input type="hidden" name="aktion" value="wiederherstellen"><input type="hidden" name="id" value="{bid}"><button class="button">Stornierung zurücknehmen</button></form>')
+        knoepfe.append(_knopf_form("wiederherstellen", bid, "Stornierung zurücknehmen"))
     else:
-        knoepfe.append(f'<form method="post" action="/admin/auftraege/aktion" style="display:inline"><input type="hidden" name="aktion" value="stornieren"><input type="hidden" name="id" value="{bid}"><input name="grund" placeholder="Grund"><button class="button">Stornieren</button></form>')
+        knoepfe.append(_knopf_form("stornieren", bid, "Stornieren", extra='<input name="grund" placeholder="Grund">'))
     standort_form = (f'<form method="post" action="/admin/auftraege/aktion"><input type="hidden" name="aktion" value="standort"><input type="hidden" name="id" value="{bid}">'
                      f'<label>Abholort festlegen<select name="standort">{_optionen(_standorte(), e["standort"] or "", "– wählen –")}</select></label><button class="button">Speichern</button></form>')
-    # Änderungswünsche
+    drucken = f'<a class="button" href="{AKTE}/druck?id={bid}" target="_blank" rel="noopener">Bestellung drucken</a>'
+
+    # ---- Bearbeiten
+    felder_form = "".join(f'<label>{esc(n)}<input name="f_{k}" value="{esc(e.get(k) or "")}"{" type=date" if k == "abholdatum" else ""}></label>' for k, n in au.AENDERBARE_FELDER)
+    posten_zeilen = "".join(
+        f'<tr><td><input name="p_{p["id"]}_produkt" value="{esc(p["produkt"])}" aria-label="Produkt"></td>'
+        f'<td><input name="p_{p["id"]}_variante" value="{esc(p["variante"] or "")}" placeholder="z. B. Größe" aria-label="Größe oder Variante"></td>'
+        f'<td><input name="p_{p["id"]}_menge" value="{esc(f"{p["menge"]:g}")}" inputmode="decimal" size="4" aria-label="Menge"></td>'
+        f'<td><input name="p_{p["id"]}_hinweis" value="{esc(p["hinweis"] or "")}" placeholder="Dekowunsch, Hinweis" aria-label="Dekowunsch oder Hinweis"></td>'
+        f'<td class="vw-klein">{esc(_geld(p["gesamtpreis"]))}</td>'
+        f'<td><label class="vw-haken-zeile"><input type="checkbox" name="p_{p["id"]}_weg" value="1"> entfernen</label></td></tr>' for p in e["posten"])
+    bearbeiten = ""
+    if not e["storniert"]:
+        bearbeiten = (
+            '<details class="vw-box" id="bearbeiten"><summary><b>Auftrag bearbeiten</b> (Termin, Kontakt, Größen, Dekowünsche, Posten)</summary>'
+            f'<form method="post" action="/admin/auftraege/aktion"><input type="hidden" name="aktion" value="direkt"><input type="hidden" name="id" value="{bid}">'
+            f'<h4>Termin und Kontakt</h4>{felder_form}<button class="button primary">Änderung speichern</button></form>'
+            f'<form method="post" action="/admin/auftraege/aktion"><input type="hidden" name="aktion" value="posten"><input type="hidden" name="id" value="{bid}">'
+            '<h4>Posten: Größe, Menge, Dekowunsch</h4><div class="vw-tabelle-wrap"><table class="vw-tabelle"><thead><tr><th>Produkt</th><th>Größe / Variante</th><th>Menge</th><th>Dekowunsch / Hinweis</th><th>Preis</th><th></th></tr></thead>'
+            f'<tbody>{posten_zeilen}</tbody></table></div>'
+            '<h4>Posten hinzufügen</h4><label>Produkt<input name="neu_produkt"></label><label>Größe / Variante<input name="neu_variante"></label>'
+            '<label>Menge<input name="neu_menge" value="1" inputmode="decimal"></label><label>Preis gesamt (€)<input name="neu_preis" value="0" inputmode="decimal"></label>'
+            '<label>Dekowunsch / Hinweis<input name="neu_hinweis"></label>'
+            f'<h4>Summe</h4><label>Summe (€), nur ausfüllen, wenn sie sich bewusst ändern soll<input name="summe" placeholder="{esc(_geld(e["summe"]))}" inputmode="decimal"></label>'
+            '<p class="vw-klein">Preise ändern sich nie von allein: Größe, Menge oder Dekowunsch zu ändern lässt Summe und Preise stehen. Die Produktionsaufgaben passen sich an, jede Änderung steht im Verlauf.</p>'
+            '<button class="button primary">Posten speichern</button></form></details>')
+
+    # ---- Änderungswünsche
     wl = au.wuensche(None, bid)
     wunsch_html = []
     for w in wl:
         felder = "".join(f'<li>{esc(au.AENDERBARE_NAMEN.get(k, k))}: <s>{esc(w["original"].get(k, ""))}</s> → <b>{esc(v)}</b></li>' for k, v in w["wunsch"].items())
         kopf = f'<b>{esc(w["mitarbeiter"])}</b> ({esc(w["standort"])}), {esc(w["erfasst_am"][:16])} – {esc(w["status"])}'
         if w["status"] == "offen":
-            felder_form = "".join(f'<label>{esc(n)}<input name="f_{k}" value="{esc(w["wunsch"].get(k, w["original"].get(k, "")))}"></label>' for k, n in au.AENDERBARE_FELDER)
+            felder_form2 = "".join(f'<label>{esc(n)}<input name="f_{k}" value="{esc(w["wunsch"].get(k, w["original"].get(k, "")))}"></label>' for k, n in au.AENDERBARE_FELDER)
             aktionen = (f'<form method="post" action="/admin/auftraege/aktion"><input type="hidden" name="aktion" value="entscheiden"><input type="hidden" name="id" value="{bid}"><input type="hidden" name="wunsch" value="{w["id"]}">'
-                        f'{felder_form}<label>Interner Kommentar<input name="kommentar"></label>'
+                        f'{felder_form2}<label>Interner Kommentar<input name="kommentar"></label>'
                         '<button class="button primary" name="entscheidung" value="genehmigt">Genehmigen (mit obigen Werten)</button> '
                         '<button class="button" name="entscheidung" value="abgelehnt">Ablehnen</button></form>')
         else:
             aktionen = f'<span class="vw-klein">Entschieden von {esc(w["entschieden_von"])} am {esc((w["entschieden_am"] or "")[:16])}. {esc(w["kommentar"])}</span>'
         wunsch_html.append(f'<div class="vw-box">{kopf}<p>{esc(w["wunsch_text"])}</p><ul>{felder}</ul><p class="vw-klein">{esc(w["bemerkung"])}</p>{aktionen}</div>')
-    # Verlauf
-    namen = {"angelegt": "Angelegt", "abholung": "Abholung/Zahlung", "aenderungswunsch": "Änderungswunsch erfasst", "aenderung_genehmigt": "Änderung genehmigt",
+
+    # ---- Verlauf
+    namen = {"angelegt": "Angelegt", "abholung": "Abholung/Zahlung", "aenderungswunsch": "Änderungswunsch erfasst", "aenderung_genehmigt": "Änderung übernommen",
              "aenderung_abgelehnt": "Änderung abgelehnt", "storniert": "Storniert", "wiederhergestellt": "Stornierung zurückgenommen", "rechnung_erledigt": "Rechnung erstellt",
-             "standort": "Abholort geändert", "uebernommen": "Auftrag übernommen"}
+             "standort": "Abholort geändert", "uebernommen": "Auftrag übernommen", "posten_geaendert": "Posten geändert"}
     vl = "".join(f'<tr><td>{esc(v["zeit"][:16])}</td><td>{esc(namen.get(v["art"], v["art"]))}</td><td>{esc(v["wer"])} {esc(v["standort"])}</td><td class="vw-klein">{esc(v["vorher"] or "")} → {esc(v["nachher"] or "")} {esc(v["bemerkung"])}</td></tr>' for v in au.verlauf(bid))
-    # Mails
+
+    # ---- Mailverlauf wie ein Gespräch: ältestes oben, eigene Mails rechts eingerückt
     mails = []
     for m in mb.mails_zum_auftrag(bid):
+        aus = m["richtung"] == "aus"
         an = "".join(f' <a href="/admin/auftrag/anhang?id={a["id"]}">📎 {esc(a["dateiname"])}</a>' for a in m["anhaenge"])
-        mails.append(f'<div class="vw-box"><b>{"→ Gesendet" if m["richtung"] == "aus" else "← Eingegangen"}</b> {esc((m["datum"] or "")[:16])} · {esc(m["absender"])}<br><b>{esc(m["betreff"])}</b><pre style="white-space:pre-wrap">{esc(m["text"][:4000])}</pre>{an}</div>')
+        rand = "margin-left:2.5rem" if aus else "margin-right:2.5rem"
+        mails.append(f'<div class="vw-box" style="{rand}"><b>{"→ Von uns gesendet" if aus else "← Antwort der Kundschaft"}</b> · {esc((m["datum"] or "")[:16])} · {esc(m["absender"])}<br>'
+                     f'<b>{esc(m["betreff"])}</b><pre style="white-space:pre-wrap">{esc(m["text"][:4000])}</pre>{an}</div>')
     vorl = mb.vorlagen()
     vorl_opt = "".join(f'<option value="{v["id"]}">{esc(v["name"])}</option>' for v in vorl)
     vorsch = _p(query, "vorlage")
@@ -207,14 +236,13 @@ def seite_detail(h, query):
     for v in vorl:
         if vorsch == str(v["id"]):
             betreff, text = mb.vorlage_fuellen(v, e)
-    antwort = ((f'<form method="get" action="/admin/auftrag"><input type="hidden" name="id" value="{bid}"><label>Vorlage laden<select name="vorlage"><option value="">–</option>{vorl_opt}</select></label><button class="button">Laden</button></form>'
+    antwort = ((f'<form method="get" action="{AKTE}"><input type="hidden" name="id" value="{bid}"><label>Vorlage laden<select name="vorlage"><option value="">–</option>{vorl_opt}</select></label><button class="button">Laden</button></form>'
                 f'<form method="post" action="/admin/auftraege/aktion"><input type="hidden" name="aktion" value="antworten"><input type="hidden" name="id" value="{bid}">'
                 f'<label>Betreff<input name="betreff" value="{esc(betreff)}"></label><label>Text<textarea name="text" rows="8">{esc(text)}</textarea></label>'
-                f'<button class="button primary">An {esc(e["kunde_email"])} senden</button></form>') if e["kunde_email"] else '<p class="muted">Keine E-Mail-Adresse hinterlegt.</p>')
+                f'<button class="button primary">An {esc(e["kunde_email"])} senden</button></form>') if e["kunde_email"] else '<p class="muted">Keine E-Mail-Adresse hinterlegt. Unter „Auftrag bearbeiten“ eintragen.</p>')
     versand = []
     for v in mb.versandliste(bid):
-        knopf = lambda a, t, cls="button": (f'<form method="post" action="/admin/auftraege/aktion" style="display:inline"><input type="hidden" name="aktion" value="{a}">'
-                                            f'<input type="hidden" name="id" value="{bid}"><input type="hidden" name="versand" value="{v["id"]}"><button class="{cls}">{t}</button></form>')
+        knopf = lambda a, t, cls="button": _knopf_form(a, bid, t, cls, extra=f'<input type="hidden" name="versand" value="{v["id"]}">')
         akt = ""
         if v["wirksam"] == "unklar":
             akt = knopf("versand_pruefen", "Im Gesendet-Ordner nachsehen") + knopf("versand_gesendet", "Ist angekommen") + knopf("versand_nicht_gesendet", "Wurde nicht gesendet (erneutes Senden erlauben)")
@@ -225,14 +253,62 @@ def seite_detail(h, query):
         versand.append(f'<div class="vw-box"><b>{esc(v["text"])}</b> · {esc(v["erstellt_am"][:16])} · {esc(v["betreff"])}'
                        f'{(" · Gesendet-Ordner: " + ("ok" if v["archiv_status"] == "erledigt" else "fehlt noch")) if v["wirksam"] == "gesendet" else ""}'
                        f'{("<br><span class=vw-klein>" + esc(v["fehler"]) + "</span>") if v["fehler"] and v["wirksam"] != "gesendet" else ""}<br>{akt}</div>')
-    intern = f'<form method="post" action="/admin/kundenbestellung/notiz"><input type="hidden" name="id" value="{bid}"><label>Interne Notiz<textarea name="notiz">{esc(e["interne_notiz"] or "")}</textarea></label><button class="button">Notiz speichern</button></form>'
-    return (_kopf(f"Auftrag {e['bestellnummer']}", f"{e['kunde_name'] or ''}", "auftraege", '<a class="button" href="/admin/auftraege">Zur Liste</a>') + _meld(query)
-            + status + f'<div class="vw-raster-2"><section><h3>Angaben</h3><table class="vw-tabelle">{stamm}</table>{standort_form}</section>'
-            f'<section><h3>Bestellte Posten</h3><table class="vw-tabelle"><thead><tr><th>Produkt</th><th>Variante</th><th>Menge</th><th>Einzel</th><th>Gesamt</th><th>Hinweis</th></tr></thead><tbody>{posten}</tbody></table>'
-            f'<h3>Aktionen</h3>{" ".join(knoepfe)}<h3>Interne Notiz</h3>{intern}</section></div>'
-            f'<h3 id="aenderungen">Änderungswünsche</h3>{"".join(wunsch_html) or "<p class=muted>Keine.</p>"}'
-            f'<h3 id="mails">E-Mails zu diesem Auftrag</h3>{"".join(versand)}{"".join(mails) or "<p class=muted>Keine zugeordneten E-Mails.</p>"}<h4>Antworten</h4>{antwort}'
-            f'<h3>Verlauf</h3><table class="vw-tabelle"><thead><tr><th>Zeit</th><th>Was</th><th>Wer</th><th>Einzelheiten</th></tr></thead><tbody>{vl}</tbody></table>')
+    abrufen = _knopf_form("mail_abrufen_akte", bid, "Postfach jetzt abrufen")
+    return (f'<style>.vw-akte h3{{margin-top:1.4rem}}</style><div class="vw-akte">'
+            f'<h3>Stand und Aktionen</h3>{status}<p>{drucken} {" ".join(knoepfe)}</p>{standort_form}'
+            f'{bearbeiten}'
+            f'<h3 id="aenderungen">Änderungswünsche der Standorte</h3>{"".join(wunsch_html) or "<p class=muted>Keine.</p>"}'
+            f'<h3 id="mails">E-Mail-Verlauf mit der Kundschaft</h3>{"".join(versand)}{"".join(mails) or "<p class=muted>Noch keine E-Mails zu diesem Auftrag.</p>"}'
+            f'<h4>Antworten</h4>{antwort}<p>{abrufen}</p>'
+            f'<h3>Verlauf</h3><table class="vw-tabelle"><thead><tr><th>Zeit</th><th>Was</th><th>Wer</th><th>Einzelheiten</th></tr></thead><tbody>{vl}</tbody></table></div>')
+
+
+def offene_vorgaenge_box():
+    """Ersetzt die frühere Seite „Änderungswünsche und Rechnungen“: offene Vorgänge stehen oben in den Kundenaufträgen und führen in die Akte."""
+    liste = au.aufgaben_offen()
+    try:
+        ungeklaert = len(mb.ungeklaerte_mails())
+    except Exception:
+        ungeklaert = 0
+    links = ('<p><a class="button" href="/admin/auftraege">Auftragsliste mit Filtern</a> '
+             f'<a class="button" href="/admin/auftraege/mails">E-Mails ohne Zuordnung{f" ({ungeklaert})" if ungeklaert else ""}</a> '
+             '<a class="button" href="/admin/auftraege/vorlagen">Mailvorlagen</a></p>')
+    if not liste:
+        return f'<section class="vw-karte" id="offen"><h3>Offene Vorgänge</h3><p class="muted">Keine offenen Änderungswünsche, Rechnungen oder Mails.</p>{links}</section>'
+    zeilen = "".join(f'<li><b>{esc(a["name"])}</b>: {esc(a["titel"])} <span class="vw-klein">seit {esc(a["seit"][:10])}</span> <a class="button" href="{esc(a["ziel"])}">Öffnen</a></li>' for a in liste[:30])
+    mehr = f'<li class="vw-klein">… und {len(liste) - 30} weitere</li>' if len(liste) > 30 else ""
+    return f'<section class="vw-karte" id="offen"><h3>Offene Vorgänge <span class="vw-zahl">{len(liste)}</span></h3><ul>{zeilen}{mehr}</ul>{links}</section>'
+
+
+def druck_html(h, bid):
+    """Komplette Bestellung als Druckseite (Papier/PDF über den Druckdialog). Nur mit Recht; enthält Preise und Kontaktdaten."""
+    e = au.laden(bid)
+    if not e:
+        return None
+    posten = "".join(f'<tr><td>{esc(p["produkt"])}</td><td>{esc(p["variante"] or "")}</td><td class="r">{esc(f"{p["menge"]:g}")}</td><td class="r">{esc(_geld(p["einzelpreis"]))}</td>'
+                     f'<td class="r">{esc(_geld(p["gesamtpreis"]))}</td><td>{esc(p["hinweis"] or "")}</td></tr>' for p in e["posten"])
+    zeile = lambda n, w: f'<tr><th>{esc(n)}</th><td>{esc(w)}</td></tr>' if str(w or "").strip() else ""
+    stamm = "".join([zeile("Kundschaft", e["kunde_name"]), zeile("Telefon", e["kunde_telefon"]), zeile("E-Mail", e["kunde_email"]), zeile("Adresse", e.get("kunde_adresse")),
+                     zeile("Abholung", f"{_datum(e['abholdatum'])} {e['abholzeit'] or ''}".strip()), zeile("Abholort", e["standort"]), zeile("Rückgabe (Miete)", e["rueckgabe"]),
+                     zeile("Zahlart", e["zahlart"]), zeile("Zahlung", au.ZAHL_NAMEN.get(e["zahl_bestaetigt"], "")), zeile("Rechnung", "gewünscht" if e["rechnung_noetig"] else ""),
+                     zeile("Herkunft", au.herkunft_name(e)), zeile("Bestellt am", (e["bestellt_am"] or e["eingegangen_am"] or "")[:16])])
+    sonder = (f'<h2>Sonderwunsch der Kundschaft</h2><p class="box">{esc(e["kundennotiz"])}</p>' if e["kundennotiz"] else "")
+    storno = '<p class="storno">STORNIERT</p>' if e["storniert"] else ""
+    return (f'<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Bestellung {esc(e["bestellnummer"])}</title><meta name="robots" content="noindex">'
+            '<style>body{font-family:system-ui,Arial,sans-serif;margin:2rem;color:#222}h1{margin:0 0 .2rem}h2{margin:1.4rem 0 .4rem;font-size:1.1rem}'
+            'table{border-collapse:collapse;width:100%}th,td{border:1px solid #bbb;padding:.35rem .5rem;text-align:left;vertical-align:top}th{background:#f3f3f3}'
+            '.r{text-align:right}.box{border:1px solid #bbb;padding:.6rem;white-space:pre-wrap}.storno{color:#b00;font-weight:700;font-size:1.4rem}'
+            '.klein{color:#555;font-size:.85rem}.nodruck{margin-bottom:1rem}@media print{.nodruck{display:none}body{margin:0}}</style></head><body>'
+            '<div class="nodruck"><button onclick="window.print()">Drucken</button> <a href="' + AKTE + f'?id={bid}">Zurück zum Auftrag</a></div>'
+            f'<h1>OPA PETERS · Bestellung {esc(e["bestellnummer"])}</h1><p class="klein">Ausgedruckt am {esc(datetime.now().strftime("%d.%m.%Y %H:%M"))}</p>{storno}'
+            f'<h2>Angaben</h2><table>{stamm}</table><h2>Bestellte Posten</h2>'
+            '<table><thead><tr><th>Produkt</th><th>Größe / Variante</th><th class="r">Menge</th><th class="r">Einzel</th><th class="r">Gesamt</th><th>Dekowunsch / Hinweis</th></tr></thead>'
+            f'<tbody>{posten}<tr><th colspan="4">Summe</th><th class="r">{esc(_geld(e["summe"]))}</th><td></td></tr></tbody></table>{sonder}</body></html>')
+
+
+def seite_detail(h, query):
+    """Die frühere Einzelseite gibt es nicht mehr; die Verwaltung leitet auf die Auftragsakte um (Adresse bleibt für alte Links gültig)."""
+    return _kopf("Auftrag", "", "auftraege") + f'<p><a class="button" href="{AKTE}?id={esc(_p(query, "id"))}">Zum Auftrag</a></p>'
 
 
 def seite_mails(h, query):
@@ -284,7 +360,7 @@ def aktion(h, path, form, wer):
         bid = int(_w(form, "id") or 0)
     except ValueError:
         bid = 0
-    ziel = f"/admin/auftrag?id={bid}" if bid else "/admin/auftraege"
+    ziel = f"{AKTE}?id={bid}" if bid else "/admin/auftraege"
     try:
         if art == "manuell":
             daten = {k: _w(form, k) for k in ("kunde_name", "kunde_telefon", "kunde_email", "abholdatum", "abholzeit", "standort", "kundennotiz")}
@@ -292,7 +368,7 @@ def aktion(h, path, form, wer):
             ok, meldung, nid = au.manuell_anlegen(daten, wer)
             if not ok:
                 return ("/admin/auftraege", "", meldung)
-            return (f"/admin/auftrag?id={nid}", "Auftrag angelegt.", "")
+            return (f"{AKTE}?id={nid}", "Auftrag angelegt.", "")
         if art == "stornieren":
             return (ziel, au.stornieren(bid, wer, _w(form, "grund")), "")
         if art == "wiederherstellen":
@@ -311,6 +387,28 @@ def aktion(h, path, form, wer):
             wid = int(_w(form, "wunsch") or 0)
             ent = _w(form, "entscheidung")
             return (ziel, au.aenderung_entscheiden(wid, ent, wer, _w(form, "kommentar"), bearbeitet=felder if ent == "genehmigt" else None), "")
+        if art == "direkt":
+            felder = {k: _w(form, "f_" + k) for k, _ in au.AENDERBARE_FELDER if ("f_" + k) in form}
+            return (ziel + "#bearbeiten", au.direkt_aendern(bid, felder, wer), "")
+        if art == "posten":
+            zeilen, weg = {}, set()
+            for k in form:
+                m = re.fullmatch(r"p_(\d+)_(produkt|variante|menge|hinweis|weg)", str(k))
+                if not m:
+                    continue
+                pid, feld = int(m.group(1)), m.group(2)
+                if feld == "weg":
+                    if _w(form, k):
+                        weg.add(pid)
+                else:
+                    zeilen.setdefault(pid, {})[feld] = _w(form, k)
+            neu = {n: _w(form, "neu_" + n) for n in ("produkt", "variante", "menge", "preis", "hinweis")}
+            return (ziel + "#bearbeiten", au.posten_aendern(bid, zeilen, neu, weg, _w(form, "summe"), wer), "")
+        if art == "mail_abrufen_akte":
+            pf, konto, _ = H["postfach"]()
+            neu_m, dop = mb.abrufen(pf, konto)
+            nach = mb.nacharbeit(pf)
+            return (ziel + "#mails", f"{neu_m} neue Nachrichten, {dop} schon bekannt." + (f" {nach} Versand-Einträge nachbearbeitet." if nach else ""), "")
         if art == "antworten":
             pf, konto, adresse = H["postfach"]()
             return (ziel, mb.antworten(pf, konto, adresse, bid, _w(form, "betreff"), _w(form, "text"), wer), "")

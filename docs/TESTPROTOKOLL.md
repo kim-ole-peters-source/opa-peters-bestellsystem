@@ -1003,6 +1003,13 @@ Außerdem geprüft: Probelauf des Update-Hilfsskripts mit Platzhaltern (siehe `T
 - `werkzeuge/ap11test_web.py` 58/58, `werkzeuge/sicherungstest.py` 58/58 (Gegenprobe: Sicherung und Personal nicht beeinflusst).
 - Nicht ausgeführt: Prüfung auf dem echten Server, Oberfläche auf iPhone/iPad.
 
+## 16.12.2026 – Auftragsakte (Kundenaufträge zusammengeführt)
+
+- `werkzeuge/auftragstest_web.py`: **83/83** (neu V9a–V9q: Akte, Umleitungen, Direktänderung, Größe/Menge/Dekowunsch, Preise bleiben, Posten hinzufügen/entfernen, Ablehnung ungültiger Eingaben, Druckseite, Rechte, Standortkonto, fremdes Unternehmen, Mailverlauf). Bestehende Prüfungen auf die neue Stelle der offenen Vorgänge umgestellt.
+- `werkzeuge/auftragstest.py` 68/68; `werkzeuge/ap13_zugangspruefung.py` 508 Aufrufe, 0 Befunde; `werkzeuge/ap13_standortfilter_web.py` 18/18; `py_compile` aller Dateien in Ordnung; `werkzeuge/mandanten_bericht.py` neu erzeugt.
+- `werkzeuge/uxtest_web.py`: U1–U15 in Ordnung (U6 nach Umstellen der Übersichtskarten auf die Kundenaufträge); danach bricht der Browsertest **auch ohne diese Änderungen** mit einer Zeitüberschreitung beim Laden (Testrechner, nicht geprüft warum) ab. Daher Rest des Browsertests (iPhone-Leisten) nicht ausgeführt.
+- **Nicht ausgeführt:** Echter Mailabruf und -versand (Testmodus, simuliertes Postfach), Ausdruck auf echtem Drucker, Ansicht auf iPhone/iPad, echter Server.
+
 ## 16.12.2026 – Bestell-PIN in der Personalakte
 
 - `werkzeuge/bestelltest.py --ohne-volumen`: **118/118** (neu B1m–B1r: Bereich in der Akte, Anzeige mit Protokoll ohne PIN, alte PIN, Setzen mit Doppelschutz, Standortkonto ohne Zugriff, Löschen).
