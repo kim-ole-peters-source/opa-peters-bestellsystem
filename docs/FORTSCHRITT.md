@@ -1,5 +1,10 @@
 # Fortschritt – aktueller Entwicklungsstand
 
+> **Hinweis (16.12.2026): Diese Fassung auf `main` ist veraltet (Stand AP02).**
+> Der aktuelle Entwicklungsstand und die aktuelle Fortschrittsseite liegen im
+> Zweig `design-manufaktur-premium` (Kette `ap02-fundament` → … → `ap13-abschluss`
+> → `design-manufaktur-premium`). Dort `docs/FORTSCHRITT.md` lesen.
+
 **Letzte Aktualisierung:** 8. Dezember 2026 (AP02 zur Abnahme)
 
 Einstieg in einem neuen Chat: Hier steht, wo wir stehen, was blockiert und was

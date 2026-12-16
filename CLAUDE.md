@@ -1,5 +1,10 @@
 # CLAUDE.md – Verbindliche Entwicklungsregeln
 
+> **Hinweis (16.12.2026): Diese Fassung auf `main` ist veraltet (Stand AP02).**
+> Der aktuelle Entwicklungsstand und die aktuelle Fortschrittsseite liegen im
+> Zweig `design-manufaktur-premium` (Kette `ap02-fundament` → … → `ap13-abschluss`
+> → `design-manufaktur-premium`). Dort `docs/FORTSCHRITT.md` lesen.
+
 **Maßgeblich ist `docs/MASTERAUFTRAG.md`** (Version 1.0 vom 08.12.2026). Diese
 Datei fasst die Regeln kurz zusammen. Bei Abweichungen gilt immer der
 Masterauftrag im Wortlaut.
