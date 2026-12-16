@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # update.sh – kontrolliertes Einspielen eines FREIGEGEBENEN Programmstands (AP13, Abschlussauftrag).
 #
+#   sudo opa-update aktualisieren <Commit>   DER EINE BEFEHL: holt das freigegebene Skript des Commits, führt alle Prüfungen aus (Datenbankprüfung,
+#                                           verschlüsselte Sicherung, Wiederherstellungsprobe, Schlüsselpaket, isolierte Startprobe) und schaltet erst nach Ihrer
+#                                           Eingabe der Freigabe um; bei Fehlern automatischer Rückweg. (einmalig vorher: ./update.sh installieren)
+#   ./update.sh installieren                kopiert dieses Skript nach /usr/local/sbin/opa-update (nur einmal nötig)
 #   ./update.sh status                      zeigt Stand, Dienst, letzte Berichte (ändert nichts)
 #   ./update.sh pruefen   <Commit>          alle Prüfungen, ändert am laufenden System NICHTS
 #   ./update.sh einspielen <Commit>         Prüfungen + Umschalten + Funktionsprüfung (bei Fehler automatisch zurück)
@@ -23,6 +27,10 @@ UPD="$DATEN/update"
 NEU="$APP.neu"
 ALT="$APP.alt"
 STEMPEL="$(date +%Y-%m-%d_%H-%M-%S)"
+SKRIPTDIR="${OP_SKRIPTDIR:-/var/lib/opa-update-skripte}"      # nur für root: hier liegt das aus dem freigegebenen Commit geholte Skript
+ERWARTET="${OP_DIENSTBENUTZER_ERWARTET-opa-peters-app}"       # der Dienst muss unter diesem Benutzer laufen (leer = nicht prüfen, nur für Testläufe)
+# Die Bestätigungen JA-EINSPIELEN / Commit-Anfang kann nur ein Testlauf vorbelegen – im Echtbetrieb tippt sie immer der Betreiber selbst.
+if [ -z "${OP_TESTLAUF:-}" ]; then unset OP_JA OP_BESTAETIGT; fi
 MERKER="$DATEN/.letzter_stand"
 AKTUELL="$DATEN/.aktueller_stand"
 
@@ -53,6 +61,41 @@ alsgit() {
   else
     "$@"
   fi
+}
+
+logstart() {   # alles, was auf dem Bildschirm steht, wird zusätzlich in eine Protokolldatei geschrieben (nie Kennwörter: sie werden nicht ausgegeben)
+  mkdir -p "$UPD"; chmod 700 "$UPD"
+  LOG="$UPD/lauf_${CMD}_$STEMPEL.log"
+  exec > >(tee -a "$LOG") 2>&1
+  echo "Protokoll: $LOG"
+}
+
+selbst_aktualisieren() {   # nimmt IMMER das update.sh des freigegebenen Commits – so ist das Skript nie älter als der Stand, den es einspielt
+  [ -z "${OP_SELBST:-}" ] || return 0
+  [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || abbruch "Der Commit muss die vollständige 40-stellige Kennung sein (nicht gekürzt, kein Branchname)."
+  umgebung_ermitteln
+  [ -d "$APP/.git" ] || abbruch "$APP ist kein Git-Ordner."
+  alsgit git -C "$APP" -c safe.directory='*' fetch --quiet --prune origin || abbruch "GitHub ist nicht erreichbar (git fetch)."
+  alsgit git -C "$APP" -c safe.directory='*' cat-file -e "$COMMIT^{commit}" 2>/dev/null || abbruch "Dieser Commit existiert im Repository nicht."
+  mkdir -p "$SKRIPTDIR"; chmod 700 "$SKRIPTDIR"
+  local ziel="$SKRIPTDIR/update_${COMMIT:0:12}_$STEMPEL.sh"
+  git -C "$APP" -c safe.directory='*' show "$COMMIT:update.sh" > "$ziel" 2>/dev/null || abbruch "In diesem Stand liegt kein update.sh."
+  [ -s "$ziel" ] && bash -n "$ziel" || abbruch "Das update.sh dieses Standes ist unbrauchbar."
+  chmod 700 "$ziel"
+  if cmp -s "$ziel" "$0"; then
+    rm -f "$ziel"
+  else
+    echo "Es wird das Update-Skript des freigegebenen Standes ${COMMIT:0:12} verwendet (Prüfsumme $(sha256sum "$ziel" | cut -c1-16))."
+    OP_SELBST=1 exec bash "$ziel" einspielen "$COMMIT"
+  fi
+}
+
+cmd_installieren() {
+  local ziel="${OP_INSTALLZIEL:-/usr/local/sbin/opa-update}"
+  mkdir -p "$(dirname "$ziel")"
+  install -m 750 -o root -g root "$0" "$ziel" || abbruch "Installation nach $ziel misslungen."
+  gruen "Installiert: $ziel"
+  echo "Künftig genügt:  sudo opa-update aktualisieren <40-stelliger Commit>"
 }
 
 dienst_aktiv() { systemctl is-active --quiet "$DIENST"; }
@@ -145,6 +188,7 @@ vorpruefung() {
     abbruch "Im Programmordner gibt es von Hand geänderte Dateien. Bitte zuerst klären:  git -C $APP status"
   fi
   ok_zeile "Dienst läuft, Platz ist ausreichend, Programmordner ist unverändert"
+  einrichtung_pruefen
   wiederherstellen_umgebung
   mkdir -p "$UPD/schluessel"; chmod 700 "$UPD"
   [ -n "$BAUBENUTZER" ] && chown -R "$BAUBENUTZER" "$UPD"
@@ -173,6 +217,32 @@ vorpruefung() {
 }
 
 ok_zeile() { gruen "OK     $*"; }
+
+einrichtung_pruefen() {   # liest die bestehende systemd-Einrichtung nur; verändert nie eine Unit-Datei
+  schritt "Einrichtung des Dienstes (systemd, Benutzer, Verzeichnisse)"
+  if [ -n "$ERWARTET" ] && [ "${DIENSTBENUTZER:-}" != "$ERWARTET" ]; then
+    abbruch "Der Dienst '$DIENST' läuft als '${DIENSTBENUTZER:-root}', erwartet wird '$ERWARTET'. Bitte erst klären (Unit-Datei wird von diesem Skript nie geändert)."
+  fi
+  if [ -n "$BAUBENUTZER" ]; then
+    id "$BAUBENUTZER" >/dev/null 2>&1 || abbruch "Der Dienstbenutzer '$BAUBENUTZER' existiert nicht."
+    als test -w "$DATEN" || abbruch "Der Dienstbenutzer '$BAUBENUTZER' darf den Datenordner $DATEN nicht beschreiben."
+    mkdir -p "$SICHER"; als test -w "$SICHER" || abbruch "Der Dienstbenutzer '$BAUBENUTZER' darf den Sicherungsordner $SICHER nicht beschreiben."
+    ok_zeile "Dienstbenutzer '$BAUBENUTZER' existiert und darf Daten und Sicherungen schreiben"
+  fi
+  local wd
+  wd="$(systemctl show -p WorkingDirectory --value "$DIENST" 2>/dev/null || true)"
+  case "$wd" in ""|"$APP"|"$APP"/*|"[not set]") ;; *) abbruch "Das Arbeitsverzeichnis des Dienstes ($wd) liegt nicht im Programmordner $APP.";; esac
+  local dd
+  dd="$(tr '\0' '\n' < "/proc/$(systemctl show -p MainPID --value "$DIENST")/environ" 2>/dev/null | sed -n 's/^DATA_DIR=//p' | head -1)"
+  if [ -n "$dd" ] && [ "$(readlink -f "$dd")" != "$(readlink -f "$DATEN")" ]; then
+    abbruch "Der Dienst benutzt DATA_DIR=$dd, das Skript aber $DATEN (OP_DATEN)."
+  fi
+  [ -n "$dd" ] || rot "Hinweis: Dem Dienst ist kein DATA_DIR gesetzt – Daten würden im Programmordner liegen."
+  # Fingerabdruck der Unit-Dateien: nach dem Einspielen muss er derselbe sein
+  UNITSUMME="$( { systemctl show -p FragmentPath -p DropInPaths --value "$DIENST" 2>/dev/null | tr ' ' '\n' | grep '^/' | sort | xargs -r sha256sum; } 2>/dev/null | sha256sum | cut -c1-16)"
+  echo "systemd-Einrichtung (Prüfsumme der Unit-Dateien): $UNITSUMME – sie wird nicht verändert."
+  ok_zeile "Einrichtung stimmt (Dienst, Benutzer, Arbeitsverzeichnis, Datenordner)"
+}
 
 aufbau() {
   schritt "3/7  Neuen Stand aufbauen (feste Paketversionen)"
@@ -206,6 +276,13 @@ aufbau() {
 import PIL, reportlab, openpyxl, pywebpush, pypdf, cryptography, xlrd, pypdfium2  # noqa
 PY
   (cd "$NEU" && als "$NEU/.venv/bin/python" -m py_compile ./*.py werkzeuge/*.py) || abbruch "Programmdateien sind nicht fehlerfrei übersetzbar."
+  # Der neue Programmordner bekommt EIGENTÜMER und RECHTE des jetzigen (geschützt: der Dienstbenutzer darf dort nichts ändern, wenn er es auch bisher nicht durfte).
+  chown -R "$(stat -c %u:%g "$APP")" "$NEU"
+  chmod -R go-w "$NEU"
+  if [ -n "$BAUBENUTZER" ] && [ "$(stat -c %U "$NEU")" != "$BAUBENUTZER" ]; then
+    if als test -w "$NEU" || als test -w "$NEU/app.py"; then abbruch "Der Dienstbenutzer dürfte im neuen Programmordner schreiben, obwohl er das bisher nicht darf."; fi
+    ok_zeile "Programmordner ist geschützt (Besitzer $(stat -c %U "$NEU"), Dienstbenutzer '$BAUBENUTZER' kann dort nichts verändern) – die Proben laufen genau so"
+  fi
   ok_zeile "Neuer Stand liegt in $NEU, Pakete exakt wie in requirements.lock, alle Dateien übersetzbar (läuft noch NICHT)"
   PY_NEU="$NEU/.venv/bin/python"
   HELFER=(als "$PY_NEU" "$NEU/werkzeuge/update_helfer.py" --env "$ENVF")
@@ -213,6 +290,7 @@ PY
 
 sicherungen() {
   schritt "4/7  Zählstand, verschlüsselte Datensicherung und Wiederherstellungsprobe"
+  "${HELFER[@]}" dbpruefen "$DATEN" || abbruch "Die Datenbankprüfung der LAUFENDEN Daten meldet Fehler. Es wird nichts eingespielt."
   "${HELFER[@]}" zaehlen "$DATEN" "$TMPD/zaehlen_vorher.json" || abbruch "Zählstand misslungen."
   "${HELFER[@]}" sichern "$TMPD/sicherung.json" || abbruch "Datensicherung oder Wiederherstellungsprobe misslungen."
   PAKET="$("$PY_NEU" -c 'import json,sys;print(json.load(open(sys.argv[1]))["pfad"])' "$TMPD/sicherung.json")"
@@ -251,6 +329,7 @@ bericht() {
   {
     echo "Prüfbericht vom $STEMPEL"
     echo "Neuer Stand: $COMMIT"
+    echo "systemd-Prüfsumme (Unit-Dateien): ${UNITSUMME:-unbekannt}"
     echo "Datenpaket:  $(basename "$PAKET")"
     echo "Schlüsselpaket: $(basename "$SCHLUESSELPAKET")"
     echo "Ergebnis: alle Prüfungen bestanden (Aufbau, Datensicherung, Wiederherstellungsprobe, Schlüsselpaket, Migrationsprobe)"
@@ -318,6 +397,9 @@ cmd_einspielen() {
     schalten_zurueck "Im Protokoll des Dienstes stehen Programmfehler (Traceback) seit dem Start."; exit 1
   fi
   [ -f "$DATEN/rueckroll_gesperrt.json" ] && als "$PY_NEU" "$APP/werkzeuge/rueckroll_schutz.py" freigeben --daten "$DATEN"
+  local summe2
+  summe2="$( { systemctl show -p FragmentPath -p DropInPaths --value "$DIENST" 2>/dev/null | tr ' ' '\n' | grep '^/' | sort | xargs -r sha256sum; } 2>/dev/null | sha256sum | cut -c1-16)"
+  [ "$summe2" = "${UNITSUMME:-}" ] && ok_zeile "Die systemd-Einrichtung ist unverändert" || rot "Hinweis: Die Unit-Dateien haben sich während des Laufs geändert – bitte prüfen."
   echo
   gruen "FERTIG. Neuer Stand läuft: ${COMMIT:0:12}"
   echo "Eigene Prüfung: Anmelden unter der Adresse des Systems, Bestellübersicht und Kundenaufträge öffnen, einen Standort-Tablet anmelden."
@@ -346,9 +428,11 @@ cmd_zurueck() {
 # ------------------------------------------------------------------ Start
 CMD="${1:-}"; COMMIT="${2:-}"
 case "$CMD" in
-  status)     cmd_status ;;
-  pruefen)    brauche_root "$@"; [ -n "$COMMIT" ] || { echo "Aufruf: ./update.sh pruefen <40-stelliger Commit>"; exit 2; }; cmd_pruefen ;;
-  einspielen) brauche_root "$@"; [ -n "$COMMIT" ] || { echo "Aufruf: ./update.sh einspielen <40-stelliger Commit>"; exit 2; }; cmd_einspielen ;;
-  zurueck)    brauche_root "$@"; cmd_zurueck ;;
-  *) sed -n '2,16p' "$0"; exit 2 ;;
+  status)       cmd_status ;;
+  installieren) brauche_root "$@"; cmd_installieren ;;
+  aktualisieren) brauche_root "$@"; [ -n "$COMMIT" ] || { echo "Aufruf: sudo opa-update aktualisieren <40-stelliger Commit>"; exit 2; }; selbst_aktualisieren; logstart; cmd_einspielen ;;
+  pruefen)    brauche_root "$@"; [ -n "$COMMIT" ] || { echo "Aufruf: ./update.sh pruefen <40-stelliger Commit>"; exit 2; }; logstart; cmd_pruefen ;;
+  einspielen) brauche_root "$@"; [ -n "$COMMIT" ] || { echo "Aufruf: ./update.sh einspielen <40-stelliger Commit>"; exit 2; }; logstart; cmd_einspielen ;;
+  zurueck)    brauche_root "$@"; logstart; cmd_zurueck ;;
+  *) sed -n '2,22p' "$0"; exit 2 ;;
 esac

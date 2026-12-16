@@ -48,13 +48,17 @@ W={W}; APP={APP}
 case "$1" in
   show)
     case "$3" in
-      User) echo "" ;;
+      User) cat $W/user 2>/dev/null || echo "" ;;
+      WorkingDirectory) echo "$APP" ;;
+      FragmentPath) echo "$W/unit.service" ;;
+      DropInPaths) echo "" ;;
       MainPID) cat $W/pid 2>/dev/null || echo 0 ;;
       ExecStart) echo "$APP/.venv/bin/python $APP/app.py" ;;
     esac ;;
   is-active) pid=$(cat $W/pid 2>/dev/null); if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then [ "$2" = "--quiet" ] || echo active; exit 0; else [ "$2" = "--quiet" ] || echo inactive; exit 3; fi ;;
   stop) pid=$(cat $W/pid 2>/dev/null); [ -n "$pid" ] && kill "$pid" 2>/dev/null; for i in $(seq 1 30); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done; rm -f $W/pid; exit 0 ;;
-  start) cd $APP; env DATA_DIR={DATEN} HOST=127.0.0.1 PORT={PORT} APP_SECRET=update-skript-test SICHERUNG_KENNWORT='{KW}' PUBLIC_BASE_URL=http://127.0.0.1:{PORT} \\
+  start) cd $APP; U=$(cat $W/user 2>/dev/null); if [ -n "$U" ]; then RUN="setpriv --reuid=$U --regid=$U --init-groups"; else RUN=""; fi
+         $RUN env DATA_DIR={DATEN} HOST=127.0.0.1 PORT={PORT} APP_SECRET=update-skript-test SICHERUNG_KENNWORT='{KW}' PUBLIC_BASE_URL=http://127.0.0.1:{PORT} \\
              OP_MAIL_KONTEN_DATEI= WEBSHOP_SECRET={E.GEHEIM} SUCHE_INTERVALL=3600 BENACHRICHTIGUNG_INTERVALL=3600 $(command -v python3) -u app.py > $W/dienst.log 2>&1 &
          echo $! > $W/pid ;;
 esac
@@ -64,12 +68,16 @@ esac
     os.chmod(BIN + "/journalctl", 0o755)
 
 
-def skript(*args, env_extra=None):
+def skript(*args, env_extra=None, exe=None, stdin=None):
     env = dict(os.environ)
     env.update({"PATH": BIN + ":" + os.environ["PATH"], "OP_APP": APP, "OP_DATEN": DATEN, "OP_DIENST": "opa-peters-test",
-                "OP_SCHLUESSEL_KENNWORT": "Zitrone-Lakritz-Brombeer-Fjord-84"})
+                "OP_SCHLUESSEL_KENNWORT": "Zitrone-Lakritz-Brombeer-Fjord-84", "OP_TESTLAUF": "1", "OP_DIENSTBENUTZER_ERWARTET": "",
+                "OP_SKRIPTDIR": W + "/skripte", "OP_INSTALLZIEL": BIN + "/opa-update"})
     env.update(env_extra or {})
-    return subprocess.run(["bash", os.path.join(HIER, "update.sh"), *args], capture_output=True, text=True, env=env, cwd=W, timeout=900)
+    for k in [k for k, v in env.items() if v is None]:
+        env.pop(k)
+    befehl = ["bash", os.path.join(HIER, "update.sh"), *args] if exe is None else [exe, *args]
+    return subprocess.run(befehl, capture_output=True, text=True, env=env, cwd=W, timeout=900, stdin=stdin)
 
 
 def head(pfad):
@@ -85,6 +93,61 @@ def antwortet():
         return urllib.request.urlopen(f"http://127.0.0.1:{PORT}/admin/login", timeout=5).status == 200
     except Exception:
         return False
+
+
+def phase_b(neu):
+    """Echtnaher Aufbau: Dienstbenutzer opa-peters-app, root-eigener (geschützter) Programmordner, Ein-Befehl-Aufruf."""
+    sh("id opa-peters-app >/dev/null 2>&1 || useradd -r -M -s /usr/sbin/nologin opa-peters-app")
+    open(W + "/unit.service", "w").write("[Service]\nUser=opa-peters-app\nExecStart=x\n")
+    open(W + "/user", "w").write("opa-peters-app")
+    sh(f"chown -R opa-peters-app:opa-peters-app {DATEN}; chmod 755 {W}; chown -R root:root {APP}; chmod -R go-w {APP}")
+    sh(f"{BIN}/systemctl start x")
+    for _ in range(90):
+        time.sleep(1)
+        if antwortet():
+            break
+    git("checkout", "-q", "-B", "main", neu)
+    open(ORIGIN + "/docs/UPDATE_PROBE.md", "w").write("harmlose Änderung für den Update-Test\n")
+    git("add", "-A")
+    git("commit", "-q", "-m", "harmlos")
+    neu2 = head(ORIGIN)
+    ziel = BIN + "/opa-update"
+    r = skript("installieren")
+    melde("B1", "installieren legt den Ein-Befehl-Aufruf an (nur root, Modus 750)", r.returncode == 0 and oct(os.stat(ziel).st_mode & 0o777) == "0o750", r.stdout + r.stderr)
+    n_vorher = zeilen("kb_bestellungen")
+    sicher_vorher = len(os.listdir(DATEN + "/sicherungen/pakete")) if os.path.isdir(DATEN + "/sicherungen/pakete") else 0
+    # falscher Dienstbenutzer erwartet -> Abbruch ohne Änderung
+    r = skript("aktualisieren", neu2, exe=ziel, env_extra={"OP_DIENSTBENUTZER_ERWARTET": "anderer-benutzer", "OP_BESTAETIGT": neu2[:8], "OP_JA": "JA-EINSPIELEN"})
+    melde("B2", "Dienst läuft unter anderem Benutzer als erwartet: Abbruch, nichts geändert", r.returncode != 0 and "erwartet wird" in r.stdout and head(APP) == neu and antwortet(), r.stdout[-800:])
+    # Ohne Testlauf-Kennzeichen werden vorbelegte Bestätigungen ignoriert (Freigabe muss getippt werden) – hier ohne Eingabe
+    r = skript("aktualisieren", neu2, exe=ziel, env_extra={"OP_DIENSTBENUTZER_ERWARTET": None, "OP_TESTLAUF": None, "OP_BESTAETIGT": neu2[:8], "OP_JA": "JA-EINSPIELEN"}, stdin=subprocess.DEVNULL)
+    melde("B3", "Ohne eigene Bestätigung (Eingabe fehlt) wird NICHT eingespielt, auch wenn Umgebungsvariablen gesetzt sind", r.returncode != 0 and head(APP) == neu and antwortet() and not os.path.exists(APP + ".neu.fertig"), (r.stdout + r.stderr)[-800:])
+    # das installierte Skript veralten lassen: es muss das des Commits nehmen
+    open(ziel, "a").write("\n# veraltet\n")
+    r = skript("aktualisieren", neu2, exe=ziel, env_extra={"OP_DIENSTBENUTZER_ERWARTET": None, "OP_BESTAETIGT": neu2[:8], "OP_JA": "JA-EINSPIELEN"})
+    aus = r.stdout + r.stderr
+    melde("B4", "Der eine Befehl gelingt vollständig", r.returncode == 0 and "FERTIG" in aus and head(APP) == neu2 and antwortet(), aus[-2500:])
+    melde("B4b", "… nutzt das Skript des freigegebenen Commits", "Update-Skript des freigegebenen Standes" in aus)
+    melde("B4c", "… Datenbankprüfung, Sicherung, Wiederherstellungsprobe, Startprobe liefen", all(x in aus for x in ("Integritätsprüfung vor dem Update", "Verschlüsseltes Datenpaket", "Wiederherstellungsprobe bestanden", "Neuer Programmstand startet auf der Kopie")), aus[-2500:])
+    melde("B4d", "… Programmordner gehört root und ist für den Dienstbenutzer schreibgeschützt", sh(f"stat -c %U {APP}").stdout.strip() == "root" and sh(f"runuser -u opa-peters-app -- test -w {APP}").returncode != 0 and sh(f"runuser -u opa-peters-app -- test -w {APP}/app.py").returncode != 0)
+    melde("B4e", "… der Dienst läuft weiter als opa-peters-app", sh(f"ps -o user= -p $(cat {W}/pid)").stdout.strip().startswith("opa-peters"), sh(f"ps -o user= -p $(cat {W}/pid)").stdout)
+    melde("B4f", "… systemd-Einrichtung unverändert, Protokolldatei vorhanden", "systemd-Einrichtung ist unverändert" in aus and any(f.startswith("lauf_einspielen_") for f in os.listdir(DATEN + "/update")))
+    melde("B4g", "… keine Daten verloren, vorhandene Sicherungen bleiben, neue kam dazu", zeilen("kb_bestellungen") == n_vorher and len(os.listdir(DATEN + "/sicherungen/pakete")) > sicher_vorher)
+    melde("B4h", "… keine Kennwörter im Protokoll", "Zitrone-Lakritz" not in aus and KW not in aus)
+    r = skript("zurueck", env_extra={"OP_DIENSTBENUTZER_ERWARTET": None, "OP_JA": "JA-ZURUECK"})
+    melde("B5", "Rückweg als Dienstbenutzer-Aufbau: alter Stand läuft wieder, Daten bleiben", r.returncode == 0 and head(APP) == neu and antwortet() and zeilen("kb_bestellungen") == n_vorher, (r.stdout + r.stderr)[-800:])
+    # beschädigte Datenbank blockiert
+    schlecht = W + "/schlecht"
+    os.makedirs(schlecht, exist_ok=True)
+    shutil.copy(DATEN + "/bestellsystem.db", schlecht + "/bestellsystem.db")
+    with open(schlecht + "/bestellsystem.db", "r+b") as f:
+        f.seek(8192)
+        f.write(os.urandom(4096))
+    r = subprocess.run([sys.executable, HIER + "/werkzeuge/update_helfer.py", "dbpruefen", schlecht], capture_output=True, text=True)
+    melde("B6", "Beschädigte Datenbank: Datenbankprüfung schlägt an (kein Update)", r.returncode != 0, r.stdout[-300:])
+    r = subprocess.run([sys.executable, HIER + "/werkzeuge/update_helfer.py", "dbpruefen", DATEN], capture_output=True, text=True)
+    melde("B6b", "Gesunde Datenbank: Prüfung besteht", r.returncode == 0, r.stdout[-300:])
+    sh(f"{BIN}/systemctl stop x")
 
 
 def main():
@@ -174,6 +237,7 @@ def main():
     melde("S8d", "… der frühere Rückweg-Stand wurde nur umbenannt, nicht gelöscht", any(d.startswith("app.alt-bis-") for d in os.listdir(W)))
     melde("S8c", "… der fehlgeschlagene Stand blieb zur Untersuchung erhalten (nichts gelöscht)", any(d.startswith("app.fehlgeschlagen-") for d in os.listdir(W)))
     sh(f"{BIN}/systemctl stop x")
+    phase_b(neu)
     print(f"\nErgebnis: {sum(ERG)}/{len(ERG)} bestanden")
     return 0 if all(ERG) else 1
 

@@ -3,6 +3,7 @@
 
   update_helfer.py [--env DATEI] [--code ORDNER] <Befehl> ...
 
+  dbpruefen <datenordner>                 Integritäts- und Fremdschlüsselprüfung der LAUFENDEN Datenbanken (nur lesend)
   zaehlen <datenordner> <ausgabe.json>    Zeilenzahl je Tabelle beider Datenbanken (nur lesend)
   sichern <ausgabe.json>                  verschlüsseltes Datenpaket erzeugen UND dessen Wiederherstellung prüfen
   schluessel <ausgabedatei>               Schlüsselpaket (Kennwort aus Umgebungsvariable SCHLUESSEL_KENNWORT)
@@ -78,6 +79,30 @@ def cmd_zaehlen(daten, ziel):
     return 0
 
 
+def cmd_dbpruefen(daten):
+    """Die Datenbanken müssen vor jedem Update in Ordnung sein – sonst wird nichts eingespielt."""
+    status = 0
+    gefunden = 0
+    for name, p in db_pfade(daten).items():
+        if not os.path.exists(p):
+            continue
+        gefunden += 1
+        con = sqlite3.connect(f"file:{p}?mode=ro", uri=True, timeout=60)
+        try:
+            integ = con.execute("PRAGMA integrity_check").fetchone()[0]
+            (ok if integ == "ok" else fehler)(f"Datenbank {name}: Integritätsprüfung vor dem Update: {integ}")
+            status |= integ != "ok"
+            fk = con.execute("PRAGMA foreign_key_check").fetchall()
+            if fk:
+                print(f"HINWEIS Datenbank {name}: {len(fk)} Verweise ohne Gegenstück (bereits vorhanden, wird durch das Update nicht verändert)", flush=True)
+        finally:
+            con.close()
+    if not gefunden:
+        fehler("Keine Datenbank im Datenordner gefunden")
+        return 1
+    return status
+
+
 def vergleichen(vorher, nachher, was):
     """Keine Tabelle darf Zeilen verloren haben oder fehlen."""
     probleme = []
@@ -104,11 +129,17 @@ def app_laden():
 def cmd_sichern(ausgabe):
     app = app_laden()
     sic = app.sic
+    def bestand():
+        try:
+            return len(os.listdir(sic.PAKETE))
+        except Exception:
+            return -1
+    vorher_n = bestand()
     e = sic.erzeugen("update", "update.sh")
     if not e.get("erfolg"):
         fehler("Datenpaket konnte nicht erzeugt werden: " + str(e.get("fehler")))
         return 1
-    ok(f"Verschlüsseltes Datenpaket {e['datei']} ({e['bytes'] // 1024} KB) erzeugt")
+    ok(f"Verschlüsseltes Datenpaket {e['datei']} ({e['bytes'] // 1024} KB) erzeugt (vorhandene Sicherungspakete vorher: {vorher_n}, jetzt: {bestand()}; bestehende Sicherungen werden nicht angetastet)")
     b = sic.pruefwiederherstellung(e["id"])
     for was, gut, bem in b.get("pruefungen", []):
         (ok if gut else fehler)(f"Wiederherstellungsprobe: {was}" + (f" ({bem})" if bem and not gut else ""))
@@ -314,6 +345,8 @@ def main(argv):
         return 2
     befehl, *a = argv
     try:
+        if befehl == "dbpruefen" and len(a) == 1:
+            return cmd_dbpruefen(*a)
         if befehl == "zaehlen" and len(a) == 2:
             return cmd_zaehlen(*a)
         if befehl == "sichern" and len(a) == 1:
