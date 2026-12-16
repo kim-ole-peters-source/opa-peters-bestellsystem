@@ -153,7 +153,7 @@ def phase_b(neu):
     # zweite Freigabe: die Schlüssel sind unverändert, es wird kein neues Kennwort verlangt; danach „bereits aktuell“
     open(ORIGIN + "/docs/UPDATE_PROBE.md", "a").write("zweite harmlose Änderung\n")
     git("add", "-A")
-    git("commit", "-q", "-m", "harmlos 2")
+    git("commit", "-q", "-m", "harmlos-zwei")
     neu3 = head(ORIGIN)
     git("tag", "-f", "freigabe", neu3)
     r = skript(exe=ziel, env_extra={"OP_DIENSTBENUTZER_ERWARTET": None, "OP_JA": "JA-EINSPIELEN", "OP_SCHLUESSEL_KENNWORT": None}, stdin=subprocess.DEVNULL)
