@@ -571,12 +571,30 @@ def seite_pins(h, query):
         return kopf + '<div class="vw-meldung fehler">PINs vergeben darf nur, wer Mitarbeiter verwalten darf.</div>'
     personen = H["mitarbeiter"].personen(nur_aktive=True)
     status = bw.pin_status()
+    lesbar = bw.pins_lesbar()
     mit = sum(1 for p in personen if p["id"] in status)
+    anzeige = ""
+    zeige = (query.get("anzeigen") or [""])[0]
+    if zeige:
+        person = H["mitarbeiter"].nach_id(zeige)
+        if person:
+            pin, problem = bw.pin_lesen(zeige)
+            if problem:
+                anzeige = f'<div class="vw-meldung fehler">{esc(problem)}</div>'
+            else:
+                H["sich"].protokollieren(h.ap02_wer(), "Bestellungen", zeige, "Bestell-PIN eingesehen", unternehmen_id=_uid(), quelle="AP05")
+                anzeige = (f'<div class="vw-schaetzung"><b>PIN von {esc(person["name"])}:</b> <span style="font-size:1.6em;letter-spacing:.15em;font-weight:700">{esc(pin)}</span>'
+                           '<br><span class="vw-klein">Diese Ansicht wird im Protokoll festgehalten. Bitte nur der Person selbst nennen.</span></div>')
     zeilen = []
     for p in personen:
         gesetzt = status.get(p["id"])
         text = f'<span class="vw-marke gruen">PIN seit {esc(bw.tag_text(gesetzt))}</span>' if gesetzt else '<span class="vw-marke grau">keine PIN</span>'
         loeschen = (f'<button class="danger" type="submit" name="aktion" value="loeschen" data-vw-confirm="PIN von {esc(p["name"])} löschen? Die Person kann dann nicht mehr bestellen.">löschen</button>' if gesetzt else "")
+        if p["id"] in lesbar:
+            text += (f' <form method="get" action="/admin/bestellungen/pins" style="display:inline"><input type="hidden" name="anzeigen" value="{esc(p["id"])}">'
+                     '<button type="submit" class="vw-klein-knopf">PIN anzeigen</button></form>')
+        elif gesetzt:
+            text += ' <span class="vw-klein">(älter: einmal neu vergeben, dann einsehbar)</span>'
         zeilen.append(
             f'<tr><td><b>{esc(p["name"])}</b></td><td>{text}</td><td><form method="post" action="/admin/bestellungen/pin" class="vw-knopfreihe vw-klein-knopfe">'
             f'<input type="hidden" name="mid" value="{esc(p["id"])}">'
@@ -597,11 +615,12 @@ def seite_pins(h, query):
         hinweise += ('<div class="vw-schaetzung"><b>Übergangsphase (nur für die Ersteinrichtung):</b> Noch tragen die Standorte ihren Namen ein. '
                      f'{mit} von {len(personen)} aktiven Personen haben eine PIN. Sobald alle, die bestellen, eine PIN haben, die PIN-Pflicht einschalten – '
                      'danach ist der Weg über den Namen geschlossen.' + knopf + '</div>')
-    return (_meldungen(query) + kopf + hinweise
+    return (_meldungen(query) + kopf + anzeige + hinweise
             + '<div class="vw-tabelle-wrap"><table class="vw-tabelle"><tr><th>Person</th><th>Stand</th><th>PIN vergeben</th></tr>'
             + ("".join(zeilen) or '<tr><td colspan="3">Es gibt noch keine Personen. Unter Team › Personen anlegen.</td></tr>') + '</table></div>'
             + f'<p class="vw-klein">Die PIN hat {bw.PIN_MIN} bis {bw.PIN_MAX} Ziffern, darf nicht zu einfach sein und nicht doppelt vergeben werden. '
-              'Gespeichert wird nur ein Prüfwert, nicht die PIN selbst – sie lässt sich also nicht nachlesen, nur neu vergeben. '
+              'Die PIN wird verschlüsselt abgelegt. Wer diese Seite sehen darf, kann sie mit „PIN anzeigen“ einsehen; jede Ansicht steht im Protokoll. '
+              'PINs aus der Zeit vor dieser Funktion lassen sich nicht nachlesen – einmal neu vergeben genügt. '
               'Die PIN hängt an der dauerhaften Personenkennung: Eine Umbenennung unter „Personen“ ändert weder PIN noch Verlauf.</p>'
             + f'<script src="/static/verwaltung.js?v={H["ASSET_VERSION"]}" defer></script>')
 

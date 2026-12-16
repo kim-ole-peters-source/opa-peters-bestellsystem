@@ -240,6 +240,21 @@ def main():
     melde("B1d", "PINs stehen nicht im Klartext in den Einstellungen", "4821" not in einst_text and "7305" not in einst_text)
     _, seite, _ = lt.ruf("/admin/bestellungen/pins", cookie=admin)
     melde("B1e", "PIN-Seite zeigt Stand ohne PIN-Werte", "PIN seit" in seite and "4821" not in seite)
+    # ---- B1i–B1l Anzeige der PIN (verschlüsselt abgelegt, nur auf Klick, protokolliert)
+    vor_prot = zahl("SELECT COUNT(*) FROM sich_protokoll WHERE was='Bestell-PIN eingesehen'")
+    _, seite_a, _ = lt.ruf("/admin/bestellungen/pins?anzeigen=" + mid("Anna"), cookie=admin)
+    melde("B1i", "„PIN anzeigen“ zeigt die PIN der gewählten Person", "4821" in seite_a and "7305" not in seite_a, "")
+    melde("B1j", "Jede Ansicht wird protokolliert (ohne die PIN selbst)", zahl("SELECT COUNT(*) FROM sich_protokoll WHERE was='Bestell-PIN eingesehen'") == vor_prot + 1
+          and zahl("SELECT COUNT(*) FROM sich_protokoll WHERE vorher LIKE '%4821%' OR was LIKE '%4821%' OR nachher LIKE '%4821%' OR objekt LIKE '%4821%'") == 0)
+    einst_neu = open(os.path.join(DATEN, "settings.json"), encoding="utf-8").read()
+    melde("B1k", "Verschlüsselt abgelegt: kein Klartext in den Einstellungen, PIN-Prüfwert bleibt", "4821" not in einst_neu and '"lesbar"' in einst_neu and '"hash"' in einst_neu)
+    import json as _json
+    einst_alt = _json.loads(einst_neu)
+    einst_alt["mitarbeiter_pins"][mid("Ben")].pop("lesbar", None)           # eine PIN aus der Zeit vor der Anzeige
+    open(os.path.join(DATEN, "settings.json"), "w", encoding="utf-8").write(_json.dumps(einst_alt, ensure_ascii=False, indent=2))
+    _, seite_b, _ = lt.ruf("/admin/bestellungen/pins?anzeigen=" + mid("Ben"), cookie=admin)
+    melde("B1l", "Alte PIN (nur Prüfwert): keine Anzeige, Hinweis auf Neuvergabe; Bestellen damit funktioniert weiter",
+          "7305" not in seite_b and "neu vergeben" in seite_b and zahl("SELECT COUNT(*) FROM sich_protokoll WHERE was='Bestell-PIN eingesehen'") == vor_prot + 1)
     text, tok, vorgang = shop(sz)
     melde("B1f0", "Übergang: Auch mit vergebenen PINs bleibt bis zur Aktivierung das Namensfeld", 'name="ordered_by"' in text and 'name="pin"' not in text)
     vor_n = zahl("SELECT COUNT(*) FROM orders")

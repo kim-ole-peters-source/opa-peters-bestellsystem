@@ -262,3 +262,6 @@ Für echtes Web-Push braucht der Server ein Schlüsselpaar: `PUSH_VAPID_PUBLIC_K
 * **Neues Geheimnis:** das Kennwort des Schlüsselpakets – wird beim Prüfen/Einspielen eingegeben (nicht gespeichert, nicht in Protokollen), bitte im Passwortmanager ablegen. Ohne dieses Kennwort ist das Schlüsselpaket nicht lesbar.
 * `werkzeuge/server_pruefung.sh` gibt nur Variablennamen (Werte nur für PORT, HOST, DATA_DIR, PUBLIC_BASE_URL, TEST_MODUS), Dateinamen, Rechte und Größen aus; Git-Adressen werden von Zugangsdaten bereinigt.
 * Die Migrationsprobe kopiert **nur** `personal.key` und `app_secret` in die temporäre Kopie (nicht `zugang.key`, nicht Push-/Mailschlüssel), startet ohne Netzzugang bzw. im Testbetrieb und löscht alles danach.
+
+## PIN-Anzeige (AP13)
+Die Bestell-/Zeit-PINs sind für die Verwaltung einsehbar (verschlüsselt, Schlüssel aus `APP_SECRET`). Geht `APP_SECRET` verloren oder wird es getauscht, sind sie – wie die Prüfwerte – unbrauchbar und müssen neu vergeben werden.

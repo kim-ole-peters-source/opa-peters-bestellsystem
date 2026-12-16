@@ -437,3 +437,5 @@ Zweig `ap13-abschluss`, **zur Abnahme**. Bericht, Anforderungsmatrix, Blocker, G
 - **Verifiziert:** Direkte SSH-Verbindung von der Entwicklungsumgebung ist nicht möglich (Port 22 gesperrt, nur HTTPS) – deshalb Betreiber-Installation.
 - **Beobachtungen außerhalb des Pakets (nicht geändert):** `update.sh` installiert Pakete als root ohne feste Versionen und zieht den ausgecheckten Zweig (siehe `TESTUMGEBUNG.md` Abschnitt 6); externe Sicherung über SSH/rclone hat keine Altersüberwachung.
 - **Nächster Schritt:** Ihre Abnahme der Nachbesserungen; dann Einrichtung der Entwicklungsinstanz (Betreiber) und Browser-Test. Kein weiteres Arbeitspaket ohne Zustimmung.
+
+- **16.12.2026:** PIN-Anzeige für die Verwaltung (verschlüsselt abgelegt, protokolliert). Einspielen erst nach Freigabe des Betreibers.

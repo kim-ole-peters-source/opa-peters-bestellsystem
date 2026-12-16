@@ -96,7 +96,7 @@ gilt der Masterauftrag.
 | AP02-7 | Standardmäßig minimal notwendige Rechte. Serverseitige Prüfung bei jeder Abfrage, Datei, API, Suche und jedem Export. |
 | AP02-8 | Standortanmeldung gemeinsam auf freigegebenem Tablet/Computer; personenbezogene Aktionen mit persönlicher Mitarbeiter-PIN (Arbeitsbeginn/-ende, Pausen, Warenbestellungen, Aufgaben, Abholung, Änderungswünsche). |
 | AP02-9 | Kein privates Mitarbeiterportal. |
-| AP02-10 | PINs sicher gehasht, begrenzte Fehlversuche, kein Klartext. |
+| AP02-10 | PINs als Prüfwert gespeichert, begrenzte Fehlversuche; seit 16.12.2026 auf Wunsch des Betreibers zusätzlich verschlüsselt einsehbar (protokolliert), nie im Klartext abgelegt. |
 | AP02-11 | Standortgeräte zentral registrieren, verwalten und sperren können. |
 | AP02-12 | Keine Einkaufs- oder Gehaltsdaten für Standortmitarbeiter. |
 | AP02-13 | Sichere Passwortspeicherung, Zwei-Faktor-Authentifizierung per Authenticator-App, Wiederherstellungscodes. |

@@ -996,3 +996,9 @@ Außerdem geprüft: Probelauf des Update-Hilfsskripts mit Platzhaltern (siehe `T
 
 - `werkzeuge/update_skript_test.py c40bd1c`: 35/35 (neu B4d2: `.git` 710 bleibt erhalten; Testordner bildet den Server nach).
 - Nicht geprüft: Lauf auf dem echten Server (der Betreiber führt `pruefen` selbst aus).
+
+## 16.12.2026 – PIN-Anzeige
+
+- `werkzeuge/bestelltest.py --ohne-volumen`: 112/112 (neu B1i–B1l: Anzeige, Protokoll ohne PIN, verschlüsselte Ablage, alte PIN ohne Anzeige).
+- `werkzeuge/ap11test_web.py` 58/58, `werkzeuge/sicherungstest.py` 58/58 (Gegenprobe: Sicherung und Personal nicht beeinflusst).
+- Nicht ausgeführt: Prüfung auf dem echten Server, Oberfläche auf iPhone/iPad.

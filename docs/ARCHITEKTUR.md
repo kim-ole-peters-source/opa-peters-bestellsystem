@@ -790,3 +790,5 @@ jeweils letzten Eintrags. Der Verlust ist damit vor der Entscheidung bekannt.
 ## Gestaltung (Stand 16.12.2026)
 
 Die Gestaltung der internen Oberflächen liegt zentral in `static/design.css` (Tokens, Schriften, Bausteine, Rahmen), geladen nach `static/style.css`. Neue Seiten verwenden die Tokens (`--op-*`, `--st-*`) statt fester Farbwerte. Die Menüführung wird in `app.py` aus `ADMIN_NAV`/`NAV_GRUPPEN` erzeugt (`admin_nav_html()`); Rechte filtern wie zuvor. Die Push-Schlüssel werden mit `push_schluessel.py` nur geprüft, nie verändert. Siehe `docs/DESIGNSYSTEM.md`.
+
+**PIN-Anzeige (AP13).** `bestellwesen.pin_setzen` legt neben dem HMAC-Prüfwert die PIN mit Fernet (Schlüssel aus SHA-256 von `APP_SECRET`) im Feld `lesbar` ab; `pin_lesen` entschlüsselt und gleicht gegen den Prüfwert ab. Anzeige: `/admin/bestellungen/pins?anzeigen=<Kennung>`, Antwort mit `Cache-Control: no-store`, Eintrag „Bestell-PIN eingesehen“ im Änderungsprotokoll.

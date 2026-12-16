@@ -172,6 +172,15 @@ def _pruefwert():
     return _hash("__pruefung__")
 
 
+def _lesbar_fernet():
+    """Schlüssel zum Verschlüsseln der PIN für die spätere Anzeige – abgeleitet aus dem Programmgeheimnis (APP_SECRET).
+    Ändert sich APP_SECRET, sind PIN-Prüfwerte und lesbare PINs gemeinsam ungültig (wie schon bisher dokumentiert)."""
+    import base64
+    from cryptography.fernet import Fernet
+    roh = hashlib.sha256(("opa-peters-mitarbeiter-pin-lesbar|" + str(H["geheimnis"])).encode()).digest()
+    return Fernet(base64.urlsafe_b64encode(roh))
+
+
 def pin_regel(pin):
     """Leerer Text, wenn die PIN zulässig ist, sonst die Begründung."""
     pin = str(pin or "")
@@ -192,6 +201,30 @@ def pins_lesen():
 def pin_status():
     """{Personenkennung: Datum der Vergabe} – ohne die Hashes."""
     return {k: (v.get("gesetzt") or "") for k, v in pins_lesen().items() if isinstance(v, dict)}
+
+
+def pins_lesbar():
+    """Kennungen der Personen, deren PIN zur Anzeige hinterlegt ist (ältere PINs nicht: dort gibt es nur den Prüfwert)."""
+    return {k for k, v in pins_lesen().items() if isinstance(v, dict) and v.get("lesbar")}
+
+
+def pin_lesen(mitarbeiter_id):
+    """Die PIN einer Person im Klartext, nur für die Verwaltung. -> (PIN, Fehlertext)."""
+    eintrag = pins_lesen().get(mitarbeiter_id)
+    if not isinstance(eintrag, dict) or not eintrag.get("hash"):
+        return "", "Für diese Person gibt es keine PIN."
+    if not schluessel_stimmt():
+        return "", "Das Programmgeheimnis wurde geändert. Die PINs müssen neu vergeben werden."
+    if not eintrag.get("lesbar"):
+        return "", "Diese PIN wurde vor der Anzeige-Funktion vergeben und lässt sich nicht nachlesen. Bitte einmal neu vergeben, dann ist sie einsehbar."
+    from cryptography.fernet import InvalidToken
+    try:
+        pin = _lesbar_fernet().decrypt(str(eintrag["lesbar"]).encode("ascii")).decode("utf-8")
+    except (InvalidToken, ValueError):
+        return "", "Die PIN ist nicht lesbar. Bitte neu vergeben."
+    if not hmac.compare_digest(_hash(pin), eintrag.get("hash", "")):
+        return "", "Die PIN ist nicht lesbar. Bitte neu vergeben."
+    return pin, ""
 
 
 def schluessel_stimmt():
@@ -252,7 +285,8 @@ def pin_setzen(mitarbeiter_id, pin):
     for schluessel, eintrag in pins.items():
         if schluessel != mitarbeiter_id and isinstance(eintrag, dict) and hmac.compare_digest(eintrag.get("hash", ""), neu):
             return "Diese PIN ist schon vergeben. Bitte eine andere wählen."
-    pins[mitarbeiter_id] = {"hash": neu, "gesetzt": jetzt().strftime("%Y-%m-%d")}
+    pins[mitarbeiter_id] = {"hash": neu, "gesetzt": jetzt().strftime("%Y-%m-%d"),
+                            "lesbar": _lesbar_fernet().encrypt(str(pin).encode("utf-8")).decode("ascii")}
     einstellungen["mitarbeiter_pins"] = pins
     einstellungen["mitarbeiter_pin_pruefwert"] = _pruefwert()
     H["save_settings"](einstellungen)

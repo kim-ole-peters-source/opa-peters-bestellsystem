@@ -837,3 +837,10 @@ Neue Tabellen `bn_ereignisse`, `bn_gelesen`, `bn_einstellungen`, `bn_geraete`, `
 
 - Beim ersten echten Prüflauf auf dem Server brach der Aufbau ab: `.git` ist dort nur für root lesbar (710), der Dienstbenutzer konnte nicht klonen. Jetzt klont root, danach übernimmt der Baubenutzer; die Rechte von `.git` bleiben wie bisher.
 - Keine Migration, nur `update.sh` und `werkzeuge/update_skript_test.py`. Rückroll: früheren Commit nehmen.
+
+## 16.12.2026 – PINs der Mitarbeiter einsehbar (AP13, Wunsch des Betreibers)
+
+- **Neu:** Verwaltung › Bestellungen › Bestell-PINs: Knopf „PIN anzeigen“ je Person. Die PIN wird beim Vergeben zusätzlich **verschlüsselt** abgelegt (Schlüssel aus `APP_SECRET`, im Eintrag `lesbar` unter `mitarbeiter_pins`); der Prüfwert zum Bestellen bleibt unverändert. Anzeige nur mit dem Recht „Mitarbeiter und Arbeitszeiten“, nicht in Listen oder Adressen, jede Ansicht steht im Änderungsprotokoll (ohne die PIN).
+- **Bewusste Änderung der Regel „PINs nur als Prüfwert“ (PFLICHTENHEFT AP02-10):** auf Entscheidung des Betreibers. Auswirkung: Wer diese Seite sehen darf, kann sich mit der PIN einer Person ausgeben (Bestellung, Zeiterfassung am Standortgerät). Deshalb Protokoll und Beschränkung auf das Personalrecht.
+- **Bestehende PINs** haben nur den Prüfwert und bleiben gültig; sie werden erst einsehbar, wenn die PIN einmal neu vergeben wird (Hinweis auf der Seite).
+- **Migration:** keine (zusätzliches Feld in den Einstellungen). **Rückrollen:** alter Stand ignoriert das Feld `lesbar`; PINs gelten weiter. Wird `APP_SECRET` getauscht, werden wie bisher alle PINs ungültig.
