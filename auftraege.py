@@ -19,6 +19,7 @@ import uuid
 from datetime import date, datetime, timedelta
 
 import datenbank as dbk
+import auftragsmail_stichtag as altmail
 from zoneinfo import ZoneInfo
 
 DB_PFAD = None
@@ -884,7 +885,7 @@ def aufgaben_offen():
                 ziel = f"/admin/auftrag?id={w['bestellung_id']}#aenderungen" if w else "/admin/auftraege"
             liste.append({"art": z["art"], "name": AUFGABEN_ARTEN.get(z["art"], z["art"]), "titel": z["titel"] or "", "seit": z["erstellt_am"], "ziel": ziel or "/admin/auftraege"})
         if con.execute("SELECT name FROM sqlite_master WHERE name='mail_nachrichten'").fetchone():
-            for z in con.execute("SELECT id, betreff, datum FROM mail_nachrichten WHERE bereich='auftrag' AND bestellung_id IS NULL AND richtung='ein' AND zuordnung_status!='ignoriert' AND unternehmen_id=? ORDER BY id", (uid(),)).fetchall():
+            for z in con.execute("SELECT id, betreff, datum FROM mail_nachrichten WHERE bereich='auftrag' AND bestellung_id IS NULL AND richtung='ein' AND zuordnung_status!='ignoriert' AND unternehmen_id=? AND " + altmail.SICHTBAR_SQL + " ORDER BY id", (uid(),) + altmail.ALT_PARAMS).fetchall():
                 liste.append({"art": "mail_unklar", "name": AUFGABEN_ARTEN["mail_unklar"], "titel": z["betreff"] or "(ohne Betreff)", "seit": z["datum"] or "", "ziel": f"/admin/auftraege/mails#m{z['id']}"})
         for z in con.execute("SELECT id, bestell_id, bestellnummer, art, letzter_fehler, erstellt_am FROM auf_nacharbeit WHERE unternehmen_id=? AND erledigt_am IS NULL", (uid(),)).fetchall():
             liste.append({"art": "nacharbeit", "name": AUFGABEN_ARTEN["nacharbeit"], "titel": f"{z['bestellnummer']}: {z['letzter_fehler'] or 'wartet auf Wiederholung'}", "seit": z["erstellt_am"],
@@ -918,3 +919,4 @@ def neue_bestellung_erledigen(bestell_id, wer):
             verlauf_schreiben(bestell_id, "uebernommen", wer, con=con)
     finally:
         con.close()
+
