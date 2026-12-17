@@ -9,6 +9,17 @@ seine Tests hier stehen.
 **Syntaxprüfungen sind kein Beleg für funktionierende Geschäftsprozesse.**
 Darum gibt es vier Stufen.
 
+## Automatischer Abruf des Kundenpostfachs (17.12.2026, Zweig `mail-automatik`)
+
+Entwicklungsrechner, künstliche Daten, simuliertes Postfach bzw. nachgebaute IMAP-Verbindung (keine echte Verbindung).
+
+| Prüfung | Ergebnis |
+|---|---|
+| `werkzeuge/mailabruf_test.py` (neu): Lauf übernimmt neue Mails, nichts doppelt, Unternehmen aus der Kontendatei, sendet nie; Sperre gegen Doppellauf, Fehler wird angezeigt, Sperre danach frei; Abstand 15/30/5/0/ungültig; aus im Testbetrieb; IMAP-Suche „SINCE“, Zeitgrenze, Gesendet-Ordner mit Leerzeichen, fehlender Ordner | 21/21 |
+| Regression: `auftragstest.py` 68/68, `nachbesserungstest.py` 42/42, `auftragstest_web.py` 83/83 (inkl. Seite E-Mails und Knopf „Postfach jetzt abrufen“) | alle bestanden |
+
+**Nicht geprüft:** Abruf beim echten STRATO-Postfach (Anmeldung, Ordnername, Laufzeit bei großem Postfach) – das geht nur auf dem Server. Nach dem Einspielen auf der Seite *Kundenaufträge → E-Mails* die Zeile „Zuletzt: …“ ansehen.
+
 ## Update-Skript, ein Befehl (16.12.2026)
 
 `werkzeuge/update_skript_test.py c40bd1c` (nachgebauter Dienst statt systemd, künstliche Daten, **echter Systembenutzer `opa-peters-app`**, root-eigener Programmordner): **34/34** – Prüfen ändert nichts, Einspielen, Zurück, im Betrieb scheiternder Stand → automatischer Rückweg (S0–S8); Ein-Befehl-Aufruf mit Selbstaktualisierung des Skripts, falscher Dienstbenutzer → Abbruch, fehlende Eingabe der Freigabe → kein Einspielen auch mit gesetzten Umgebungsvariablen, geschützter Programmordner, Dienst bleibt `opa-peters-app`, systemd-Prüfsumme unverändert, Sicherungsbestand wächst, keine Kennwörter im Protokoll, Rückweg, beschädigte Datenbank wird erkannt (B1–B6b). `update_test.py` 16/16 (braucht `git worktree add /tmp/ap12code c40bd1c`).

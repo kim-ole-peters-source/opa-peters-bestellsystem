@@ -189,6 +189,7 @@ prüft `update.sh pruefen` (Sicherung, Wiederherstellungsprobe, Migrationsprobe 
 | `werkzeuge/bestellmessung.py` | AP05: Ladezeiten der Bestellseiten bei 2.000 Bestellungen (`--code <Ordner>`) |
 | `werkzeuge/produktionstest.py`, `werkzeuge/produktionstest_web.py` | AP08: Logik und Web (Rechte, Standort, Mandanten, Kalender, Handy; `--fotos <Ordner>`) |
 | `werkzeuge/nachbesserungstest.py` | AP07-Nachbesserungen: Gleichzeitigkeit, Warteschlange, Mailversand |
+| `werkzeuge/mailabruf_test.py` | automatischer Abruf des Kundenpostfachs (alle 15 Minuten), simuliert |
 | `werkzeuge/ap09test.py`, `werkzeuge/ap09test_web.py`, `werkzeuge/rechnungsdateien.py` | AP09: Kalkulation, Rechnungslesen, Inventur, Rechte, Mandanten (`--fotos <Ordner>`); künstliche Testrechnungen |
 | `werkzeuge/ap10test.py`, `werkzeuge/ap10test_web.py` | AP10: Import, Abgleich, Sonderfälle, Export, Rechte, Mandantensperre (`--fotos <Ordner> --beispiel <Ordner>`) |
 | `werkzeuge/ap11test.py`, `werkzeuge/ap11test_web.py` | AP11: Übernahme, Zeiterfassung, Freigaben, Konto, Urlaub, Lohnvorbereitung, Export, Rechte, Standortgerät (`--fotos <Ordner> --beispiel <Ordner>`) |

@@ -18,7 +18,8 @@ import hashlib
 import json
 import os
 import re
-from datetime import datetime
+import threading
+from datetime import datetime, timedelta
 from email.message import EmailMessage
 from email.utils import getaddresses, make_msgid, parsedate_to_datetime
 
@@ -112,7 +113,8 @@ class Postfach:
     """Schnittstelle. ``abrufen`` liefert Roh-Nachrichten (bytes) mit Ordnername; ``senden`` verschickt; ``in_gesendet_ablegen`` legt eine Kopie ab."""
     smtp_legt_ab = False
 
-    def abrufen(self, ordner="INBOX"):
+    def abrufen(self, ordner="INBOX", seit=None):
+        """``seit`` (Datum oder None): nur Nachrichten ab diesem Tag – None = alle."""
         raise NotImplementedError
 
     def senden(self, nachricht):
@@ -135,7 +137,7 @@ class SimuliertesPostfach(Postfach):
         self.sende_fehler = sende_fehler
         self.ablegen_fehler = False
 
-    def abrufen(self, ordner="INBOX"):
+    def abrufen(self, ordner="INBOX", seit=None):
         return list(self.eingang if ordner == "INBOX" else self.gesendet)
 
     def senden(self, nachricht):
@@ -164,14 +166,22 @@ class ImapSmtpPostfach(Postfach):
         self.cfg = cfg
         self.smtp_legt_ab = bool(cfg.get("smtp_legt_ab", False))
 
-    def abrufen(self, ordner="INBOX"):
+    def abrufen(self, ordner="INBOX", seit=None):
         import imaplib
         c = self.cfg
-        m = imaplib.IMAP4_SSL(c["imap_host"], int(c.get("imap_port", 993)))
+        if ordner == "Sent":          # der Gesendet-Ordner heißt je Anbieter anders (STRATO z. B. „Gesendete Objekte“)
+            ordner = c.get("gesendet_ordner", "Sent")
+        m = imaplib.IMAP4_SSL(c["imap_host"], int(c.get("imap_port", 993)), timeout=60)
         try:
             m.login(c["benutzer"], c["passwort"])
-            m.select(ordner, readonly=True)
-            _, daten = m.search(None, "ALL")
+            status, _ = m.select(_imap_ordnername(ordner), readonly=True)
+            if status != "OK":
+                raise Fehler(f"Den Mailordner „{ordner}“ gibt es im Postfach nicht (Einstellung gesendet_ordner prüfen).")
+            if seit:
+                monat = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")[seit.month - 1]
+                _, daten = m.search(None, "SINCE", f"{seit.day:02d}-{monat}-{seit.year}")
+            else:
+                _, daten = m.search(None, "ALL")
             roh = []
             for nr in (daten[0].split() if daten and daten[0] else []):
                 _, teil = m.fetch(nr, "(BODY.PEEK[])")
@@ -207,7 +217,7 @@ class ImapSmtpPostfach(Postfach):
         m = imaplib.IMAP4_SSL(c["imap_host"], int(c.get("imap_port", 993)))
         try:
             m.login(c["benutzer"], c["passwort"])
-            m.append(c.get("gesendet_ordner", "Sent"), "\\Seen", imaplib.Time2Internaldate(time.time()), nachricht.as_bytes())
+            m.append(_imap_ordnername(c.get("gesendet_ordner", "Sent")), "\\Seen", imaplib.Time2Internaldate(time.time()), nachricht.as_bytes())
         finally:
             try:
                 m.logout()
@@ -216,6 +226,12 @@ class ImapSmtpPostfach(Postfach):
 
     def gesendet_enthaelt(self, message_id):
         return any(message_id.encode() in raw for raw in self.abrufen(self.cfg.get("gesendet_ordner", "Sent")))
+
+
+def _imap_ordnername(name):
+    """Ordnernamen mit Leerzeichen (z. B. „Gesendete Objekte“) müssen für IMAP in Anführungszeichen stehen."""
+    name = str(name)
+    return f'"{name}"' if (" " in name and not name.startswith('"')) else name
 
 
 # ------------------------------------------------------------------ Dokumentablage (eine Kopie je Datei und Bereich)
@@ -380,10 +396,11 @@ def nachricht_einlesen(roh, konto, bereich="auftrag", richtung="ein"):
         con.close()
 
 
-def abrufen(postfach, konto, bereich="auftrag"):
-    """Neue Nachrichten holen. -> (neue, doppelte). Doppelte (gleiche Message-ID) werden ignoriert."""
+def abrufen(postfach, konto, bereich="auftrag", seit=None):
+    """Neue Nachrichten holen. -> (neue, doppelte). Doppelte (gleiche Message-ID) werden ignoriert.
+    ``seit``: nur Nachrichten ab diesem Tag ansehen (automatischer Abruf); None = das ganze Postfach."""
     neu = doppelt = 0
-    for roh in postfach.abrufen("INBOX"):
+    for roh in postfach.abrufen("INBOX", seit):
         try:
             _, ist_neu, _ = nachricht_einlesen(roh, konto, bereich, "ein")
         except Exception as fehler:
@@ -392,7 +409,7 @@ def abrufen(postfach, konto, bereich="auftrag"):
         neu += ist_neu
         doppelt += (not ist_neu)
     # selbst oder extern (z. B. Apple Mail) beantwortete Nachrichten stehen im Gesendet-Ordner: ebenfalls importieren
-    for roh in postfach.abrufen("Sent"):
+    for roh in postfach.abrufen("Sent", seit):
         try:
             _, ist_neu, _ = nachricht_einlesen(roh, konto, bereich, "aus")
         except Exception:
@@ -734,3 +751,74 @@ def versandliste(bestell_id=None, nur_offene=False):
         return liste
     finally:
         con.close()
+
+
+# ------------------------------------------------------------------ Automatischer Abruf (Kundenpostfach)
+
+AUTOMATIK = {"minuten": 0, "letzter_lauf": "", "meldung": "noch nicht gelaufen", "fehler": False}
+_automatik = {"thread": None}
+_abruf_sperre = threading.Lock()
+
+
+def automatik_minuten():
+    """Abstand in Minuten aus OP_MAIL_ABRUF_MINUTEN (Standard 15, mindestens 5; 0 = automatischer Abruf aus)."""
+    wert = os.environ.get("OP_MAIL_ABRUF_MINUTEN", "15").strip()
+    try:
+        minuten = int(wert)
+    except ValueError:
+        minuten = 15
+    return 0 if minuten <= 0 else max(5, minuten)
+
+
+def automatik_lauf(postfach_fabrik, unternehmen_setzen=None, voll=False):
+    """Ein Durchgang: Kundenpostfach abrufen und Versand-Nacharbeit (wie der Knopf „Postfach jetzt abrufen“). Sendet nie etwas.
+    ``voll``: ganzes Postfach ansehen (erster Lauf nach dem Start), sonst nur die letzten drei Tage. -> Meldungstext oder None (läuft schon)."""
+    if not _abruf_sperre.acquire(blocking=False):
+        return None
+    try:
+        pf, konto, _ = postfach_fabrik()
+        if unternehmen_setzen:
+            # Unternehmen des Postfachs aus der Kontendatei (optional "unternehmen_id"), sonst das Stammunternehmen
+            unternehmen_setzen((konten_laden().get(konto) or {}).get("unternehmen_id"))
+        seit = None if voll else (datetime.now() - timedelta(days=3)).date()
+        neu, dop = abrufen(pf, konto, "auftrag", seit)
+        nach = nacharbeit(pf)
+        text = f"{neu} neue Nachrichten, {dop} schon bekannt." + (f" {nach} Versand-Einträge nachbearbeitet." if nach else "")
+        AUTOMATIK.update({"letzter_lauf": jetzt(), "meldung": text, "fehler": False})
+        return text
+    except Exception as fehler:
+        AUTOMATIK.update({"letzter_lauf": jetzt(), "meldung": f"Abruf fehlgeschlagen: {fehler}"[:300], "fehler": True})
+        raise
+    finally:
+        _abruf_sperre.release()
+
+
+def automatik_starten(postfach_fabrik, unternehmen_setzen=None):
+    """Hintergrundfaden: ruft das Kundenpostfach alle OP_MAIL_ABRUF_MINUTEN Minuten ab (Standard 15).
+    Ohne Zugangsdatei, im Testbetrieb oder bei 0 Minuten passiert nichts. Fehler werden nur protokolliert, nie wiederholt gesendet."""
+    import time
+    minuten = automatik_minuten()
+    AUTOMATIK["minuten"] = minuten
+    if not minuten or os.environ.get("TEST_MODUS") == "1":
+        AUTOMATIK["meldung"] = "ausgeschaltet"
+        return False
+    if _automatik["thread"] and _automatik["thread"].is_alive():
+        return True
+
+    def lauf():
+        time.sleep(60)                 # erst nach dem Start des Programms
+        voll = True
+        while True:
+            try:
+                if konten_laden():
+                    automatik_lauf(postfach_fabrik, unternehmen_setzen, voll)
+                    voll = False
+                else:
+                    AUTOMATIK["meldung"] = "keine Mail-Zugangsdaten hinterlegt"
+            except Exception as fehler:
+                print("Mail-Abruf (automatisch):", type(fehler).__name__, str(fehler)[:200], flush=True)
+            time.sleep(minuten * 60)
+    t = threading.Thread(target=lauf, name="mail-abruf", daemon=True)
+    _automatik["thread"] = t
+    t.start()
+    return True

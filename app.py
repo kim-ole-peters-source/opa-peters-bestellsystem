@@ -15129,6 +15129,8 @@ def main():
               "log": lambda text: print(text, flush=True)})
     ops.wiederholer_starten()                           # AP06: Aufträge, die noch nicht übergeben sind, werden automatisch erneut versucht
     aut.hintergrund_starten()                           # AP07: Gerätenacharbeit und Produktionsabgleiche werden automatisch wiederholt
+    mab.automatik_starten(vau.postfach_aus_konfiguration,  # Kundenpostfach alle 15 Minuten automatisch abrufen (OP_MAIL_ABRUF_MINUTEN)
+                          lambda uid: setattr(_ANFRAGE, "unternehmen_id", int(uid or mand.STAMM_UNTERNEHMEN)))
     bn.starten()                                        # AP12: Meldungen abgleichen, Push planen und senden (wiederholt sich, blockiert nie)
     sg.starten(os.environ.get("SUCHE_INTERVALL"))        # AP12: Suchindex nachführen
     umgestellt = standort_passwoerter_hashen()

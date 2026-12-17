@@ -14,6 +14,15 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 17.12.2026 – Kundenpostfach wird alle 15 Minuten automatisch abgerufen (Zweig `mail-automatik`)
+
+**Datenbank:** keine Änderung, keine Migration. **Rückrollen:** nur Programm (`opa-update zurueck`); die Daten bleiben unverändert. **Kosten:** keine. Nichts eingespielt.
+
+- **Neu:** Das Kundenpostfach (erstes Konto in der Datei aus `OP_MAIL_KONTEN_DATEI`) wird im Hintergrund alle 15 Minuten abgerufen – dasselbe wie der Knopf „Postfach jetzt abrufen“ (neue Mails übernehmen, Gesendet-Ordner einlesen, Versand-Nacharbeit). Es wird dabei **nie etwas gesendet**. Der erste Lauf eine Minute nach dem Start sieht das ganze Postfach an, danach nur die Mails der letzten drei Tage. Abstand über `OP_MAIL_ABRUF_MINUTEN` (Standard 15, mindestens 5, `0` = aus). Im Testbetrieb und ohne Zugangsdatei passiert nichts. Der Knopf bleibt.
+- **Neu:** Die Seite *Kundenaufträge → E-Mails* zeigt, wann zuletzt automatisch abgerufen wurde und mit welchem Ergebnis (auch Fehler).
+- **Neu:** Optional `unternehmen_id` je Konto in der Kontendatei: Mails dieses Postfachs gehören zu diesem Unternehmen (Standard: Stammunternehmen).
+- **Behoben:** Der Abruf las den Gesendet-Ordner immer unter dem Namen „Sent“, obwohl `gesendet_ordner` eingestellt war; Ordnernamen mit Leerzeichen (z. B. „Gesendete Objekte“) werden jetzt richtig übergeben, ein fehlender Ordner gibt eine verständliche Meldung. IMAP-Verbindungen haben eine Zeitgrenze von 60 Sekunden.
+
 ### 17.12.2026 – Freigabe: Auftragsakte und Bestell-PIN in der Personalakte
 
 Nur Dokumentation. Der Betreiber hat am 17.12.2026 beide Änderungen ausdrücklich freigegeben; freigegeben ist Commit `3d7ed67fe275a1f637802c8a16e1c883dd431ab2`. Die Markierung `freigabe` ließ sich von der Entwicklungsumgebung aus nicht umsetzen und zeigt weiter auf `4f27d79`; eingespielt wird deshalb mit `sudo opa-update aktualisieren 3d7ed67fe275a1f637802c8a16e1c883dd431ab2`. Eingespielt ist damit noch nichts.

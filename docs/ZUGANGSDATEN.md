@@ -244,6 +244,8 @@ Pfad in der Umgebungsvariable `OP_MAIL_KONTEN_DATEI`; Datei im JSON-Format mit `
             "benutzer": "<Postfachadresse>", "passwort": "<Passwort>", "absender": "<Postfachadresse>"}}
 ```
 
+Optional je Konto: `"gesendet_ordner"` (Name des Gesendet-Ordners im Postfach, Standard `Sent`; bei STRATO heißt er meist `Gesendete Objekte` – im Webmail nachsehen) und `"unternehmen_id"` (zu welchem Unternehmen die Mails gehören, Standard: Stammunternehmen). **Automatischer Abruf (ab Zweig `mail-automatik`):** alle 15 Minuten; anderer Abstand mit `Environment=OP_MAIL_ABRUF_MINUTEN=<Minuten>` (mindestens 5, `0` = aus).
+
 Die Datei muss dem Dienstbenutzer (`opa-peters-app`) gehören, Rechte 600, und der Dienst braucht `Environment=OP_MAIL_KONTEN_DATEI=<Pfad>` (z. B. als systemd-Ergänzungsdatei). `/etc/opa-peters/mail.env` (aus `mail_einrichten.sh`) ist davon getrennt und gilt nur für die älteren Benachrichtigungsmails.
 
 

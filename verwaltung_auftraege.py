@@ -323,7 +323,17 @@ def seite_mails(h, query):
                      f'<form method="post" action="/admin/auftraege/aktion"><input type="hidden" name="aktion" value="mail_zuordnen"><input type="hidden" name="mail" value="{m["id"]}"><label>Auftrags-Nr. (intern)<input name="id" size="6"></label><button class="button primary">Zuordnen</button></form>'
                      f'<form method="post" action="/admin/auftraege/aktion"><input type="hidden" name="aktion" value="mail_ignorieren"><input type="hidden" name="mail" value="{m["id"]}"><button class="button">Kein Kundenauftrag</button></form></div>')
     abruf = ('<form method="post" action="/admin/auftraege/aktion"><input type="hidden" name="aktion" value="mail_abrufen"><button class="button primary">Postfach jetzt abrufen</button></form>')
+    abruf += _automatik_hinweis()
     return _kopf("E-Mails ohne sichere Zuordnung", f"{len(liste)} offen", "mails") + _meld(query) + abruf + ("".join(teile) or '<p class="muted">Alle E-Mails sind zugeordnet.</p>')
+
+
+def _automatik_hinweis():
+    """Eine Zeile: ob und wann das Kundenpostfach zuletzt automatisch abgerufen wurde."""
+    st = mb.AUTOMATIK
+    if not st.get("minuten"):
+        return '<p class="vw-klein muted">Automatischer Abruf: ausgeschaltet.</p>'
+    zuletzt = f' Zuletzt: {esc(st["letzter_lauf"][:16])} – {esc(st["meldung"])}' if st.get("letzter_lauf") else f' ({esc(st.get("meldung", ""))})'
+    return f'<p class="vw-klein{" fehler" if st.get("fehler") else " muted"}">Das Postfach wird alle {int(st["minuten"])} Minuten automatisch abgerufen.{zuletzt}</p>'
 
 
 def seite_vorlagen(h, query):
