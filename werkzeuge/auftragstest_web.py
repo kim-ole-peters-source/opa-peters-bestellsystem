@@ -271,8 +271,8 @@ def main():
         melde("V9b", "alte Auftragsseite leitet in die Akte um (alte Links bleiben gültig)", st9 in (301, 302, 303, 307) and "/admin/kundenbestellung?id=" in (kopf9.get("Location") or ""))
         st9, _, kopf9 = lt.ruf("/admin/offene-punkte", cookie=admin)
         _, liste9, _ = lt.ruf("/admin/kundenbestellungen", cookie=admin)
-        melde("V9c", "Seite „Änderungswünsche und Rechnungen“ gibt es nicht mehr: Umleitung, Vorgänge oben in den Kundenaufträgen, Eintrag aus dem Menü",
-              st9 in (301, 302, 303, 307) and "Offene Vorgänge" in liste9 and "Änderungswünsche und Rechnungen" not in liste9)
+        melde("V9c", "Seite „Änderungswünsche und Rechnungen“ gibt es nicht mehr: Umleitung, nur bedarfsbezogene Hinweise in den Kundenaufträgen, keine Vorgangsliste",
+              st9 in (301, 302, 303, 307) and "Offene Vorgänge" not in liste9 and "Änderungswünsche und Rechnungen" not in liste9)
         preis_vorher = sql("SELECT summe FROM kb_bestellungen WHERE id=?", d4)[0][0]
         senden(admin, "/admin/auftraege/aktion", {"aktion": "direkt", "id": d4, "f_abholdatum": heute, "f_abholzeit": "16:15", "f_kunde_name": "Dora Früh", "f_kunde_telefon": "040 5559999",
                                                   "f_kunde_email": "dora@example.org", "f_kundennotiz": "Bitte mit Schleife und Beschriftung"}, akte)
@@ -367,3 +367,4 @@ def browser(fotos, admin, standort, ids):
 
 if __name__ == "__main__":
     sys.exit(main())
+

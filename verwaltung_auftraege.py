@@ -34,7 +34,7 @@ def _w(form, name, standard=""):
     return str(wert if wert is not None and not hasattr(wert, "content") else standard).strip()
 
 
-REITER = [("auftraege", "Aufträge", "/admin/auftraege"), ("aufgaben", "Offene Aufgaben", "/admin/offene-punkte"),
+REITER = [("auftraege", "Aufträge", "/admin/auftraege"),
           ("mails", "E-Mails", "/admin/auftraege/mails"), ("vorlagen", "Vorlagen", "/admin/auftraege/vorlagen")]
 
 
@@ -117,26 +117,55 @@ def seite_uebersicht(h, query):
             + _meld(query) + formular + tabelle + neu)
 
 
+# Normale Neuaufträge bleiben in der Bestellübersicht. Alle anderen
+# tatsächlichen Arbeitspunkte bleiben erhalten, aber nur bei Bedarf sichtbar.
+WARN_ARTEN = {
+    "uebergabe", "nacharbeit", "abgleich_fehler", "wunsch_haengt",
+    "mailversand", "mail_unklar",
+}
+
+
+def auftragshinweise(liste=None):
+    """Kompakte, einklappbare Hinweise. Keine Änderung an Aufträgen/Aufgaben."""
+    try:
+        aufgaben = au.aufgaben_offen() if liste is None else liste
+    except Exception:
+        return '<p id="offen" class="vw-meldung fehler" role="alert">Auftragswarnungen konnten nicht geprüft werden. Bitte System prüfen.</p>'
+    gruppen = {}
+    for a in aufgaben:
+        if a["art"] == "neue_bestellung":
+            continue
+        gruppen.setdefault(a["art"], []).append(a)
+    if not gruppen:
+        return ""
+    teile = []
+    # Fehler zuerst; Rechnungswünsche und Änderungen bleiben erreichbar,
+    # werden aber nicht als technische Fehler dargestellt.
+    for art, gruppe in sorted(gruppen.items(), key=lambda item: (item[0] not in WARN_ARTEN, item[0])):
+        kritisch = art in WARN_ARTEN or art not in ("rechnung", "aenderung")
+        klasse = "kb-auftragswarnung kritisch" if kritisch else "kb-auftragswarnung"
+        zeilen = "".join(
+            f'<li><a href="{esc(a["ziel"])}">{esc(a["titel"] or a["name"])}</a>'
+            f'<small>{esc((a["seit"] or "")[:10])}</small></li>'
+            for a in gruppe
+        )
+        teile.append(f'<details class="{klasse}"><summary><b>{len(gruppe)} · {esc(gruppe[0]["name"])}</b>'
+                     f'</summary><ul>{zeilen}</ul></details>')
+    return '<section id="offen" class="kb-auftragshinweise" aria-label="Auftragshinweise">' + "".join(teile) + '</section>'
+
+
+def auftragswerkzeuge():
+    """Die bisherigen fachlichen Werkzeuge bleiben erreichbar, ohne Vorgangsliste."""
+    return ('<details class="kb-werkzeuge"><summary>Weitere Auftragsfunktionen</summary>'
+            '<div><a class="button" href="/admin/auftraege">Auftragsliste mit Filtern</a>'
+            '<a class="button" href="/admin/auftraege/mails">E-Mails ohne Zuordnung</a>'
+            '<a class="button" href="/admin/auftraege/vorlagen">Mailvorlagen</a></div></details>')
+
+
 def seite_aufgaben(h, query):
     if not h.darf("kundenauftraege.verwalten"):
-        return _kopf("Aufgaben", "", "aufgaben") + '<div class="vw-meldung fehler">Dafür fehlt die Berechtigung.</div>'
-    liste = au.aufgaben_offen()
-    if not liste:
-        return _kopf("Offene Aufgaben", "", "aufgaben") + _meld(query) + '<p class="muted">Alles erledigt – keine offenen Aufgaben.</p>'
-    zeilen = "".join(f'<tr><td><b>{esc(a["name"])}</b></td><td>{esc(a["titel"])}</td><td>{esc(a["seit"][:16])}</td><td><a class="button" href="{esc(a["ziel"])}">Öffnen</a></td></tr>' for a in liste)
-    return (_kopf("Offene Aufgaben", f"{len(liste)} offen – bleiben sichtbar, bis sie wirklich erledigt sind", "aufgaben") + _meld(query)
-            + f'<div class="vw-tabelle-hülle"><table class="vw-tabelle"><thead><tr><th>Art</th><th>Worum</th><th>Seit</th><th></th></tr></thead><tbody>{zeilen}</tbody></table></div>')
-
-
-def karte_aufgaben():
-    """Kachel für das Dashboard der Verwaltung."""
-    liste = au.aufgaben_offen()
-    zaehl = {}
-    for a in liste:
-        zaehl[a["name"]] = zaehl.get(a["name"], 0) + 1
-    inhalt = "".join(f"<li><b>{n}</b> × {esc(k)}</li>" for k, n in zaehl.items()) or "<li>Keine offenen Aufgaben.</li>"
-    return (f'<section class="vw-karte"><h3>Offene Aufgaben <span class="vw-zahl">{len(liste)}</span></h3><ul>{inhalt}</ul>'
-            '<a class="button primary" href="/admin/kundenbestellungen#offen">Alle ansehen</a></section>')
+        return _kopf("Aufträge", "", "auftraege") + '<div class="vw-meldung fehler">Dafür fehlt die Berechtigung.</div>'
+    return _kopf("Aufträge", "", "auftraege") + _meld(query) + auftragshinweise() + auftragswerkzeuge()
 
 
 def _wert_zeile(name, wert):
@@ -261,23 +290,6 @@ def akte_zusatz(h, bid, query):
             f'<h3 id="mails">E-Mail-Verlauf mit der Kundschaft</h3>{"".join(versand)}{"".join(mails) or "<p class=muted>Noch keine E-Mails zu diesem Auftrag.</p>"}'
             f'<h4>Antworten</h4>{antwort}<p>{abrufen}</p>'
             f'<h3>Verlauf</h3><table class="vw-tabelle"><thead><tr><th>Zeit</th><th>Was</th><th>Wer</th><th>Einzelheiten</th></tr></thead><tbody>{vl}</tbody></table></div>')
-
-
-def offene_vorgaenge_box():
-    """Ersetzt die frühere Seite „Änderungswünsche und Rechnungen“: offene Vorgänge stehen oben in den Kundenaufträgen und führen in die Akte."""
-    liste = au.aufgaben_offen()
-    try:
-        ungeklaert = len(mb.ungeklaerte_mails())
-    except Exception:
-        ungeklaert = 0
-    links = ('<p><a class="button" href="/admin/auftraege">Auftragsliste mit Filtern</a> '
-             f'<a class="button" href="/admin/auftraege/mails">E-Mails ohne Zuordnung{f" ({ungeklaert})" if ungeklaert else ""}</a> '
-             '<a class="button" href="/admin/auftraege/vorlagen">Mailvorlagen</a></p>')
-    if not liste:
-        return f'<section class="vw-karte" id="offen"><h3>Offene Vorgänge</h3><p class="muted">Keine offenen Änderungswünsche, Rechnungen oder Mails.</p>{links}</section>'
-    zeilen = "".join(f'<li><b>{esc(a["name"])}</b>: {esc(a["titel"])} <span class="vw-klein">seit {esc(a["seit"][:10])}</span> <a class="button" href="{esc(a["ziel"])}">Öffnen</a></li>' for a in liste[:30])
-    mehr = f'<li class="vw-klein">… und {len(liste) - 30} weitere</li>' if len(liste) > 30 else ""
-    return f'<section class="vw-karte" id="offen"><h3>Offene Vorgänge <span class="vw-zahl">{len(liste)}</span></h3><ul>{zeilen}{mehr}</ul>{links}</section>'
 
 
 def druck_html(h, bid):
@@ -557,3 +569,4 @@ SEITEN = {"/admin/auftraege": seite_uebersicht, "/admin/offene-punkte": seite_au
           "/admin/auftraege/mails": seite_mails, "/admin/auftraege/vorlagen": seite_vorlagen}
 TITEL = {"/admin/auftraege": "Aufträge", "/admin/offene-punkte": "Offene Aufgaben", "/admin/auftrag": "Auftrag",
          "/admin/auftraege/mails": "E-Mails", "/admin/auftraege/vorlagen": "Vorlagen"}
+

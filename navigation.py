@@ -168,7 +168,7 @@ def untere_leiste_html(pfad, erlaubt, zaehler, symbol):
         zahl = _zahl(punkte, zaehler)
         punkt = f'<span class="nav-dot" aria-label="{zahl} neu"></span>' if zahl else ""
         a = ' aria-current="page"' if b[0] == aktuell else ""
-        kurz = {"produktion": "Produktion", "artikel": "Artikel"}.get(b[0], b[1])
+        kurz = {"bestellungen": "Aufträge", "produktion": "Produktion", "artikel": "Artikel"}.get(b[0], b[1])
         eintraege.append(f'<a href="{esc(ziel)}"{a}>{symbol(b[3])}<span>{esc(kurz)}</span>{punkt}</a>')
     mehr_aktiv = (aktuell and aktuell not in ids) or pfad.split("?")[0].startswith((MEHR_SEITE, BEREICHSSEITE))
     a = ' aria-current="page"' if mehr_aktiv else ""
@@ -273,3 +273,4 @@ def standort_untenleiste_html(pfad, kann_zeit, kann_bestellen, ungelesen, invent
     e.append(f'<details class="standort-mehr"><summary{" aria-current=page" if mehr_aktiv else ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span>Mehr</span>{punkt}</summary>'
              f'<div class="standort-mehr-blatt">{blatt}</div></details>')
     return '<nav class="standort-unten" aria-label="Standortbereiche">' + "".join(e) + "</nav>"
+

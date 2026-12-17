@@ -665,7 +665,7 @@ def _quelle_marke(quelle):
 
 
 def _status_marke(status):
-    name = STATUS_NAMEN.get(status, status or "–")
+    name = "Storniert" if status == "storniert" else STATUS_NAMEN.get(status, status or "–")
     return f'<span class="kb-marke kb-{esc(status)}">{esc(name)}</span>'
 
 
@@ -702,153 +702,205 @@ def _zeitraum(filter_name):
     heute = date.today()
     if filter_name == "heute":
         return heute.isoformat(), heute.isoformat()
+    if filter_name == "morgen":
+        morgen = (heute + timedelta(days=1)).isoformat()
+        return morgen, morgen
     if filter_name == "woche":
         return heute.isoformat(), (heute + timedelta(days=6)).isoformat()
     return None, None
 
 
-def _rueck_query(roh):
-    """Filter und Suche der Liste für den Rückweg aus der Einzelansicht – nur bekannte Felder, sauber verschlüsselt."""
-    teile = parse_qs(roh or "")
-    ok = {}
-    if teile.get("sicht", [""])[0] in ("heute", "woche", "offen", "erledigt", "alle"):
-        ok["sicht"] = teile["sicht"][0]
-    if teile.get("quelle", [""])[0] in QUELLEN_NAMEN:
-        ok["quelle"] = teile["quelle"][0]
-    if teile.get("suche", [""])[0].strip():
-        ok["suche"] = teile["suche"][0][:80]
-    return ("?" + urlencode(ok)) if ok else ""
+SICHTEN = ("heute", "morgen", "woche", "offen", "erledigt", "alle")
+LISTENPFAD = "/admin/kundenbestellungen"
+KALENDERPFAD = LISTENPFAD + "/kalender"
 
 
-def seite_liste(query_text):
-    """Uebersicht aller Kundenbestellungen."""
+def _filter(query_text):
     sicht = query_text("sicht") or "offen"
-    suche = query_text("suche")
     quelle = query_text("quelle") or "alle"
-    if quelle != "alle" and quelle not in QUELLEN_NAMEN:
-        quelle = "alle"
-    werte = kennzahlen()
+    return dict(sicht=sicht if sicht in SICHTEN else "offen",
+                quelle=quelle if quelle in QUELLEN_NAMEN else "alle",
+                suche=(query_text("suche") or "").strip()[:80])
 
-    von, bis = _zeitraum(sicht)
-    if sicht in ("heute", "woche"):
-        eintraege = liste(status="offen", von=von, bis=bis, suche=suche, quelle=quelle)
-    elif sicht == "erledigt":
-        eintraege = liste(status="erledigt", suche=suche, quelle=quelle)
-    elif sicht == "alle":
-        eintraege = liste(status="alle", suche=suche, quelle=quelle)
-    else:
-        sicht = "offen"
-        eintraege = liste(status="offen", suche=suche, quelle=quelle)
 
-    anhang = f"&quelle={esc(quelle)}" if quelle != "alle" else ""
+def _kalendertag(query_text):
+    """Nur darstellbare Monate und einen gültigen Tag im gewählten Monat zulassen."""
+    heute = date.today()
+    try:
+        jahr = int(query_text("jahr") or heute.year)
+        monat = int(query_text("monat") or heute.month)
+        if not 1900 <= jahr <= 9998:
+            raise ValueError
+        erster = date(jahr, monat, 1)
+    except (ValueError, TypeError, OverflowError):
+        erster = heute.replace(day=1)
+    try:
+        tag = date.fromisoformat(query_text("tag") or "")
+        if tag.replace(day=1) != erster:
+            tag = None
+    except (ValueError, TypeError):
+        tag = None
+    return erster, tag
 
-    # Offene zuerst nach Abholtermin, damit das Dringendste oben steht.
-    if sicht != "erledigt":
-        eintraege.sort(key=lambda e: (e["abholdatum"] or "9999-99-99", e["abholzeit"] or "", e["id"]))
 
-    kacheln = "".join([
-        _kachel(werte["offen"], "offen", "", f"/admin/kundenbestellungen?sicht=offen{anhang}"),
-        _kachel(werte["heute"], "heute abzuholen", "kb-betont" if werte["heute"] else "",
-                f"/admin/kundenbestellungen?sicht=heute{anhang}"),
-        _kachel(werte["woche"], "nächste 7 Tage", "", f"/admin/kundenbestellungen?sicht=woche{anhang}"),
-        _kachel(_geld(werte["wert_offen"]), "Wert offen", ""),
-    ])
+def _url(pfad, filter_, **zusatz):
+    werte = dict(filter_)
+    werte.update(zusatz)
+    return pfad + "?" + urlencode({k: v for k, v in werte.items() if v not in (None, "", "alle") or k == "sicht"})
 
-    warnungen = []
-    if werte["ueberfaellig"]:
-        warnungen.append(
-            f'<p class="vw-meldung fehler" role="alert">{werte["ueberfaellig"]} Bestellung(en) '
-            f'mit Abholtermin in der Vergangenheit stehen noch offen.</p>'
-        )
-    if werte["ohne_termin"]:
-        warnungen.append(
-            f'<p class="vw-meldung fehler" role="alert">{werte["ohne_termin"]} Bestellung(en) '
-            f'ohne Abholdatum. Sie erscheinen in keinem Tag im Kalender.</p>'
-        )
 
-    filter_knoepfe = [
-        ("heute", f'Heute ({werte["heute"]})'),
-        ("woche", "Kommende (7 Tage)"),
-        ("offen", f'Offen ({werte["offen"]})'),
-        ("erledigt", "Erledigt"),
-        ("alle", "Archiv (alle)"),
+def _rueck_ziel(roh):
+    """Rückweg ausschließlich zu einer der beiden internen Ansichten."""
+    teile = parse_qs((roh or "")[:2048])
+    q = lambda name: teile.get(name, [""])[0]
+    filter_ = _filter(q)
+    if q("ansicht") == "kalender":
+        erster, tag = _kalendertag(q)
+        return _url(KALENDERPFAD, filter_, jahr=erster.year, monat=erster.month,
+                    tag=tag.isoformat() if tag else None)
+    return _url(LISTENPFAD, filter_)
+
+
+def _rueck_query(roh):
+    """Kompatibilität für bisherige Aufrufer der Listen-Rückkehr."""
+    ziel = _rueck_ziel(roh)
+    return ziel[ziel.index("?"):]
+
+
+def _detail_ziel(eintrag, filter_, **zusatz):
+    return "/admin/kundenbestellung?" + urlencode({"id": eintrag["id"], "rueck": urlencode(dict(filter_, **zusatz))})
+
+
+def _ansicht_reiter(filter_):
+    return [
+        ("liste", "Abholtage", _url(LISTENPFAD, filter_)),
+        ("kalender", "Kalender", _url(KALENDERPFAD, filter_)),
+    ]
+
+
+def _gefilterte_auftraege(filter_, von=None, bis=None):
+    """Ein gemeinsamer Datenbestand für Liste und Kalender. Kein stilles 300er-Limit."""
+    sicht = filter_["sicht"]
+    fv, fb = _zeitraum(sicht)
+    von = max(filter(None, (von, fv)), default=None)
+    bis = min(filter(None, (bis, fb)), default=None)
+    if von and bis and von > bis:
+        return []
+    status = sicht if sicht in ("alle", "erledigt") else "offen"
+    return liste(status=status, von=von, bis=bis, suche=filter_["suche"],
+                 quelle=filter_["quelle"], grenze=-1)
+
+
+def _abholtag(eintrag):
+    try:
+        return date.fromisoformat(eintrag.get("abholdatum") or "")
+    except (ValueError, TypeError):
+        return None
+
+
+def _gruppieren(eintraege, absteigend=False):
+    gruppen = {}
+    for e in eintraege:
+        gruppen.setdefault(_abholtag(e), []).append(e)
+    tags = sorted((t for t in gruppen if t is not None), reverse=absteigend)
+    if None in gruppen:
+        tags.append(None)
+    return [(t, sorted(gruppen[t], key=lambda e: (not bool(e.get("abholzeit")), e.get("abholzeit") or "", e["id"]))) for t in tags]
+
+
+def _tag_text(tag):
+    if tag is None:
+        return "Ohne Abholdatum"
+    heute = date.today()
+    name = "Heute" if tag == heute else "Morgen" if tag == heute + timedelta(days=1) else WOCHENTAGE_LANG[tag.weekday()]
+    return f"{name}, {tag.day}. {MONATSNAMEN[tag.month - 1]} {tag.year}"
+
+
+def _anzahl_text(n):
+    return f"{n} Auftrag" if n == 1 else f"{n} Aufträge"
+
+
+def _auftragszeile(e, filter_, **zusatz):
+    ziel = esc(_detail_ziel(e, filter_, **zusatz))
+    name = e.get("kunde_name") or e.get("bestellnummer") or f"Auftrag {e['id']}"
+    zeit = ("<span class='kb-zeit'>" + esc(e["abholzeit"]) + " Uhr</span>") if e.get("abholzeit") else ""
+    ort = f'<span class="kb-ort">{esc(e["standort"])}</span>' if e.get("standort") else ""
+    # Telefonnummern bleiben in der Einzelansicht verfügbar.
+    return (
+        f'<a class="kb-auftrag" data-auftrag-id="{int(e["id"])}" href="{ziel}">'
+        f'<div class="kb-auftrag-info"><strong class="kb-auftrag-name">{esc(name)}</strong>'
+        f'<span class="kb-auftrag-posten">{_posten_kurz(e.get("posten", []))}</span>'
+        f'<div class="kb-auftrag-meta">{zeit}{_quelle_marke(e.get("quelle"))}{ort}</div></div>'
+        f'<div class="kb-auftrag-rechts"><strong class="kb-auftrag-summe">{_geld(e["summe"], e["waehrung"])}</strong>'
+        f'{_status_marke("storniert" if e.get("storniert") else e["status"])}</div><span class="kb-auftrag-pfeil" aria-hidden="true">›</span></a>'
+    )
+
+
+def _tagesgruppe(abholtag, eintraege, filter_, **zusatz):
+    art = "ohne" if abholtag is None else "heute" if abholtag == date.today() else "normal"
+    if abholtag and abholtag < date.today() and any(e["status"] == "offen" and not e.get("storniert") for e in eintraege):
+        art = "ueberfaellig"
+    return (
+        f'<section class="kb-tagesgruppe kb-tag-{art}" data-abholtag="{abholtag.isoformat() if abholtag else ""}">'
+        f'<header class="kb-tageskopf"><h3>{esc(_tag_text(abholtag))}</h3>'
+        f'<span>{_anzahl_text(len(eintraege))}</span></header>'
+        f'<div class="kb-tagesauftraege">{"".join(_auftragszeile(e, filter_, **zusatz) for e in eintraege)}</div></section>'
+    )
+
+
+def _filterbereich(filter_, werte, pfad, **zusatz):
+    sicht, quelle, suche = filter_["sicht"], filter_["quelle"], filter_["suche"]
+    knoepfe = [
+        ("heute", f'Heute ({werte["heute"]})'), ("morgen", f'Morgen ({werte.get("morgen", 0)})'),
+        ("woche", "7 Tage"), ("offen", f'Offen ({werte["offen"]})'), ("erledigt", "Erledigt"), ("alle", "Alle"),
     ]
     chips = "".join(
-        f'<a class="vw-chip" aria-pressed="{"true" if schluessel == sicht else "false"}" '
-        f'href="/admin/kundenbestellungen?sicht={esc(schluessel)}{anhang}">{esc(name)}</a>'
-        for schluessel, name in filter_knoepfe
+        f'<a class="vw-chip" aria-pressed="{"true" if k == sicht else "false"}" '
+        f'href="{esc(_url(pfad, dict(filter_, sicht=k), **zusatz))}">{esc(n)}</a>' for k, n in knoepfe
     )
-
-    quellen_knoepfe = [("alle", "Alle Quellen")]
-    for schluessel, kurz, _art in QUELLEN:
-        anzahl = werte["quellen"].get(schluessel, 0)
-        quellen_knoepfe.append((schluessel, f"{kurz} ({anzahl})"))
-    quellen_chips = "".join(
-        f'<a class="vw-chip kb-chip-quelle" aria-pressed="{"true" if schluessel == quelle else "false"}" '
-        f'href="/admin/kundenbestellungen?sicht={esc(sicht)}'
-        f'{"" if schluessel == "alle" else "&quelle=" + esc(schluessel)}">{esc(name)}</a>'
-        for schluessel, name in quellen_knoepfe
+    quellen = [("alle", "Alle Quellen")] + [(k, n) for k, n, _ in QUELLEN]
+    optionen = "".join(
+        f'<option value="{esc(k)}"{" selected" if k == quelle else ""}>{esc(n)}</option>' for k, n in quellen
     )
-
-    zeilen = []
-    for eintrag in eintraege:
-        wann_text, wann_art = _wann(eintrag["abholdatum"])
-        zeit = f' · {esc(eintrag["abholzeit"])}' if eintrag.get("abholzeit") else ""
-        telefon = eintrag.get("kunde_telefon")
-        telefon_html = f'<small class="vw-klein-block">{esc(telefon)}</small>' if telefon else ""
-        ziel = f'/admin/kundenbestellung?id={eintrag["id"]}&rueck=' + quote_plus(f"sicht={sicht}&quelle={quelle}&suche={suche}")     # Suche und Filter bleiben beim Zurückgehen erhalten
-        zeilen.append(
-            f'<tr class="kb-zeile kb-wann-{wann_art}" onclick="location.href=\'{ziel}\'">'
-            f'<td class="kb-spalte-termin"><span class="kb-wann">{esc(wann_text)}</span>'
-            f'<small class="vw-klein-block">{_datum_lesbar(eintrag["abholdatum"])}{zeit}</small></td>'
-            f'<td><a href="{ziel}"><b>{esc(eintrag["kunde_name"]) or eintrag["bestellnummer"]}</b></a>'
-            f'{_quelle_marke(eintrag.get("quelle"))}{telefon_html}</td>'
-            f'<td class="kb-spalte-inhalt">{_posten_kurz(eintrag["posten"])}</td>'
-            f'<td class="kb-rechts">{_geld(eintrag["summe"], eintrag["waehrung"])}</td>'
-            f'<td class="kb-rechts">{_status_marke(eintrag["status"])}</td>'
-            f'<td class="kb-pfeil" aria-hidden="true">›</td>'
-            "</tr>"
-        )
-
-    leer_text = {
-        "heute": "Heute ist nichts abzuholen.",
-        "woche": "In den nächsten sieben Tagen steht nichts an.",
-        "erledigt": "Noch nichts erledigt.",
-    }.get(sicht, "Hier ist noch nichts eingegangen.")
-
-    tabelle = (
-        '<div class="vw-tabelle-wrap"><table class="vw-tabelle kb-tabelle">'
-        "<tr><th>Termin</th><th>Kundschaft</th><th>Inhalt</th>"
-        '<th class="kb-rechts">Summe</th><th class="kb-rechts">Stand</th><th></th></tr>'
-        + ("".join(zeilen) or f'<tr><td colspan="6">{esc(leer_text)}</td></tr>')
-        + "</table></div>"
-    )
-
-    kopf = _kopf(
-        "Bestellungen und Reservierungen",
-        f'{len(eintraege)} angezeigt'
-        + ("" if quelle == "alle" else f' · nur {quelle_name(quelle)}'),
-        f'<a class="button" href="/admin/kundenbestellungen/kalender">Kalender ansehen</a>',
-        REITER,
-        "liste",
-    )
-
-    suchfeld = (
-        '<form method="get" action="/admin/kundenbestellungen" class="kb-suche" role="search">'
-        f'<input type="hidden" name="sicht" value="{esc(sicht)}">'
-        + (f'<input type="hidden" name="quelle" value="{esc(quelle)}">' if quelle != "alle" else "")
-        + f'<input type="search" name="suche" placeholder="Name, Nummer oder E-Mail" value="{esc(suche)}">'
+    verborgen = "".join(f'<input type="hidden" name="{esc(k)}" value="{esc(v)}">' for k, v in zusatz.items() if v is not None)
+    formular = (
+        f'<form class="kb-suche kb-filterform" method="get" action="{esc(pfad)}" role="search">'
+        f'<input type="hidden" name="sicht" value="{esc(sicht)}">{verborgen}'
+        f'<div class="kb-suche-feld"><label for="kb-suche-eingabe">Suche</label>'
+        f'<input id="kb-suche-eingabe" type="search" name="suche" maxlength="80" placeholder="Name, Nummer, Produkt" value="{esc(suche)}"></div>'
+        f'<div class="kb-quelle-feld"><label for="kb-quelle-auswahl">Quelle</label><select id="kb-quelle-auswahl" name="quelle">{optionen}</select></div>'
         '<button class="button" type="submit">Suchen</button>'
-        + (f'<a class="button" href="/admin/kundenbestellungen?sicht={esc(sicht)}{anhang}">Zurücksetzen</a>' if suche else "")
-        + "</form>"
+        + (f'<a class="button" href="{esc(_url(pfad, dict(filter_, suche="", quelle="alle"), **zusatz))}">Zurücksetzen</a>' if suche or quelle != "alle" else "")
+        + '</form>'
     )
+    return f'<div class="kb-filter" role="group" aria-label="Bestellfilter">{chips}</div>{formular}'
 
+
+def _terminwarnungen(werte):
+    warnungen = []
+    if werte["ueberfaellig"]:
+        warnungen.append(f'<p class="vw-meldung fehler" role="alert">{werte["ueberfaellig"]} Bestellung(en) mit Abholtermin in der Vergangenheit stehen noch offen.</p>')
+    if werte["ohne_termin"]:
+        warnungen.append(f'<p class="vw-meldung fehler" role="alert">{werte["ohne_termin"]} offene Bestellung(en) ohne Abholdatum. In der Ansicht „Offen“ bleiben sie erreichbar.</p>')
+    return "".join(warnungen)
+
+
+def seite_liste(query_text, hinweise="", werkzeuge=""):
+    """Standard: kompakte Übersicht, nach Abholtag gruppiert."""
+    filter_ = _filter(query_text)
+    werte = kennzahlen()
+    eintraege = _gefilterte_auftraege(filter_)
+    gruppen = _gruppieren(eintraege, absteigend=filter_["sicht"] == "erledigt")
+    inhalt = "".join(_tagesgruppe(tag, es, filter_) for tag, es in gruppen)
+    if not inhalt:
+        inhalt = '<p class="vw-leer kb-keine-auftraege">Keine Aufträge für diese Auswahl.</p>'
+    kopf = _kopf("Bestellungen und Reservierungen", f"{_anzahl_text(len(eintraege))} · {len(gruppen)} Gruppen",
+                  "", _ansicht_reiter(filter_), "liste")
     return (
         f'{_meldungen(query_text("msg"), query_text("error"))}{kopf}'
-        f'<div class="kb-kacheln">{kacheln}</div>'
-        f'{"".join(warnungen)}'
-        f'<div class="kb-filter">{chips}</div>'
-        f'<div class="kb-filter kb-filter-quelle">{quellen_chips}</div>{suchfeld}{tabelle}'
+        f'{_terminwarnungen(werte)}{hinweise}{werkzeuge}'
+        f'{_filterbereich(filter_, werte, LISTENPFAD)}'
+        f'<div class="kb-tagesliste">{inhalt}</div>'
     )
 
 
@@ -899,9 +951,10 @@ def seite_detail(bestell_id, query_text):
         esc(eintrag["kunde_name"]) or f'{art} {eintrag["bestellnummer"]}',
         f'{esc(art)} {esc(eintrag["bestellnummer"])} · {quelle_name(eintrag.get("quelle"))}'
         f' · eingegangen {esc(eintrag["eingegangen_am"][:16])}',
-        f'<a class="button" href="/admin/kundenbestellungen{_rueck_query(query_text("rueck"))}">Zurück zur Liste</a>',
+        f'<a class="button" href="{esc(_rueck_ziel(query_text("rueck")))}">Zurück zur Übersicht</a>',
     )
 
+    rueck = esc((query_text("rueck") or "")[:2048])
     return f"""{_meldungen(query_text('msg'), query_text('error'))}{kopf}
 
     <div class="kb-leiste kb-wann-{wann_art}">
@@ -920,6 +973,7 @@ def seite_detail(bestell_id, query_text):
         <span class="kb-leiste-gross">{STATUS_NAMEN.get(eintrag["status"], eintrag["status"])}</span>
         <form method="post" action="/admin/kundenbestellung/status" class="kb-leiste-form">
           <input type="hidden" name="id" value="{eintrag["id"]}">
+          <input type="hidden" name="rueck" value="{rueck}">
           <input type="hidden" name="status" value="{naechster}">
           <button class="button{' primary' if offen else ''}" type="submit">{knopf_text}</button>
         </form>
@@ -943,6 +997,7 @@ def seite_detail(bestell_id, query_text):
           <div class="kb-dateien">{dokumente}</div>
           <form method="post" action="/admin/kundenbestellung/produktionsauftrag">
             <input type="hidden" name="id" value="{eintrag["id"]}">
+          <input type="hidden" name="rueck" value="{rueck}">
             <button class="button" type="submit">{'Auftragsblatt' if eintrag.get('quelle') in ('reservierung', 'eistonne') else 'Produktionsauftrag'} erzeugen</button>
           </form>
         </section>
@@ -968,6 +1023,7 @@ def seite_detail(bestell_id, query_text):
           <h3>Interne Notiz</h3>
           <form method="post" action="/admin/kundenbestellung/notiz">
             <input type="hidden" name="id" value="{eintrag["id"]}">
+          <input type="hidden" name="rueck" value="{rueck}">
             <textarea name="notiz" rows="4" placeholder="Nur intern sichtbar">{esc(eintrag.get("interne_notiz"))}</textarea>
             <button class="button" type="submit">Notiz speichern</button>
           </form>
@@ -981,6 +1037,7 @@ def seite_detail(bestell_id, query_text):
           <form method="post" action="/admin/kundenbestellung/loeschen"
                 onsubmit="return confirm('{esc(art)} {esc(eintrag["bestellnummer"])} wirklich löschen? Das lässt sich nicht rückgängig machen.');">
             <input type="hidden" name="id" value="{eintrag["id"]}">
+          <input type="hidden" name="rueck" value="{rueck}">
             <label class="kb-sicher">
               <input type="checkbox" name="sicher" value="ja" required>
               Ja, endgültig löschen
@@ -993,86 +1050,97 @@ def seite_detail(bestell_id, query_text):
     """
 
 
-def seite_kalender(query_text):
-    """Monatsansicht aller Abholtermine."""
-    heute = date.today()
-    try:
-        jahr = int(query_text("jahr") or heute.year)
-        monat = int(query_text("monat") or heute.month)
-        if not 1 <= monat <= 12:
-            raise ValueError
-    except ValueError:
-        jahr, monat = heute.year, heute.month
+def _produktionsuebersicht(eintraege):
+    """Mengen nach tatsächlich gespeicherter Produktbezeichnung und Variante."""
+    mengen = {}
+    for e in eintraege:
+        if e.get("storniert"):
+            continue
+        for p in e.get("posten", []):
+            key = (p.get("produkt") or "Ohne Bezeichnung", p.get("variante") or "")
+            mengen[key] = mengen.get(key, 0) + float(p.get("menge") or 0)
+    if not mengen:
+        return ""
+    zeilen = "".join(
+        f'<li><span>{esc(produkt)}{(" · " + esc(variante)) if variante else ""}</span>'
+        f'<strong>{esc(_zahltext(menge))}×</strong></li>'
+        for (produkt, variante), menge in sorted(mengen.items(), key=lambda item: (item[0][0].casefold(), item[0][1].casefold()))
+    )
+    return f'<section class="kb-mengen"><h3>Bestellte Mengen am ausgewählten Tag (ohne Stornos)</h3><ul>{zeilen}</ul></section>'
 
-    erster, letzter, nach_tag = kalender(jahr, monat)
+
+def _zahltext(wert):
+    return f"{int(wert)}" if float(wert).is_integer() else f"{wert:g}".replace(".", ",")
+
+
+def seite_kalender(query_text, hinweise="", werkzeuge=""):
+    """Monatsraster mit echten Auftragszahlen; ausgewählter Tag darunter."""
+    heute = date.today()
+    filter_ = _filter(query_text)
+    erster, tag = _kalendertag(query_text)
+    letzter = date(erster.year + (erster.month == 12), erster.month % 12 + 1, 1) - timedelta(days=1)
     vor_monat = erster - timedelta(days=1)
     nach_monat = letzter + timedelta(days=1)
-
-    zellen = ['<td class="kb-leer"></td>' for _ in range(erster.weekday())]
-
-    tag = erster
-    while tag <= letzter:
-        termine = nach_tag.get(tag.isoformat(), [])
-        inhalt = "".join(
-            f'<a class="kb-termin kb-{esc(t["status"])} kb-t-{esc(t.get("quelle") or "webshop")}" '
-            f'href="/admin/kundenbestellung?id={t["id"]}" '
-            f'title="{quelle_art(t.get("quelle"))} · {esc(t["kunde_name"])} · {_geld(t["summe"])}">'
-            f'{esc(t["abholzeit"]) + " " if t.get("abholzeit") else ""}{esc(t["kunde_name"] or t["bestellnummer"])}</a>'
-            for t in termine
-        )
-        klassen = ["kb-tag"]
-        if tag == heute:
-            klassen.append("kb-heute")
-        if tag.weekday() >= 5:
-            klassen.append("kb-wochenende")
-        if termine:
-            klassen.append("kb-hat-termine")
+    werte = kennzahlen()
+    auftraege = _gefilterte_auftraege(filter_, erster.isoformat(), letzter.isoformat())
+    tage = {t: es for t, es in _gruppieren(auftraege) if t is not None and erster <= t <= letzter}
+    if tag is None:
+        tag = heute if erster <= heute <= letzter else erster
+        # Der heutige Tag ist bewusst ausgewählt, auch wenn dort nichts ansteht.
+    zusatz = dict(jahr=erster.year, monat=erster.month, tag=tag.isoformat())
+    zellen = ['<span class="kb-kal-leerzelle" aria-hidden="true"></span>'] * erster.weekday()
+    lauf = erster
+    while lauf <= letzter:
+        es = tage.get(lauf, [])
+        n = len(es)
+        klassen = ["kb-kal-tag"]
+        if lauf == tag:
+            klassen.append("ist-ausgewaehlt")
+        if lauf == heute:
+            klassen.append("ist-heute")
+        if n:
+            klassen.append("hat-auftraege")
+        if lauf < heute and any(e["status"] == "offen" and not e.get("storniert") for e in es):
+            klassen.append("hat-rueckstand")
+        ziel = esc(_url(KALENDERPFAD, filter_, jahr=erster.year, monat=erster.month, tag=lauf.isoformat()))
+        label = f"{_tag_text(lauf)}, {_anzahl_text(n)}"
+        aktuell = ' aria-current="date"' if lauf == tag else ""
         zellen.append(
-            f'<td class="{" ".join(klassen)}"><span class="kb-tagzahl">{tag.day}</span>{inhalt}</td>'
+            f'<a class="{" ".join(klassen)}" data-tag="{lauf.isoformat()}" data-anzahl="{n}" href="{ziel}#kb-tagesdetails" '
+            f'aria-label="{esc(label)}"{aktuell}>'
+            f'<span class="kb-kal-zahl">{lauf.day}</span>'
+            f'<span class="kb-kal-anzahl">{n if n else "–"}</span></a>'
         )
-        tag += timedelta(days=1)
-
+        lauf += timedelta(days=1)
     while len(zellen) % 7:
-        zellen.append('<td class="kb-leer"></td>')
-
-    wochen = "".join("<tr>" + "".join(zellen[i:i + 7]) + "</tr>" for i in range(0, len(zellen), 7))
-    kopfzeile = "".join(f"<th>{t}</th>" for t in WOCHENTAGE)
-    gesamt = sum(len(t) for t in nach_tag.values())
-
-    kopf = _kopf(
-        "Abholkalender",
-        f"{MONATSNAMEN[monat - 1]} {jahr} · {gesamt} Abholung(en)",
-        f'<a class="button" href="/admin/kundenbestellungen/kalender?jahr={vor_monat.year}&monat={vor_monat.month}">← {MONATSNAMEN[vor_monat.month - 1]}</a> '
-        f'<a class="button" href="/admin/kundenbestellungen/kalender?jahr={heute.year}&monat={heute.month}">Heute</a> '
-        f'<a class="button" href="/admin/kundenbestellungen/kalender?jahr={nach_monat.year}&monat={nach_monat.month}">{MONATSNAMEN[nach_monat.month - 1]} →</a>',
-        REITER,
-        "kalender",
+        zellen.append('<span class="kb-kal-leerzelle" aria-hidden="true"></span>')
+    kopf = _kopf("Abholkalender", f"{_anzahl_text(sum(map(len, tage.values())))} im Monat",
+                  "", _ansicht_reiter(filter_), "kalender")
+    vor = esc(_url(KALENDERPFAD, filter_, jahr=vor_monat.year, monat=vor_monat.month))
+    nach = esc(_url(KALENDERPFAD, filter_, jahr=nach_monat.year, monat=nach_monat.month))
+    jetzt = esc(_url(KALENDERPFAD, filter_, jahr=heute.year, monat=heute.month, tag=heute.isoformat()))
+    tagekopf = "".join(f'<span class="kb-kal-wochentag">{t}</span>' for t in WOCHENTAGE)
+    kalender_html = (
+        '<section class="kb-kal-karte" aria-label="Monatskalender">'
+        '<div class="kb-kal-kopf">'
+        f'<a class="kb-kal-pfeil" href="{vor}" aria-label="Vorheriger Monat">‹</a>'
+        f'<h3>{MONATSNAMEN[erster.month-1]} {erster.year}</h3>'
+        f'<a class="kb-kal-pfeil" href="{nach}" aria-label="Nächster Monat">›</a></div>'
+        f'<div class="kb-kal-heute"><a class="button" href="{jetzt}">Heute</a><span>Anzahl der Aufträge je Tag</span></div>'
+        f'<div class="kb-kal-raster">{tagekopf}{"".join(zellen)}</div></section>'
     )
-
-    offene_ohne = ohne_termin()
-    hinweis = ""
-    if offene_ohne:
-        punkte = "".join(
-            f'<a class="vw-zeile" href="/admin/kundenbestellung?id={o["id"]}">'
-            f'<span><b>{esc(o["kunde_name"]) or esc(o["bestellnummer"])}</b>'
-            f'<small>{esc(o["bestellnummer"])} · {_geld(o["summe"])}</small></span>'
-            f'<span class="vw-pfeil" aria-hidden="true">›</span></a>'
-            for o in offene_ohne[:10]
-        )
-        hinweis = (
-            '<section class="kb-block"><h3>Ohne Abholdatum</h3>'
-            '<p class="vw-klein">Diese Bestellungen haben kein Datum übermittelt bekommen und stehen deshalb in keinem Tag.</p>'
-            f'<div class="vw-liste">{punkte}</div></section>'
-        )
-
+    tag_auftraege = tage.get(tag, [])
+    detail = (
+        _tagesgruppe(tag, tag_auftraege, filter_, ansicht="kalender", **zusatz)
+        + _produktionsuebersicht(tag_auftraege)
+        if tag_auftraege else
+        f'<section class="kb-tagesgruppe"><header class="kb-tageskopf"><h3>{esc(_tag_text(tag))}</h3><span>0 Aufträge</span></header><p class="vw-leer">Keine Aufträge für diesen Tag und Filter.</p></section>'
+    )
     return (
         f'{_meldungen(query_text("msg"), query_text("error"))}{kopf}'
-        f'<div class="vw-tabelle-wrap"><table class="kb-kalender"><tr>{kopfzeile}</tr>{wochen}</table></div>'
-        '<p class="kb-kalender-legende">'
-        '<span><i style="background:var(--st-best-bg)"></i>Shop-Bestellung</span>'
-        '<span><i style="background:var(--op-background)"></i>Vitrinen-Reservierung</span>'
-        '<span><i style="background:var(--st-ok-bg)"></i>Eistonne</span></p>'
-        f'{hinweis}'
+        f'{_terminwarnungen(werte)}{hinweise}{werkzeuge}'
+        f'{_filterbereich(filter_, werte, KALENDERPFAD, **zusatz)}'
+        f'{kalender_html}<div id="kb-tagesdetails" class="kb-tagesdetails">{detail}</div>'
     )
 
 
@@ -1130,6 +1198,7 @@ a.kb-kachel:hover{border-color:var(--st-best-fg)}
 
 .kb-marke{display:inline-block;padding:3px 10px;border-radius:30px;font-size:12px;font-weight:700;white-space:nowrap}
 .kb-marke.kb-offen{background:var(--st-best-fg);color:#fff}
+.kb-marke.kb-storniert{background:var(--st-fehler-bg);color:var(--st-fehler-fg)}
 .kb-marke.kb-erledigt{background:var(--op-border);color:var(--op-muted)}
 
 .kb-quelle{display:inline-block;margin-left:7px;padding:2px 8px;border-radius:4px;font-size:10px;
@@ -1140,6 +1209,10 @@ a.kb-kachel:hover{border-color:var(--st-best-fg)}
 .kb-filter-quelle{margin-top:-6px}
 .kb-filter-quelle .vw-chip{font-size:12px}
 
+.kb-zellenwert{min-width:0;max-width:100%;overflow-wrap:anywhere;white-space:normal}
+.kb-kundenkopf{display:flex;flex-wrap:wrap;align-items:center;gap:4px 7px;min-width:0}
+.kb-kundenkopf a{min-width:0;overflow-wrap:anywhere;white-space:normal}
+.kb-kundenkopf .kb-quelle{margin-left:0;flex:0 0 auto}
 .kb-tabelle tr.kb-zeile{cursor:pointer}
 .kb-tabelle tr.kb-zeile:hover{background:var(--op-background)}
 .kb-rechts{text-align:right}
@@ -1186,22 +1259,92 @@ a.kb-kachel:hover{border-color:var(--st-best-fg)}
 .kb-datei-art{font-size:10px;font-weight:700;letter-spacing:.5px;background:var(--st-best-fg);color:#fff;
   padding:4px 7px;border-radius:4px}
 
-.kb-kalender{width:100%;border-collapse:collapse;table-layout:fixed}
-.kb-kalender th{padding:8px 4px;font-size:12px;text-transform:uppercase;letter-spacing:1px;color:var(--st-best-fg)}
-.kb-kalender td{border:1px solid var(--op-border);vertical-align:top;height:96px;padding:4px;width:14.28%}
-.kb-kalender td.kb-leer{background:var(--op-background)}
-.kb-kalender td.kb-wochenende{background:var(--op-background)}
-.kb-kalender td.kb-heute{outline:2px solid var(--st-best-fg);outline-offset:-2px}
-.kb-tagzahl{display:block;font-size:12px;font-weight:700;color:var(--op-muted);margin-bottom:3px}
-.kb-termin{display:block;font-size:11px;line-height:1.3;padding:3px 5px;margin-bottom:3px;border-radius:4px;
-  background:var(--st-best-bg);color:var(--op-text);text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.kb-termin:hover{background:var(--st-best-fg);color:#fff}
-.kb-termin.kb-t-reservierung{background:var(--op-background)}
-.kb-termin.kb-t-eistonne{background:var(--st-ok-bg)}
-.kb-termin.kb-erledigt{background:var(--op-border);color:var(--op-muted);text-decoration:line-through}
-.kb-kalender-legende{display:flex;gap:14px;flex-wrap:wrap;margin:10px 0 0;font-size:12px;color:var(--st-best-fg)}
-.kb-kalender-legende span{display:flex;align-items:center;gap:6px}
-.kb-kalender-legende i{width:12px;height:12px;border-radius:3px;display:inline-block}
+/* Aufträge: keine responsiv umgebauten Tabellen mehr. Echte Tagesgruppen mit einer
+   zusammenhängenden, tastaturbedienbaren Auftragszeile und frei umbrechenden Texten. */
+.kb-tagesliste,.kb-tagesdetails{display:grid;gap:14px;min-width:0;margin:0 0 20px}
+.kb-tagesgruppe{min-width:0;border:1px solid var(--op-border);border-radius:var(--radius-xl,12px);background:var(--op-surface);overflow-wrap:anywhere;box-shadow:var(--shadow-tiny)}
+.kb-tageskopf{display:flex;align-items:center;justify-content:space-between;gap:6px 12px;flex-wrap:wrap;padding:12px 16px;background:var(--op-brand);color:#fff;border-radius:var(--radius-xl,12px) var(--radius-xl,12px) 0 0}
+.kb-tageskopf h3{margin:0;color:inherit;font-family:inherit;font-size:15px;font-weight:700;letter-spacing:0;text-transform:none;min-width:0}
+.kb-tageskopf span{font-size:12px;font-weight:600;white-space:nowrap}
+.kb-tag-ueberfaellig .kb-tageskopf,.kb-tag-ohne .kb-tageskopf{background:var(--st-fehler-bg);color:var(--st-fehler-fg);border-bottom:1px solid var(--st-fehler-rand)}
+.kb-tag-heute .kb-tageskopf{background:var(--op-primary)}
+.kb-tagesauftraege{min-width:0}
+a.kb-auftrag{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,max-content) 18px;gap:12px;align-items:center;padding:13px 16px;min-width:0;min-height:60px;color:var(--op-text);text-decoration:none;border-bottom:1px solid var(--op-border)}
+a.kb-auftrag:last-child{border-bottom:0;border-radius:0 0 var(--radius-xl,12px) var(--radius-xl,12px)}
+a.kb-auftrag:hover{background:var(--op-background)}
+a.kb-auftrag:focus-visible{outline-offset:-3px}
+.kb-auftrag-info,.kb-auftrag-rechts{display:flex;flex-direction:column;gap:5px;min-width:0;max-width:100%}
+.kb-auftrag-name{display:block;color:var(--op-brand);font-weight:700;font-size:15px;line-height:1.35;overflow-wrap:anywhere;white-space:normal}
+.kb-auftrag-posten{display:block;font-size:13px;line-height:1.4;color:var(--op-text);overflow-wrap:anywhere;white-space:normal}
+.kb-auftrag-meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-width:0;font-size:12px;color:var(--op-muted)}
+.kb-auftrag-meta .kb-quelle{margin:0;white-space:normal;overflow-wrap:anywhere}
+.kb-zeit{font-weight:600}
+.kb-auftrag-rechts{align-items:flex-end;text-align:right}
+.kb-auftrag-summe{font-size:15px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;white-space:normal}
+.kb-auftrag-pfeil{color:var(--op-muted);font-size:24px;text-align:right}
+.kb-auftrag-rechts .kb-marke{max-width:100%;overflow-wrap:anywhere;white-space:normal;font-size:11px}
+.kb-filterform{display:flex;align-items:flex-end;gap:8px;min-width:0}
+.kb-filterform>div{min-width:0;display:grid;gap:4px}
+.kb-suche-feld{flex:1 1 200px}
+.kb-quelle-feld{flex:0 1 145px}
+.kb-filterform input[type=search],.kb-filterform select{margin:0;width:100%;max-width:100%;min-width:0;min-height:44px}
+.kb-filterform .button{min-height:44px;margin:0}
+.kb-filter .vw-chip{min-height:40px;padding:6px 11px;max-width:100%;white-space:normal}
+.kb-keine-auftraege,.kb-tagesgruppe>.vw-leer{padding:14px}
+.kb-kal-karte{min-width:0;max-width:100%;border:1px solid var(--op-border);border-radius:var(--radius-xl,12px);background:var(--op-surface);padding:14px;margin:0 0 18px}
+.kb-kal-kopf{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:8px;align-items:center;margin-bottom:8px;text-align:center}
+.kb-kal-kopf h3{font-size:18px;margin:0;line-height:1.25;overflow-wrap:anywhere}
+a.kb-kal-pfeil{display:grid;place-items:center;min-height:44px;border:1px solid var(--op-border);border-radius:8px;text-decoration:none;font-size:28px;line-height:1;color:var(--op-brand)}
+.kb-kal-heute{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;justify-content:space-between;margin-bottom:12px;font-size:12px;color:var(--op-muted)}
+.kb-kal-heute .button{margin:0;min-height:38px}
+.kb-kal-raster{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;min-width:0}
+.kb-kal-wochentag{text-align:center;font-size:12px;font-weight:600;color:var(--op-muted);padding:4px 0}
+a.kb-kal-tag{display:flex;flex-direction:column;justify-content:center;align-items:center;min-width:0;min-height:66px;gap:4px;padding:4px 1px;border:1px solid var(--op-border);border-radius:8px;background:var(--op-background);color:var(--op-text);font-variant-numeric:tabular-nums;text-decoration:none;line-height:1.15}
+.kb-kal-tag .kb-kal-zahl{font-size:15px;font-weight:700}
+.kb-kal-tag .kb-kal-anzahl{font-size:12px;font-weight:600;color:var(--op-muted);overflow-wrap:anywhere;max-width:100%;text-align:center}
+a.kb-kal-tag.hat-auftraege{background:var(--op-selected);border-color:var(--op-primary)}
+a.kb-kal-tag.hat-auftraege .kb-kal-anzahl{color:var(--op-brand)}
+a.kb-kal-tag.hat-rueckstand{border-color:var(--st-fehler-fg)}
+a.kb-kal-tag.ist-heute{box-shadow:inset 0 0 0 1px var(--op-primary)}
+a.kb-kal-tag.ist-ausgewaehlt{background:var(--op-brand);color:#fff;border-color:var(--op-brand);box-shadow:none}
+a.kb-kal-tag.ist-ausgewaehlt .kb-kal-anzahl{color:#fff}
+.kb-kal-leerzelle{min-width:0}
+.kb-tagesdetails{scroll-margin-top:12px}
+.kb-mengen{padding:14px 16px;border:1px solid var(--op-border);background:var(--op-surface);border-radius:var(--radius-xl,12px);min-width:0}
+.kb-mengen h3{font-size:15px;margin:0 0 8px}
+.kb-mengen ul{margin:0;padding:0;list-style:none}
+.kb-mengen li{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--op-border)}
+.kb-mengen li:last-child{border:0}
+.kb-mengen li span{min-width:0;overflow-wrap:anywhere}
+.kb-mengen li strong{flex:0 0 auto;white-space:nowrap}
+@media(max-width:700px){
+  .kb-tageskopf{padding:10px 12px}
+  .kb-tageskopf h3{font-size:14px}
+  a.kb-auftrag{grid-template-columns:minmax(0,1fr) minmax(0,30%) 12px;gap:6px;padding:12px 10px}
+  .kb-auftrag-name{font-size:14px}
+  .kb-auftrag-summe{font-size:13px}
+  .kb-auftrag-rechts .kb-marke{padding:3px 6px}
+  .kb-auftrag-pfeil{font-size:20px}
+  .kb-filterform{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .kb-filterform .kb-suche-feld{grid-column:1/-1}
+  .kb-filterform .kb-quelle-feld{min-width:0}
+  .kb-filterform .button{width:100%;white-space:normal}
+  .kb-filter{gap:6px}
+  .kb-filter .vw-chip{padding:5px 9px;min-height:40px}
+  .kb-kal-karte{padding:9px}
+  .kb-kal-raster{gap:3px}
+  a.kb-kal-tag{min-height:52px;padding:3px 1px;gap:3px}
+  .kb-kal-tag .kb-kal-zahl{font-size:14px}
+  .kb-kal-tag .kb-kal-anzahl{font-size:11px}
+  .kb-kal-wochentag{font-size:11px}
+  .kb-tagesliste,.kb-tagesdetails{gap:12px}
+}
+@media(max-width:360px){
+  .kb-kal-karte{padding:6px}
+  .kb-kal-raster{gap:2px}
+  .kb-kal-tag{border-radius:5px!important}
+  .kb-auftrag-meta{font-size:11px}
+}
 
 @media(max-width:900px){
   .kb-spalten{grid-template-columns:1fr}
@@ -1210,15 +1353,8 @@ a.kb-kachel:hover{border-color:var(--st-best-fg)}
   .kb-kacheln{grid-template-columns:repeat(2,1fr)}
   .kb-kachel{padding:13px 14px}
   .kb-kachel-zahl{font-size:24px}
-  .kb-tabelle thead,.kb-tabelle tr:first-child th{display:none}
-  .kb-tabelle,.kb-tabelle tbody,.kb-tabelle tr,.kb-tabelle td{display:block;width:auto}
-  .kb-tabelle tr.kb-zeile{background:var(--op-background);border-radius:10px;padding:12px 14px;margin-bottom:10px;position:relative}
-  .kb-tabelle tr.kb-zeile td{border:0;padding:1px 0}
-  .kb-tabelle td.kb-rechts{text-align:left}
-  .kb-tabelle td.kb-pfeil{display:none}
-  .kb-spalte-inhalt{color:var(--st-best-fg);font-size:13px}
-  .kb-kalender td{height:auto;min-height:56px}
-  .kb-termin{font-size:10px}
+  .kb-kacheln{min-width:0}
+  .kb-suche input[type=search]{min-width:0;max-width:100%}
 }
 </style>
 """
@@ -1273,3 +1409,4 @@ def push_nachricht(bestell_id):
             "Summe": _geld(eintrag["summe"], eintrag["waehrung"]),
         },
     }
+

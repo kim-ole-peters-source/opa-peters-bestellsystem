@@ -242,7 +242,7 @@ DEFAULT_SETTINGS = {
 APP_NAME = "Opa Peters Bestellung"
 APP_SHORT_NAME = "OP Bestellung"
 THEME_COLOR = "#702E35"
-ASSET_VERSION = "2026-12-27-ux7"
+ASSET_VERSION = "2026-12-27-ux7-abholtage2"
 BACKGROUND_COLOR = "#F8F5F0"
 MAX_FORM_BYTES = 12 * 1024 * 1024
 MAX_CART_DRAFT_BYTES = 220 * 1024
@@ -7747,10 +7747,6 @@ class App(BaseHTTPRequestHandler):
             return f'<a class="kennzahl {klasse}" href="{link}"><b>{zahl}</b><span>{esc(text)}</span>{alle}</a>'
         # Dringendes zuerst: nur tatsächliche Zahlen, nur was das Konto sehen darf; jede Karte führt direkt zur Bearbeitung
         try:
-            offene_punkte = aut.aufgaben_offen() if self.darf("kundenauftraege.verwalten") else []
-        except Exception:
-            offene_punkte = []
-        try:
             prod_k = prod.kennzahlen() if self.darf("produktion.verwalten") else {}
         except Exception:
             prod_k = {}
@@ -7758,13 +7754,9 @@ class App(BaseHTTPRequestHandler):
             zeit_k = lvb.dashboard_zahlen() if self.darf(vap11.R_ZEITEN) else {}
         except Exception:
             zeit_k = {}
-        wuensche = sum(1 for a in offene_punkte if a["art"] in ("aenderung", "wunsch_haengt"))
-        rechnungen = sum(1 for a in offene_punkte if a["art"] == "rechnung")
         karten = []
         if self.darf("kundenauftraege.verwalten"):
-            karten += [kennzahl(neue_kunden, "neue Kundenaufträge", "/admin/kundenbestellungen", True, False),
-                       kennzahl(wuensche, "offene Änderungswünsche", "/admin/kundenbestellungen#offen", True, False),
-                       kennzahl(rechnungen, "Rechnungsanforderungen", "/admin/kundenbestellungen#offen", True, False)]
+            karten.append(kennzahl(neue_kunden, "neue Kundenaufträge", "/admin/kundenbestellungen", True, False))
         if zeit_k:
             karten.append(kennzahl(zeit_k.get("offene_freigaben", 0), "zu bestätigende Arbeitszeiten", "/admin/personal/freigaben", True, False))
         karten.append(kennzahl(len(offene), "offene interne Bestellungen", "/admin/orders", True, True))
@@ -7798,7 +7790,8 @@ class App(BaseHTTPRequestHandler):
             alle_hinweis = '<p class="vw-klein">Alle Standorte</p>' if filter_ort else ""
             heute_karte = (f'<section class="vw-karte"><div class="vw-karte-kopf"><h3>Heute</h3></div><div class="vw-liste">{li}</div>{alle_hinweis}'
                            '<div class="vw-karte-fuss"><a class="button primary" href="/admin/kalender?ansicht=tag">Tageskalender</a></div></section>')
-        weitere = vau.karte_aufgaben() + vpr.karte_dashboard(self) + vap.karte_dashboard(self) + vap11.karte_dashboard(self)
+        auftragshinweise_html = vau.auftragshinweise() if self.darf("kundenauftraege.verwalten") else ""
+        weitere = vpr.karte_dashboard(self) + vap.karte_dashboard(self) + vap11.karte_dashboard(self)
         weitere_html = f'<details class="vw-weitere"><summary>Weitere Aufgaben und Kennzahlen (Aufträge, Produktion, Kalkulation, Rechnungen, Personal)</summary><div class="vw-raster-3">{weitere}</div></details>' if weitere else ""
         filter_text = f" · Standort {filter_ort['name']}" if filter_ort else ""
         body = f"""
@@ -7806,6 +7799,7 @@ class App(BaseHTTPRequestHandler):
         {ap02_warnungen()}
         {admin_kopf('Übersicht', f'{WOCHENTAGE_KURZ[heute.weekday()]}, {heute.strftime("%d.%m.%Y")}{esc(filter_text)}')}
         {kennzahlen_html}
+        {auftragshinweise_html}
         {hinweis_html}
         <h3 class="vw-abschnitt">Heute und demnächst</h3>
         <div class="vw-raster-3">{heute_karte}{kb.karte_uebersicht()}{dienst_karte}</div>
@@ -14813,14 +14807,24 @@ class App(BaseHTTPRequestHandler):
         if not self.is_admin():
             return self.redirect("/admin/login")
         query = query or {}
-        body = kb.STIL + vau.offene_vorgaenge_box() + kb.seite_liste(lambda name: self.query_text(query, name))
+        darf_bearbeiten = self.darf("kundenauftraege.verwalten")
+        body = kb.STIL + kb.seite_liste(
+            lambda name: self.query_text(query, name),
+            hinweise=vau.auftragshinweise() if darf_bearbeiten else "",
+            werkzeuge=vau.auftragswerkzeuge() if darf_bearbeiten else "",
+        )
         return self.admin_seite("Bestellungen und Reservierungen", body)
 
     def show_kundenbestellungen_kalender(self, query=None):
         if not self.is_admin():
             return self.redirect("/admin/login")
         query = query or {}
-        body = kb.STIL + kb.seite_kalender(lambda name: self.query_text(query, name))
+        darf_bearbeiten = self.darf("kundenauftraege.verwalten")
+        body = kb.STIL + kb.seite_kalender(
+            lambda name: self.query_text(query, name),
+            hinweise=vau.auftragshinweise() if darf_bearbeiten else "",
+            werkzeuge=vau.auftragswerkzeuge() if darf_bearbeiten else "",
+        )
         return self.admin_seite("Terminkalender", body)
 
     def show_kundenbestellung(self, query=None):
@@ -14897,32 +14901,35 @@ class App(BaseHTTPRequestHandler):
         if not self.is_admin():
             return self.redirect("/admin/login")
         form = self.read_form()
+        rueck = "&rueck=" + quote_plus(self.form_value(form, "rueck")[:2048])
         bestell_id = self.form_value(form, "id")
         neuer_status = self.form_value(form, "status")
         if kb.status_setzen(bestell_id, neuer_status):
-            ziel = f"/admin/kundenbestellung?id={quote_plus(str(bestell_id))}&msg=" + quote_plus("Stand geaendert.")
+            ziel = f"/admin/kundenbestellung?id={quote_plus(str(bestell_id))}{rueck}&msg=" + quote_plus("Stand geaendert.")
         else:
-            ziel = f"/admin/kundenbestellung?id={quote_plus(str(bestell_id))}&error=" + quote_plus("Dieser Stand ist nicht vorgesehen.")
+            ziel = f"/admin/kundenbestellung?id={quote_plus(str(bestell_id))}{rueck}&error=" + quote_plus("Dieser Stand ist nicht vorgesehen.")
         return self.redirect(ziel)
 
     def handle_kundenbestellung_notiz(self):
         if not self.is_admin():
             return self.redirect("/admin/login")
         form = self.read_form()
+        rueck = "&rueck=" + quote_plus(self.form_value(form, "rueck")[:2048])
         bestell_id = self.form_value(form, "id")
         kb.notiz_setzen(bestell_id, self.form_value(form, "notiz"))
         return self.redirect(
-            f"/admin/kundenbestellung?id={quote_plus(str(bestell_id))}&msg=" + quote_plus("Notiz gespeichert.")
+            f"/admin/kundenbestellung?id={quote_plus(str(bestell_id))}{rueck}&msg=" + quote_plus("Notiz gespeichert.")
         )
 
     def handle_kundenbestellung_loeschen(self):
         if not self.is_admin():
             return self.redirect("/admin/login")
         form = self.read_form()
+        rueck = "&rueck=" + quote_plus(self.form_value(form, "rueck")[:2048])
         bestell_id = self.form_value(form, "id")
         if self.form_value(form, "sicher") != "ja":
             return self.redirect(
-                f"/admin/kundenbestellung?id={quote_plus(str(bestell_id))}&error="
+                f"/admin/kundenbestellung?id={quote_plus(str(bestell_id))}{rueck}&error="
                 + quote_plus("Zum Loeschen bitte den Haken setzen.")
             )
         vorher = kb.details(bestell_id) or {}
@@ -14945,6 +14952,7 @@ class App(BaseHTTPRequestHandler):
         if not self.is_admin():
             return self.redirect("/admin/login")
         form = self.read_form()
+        rueck = "&rueck=" + quote_plus(self.form_value(form, "rueck")[:2048])
         bestell_id = self.form_value(form, "id")
         eintrag = kb.details(bestell_id)
         if not eintrag:
@@ -14953,7 +14961,7 @@ class App(BaseHTTPRequestHandler):
         dateiname = erzeuge_kunden_produktionsauftrag(eintrag)
         kb.dokument_merken(eintrag["id"], "produktionsauftrag", titel, dateiname)
         return self.redirect(
-            f"/admin/kundenbestellung?id={quote_plus(str(bestell_id))}&msg=" + quote_plus(titel + " erstellt.")
+            f"/admin/kundenbestellung?id={quote_plus(str(bestell_id))}{rueck}&msg=" + quote_plus(titel + " erstellt.")
         )
 
 
@@ -15256,3 +15264,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

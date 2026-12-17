@@ -640,7 +640,21 @@ body.nav-schmal .nav-unter { display: none; }
   .untere-leiste .nav-dot { position: absolute; top: 6px; left: 54%; width: 10px; height: 10px; border-radius: 50%; background: var(--st-fehler-fg); }
   .shell-haupt > main { padding-bottom: 24px; }
 }
-@media (max-width: 380px) { .untere-leiste a { font-size: 10.5px; } }
+@media (max-width: 960px) {
+  body.vw .untere-leiste a, .untere-leiste a { min-width: 0; text-align: center; }
+  .untere-leiste a > span:not(.nav-dot) { display:block; min-width:0; max-width:100%; padding:0 2px; font-size:clamp(10px,2.7vw,12px); line-height:1.15; white-space:normal; overflow-wrap:anywhere; }
+}
+.kb-auftragshinweise { display:grid; gap:8px; margin:0 0 16px; }
+.kb-auftragswarnung { padding:10px 12px; border:1px solid var(--op-border); border-radius:var(--radius-md); background:var(--op-surface); color:var(--op-text); overflow-wrap:anywhere; }
+.kb-auftragswarnung.kritisch { border-color:var(--st-fehler-rand); background:var(--st-fehler-bg); color:var(--st-fehler-fg); }
+.kb-auftragswarnung summary, .kb-werkzeuge summary { cursor:pointer; padding:3px 0; font-weight:600; }
+.kb-auftragswarnung ul { padding-left:20px; margin:8px 0 0; }
+.kb-auftragswarnung li { margin:6px 0; overflow-wrap:anywhere; }
+.kb-auftragswarnung li small { display:block; }
+.kb-werkzeuge { margin:0 0 12px; color:var(--op-muted); }
+.kb-werkzeuge > div { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
+.kb-werkzeuge > div .button { margin:0; }
+
 
 /* Übersicht: Abschnitte, Filterhinweis, weitere Kennzahlen */
 .vw-abschnitt { margin: 22px 0 10px; font-family: var(--kopfschrift); font-size: 22px; font-weight: 600; letter-spacing: .02em; color: var(--op-text); }
@@ -756,3 +770,4 @@ body.vw .untere-leiste a[aria-current="page"] { color: var(--op-brand); backgrou
   .mk-zeile.mk-kopf { display: none; }
   .mk-zeile .mk-feldname { display: block; }
 }
+
