@@ -1032,7 +1032,7 @@ def _fingerabdruck(pfad):
         return ""
 
 
-def schluessel_zustand():
+def schluessel_zustand(geschuetzte_inhalte=None):
     """Welche Schlüssel für eine vollständige Wiederherstellung nötig sind und ob sie da sind.
 
     ``kritisch`` = ein Schlüssel wird gebraucht (es gibt Daten, die davon abhängen), die Datei fehlt aber.
@@ -1043,9 +1043,12 @@ def schluessel_zustand():
             noetig = bool(q["benoetigt"]()) if callable(q.get("benoetigt")) else True
         except Exception:
             noetig = True            # im Zweifel als nötig behandeln
-        vorhanden = os.path.isfile(q["pfad"])
+        kopie = (geschuetzte_inhalte or {}).get(q["pfad"])
+        vorhanden = kopie is not None or os.path.isfile(q["pfad"])
+        fingerabdruck = (hashlib.sha256(kopie.strip()).hexdigest()[:8] if kopie is not None
+                         else _fingerabdruck(q["pfad"]) if vorhanden else "")
         erg.append({"name": q["name"], "beschreibung": q.get("beschreibung", ""), "benoetigt": noetig, "vorhanden": vorhanden,
-                    "kritisch": noetig and not vorhanden, "fingerabdruck": _fingerabdruck(q["pfad"]) if vorhanden else ""})
+                    "kritisch": noetig and not vorhanden, "fingerabdruck": fingerabdruck})
     return erg
 
 
@@ -1056,7 +1059,7 @@ def schluessel_kritisch():
             for z in schluessel_zustand() if z["kritisch"]]
 
 
-def schluessel_sicherung(kennwort, schluessel_pfade=None):
+def schluessel_sicherung(kennwort, schluessel_pfade=None, geschuetzte_inhalte=None):
     """Die Schlüsseldateien, verschlüsselt, als eigenes Paket.
 
     Getrennt von den Datensicherungen – damit ein gestohlenes Datenpaket nicht gleich den Schlüssel mitbringt.
@@ -1073,7 +1076,18 @@ def schluessel_sicherung(kennwort, schluessel_pfade=None):
     gefunden = []
     with tarfile.open(fileobj=puffer, mode="w:gz") as paket:
         for pfad in pfade:
-            if os.path.exists(pfad):
+            kopie = (geschuetzte_inhalte or {}).get(pfad)
+            if kopie is not None:
+                # Root hat diese wenigen Server-Konfigurationsdateien nur
+                # für die Sicherung über eine anonyme Pipe geliefert.
+                # Keine Klartextkopie auf Platte, keine Rechteänderung.
+                info = tarfile.TarInfo(os.path.basename(pfad))
+                info.mode = 0o600
+                info.size = len(kopie)
+                info.mtime = int(time.time())
+                paket.addfile(info, io.BytesIO(kopie))
+                gefunden.append(os.path.basename(pfad))
+            elif os.path.exists(pfad):
                 paket.add(pfad, arcname=os.path.basename(pfad))
                 gefunden.append(os.path.basename(pfad))
         if gefunden:
@@ -1081,7 +1095,7 @@ def schluessel_sicherung(kennwort, schluessel_pfade=None):
                      "Dieses Paket enthält die Schlüssel, die in den normalen Datensicherungen absichtlich fehlen.",
                      "Nach einer Wiederherstellung: Datenbank zurückspielen, dann die Dateien dieses Pakets an ihren Platz legen (Rechte 600), dann das Programm starten.",
                      "", "Enthaltene Schlüssel (Fingerabdruck = erste 8 Zeichen eines Hashwerts, zum Wiedererkennen):"]
-            for z in schluessel_zustand():
+            for z in schluessel_zustand(geschuetzte_inhalte):
                 liste.append(f"- {z['name']}: {'enthalten' if z['vorhanden'] else 'NICHT VORHANDEN'}"
                              f"{' (' + z['fingerabdruck'] + ')' if z['fingerabdruck'] else ''} – {z['beschreibung']}")
             liste += ["", "Nötige Umgebungsvariablen (nur Namen – die Werte müssen auf dem Server neu eingetragen werden):"]
@@ -1164,3 +1178,4 @@ def naechster_lauf():
     jetzt = datetime.now()
     heute = jetzt.replace(hour=STUNDE, minute=0, second=0, microsecond=0)
     return heute if jetzt < heute else heute + timedelta(days=1)
+

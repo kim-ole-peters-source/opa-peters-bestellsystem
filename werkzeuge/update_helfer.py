@@ -13,6 +13,7 @@
 --env: Datei mit der Umgebung des laufenden Dienstes (aus /proc/<PID>/environ, durch Nullzeichen getrennt). Werte werden nie ausgegeben.
 Ausgabe: lesbare Zeilen "OK ..." / "FEHLER ..."; Rückgabewert 0 nur wenn alles in Ordnung ist.
 """
+import base64
 import json
 import os
 import shutil
@@ -152,11 +153,11 @@ def cmd_sichern(ausgabe):
     return 0
 
 
-def cmd_schluessel(ausgabe):
+def cmd_schluessel(ausgabe, geschuetzte_inhalte=None):
     app = app_laden()
     kw = os.environ.get("SCHLUESSEL_KENNWORT", "")
     try:
-        daten, name, gefunden = app.sic.schluessel_sicherung(kw)
+        daten, name, gefunden = app.sic.schluessel_sicherung(kw, geschuetzte_inhalte=geschuetzte_inhalte)
     except ValueError as f:
         if "noch keine Schlüsseldatei" in str(f):
             ok("Auf dem Server gibt es (noch) keine Schlüsseldateien – es gibt nichts zu sichern (z. B. noch keine verschlüsselten Löhne)")
@@ -173,18 +174,24 @@ def cmd_schluessel(ausgabe):
     with os.fdopen(fd, "wb") as f:
         f.write(daten)
     ok(f"Schlüsselpaket {os.path.basename(ausgabe)} erzeugt und gegengeprüft; enthält: {', '.join(n for n in namen if n != 'WIEDERHERSTELLUNG.txt')}")
-    fehlend = [z["name"] for z in app.sic.schluessel_zustand() if z.get("benoetigt") and not z.get("vorhanden")]
+    fehlend = [z["name"] for z in app.sic.schluessel_zustand(geschuetzte_inhalte) if z.get("benoetigt") and not z.get("vorhanden")]
     if fehlend:
         fehler("Benötigte Schlüssel fehlen auf dem Server: " + ", ".join(fehlend))
         return 1
     return 0
 
 
-def cmd_schluesselstand():
+def cmd_schluesselstand(geschuetzte_inhalte=None):
     """Fingerabdruck der vorhandenen Schlüsseldateien (leer, wenn es keine gibt). Dient nur der Frage, ob ein neues Schlüsselpaket nötig ist."""
     app = app_laden()
     import hashlib
-    teile = [f"{z['name']}:{z['fingerabdruck']}" for z in app.sic.schluessel_zustand() if z.get("vorhanden")]
+    zustand = app.sic.schluessel_zustand(geschuetzte_inhalte)
+    probleme = [z["name"] for z in zustand if (z.get("benoetigt") and not z.get("vorhanden")) or
+                 (z.get("vorhanden") and not z.get("fingerabdruck"))]
+    if probleme:
+        fehler("Schlüsseldatei fehlt oder ist nicht lesbar: " + ", ".join(probleme))
+        return 1
+    teile = [f"{z['name']}:{z['fingerabdruck']}" for z in zustand if z.get("vorhanden")]
     print(hashlib.sha256("|".join(sorted(teile)).encode()).hexdigest() if teile else "")
     return 0
 
@@ -360,10 +367,21 @@ def main(argv):
             return cmd_zaehlen(*a)
         if befehl == "sichern" and len(a) == 1:
             return cmd_sichern(*a)
-        if befehl == "schluessel" and len(a) == 1:
-            return cmd_schluessel(*a)
-        if befehl == "schluesselstand" and not a:
-            return cmd_schluesselstand()
+        if befehl in ("schluessel", "schluesselstand"):
+            geschuetzt = None
+            if a and a[0] == "--geschuetzt-pipe":
+                a = a[1:]
+                # Die Pipe enthält ausschließlich drei fest definierte
+                # Konfigurationsdateien; niemals etwas davon ausgeben.
+                erlaubt = {"/etc/opa-peters/" + n for n in ("mail.env", "push_private.pem", "push_public.pem")}
+                roh = json.loads(sys.stdin.read(5 * 1024 * 1024))
+                if not isinstance(roh, dict) or set(roh) - erlaubt:
+                    raise ValueError("Ungültige Schlüssel-Pipe")
+                geschuetzt = {k: base64.b64decode(v, validate=True) for k, v in roh.items()}
+            if befehl == "schluessel" and len(a) == 1:
+                return cmd_schluessel(a[0], geschuetzt)
+            if befehl == "schluesselstand" and not a:
+                return cmd_schluesselstand(geschuetzt)
         if befehl == "migrationsprobe" and len(a) == 2:
             return cmd_migrationsprobe(*a)
         if befehl == "nachpruefung" and len(a) == 2:
@@ -377,3 +395,4 @@ def main(argv):
 
 if __name__ == "__main__":
     sys.exit(main(sys.argv[1:]))
+

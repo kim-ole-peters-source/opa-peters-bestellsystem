@@ -360,6 +360,34 @@ PY
   HELFER=(als "$PY_NEU" "$NEU/werkzeuge/update_helfer.py" --env "$ENVF")
 }
 
+schluessel_helfer() {
+  local befehl="$1"; shift
+  # Nur die fest benannten, von systemd verwendeten Serverdateien als
+  # root lesen. Ausschließlich eine anonyme Pipe an den Dienstbenutzer,
+  # keine Ausgaben, keine temporären Klartextdateien, kein chmod/chown.
+  python3 -I - <<'PYKEY' | "${HELFER[@]}" "$befehl" --geschuetzt-pipe "$@"
+import base64, json, os, stat, sys
+quellen = {}
+for name in ("mail.env", "push_private.pem", "push_public.pem"):
+    pfad = "/etc/opa-peters/" + name
+    try:
+        fd = os.open(pfad, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        continue
+    except OSError:
+        sys.exit("Geschützte Serverkonfiguration nicht lesbar: " + name)
+    with os.fdopen(fd, "rb") as f:
+        st = os.fstat(f.fileno())
+        if not stat.S_ISREG(st.st_mode) or st.st_size > 1024 * 1024:
+            sys.exit("Unerwartete Serverkonfigurationsdatei: " + name)
+        daten = f.read(1024 * 1024 + 1)
+        if len(daten) > 1024 * 1024:
+            sys.exit("Serverkonfigurationsdatei zu groß: " + name)
+        quellen[pfad] = base64.b64encode(daten).decode("ascii")
+json.dump(quellen, sys.stdout)
+PYKEY
+}
+
 sicherungen() {
   schritt "4/7  Zählstand, verschlüsselte Datensicherung und Wiederherstellungsprobe"
   echo "(Ihre Daten werden gesichert und die Sicherung wird testweise wiederhergestellt – das dauert einige Minuten.)"
@@ -370,7 +398,8 @@ sicherungen() {
 
   schritt "5/7  Schlüsselpaket (getrennt von den Daten, mit eigenem Kennwort)"
   local stand stand_datei="$UPD/schluessel/stand.sha256" vorhandenes
-  stand="$("${HELFER[@]}" schluesselstand 2>/dev/null | tail -1)"
+  stand="$(schluessel_helfer schluesselstand)" || abbruch "Schlüsselbestand konnte nicht sicher geprüft werden."
+  if [ -n "$stand" ] && ! [[ "$stand" =~ ^[0-9a-f]{64}$ ]]; then abbruch "Ungültiger Schlüssel-Fingerabdruck."; fi
   vorhandenes="$(ls -1t "$UPD"/schluessel/*.verschluesselt 2>/dev/null | head -1 || true)"
   SCHLUESSELPAKET="$UPD/schluessel/opa-peters-schluessel_$STEMPEL.tar.gz.verschluesselt"
   if [ -z "$stand" ]; then
@@ -388,7 +417,7 @@ sicherungen() {
         echo "   (eingegeben: ${#kw} und ${#kw2} Zeichen)"
         if [ "$kw" != "$kw2" ]; then rot "Die beiden Eingaben sind nicht gleich."; kw=""; fi
       fi
-      if [ -n "$kw" ] && SCHLUESSEL_KENNWORT="$kw" "${HELFER[@]}" schluessel "$SCHLUESSELPAKET"; then break; fi
+      if [ -n "$kw" ] && SCHLUESSEL_KENNWORT="$kw" schluessel_helfer schluessel "$SCHLUESSELPAKET"; then break; fi
       versuch=$((versuch+1))
       [ -z "${OP_SCHLUESSEL_KENNWORT:-}" ] && [ "$versuch" -lt 3 ] || abbruch "Schlüsselpaket misslungen."
       rot "Bitte noch einmal ($versuch von 3 Versuchen)."
