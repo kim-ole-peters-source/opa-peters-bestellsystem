@@ -14,6 +14,10 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 17.12.2026 – Freigabe: Auftragsakte und Bestell-PIN in der Personalakte
+
+Nur Dokumentation. Der Betreiber hat am 17.12.2026 beide Änderungen ausdrücklich freigegeben; die Markierung `freigabe` wurde auf diesen Stand gesetzt (vorher `4f27d79`). Eingespielt ist damit noch nichts – das macht der Betreiber mit `opa-update`.
+
 ### 16.12.2026 – Dokumentation: Fortschrittsseite nachgeführt (Zweig `design-manufaktur-premium`)
 
 Nur Dokumentation, kein Programmcode, keine Datenbank. In `docs/FORTSCHRITT.md`: Kopf „Auf einen Blick“ auf AP13 und diesen Zweig gestellt, freigegebener Stand (`freigabe` → `4f27d79`) und nicht freigegebene Änderungen benannt, Hinweis, dass der Live-Stand mit `opa-update status` zu prüfen ist; AP09 als bedingt abgenommen und AP13 als in Arbeit eingetragen; Blocker B-1 durch die Entscheidung vom 14.12.2026 (kein Testserver) ersetzt; Protokoll der Arbeitsschritte um AP03 bis AP13 ergänzt.
