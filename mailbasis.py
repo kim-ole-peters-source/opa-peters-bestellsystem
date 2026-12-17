@@ -24,6 +24,7 @@ from email.message import EmailMessage
 from email.utils import getaddresses, make_msgid, parsedate_to_datetime
 
 import datenbank as dbk
+import auftragsmail_stichtag as altmail
 
 DB_PFAD = None
 ABLAGE = None
@@ -380,6 +381,8 @@ def nachricht_einlesen(roh, konto, bereich="auftrag", richtung="ein"):
                 status, vorschlag = "mehrdeutig", stark
             elif schwach:
                 status, vorschlag = ("vorschlag", schwach)
+            if bestellung is None and altmail.ist_alt(int(H["unternehmen"]()), bereich, richtung, datum):
+                return None, False, None  # Historische unzugeordnete Eingangs-Auftragsmail.
             cur = con.execute("""INSERT INTO mail_nachrichten (unternehmen_id, konto, message_id, in_reply_to, referenzen, richtung, bereich, absender, empfaenger,
                                  betreff, datum, text, bestellung_id, zuordnung_status, vorschlag, zuordnung_grund, importiert_am) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                               (int(H["unternehmen"]()), konto, mid, str(msg.get("In-Reply-To") or ""), str(msg.get("References") or ""), richtung, bereich,
@@ -465,7 +468,7 @@ def ungeklaerte_mails():
     con = _con()
     try:
         liste = []
-        for z in con.execute("SELECT * FROM mail_nachrichten WHERE bereich='auftrag' AND bestellung_id IS NULL AND zuordnung_status!='ignoriert' AND unternehmen_id=? ORDER BY id DESC", (int(H["unternehmen"]()),)).fetchall():
+        for z in con.execute("SELECT * FROM mail_nachrichten WHERE bereich='auftrag' AND bestellung_id IS NULL AND zuordnung_status!='ignoriert' AND unternehmen_id=? AND " + altmail.SICHTBAR_SQL + " ORDER BY id DESC", (int(H["unternehmen"]()),) + altmail.ALT_PARAMS).fetchall():
             d = dict(z)
             d["vorschlag"] = json.loads(d["vorschlag"]) if d["vorschlag"] else []
             liste.append(d)
@@ -980,3 +983,4 @@ def automatik_starten(postfach_fabrik=None, unternehmen_setzen=None, rechnungen_
     _automatik["thread"] = t
     t.start()
     return True
+

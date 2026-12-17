@@ -463,6 +463,16 @@ cmd_einspielen() {
   vorpruefung; aufbau; sicherungen; migrationsprobe; bericht
   schritt "7/7  Umschalten"
   gruen "Alle Prüfungen bestanden."
+  # Einmalige, ausdrücklich bestätigte Bereinigung nur beim Übergang vom
+  # tatsächlich geprüften Produktivstand. Nicht Teil einer Strukturmigration.
+  local altmail_bereinigung=""
+  if [ "$AKTUELLER" = "f24b44538f4d77ff84638283c029d5eeeef41c91" ] && [ -f "$NEU/werkzeuge/altmails_bereinigen.py" ]; then
+    schritt "Vorschau: alte unzugeordnete Auftragsmails (OPA PETERS Eis)"
+    als "$PY_NEU" "$NEU/werkzeuge/altmails_bereinigen.py" --datenbank "$DATEN/bestellsystem.db" || abbruch "Vorschau der Altmail-Bereinigung fehlgeschlagen."
+    echo "Mit JA-EINSPIELEN bestätigen Sie auch: ausschließlich diese alten, unzugeordneten Eingangs-Auftragsmails vor 01.12.2026 nach erfolgreicher Funktionsprüfung bereinigen."
+    echo "Kundenaufträge, zugeordnete Nachrichten, neue Nachrichten, Buchhaltung und STRATO-Originale bleiben erhalten."
+    altmail_bereinigung=ja
+  fi
   local ja="${OP_JA:-}"
   if [ -z "$ja" ]; then
     echo "Version, die jetzt eingespielt wird: ${COMMIT:0:12}  ($(alsgit git -C "$APP" -c safe.directory='*' log -1 --format='%ad  %s' --date=short "$COMMIT"))"
@@ -500,6 +510,20 @@ cmd_einspielen() {
   local summe2
   summe2="$( { systemctl show -p FragmentPath -p DropInPaths --value "$DIENST" 2>/dev/null | tr ' ' '\n' | grep '^/' | sort | xargs -r sha256sum; } 2>/dev/null | sha256sum | cut -c1-16)"
   [ "$summe2" = "${UNITSUMME:-}" ] && ok_zeile "Die systemd-Einrichtung ist unverändert" || rot "Hinweis: Die Unit-Dateien haben sich während des Laufs geändert – bitte prüfen."
+  local altmail_fehler=0
+  if [ "$altmail_bereinigung" = ja ]; then
+    schritt "Alte unzugeordnete Auftragsmails bereinigen"
+    # Erst NACH dem regulären Start, allen Prüfungen und dem Zählvergleich.
+    # Eine separate Online-Sicherung und eine kurze atomare Transaktion.
+    if als "$PY_NEU" "$APP/werkzeuge/altmails_bereinigen.py" --datenbank "$DATEN/bestellsystem.db" --anwenden --sicherung "$SICHER/vor-update/altmails_$STEMPEL.db"; then
+      ok_zeile "Altmail-Bereinigung abgeschlossen"
+      echo "Altmail-Bereinigung abgeschlossen." >> "$BERICHT"
+    else
+      rot "HINWEIS: Der neue Stand läuft; die physische Altmail-Bereinigung ist fehlgeschlagen. Keine erneute Installation nötig. Bitte melden."
+      echo "Altmail-Bereinigung: fehlgeschlagen (neuer Stand läuft)." >> "$BERICHT"
+      altmail_fehler=1
+    fi
+  fi
   echo
   gruen "FERTIG. Neuer Stand läuft: ${COMMIT:0:12}   (Dauer: $(( ($(date +%s) - ${START_ZEIT:-$(date +%s)}) / 60 )) Minuten)"
   echo "Eigene Prüfung: Anmelden unter der Adresse des Systems, Bestellübersicht und Kundenaufträge öffnen, einen Standort-Tablet anmelden."
@@ -510,6 +534,7 @@ cmd_einspielen() {
   if [ -e "$inst" ] && ! cmp -s "$0" "$inst"; then
     install -m 750 -o root -g root "$0" "$inst" && echo "Der Befehl opa-update wurde auf die Version dieses Updates erneuert."
   fi
+  return "$altmail_fehler"
 }
 
 # ------------------------------------------------------------------ zurueck
@@ -542,3 +567,4 @@ case "$CMD" in
   abschluss)  abschluss ;;
   *) sed -n '2,20p' "$0"; exit 2 ;;
 esac
+
