@@ -189,10 +189,15 @@ def main():
         v = sql("SELECT art FROM prod_verlauf WHERE aufgabe_id=? ORDER BY id", tid)
         melde("W3f", "alle Änderungen protokolliert", [x[0] for x in v] == ["angelegt", "status", "verschoben", "automatisch_zurueck"], v)
         # Auftragsänderung über die Auftragsverwaltung: Stornierung storniert Aufgaben, Zurücknahme öffnet sie
-        senden(admin, "/admin/auftraege/aktion", {"id": str(ids["WP-6002"]), "aktion": "stornieren", "grund": "Test"}, f"/admin/auftrag?id={ids['WP-6002']}")
-        melde("W3g", "Stornierung des Auftrags storniert die Produktionsaufgabe", sql("SELECT status FROM prod_aufgaben WHERE bestellung_id=?", ids["WP-6002"])[0][0] == "storniert")
-        senden(admin, "/admin/auftraege/aktion", {"id": str(ids["WP-6002"]), "aktion": "wiederherstellen"}, f"/admin/auftrag?id={ids['WP-6002']}")
-        melde("W3h", "Zurücknahme öffnet sie wieder", sql("SELECT status FROM prod_aufgaben WHERE bestellung_id=?", ids["WP-6002"])[0][0] == "offen")
+        st, ziel, _ = senden(admin, "/admin/auftraege/aktion", {"id": str(ids["WP-6002"]), "aktion": "stornieren", "grund": "Test"}, f"/admin/kundenbestellung?id={ids['WP-6002']}")
+        melde("W3g", "Stornierung des Auftrags storniert die Produktionsaufgabe",
+              st in (302, 303) and "error=" not in ziel and sql("SELECT storniert FROM kb_bestellungen WHERE id=?", ids["WP-6002"])[0][0] == 1
+              and sql("SELECT status FROM prod_aufgaben WHERE bestellung_id=?", ids["WP-6002"])[0][0] == "storniert", (st,ziel))
+        st, ziel, _ = senden(admin, "/admin/auftraege/aktion", {"id": str(ids["WP-6002"]), "aktion": "wiederherstellen"}, f"/admin/kundenbestellung?id={ids['WP-6002']}")
+        melde("W3h", "Zurücknahme öffnet sie wieder",
+              st in (302, 303) and "error=" not in ziel and sql("SELECT storniert FROM kb_bestellungen WHERE id=?", ids["WP-6002"])[0][0] == 0
+              and sql("SELECT status FROM prod_aufgaben WHERE bestellung_id=?", ids["WP-6002"])[0][0] == "offen", (st,ziel))
+
 
         print("\nW4 Regeln mit Vorschau")
         _, t, _ = lt.ruf("/admin/produktion/regeln", cookie=admin)
@@ -406,8 +411,10 @@ def main():
         melde("W8c", "Wiederholung schließt den Fehler", not sql("SELECT 1 FROM auf_aktualisierung WHERE status='offen' AND letzter_fehler IS NOT NULL"))
 
         print("\nW9 Alte Seiten unverändert")
-        for pf in ("/admin/kundenbestellungen", "/admin/auftraege", "/admin/offene-punkte", "/admin/orders", "/admin/shop", "/admin/shop/regeln", "/admin/aufgaben", "/admin/personal/zeiten"):
+        for pf in ("/admin/kundenbestellungen", "/admin/kundenbestellungen/kalender", "/admin/auftraege", "/admin/orders", "/admin/shop", "/admin/shop/regeln", "/admin/aufgaben", "/admin/personal/zeiten"):
             melde("W9", f"läuft weiter: {pf}", lt.ruf(pf, cookie=admin)[0] == 200)
+        st, _, kopf = lt.ruf("/admin/offene-punkte", cookie=admin)
+        melde("W9a-umleitung", "Alte Vorgangsliste leitet auf die Bestellungen um", st in (301,302,303,307) and kopf.get("Location", "").startswith("/admin/kundenbestellungen"))
         melde("W9b", "alte Zeitseite /admin/time führt auf die neue Personalverwaltung (AP11)", lt.ruf("/admin/time", cookie=admin)[0] in (301, 302, 303, 307))
         if FOTOS:
             browser(FOTOS, admin, sz, tid, ids)

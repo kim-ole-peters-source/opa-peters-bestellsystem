@@ -6,6 +6,7 @@ Aufruf:  python3 werkzeuge/auftragstest_web.py [--fotos <Ordner>]
 """
 import hashlib
 import hmac
+import html
 import json
 import os
 import re
@@ -14,6 +15,7 @@ import signal
 import sqlite3
 import sys
 import urllib.request
+from urllib.parse import parse_qs, urlsplit, urlencode
 
 os.environ.setdefault("LASTTEST_PORT", "8788")
 HIER = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -122,9 +124,41 @@ def main():
         _, t, _ = lt.ruf("/admin/auftraege?standort_filter=Schwarzenbek&produktart=torte", cookie=admin)
         melde("V1e", "Filter Standort + Produktart", "WP-5001" in t and "WP-5002" not in t)
         _, t, _ = lt.ruf("/admin", cookie=admin)
-        melde("V1f", "Dashboard zeigt offene Aufgaben (4 neue Aufträge)", "Offene Aufgaben" in t and "Neuer Kundenauftrag" in t)
-        _, t, _ = lt.ruf("/admin/kundenbestellungen", cookie=admin)
-        melde("V1g", "Aufgabenliste nennt die neuen Aufträge", t.count("Neuer Kundenauftrag") >= 4)
+        melde("V1f", "Dashboard zählt 4 neue Kundenaufträge, keine normale Vorgangssammelliste",
+              bool(re.search(r'href="/admin/kundenbestellungen"><b>4</b><span>neue Kundenaufträge</span>', t))
+              and "Offene Vorgänge" not in t)
+        st, liste, _ = lt.ruf("/admin/kundenbestellungen", cookie=admin)
+        def auftragsids(text):
+            return list(map(int, re.findall(r'data-auftrag-id="(\d+)"', text)))
+        melde("V1g", "Alle vier Aufträge genau einmal in den Tagesgruppen, keine normale Vorgangsliste",
+              st == 200 and auftragsids(liste) == [ids[k] for k in ("WP-5004", "WP-5002", "WP-5001", "WP-5003")]
+              and re.findall(r'data-abholtag="([^"]*)"', liste) == [heute, morgen]
+              and "Offene Vorgänge" not in liste and "Neuer Kundenauftrag" not in liste)
+        st, t, _ = lt.ruf("/admin/kundenbestellungen?sicht=morgen", cookie=admin)
+        melde("V1h", "Morgen-Filter liefert ausschließlich den morgigen Auftrag", st == 200 and auftragsids(t) == [ids["WP-5003"]])
+        dat = datetime.date.fromisoformat(heute)
+        kalpfad = "/admin/kundenbestellungen/kalender?" + urlencode({"jahr": dat.year, "monat": dat.month, "tag": heute})
+        st, kal, _ = lt.ruf(kalpfad, cookie=admin)
+        melde("V1i", "Kalender: Tageszahl 3, drei echte Aufträge, Summe der bestellten Mengen",
+              st == 200 and f'data-tag="{heute}" data-anzahl="3"' in kal
+              and set(auftragsids(kal)) == {ids[k] for k in ("WP-5001", "WP-5002", "WP-5004")}
+              and "Testtorte · Groß</span><strong>3×" in kal)
+        link = next((html.unescape(h) for h in re.findall(r'href="([^"]+)"', kal)
+                     if h.startswith("/admin/kundenbestellung?") and parse_qs(urlsplit(html.unescape(h)).query).get("id") == [str(ids["WP-5001"])]), "")
+        st, detail, _ = lt.ruf(link, cookie=admin) if link else (0, "", {})
+        rueck = parse_qs(urlsplit(link).query).get("rueck", [""])[0]
+        zurueck = [html.unescape(h) for h in re.findall(r'href="([^"]+)"', detail)
+                   if h.startswith("/admin/kundenbestellungen/kalender?")]
+        melde("V1j", "Auftrag aus Kalendertag öffnen: Telefon im Detail, Rückkehr zum gewählten Tag",
+              st == 200 and "040 5551234" in detail and "040 5551234" not in liste
+              and bool(rueck) and any(parse_qs(urlsplit(h).query).get("tag") == [heute] for h in zurueck))
+        st, ziel, _ = senden(admin, "/admin/kundenbestellung/notiz",
+                             {"id": ids["WP-5001"], "notiz": "Nur Test – Rückweg", "rueck": rueck}, link)
+        melde("V1k", "Nach Speichern einer Testnotiz bleibt Kalenderrückkehr erhalten",
+              st in (302, 303) and parse_qs(urlsplit(ziel).query).get("rueck") == [rueck])
+        senden(admin, "/admin/kundenbestellung/notiz", {"id": ids["WP-5001"], "notiz": "", "rueck": rueck}, link)
+        st, _, _ = lt.ruf("/admin/kundenbestellungen/kalender")
+        melde("V1l", "Kalender ohne Anmeldung gesperrt", st in (301, 302, 303, 401, 403))
 
         print("\nV2 Standort: Sicht und Schutz")
         st, t, _ = lt.ruf("/standort/auftraege", cookie=sz)
@@ -237,7 +271,7 @@ def main():
             ck[mail_] = lt.cookie_von(kopf_, "admin")
         melde("V8a", "Zusatzbenutzer können sich anmelden", all(ck.values()))
         a1 = ids["WP-5001"]
-        for pfad_ in ("/admin/kundenbestellungen", f"/admin/kundenbestellung?id={a1}", "/admin/auftraege", "/admin/auftraege/mails"):
+        for pfad_ in ("/admin/kundenbestellungen", "/admin/kundenbestellungen/kalender", f"/admin/kundenbestellung?id={a1}", "/admin/auftraege", "/admin/auftraege/mails"):
             st_, t_, _ = lt.ruf(pfad_, cookie=ck["prod@example.invalid"])
             melde("V8b", f"ohne Recht gesperrt (403, kein Inhalt): {pfad_}", st_ == 403 and "Anke" not in t_ and "WP-5001" not in t_)
             st_, t_, _ = lt.ruf(pfad_, cookie=ck["buero@example.invalid"])
@@ -254,6 +288,11 @@ def main():
         melde("V8e", "Auftrag eines anderen Unternehmens fehlt in der Übersicht", "WP-5003" not in t_)
         _, t_, _ = lt.ruf("/admin/kundenbestellungen", cookie=admin)
         melde("V8f", "... und in der alten Liste", "WP-5003" not in t_ and "Carla" not in t_)
+        md = datetime.date.fromisoformat(morgen)
+        _, t_, _ = lt.ruf("/admin/kundenbestellungen/kalender?" + urlencode({"jahr": md.year, "monat": md.month, "tag": morgen}), cookie=admin)
+        melde("V8f-kal", "Fremder Mandant auch im Kalender unsichtbar und nicht mitgezählt",
+              "Carla" not in t_ and fremd not in auftragsids(t_) and f'data-tag="{morgen}" data-anzahl="0"' in t_)
+
         _, t_, _ = lt.ruf(f"/admin/kundenbestellung?id={fremd}", cookie=admin)
         melde("V8g", "Direktaufruf des fremden Auftrags zeigt nichts", "Carla" not in t_)
         senden(admin, "/admin/kundenbestellung/notiz", {"id": str(fremd), "notiz": "Fremdzugriff"}, "/admin/kundenbestellungen")
