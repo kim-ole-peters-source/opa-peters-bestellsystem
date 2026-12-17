@@ -2696,19 +2696,75 @@ def smtp_oeffnen(host, port):
     return verbindung
 
 
+def versand_zugang(art):
+    """Zugang für eine Mailart: das unter Einstellungen → Mailkonten gewählte Konto, sonst der Server-Versand (mail.env).
+    -> (host, port, benutzer, passwort, absender) oder None (nicht eingerichtet)."""
+    cfg = mab.versandkonto(art)
+    if cfg:
+        return cfg["smtp_host"], int(cfg.get("smtp_port", 465)), cfg["benutzer"], cfg["passwort"], cfg.get("absender") or cfg["benutzer"]
+    if not smtp_is_configured():
+        return None
+    user = os.environ.get("SMTP_USER")
+    return os.environ.get("SMTP_HOST"), int(os.environ.get("SMTP_PORT", "587") or 587), user, os.environ.get("SMTP_PASSWORD"), os.environ.get("SMTP_FROM", user)
+
+
+def mail_empfaenger_lesen():
+    """Empfänger der Server-Mails, an ihren bisherigen Speicherorten (Einstellungen bzw. Buchhaltung)."""
+    settings = load_settings()
+    con = bh.db()
+    try:
+        erinnerung = bh.einstellung(con, "erinnerung_an")
+    finally:
+        con.close()
+    return {"tagesmail": settings.get("order_email_to", ""), "zeiten_export": settings.get("time_export_email", ""), "bh_erinnerung": erinnerung}
+
+
+def mail_empfaenger_speichern(werte, wer=""):
+    """Schreibt die Empfänger an dieselben Stellen zurück, die Versand und ältere Seiten lesen (keine zweite Datenhaltung)."""
+    vorher = mail_empfaenger_lesen()
+    settings = load_settings()
+    if "tagesmail" in werte:
+        settings["order_email_to"] = werte["tagesmail"]
+    if "zeiten_export" in werte:
+        settings["time_export_email"] = werte["zeiten_export"] or "info@opapeters.de"
+    save_settings(settings)
+    if "bh_erinnerung" in werte:
+        con = bh.db()
+        try:
+            bh.setze_einstellung(con, "erinnerung_an", werte["bh_erinnerung"])
+            con.commit()
+        finally:
+            con.close()
+    nachher = mail_empfaenger_lesen()
+    if nachher != vorher:
+        sich.protokollieren(wer, "mailkonten", "empfaenger", "Empfänger der Mails geändert", json.dumps(vorher, ensure_ascii=False),
+                            json.dumps(nachher, ensure_ascii=False))
+
+
+def versand_bereit(art):
+    return versand_zugang(art) is not None
+
+
+def mail_verschicken(art, msg):
+    """Verschickt ``msg`` für eine Mailart (setzt den Absender passend zum gewählten Konto). Wirft bei jedem Fehler."""
+    zugang = versand_zugang(art)
+    if not zugang:
+        raise RuntimeError("E-Mail-Versand ist auf dem Server nicht eingerichtet.")
+    host, port, user, passwort, absender = zugang
+    del msg["From"]
+    msg["From"] = absender
+    with smtp_oeffnen(host, port) as smtp:
+        smtp.login(user, passwort)
+        smtp.send_message(msg)
+
+
 def send_time_export_email(month, filename, data, content_type):
     settings = load_settings()
-    smtp_host = os.environ.get("SMTP_HOST")
-    smtp_port = int(os.environ.get("SMTP_PORT", "587"))
-    smtp_user = os.environ.get("SMTP_USER")
-    smtp_password = os.environ.get("SMTP_PASSWORD")
     recipient = (settings.get("time_export_email") or "info@opapeters.de").strip()
-    sender = os.environ.get("SMTP_FROM", smtp_user or recipient or "")
-    if not (smtp_host and smtp_user and smtp_password and recipient and sender):
+    if not (versand_bereit("zeiten_export") and recipient):
         raise RuntimeError("SMTP-Daten oder Empfängeradresse sind nicht vollständig konfiguriert.")
     msg = EmailMessage()
     msg["Subject"] = f"Zeiterfassung {month}"
-    msg["From"] = sender
     msg["To"] = recipient
     msg.set_content(f"Der Monats-Export der Zeiterfassung für {month} befindet sich im Anhang.")
     if content_type == "application/pdf":
@@ -2717,9 +2773,7 @@ def send_time_export_email(month, filename, data, content_type):
         msg.add_attachment(data, maintype="application", subtype="vnd.openxmlformats-officedocument.spreadsheetml.sheet", filename=filename)
     else:
         msg.add_attachment(data, maintype="text", subtype="csv", filename=filename)
-    with smtp_oeffnen(smtp_host, smtp_port) as smtp:
-        smtp.login(smtp_user, smtp_password)
-        smtp.send_message(msg)
+    mail_verschicken("zeiten_export", msg)
     return recipient
 
 
@@ -3543,22 +3597,18 @@ def _altes_admin_menu():
 
 
 # ---------------------------------------------------------------- Buchhaltung: Mail + Monatserinnerung
-def mail_senden(an, betreff, text):
-    """Einfache Text-Mail über den eingerichteten SMTP-Zugang. -> (ok, fehlertext)"""
+def mail_senden(an, betreff, text, art="bh_erinnerung"):
+    """Einfache Text-Mail über das für ``art`` gewählte Konto (Einstellungen → Mailkonten). -> (ok, fehlertext)"""
     if TEST_MODUS:
         return False, "Testbetrieb: es werden keine echten E-Mails verschickt."
-    host, user, passwort = os.environ.get("SMTP_HOST"), os.environ.get("SMTP_USER"), os.environ.get("SMTP_PASSWORD")
-    if not (host and user and passwort):
+    if not versand_bereit(art):
         return False, "E-Mail-Versand ist auf dem Server nicht eingerichtet."
     msg = EmailMessage()
     msg["Subject"] = betreff
-    msg["From"] = os.environ.get("SMTP_FROM", user)
     msg["To"] = an
     msg.set_content(text)
     try:
-        with smtp_oeffnen(host, os.environ.get("SMTP_PORT", "587")) as smtp:
-            smtp.login(user, passwort)
-            smtp.send_message(msg)
+        mail_verschicken(art, msg)
         return True, ""
     except Exception as fehler:
         return False, str(fehler)[:200]
@@ -3620,7 +3670,7 @@ def bh_monatserinnerung():
     an = (bh.einstellung(con, "erinnerung_an") or load_settings().get("time_export_email") or "").strip()
     con.close()
     if an and email_sieht_gueltig_aus(an):
-        ok, fehler = mail_senden(an, betreff, text)
+        ok, fehler = mail_senden(an, betreff, text, "bh_erinnerung")
         con = bh.db()
         bh.protokolliere(con, "erinnerung", f"{vormonat}: Mail an {an} " + ("gesendet" if ok else f"fehlgeschlagen ({fehler})"))
         if not ok:
@@ -3714,7 +3764,7 @@ def tageszusammenfassung_senden(tag):
     """-> (ok, text)"""
     settings = load_settings()
     an = (settings.get("order_email_to") or os.environ.get("CENTRAL_EMAIL") or "").strip()
-    if not smtp_is_configured():
+    if not versand_bereit("tagesmail"):
         return False, "E-Mail-Versand ist auf dem Server nicht eingerichtet."
     if not email_sieht_gueltig_aus(an):
         return False, "Keine gültige Adresse für Bestellungen eingetragen."
@@ -3724,15 +3774,12 @@ def tageszusammenfassung_senden(tag):
     betreff, text, anhaenge = inhalt
     msg = EmailMessage()
     msg["Subject"] = betreff
-    msg["From"] = os.environ.get("SMTP_FROM", os.environ.get("SMTP_USER", ""))
     msg["To"] = an
     msg.set_content(text)
     for name, daten, haupt, unter in anhaenge:
         msg.add_attachment(daten, maintype=haupt, subtype=unter, filename=name)
     try:
-        with smtp_oeffnen(os.environ.get("SMTP_HOST"), os.environ.get("SMTP_PORT", "587")) as smtp:
-            smtp.login(os.environ.get("SMTP_USER"), os.environ.get("SMTP_PASSWORD"))
-            smtp.send_message(msg)
+        mail_verschicken("tagesmail", msg)
     except Exception as fehler:
         return False, f"Senden fehlgeschlagen: {str(fehler)[:150]}"
     return True, f"Zusammenfassung an {an} gesendet."
@@ -4470,7 +4517,7 @@ def admin_hinweise():
     """Dinge, um die sich der Admin kümmern sollte – erscheinen auf der Übersicht."""
     hinweise = []
     settings = load_settings()
-    if not smtp_is_configured():
+    if not versand_bereit("tagesmail"):
         hinweise.append(("E-Mail-Versand ist auf dem Server nicht eingerichtet. Bestell-PDFs und der Monats-Export gehen dadurch nicht per Mail raus.", "/admin/settings", "Einstellungen"))
     for key, label in (("order_email_to", "Bestellungen"), ("time_export_email", "Zeiten-Export")):
         address = settings.get(key, "")
@@ -9421,7 +9468,7 @@ class App(BaseHTTPRequestHandler):
             return self.redirect("/admin/login")
         query = query or {}
         s = load_settings()
-        smtp = smtp_is_configured()
+        smtp = versand_bereit("tagesmail")
         push_an = push_is_configured()
         geraete = push_subscription_count(enabled_only=True)
         def adresse(key, label, hilfe):
@@ -9435,8 +9482,8 @@ class App(BaseHTTPRequestHandler):
             <section class="vw-karte">
                 <h3>E-Mail &amp; WhatsApp</h3>
                 <form method="post" action="/admin/settings" class="vw-formular">
-                    {adresse('order_email_to', 'Bestellungen gehen an', 'Jeden Morgen um 6 Uhr kommt eine Mail mit allen Bestellungen vom Vortag (mit den PDFs im Anhang). Gab es keine Bestellungen, kommt keine Mail.')}
-                    {adresse('time_export_email', 'Zeiten-Export geht an', 'Am Monatsanfang kommt hier die Zeiterfassung des Vormonats an.')}
+                    <p class="vw-klein">Tageszusammenfassung an <b>{esc(s.get('order_email_to') or 'niemanden')}</b> · Zeiten-Export an <b>{esc(s.get('time_export_email') or 'niemanden')}</b>.
+                    Absender und Empfänger aller Mails stellen Sie unter <a href="/admin/mailkonten">Mailkonten</a> ein.</p>
                     <label>WhatsApp-Nummer<input name="whatsapp_number" value="{esc(s.get('whatsapp_number', ''))}"><small class="vw-klein-block">Für den WhatsApp-Knopf nach dem Bestellen.</small></label>
                     <div class="vw-dialog-fuss"><button class="primary" type="submit">Speichern</button></div>
                 </form>
@@ -9485,19 +9532,16 @@ class App(BaseHTTPRequestHandler):
             return self.redirect("/admin/login")
         self.read_form()
         empfaenger = (load_settings().get("order_email_to") or "").strip()
-        if not smtp_is_configured():
+        if not versand_bereit("tagesmail"):
             return self.redirect("/admin/settings?error=" + quote_plus("E-Mail-Versand ist auf dem Server nicht eingerichtet."))
         if not email_sieht_gueltig_aus(empfaenger):
             return self.redirect("/admin/settings?error=" + quote_plus("Bitte zuerst eine gültige Adresse für Bestellungen eintragen."))
         try:
             msg = EmailMessage()
             msg["Subject"] = "Test aus dem Bestellsystem Opa Peters"
-            msg["From"] = os.environ.get("SMTP_FROM", os.environ.get("SMTP_USER", ""))
             msg["To"] = empfaenger
             msg.set_content("Wenn du diese Mail liest, funktioniert der E-Mail-Versand des Bestellsystems.")
-            with smtp_oeffnen(os.environ.get("SMTP_HOST"), os.environ.get("SMTP_PORT", "587")) as smtp:
-                smtp.login(os.environ.get("SMTP_USER"), os.environ.get("SMTP_PASSWORD"))
-                smtp.send_message(msg)
+            mail_verschicken("tagesmail", msg)
         except Exception as exc:
             return self.redirect("/admin/settings?error=" + quote_plus(f"Test-Mail ging nicht raus: {exc}"))
         self.redirect("/admin/settings?msg=" + quote_plus(f"Test-Mail an {empfaenger} verschickt."))
@@ -9707,6 +9751,8 @@ class App(BaseHTTPRequestHandler):
         bh.setze_einstellung(con, "eigene_namen", self.form_value(form, "eigene_namen").strip())
         bh.setze_einstellung(con, "eigene_domains", self.form_value(form, "eigene_domains").strip().replace("@", ""))
         for feld in ("belege_adresse", "erinnerung_an"):
+            if feld not in form:              # erinnerung_an wird seit „Mailkonten“ dort gepflegt
+                continue
             wert = self.form_value(form, feld).strip()
             bh.setze_einstellung(con, feld, wert if email_sieht_gueltig_aus(wert) else "")
         con.commit()
@@ -10175,7 +10221,7 @@ class App(BaseHTTPRequestHandler):
             <label>Betreff<input name="betreff" value="{esc(betreff)}"></label>
             <label>Text<textarea name="text" rows="9">{esc(text)}</textarea></label>
             <div class="vw-knopfreihe">
-                <button class="primary" type="submit" {'disabled title="E-Mail-Versand ist auf dem Server nicht eingerichtet"' if not smtp_is_configured() else ''}>Anfordern</button>
+                <button class="primary" type="submit" {'disabled title="E-Mail-Versand ist auf dem Server nicht eingerichtet"' if not versand_bereit("beleg_anfordern") else ''}>Anfordern</button>
                 <a class="button" href="{esc(mailto)}" data-bh-mailto>Im eigenen Mail-Programm öffnen</a>
             </div>
         </form>"""
@@ -10190,7 +10236,7 @@ class App(BaseHTTPRequestHandler):
         an = self.form_value(form, "an").strip()
         if not bid.isdigit() or not email_sieht_gueltig_aus(an):
             return self.redirect(zurueck + "&error=" + quote_plus("Bitte eine gültige E-Mail-Adresse eintragen."))
-        ok, fehler = mail_senden(an, self.form_value(form, "betreff").strip()[:200], self.form_value(form, "text")[:5000])
+        ok, fehler = mail_senden(an, self.form_value(form, "betreff").strip()[:200], self.form_value(form, "text")[:5000], "beleg_anfordern")
         if not ok:
             return self.redirect(zurueck + "&error=" + quote_plus(f"Mail ging nicht raus: {fehler}"))
         con = bh.db()
@@ -11964,7 +12010,7 @@ class App(BaseHTTPRequestHandler):
             <div class="vw-karte-kopf"><h3>Allgemein</h3></div>
             <form method="post" action="/admin/buchhaltung/einstellungen" class="vw-formular">
                 <div class="vw-zwei"><label>Deine Belegadresse<input type="email" name="belege_adresse" value="{esc(belege_adresse)}" placeholder="belege@opapeters.de"></label>
-                    <label>Monatserinnerung am 3. an<input type="email" name="erinnerung_an" value="{esc(erinnerung_an)}" placeholder="info@opapeters.de"></label></div>
+                    <p class="vw-klein">Monatserinnerung am 3. an <b>{esc(erinnerung_an or 'die Adresse des Zeiten-Exports')}</b> – Absender und Empfänger ändern Sie unter <a href="/admin/mailkonten">Mailkonten</a>.</p></div>
                 <div class="vw-zwei"><label>Eigene Firmennamen (mit Komma)<input name="eigene_namen" value="{esc(namen)}"></label>
                     <label>Eigene E-Mail-Domains (mit Komma)<input name="eigene_domains" value="{esc(domains)}"></label></div>
                 <p class="vw-klein">Rechnungen, in denen deine Firma als Verkäufer steht, gelten als Ausgangsrechnung.</p>
@@ -13972,9 +14018,11 @@ class App(BaseHTTPRequestHandler):
             settings["admin_pin_hash"] = hash_pin(new_pin)
             save_settings(settings)
             return self.redirect("/admin/settings?msg=" + quote_plus("Admin-PIN gespeichert. Bitte beim nächsten Login die neue PIN verwenden."))
-        settings["order_email_to"] = self.form_value(form, "order_email_to").strip()
+        if "order_email_to" in form:          # die Adressen stehen seit „Mailkonten“ dort; ältere Formulare bleiben gültig
+            settings["order_email_to"] = self.form_value(form, "order_email_to").strip()
         settings["whatsapp_number"] = self.form_value(form, "whatsapp_number").strip()
-        settings["time_export_email"] = self.form_value(form, "time_export_email").strip() or "info@opapeters.de"
+        if "time_export_email" in form:
+            settings["time_export_email"] = self.form_value(form, "time_export_email").strip() or "info@opapeters.de"
         save_settings(settings)
         self.redirect("/admin/settings?msg=" + quote_plus("Einstellungen gespeichert."))
 
@@ -15118,7 +15166,9 @@ def main():
     mab.init(DB_PATH, os.path.join(DATA_DIR, "ablage"), {"unternehmen": unternehmen_jetzt,
                                                           "protokoll": lambda wer, bereich, objekt, was, vorher, nachher, uid:
                                                           sich.protokollieren(wer, bereich, objekt, was, vorher, nachher, unternehmen_id=uid)})
-    vmk.init({"admin_kopf": admin_kopf, "admin_meldungen": admin_meldungen, "unternehmen": unternehmen_jetzt})
+    vmk.init({"admin_kopf": admin_kopf, "admin_meldungen": admin_meldungen, "unternehmen": unternehmen_jetzt,
+              "an_lesen": mail_empfaenger_lesen, "an_speichern": mail_empfaenger_speichern, "email_ok": email_sieht_gueltig_aus,
+              "server_absender": lambda: (os.environ.get("SMTP_FROM") or os.environ.get("SMTP_USER") or "") if smtp_is_configured() else ""})
     rg.init(DB_PATH, {"artikel_anlegen": ap09_artikel_anlegen})        # AP09: Rechnungen (nutzt die gemeinsame Dokumentablage)
     vap10.init({"esc": esc, "admin_kopf": admin_kopf, "admin_meldungen": admin_meldungen, "firma": lambda: "OPA PETERS"})
     vap11.init({"esc": esc, "admin_kopf": admin_kopf, "admin_meldungen": admin_meldungen, "get_locations": get_locations, "standort_name": location_label,

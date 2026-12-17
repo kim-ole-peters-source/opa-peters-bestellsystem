@@ -14,6 +14,15 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 17.12.2026 – Mailkonten nach Mailarten: Von und An für jede Mail (Zweig `mail-automatik`)
+
+**Datenbank:** keine neue Tabelle (weitere Zwecke in `mail_zuordnung`). **Rückrollen:** nur Programm; ältere Stände senden wieder alles über den Server-Versand (`mail.env`), die Empfänger stehen unverändert an ihren alten Stellen. **Kosten:** keine. Nichts eingespielt.
+
+- **Geändert:** Die Seite *Einstellungen → Mailkonten* listet jede Mail, die das Programm verschickt, mit **Von** (Server-Versand oder ein Konto der Kontendatei) und **An**: Kundenkommunikation (an die Kundschaft des Auftrags), Tageszusammenfassung der Bestellungen, Zeiterfassung – Monats-Export, Buchhaltung – Monatserinnerung, Buchhaltung – Beleg anfordern (an die beim Anfordern eingetragene Adresse). Darunter die Postfächer, aus denen abgeholt wird (Kundenmails, Lieferantenrechnungen).
+- **Geändert:** Tagesmail, Test-Mail, Zeiten-Export, Monatserinnerung und Beleg-Anforderung gehen über das gewählte Konto (`app.mail_verschicken`); ohne Auswahl wie bisher über den Server-Versand. Ist ein gewähltes Konto nicht mehr in der Datei, fällt der Versand auf den Server-Versand zurück.
+- **Geändert:** Die Empfänger „Bestellungen gehen an“ und „Zeiten-Export geht an“ (*Einstellungen*) sowie „Monatserinnerung an“ (*Buchhaltung → Einstellungen*) werden jetzt auf der Seite Mailkonten bearbeitet; an den alten Stellen stehen sie nur noch zur Ansicht mit Verweis. Gespeichert wird weiter am selben Ort (keine zweite Datenhaltung); alte Formulare ohne diese Felder löschen nichts mehr.
+- **Nicht vorhanden (zur Info):** Das Programm verschickt keine Bestellbestätigung an Kunden und keine Mail zu Produktionsaufträgen; die interne Funktion „Bestell-PDF per Mail“ wird nirgends aufgerufen.
+
 ### 17.12.2026 – Einstellungsseite „Mailkonten“: welches Konto wofür (Zweig `mail-automatik`)
 
 **Datenbank:** additiv, neue Tabelle `mail_zuordnung` (Unternehmen, Zweck, Kontoname – keine Zugangsdaten), legt sich beim Start selbst an. **Rückrollen:** nur Programm (`opa-update zurueck`); ältere Stände kennen die Tabelle nicht und benutzen wie früher das erste Konto. **Kosten:** keine. Nichts eingespielt.

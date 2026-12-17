@@ -146,7 +146,10 @@ def main():
         fehler = _fehler(mb.zuordnung_speichern, 2, {"kunden_abruf": "gibtsnicht"}, "Chef")
         pruefe("M5d", "unbekanntes Konto wird abgelehnt", fehler and "gibtsnicht" in fehler, str(fehler))
         mb.zuordnung_speichern(2, {"kunden_abruf": "kunden", "kunden_senden": "kunden", "rechnungen_abruf": "rechnung"}, "Chef")
-        pruefe("M5e", "Zuordnung gespeichert", mb.zuordnung(2) == {"kunden_abruf": "kunden", "kunden_senden": "kunden", "rechnungen_abruf": "rechnung"})
+        z2 = mb.zuordnung(2)
+        pruefe("M5e", "Zuordnung gespeichert, übrige Mails über den Server-Versand", {k: z2.get(k) for k in ("kunden_abruf", "kunden_senden", "rechnungen_abruf")}
+               == {"kunden_abruf": "kunden", "kunden_senden": "kunden", "rechnungen_abruf": "rechnung"}
+               and all(z2.get(k) == "" for k in mb.SERVER_VERSAND), str(z2))
         pruefe("M5f", "Änderung steht im Protokoll (Unternehmen 2)", protokoll and protokoll[-1][1] == "mailkonten" and protokoll[-1][6] == 2, str(protokoll[-1:]))
         pruefe("M5g", "Rechnungen nutzen jetzt ihr eigenes Konto", mb.konto_fuer("rechnungen_abruf", 2) == "rechnung")
         fehler = _fehler(mb.zuordnung_speichern, 3, {"kunden_abruf": "kunden"}, "Chef")
@@ -175,6 +178,24 @@ def main():
         os.environ.pop("TEST_MODUS", None)
         fehler = _fehler(mb.postfach_fuer, "rechnungen_abruf", 3)
         pruefe("M5p", "kein Konto gewählt: verständliche Meldung", fehler and "Mailkonten" in fehler, str(fehler))
+
+        print("M6 Absender der Server-Mails")
+        mb.H["unternehmen"] = lambda: 4
+        pruefe("M6a", "noch nichts gespeichert: Server-Mails über den Server-Versand (wie bisher)", mb.versandkonto("tagesmail") is None
+               and mb.konto_fuer("kunden_senden", 4) == "kunden")
+        with open(konten, "w", encoding="utf-8") as f:
+            json.dump({"kunden": {"smtp_host": "smtp.example", "benutzer": "info@example.org", "passwort": "geheim"},
+                       "buero": {"smtp_host": "smtp.example", "benutzer": "buero@example.org", "passwort": "geheim", "absender": "Büro <buero@example.org>"}}, f)
+        mb.zuordnung_speichern(4, {"kunden_senden": "kunden", "tagesmail": "buero", "zeiten_export": ""}, "Chef")
+        cfg = mb.versandkonto("tagesmail")
+        pruefe("M6b", "Tagesmail über das gewählte Konto", cfg and cfg["benutzer"] == "buero@example.org")
+        pruefe("M6c", "nicht gewählt: Server-Versand", mb.versandkonto("zeiten_export") is None)
+        fehler = _fehler(mb.zuordnung_speichern, 4, {"tagesmail": "weg"}, "Chef")
+        pruefe("M6d", "unbekanntes Konto als Absender abgelehnt", fehler and "weg" in fehler, str(fehler))
+        with open(konten, "w", encoding="utf-8") as f:
+            json.dump({"kunden": {"smtp_host": "smtp.example", "benutzer": "info@example.org", "passwort": "geheim"}}, f)
+        pruefe("M6e", "Konto aus der Datei entfernt: zurück auf Server-Versand statt Fehler", mb.versandkonto("tagesmail") is None)
+        mb.H["unternehmen"] = lambda: int(getattr(lokal, "uid", 1) or 1)
 
         print("M4 IMAP-Anfragen (ohne Verbindung)")
         import imaplib

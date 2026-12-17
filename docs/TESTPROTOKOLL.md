@@ -9,6 +9,20 @@ seine Tests hier stehen.
 **Syntaxprüfungen sind kein Beleg für funktionierende Geschäftsprozesse.**
 Darum gibt es vier Stufen.
 
+## Mailkonten nach Mailarten, Von und An (17.12.2026, Zweig `mail-automatik`)
+
+Entwicklungsrechner, künstliche Daten, nachgebaute Mailverbindung (kein echter Mailserver).
+
+| Prüfung | Ergebnis |
+|---|---|
+| `werkzeuge/mailabruf_test.py` (erweitert um M6: Absender der Server-Mails, Rückfall auf Server-Versand) | 42/42 |
+| `werkzeuge/mailversand_test.py` (neu): Tagesmail, Zeiten-Export, Beleg anfordern, Monatserinnerung über gewähltes Konto bzw. Server-Versand; ohne Server-Versand; Empfänger an den alten Stellen | 8/8 |
+| `werkzeuge/mailkonten_web.py` (erweitert): alle Mailarten mit Von/An, keine Passwörter/Serveradressen, ungültige Adresse abgelehnt, Empfänger gespeichert, Einstellungen-Seite löscht sie nicht, Rechte | 16/16 |
+| Regression: `auftragstest.py` 68/68, `nachbesserungstest.py` 42/42, `ap09test.py` 85/85, `auftragstest_web.py` 83/83, `ap09test_web.py` 119/119, `ap10test_web.py` 90/90, `ap11test_web.py` 58/58, `ap13_system_web.py` 18/18, `ap13_zugangspruefung.py` 512 Aufrufe 0 Befunde | bestanden |
+| `ap13test_web.py` | 55/58 – die drei Fehler (A16 Direktlink `/admin/auftrag`, B3/B4 Push-Bibliothek fehlt auf diesem Rechner) treten **genauso auf dem unveränderten Stand `901dfe4`** auf, stammen also nicht von dieser Änderung |
+
+**Nicht ausgeführt:** `uxtest_web.py` (Playwright fehlt). **Nicht geprüft:** echter Versand über STRATO.
+
 ## Einstellungsseite „Mailkonten“ (17.12.2026, Zweig `mail-automatik`)
 
 Entwicklungsrechner, künstliche Daten, Testbetrieb bzw. simulierte Postfächer (keine echte Verbindung).

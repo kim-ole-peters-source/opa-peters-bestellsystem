@@ -759,13 +759,25 @@ def versandliste(bestell_id=None, nur_offene=False):
 
 # ------------------------------------------------------------------ Welches Konto wofür (Einstellungsseite „Mailkonten“)
 
-ZWECKE = (
-    ("kunden_abruf", "Kundenmails abholen", "Aus diesem Postfach kommen die Mails der Kundschaft in die Auftragsakte. Wird automatisch abgerufen."),
-    ("kunden_senden", "Antworten an Kunden senden", "Über dieses Konto gehen Antworten aus der Auftragsakte hinaus. Absender ist die Adresse dieses Kontos."),
-    ("rechnungen_abruf", "Lieferantenrechnungen abholen", "Aus diesem Postfach holt „Lieferantenrechnungen“ die Rechnungsanhänge. Wird automatisch abgerufen."),
+# Eingehend: aus welchem Postfach geholt wird
+EINGANG = (
+    ("kunden_abruf", "Kundenmails", "Mails der Kundschaft landen in der Auftragsakte. Wird alle 15 Minuten automatisch abgerufen."),
+    ("rechnungen_abruf", "Lieferantenrechnungen", "Rechnungsanhänge landen unter „Lieferantenrechnungen“. Wird alle 15 Minuten automatisch abgerufen."),
 )
+# Ausgehend: jede Mail, die das Programm verschickt – (Zweck, Titel, wann sie kommt, Empfänger fest oder None = einstellbar)
+AUSGANG = (
+    ("kunden_senden", "Kundenkommunikation", "Antworten aus der Auftragsakte an die Kundschaft.", "die Kundin bzw. der Kunde des Auftrags"),
+    ("tagesmail", "Tageszusammenfassung der Bestellungen", "Jeden Morgen um 6 Uhr alle Bestellungen vom Vortag mit den PDFs. Die Test-Mail geht ebenfalls hierhin.", None),
+    ("zeiten_export", "Zeiterfassung – Monats-Export", "Am Monatsanfang die Zeiterfassung des Vormonats als Datei.", None),
+    ("bh_erinnerung", "Buchhaltung – Monatserinnerung", "Am 3. jedes Monats: was in der Buchhaltung für den Vormonat noch offen ist.", None),
+    ("beleg_anfordern", "Buchhaltung – Beleg anfordern", "Wenn Sie in der Buchhaltung zu einer Zahlung einen fehlenden Beleg per Mail anfordern.", "die Adresse, die Sie beim Anfordern eintragen"),
+)
+ZWECKE = EINGANG + tuple((z[0], z[1], z[2]) for z in AUSGANG)
 ZWECK_NAMEN = {z[0]: z[1] for z in ZWECKE}
 ABRUF_ZWECKE = ("kunden_abruf", "rechnungen_abruf")
+# Nur diese drei benutzten früher das erste Konto der Datei; alle übrigen Mails gingen über den Server-Versand (mail.env)
+ALTE_ZWECKE = ("kunden_abruf", "kunden_senden", "rechnungen_abruf")
+SERVER_VERSAND = ("tagesmail", "zeiten_export", "bh_erinnerung", "beleg_anfordern")
 
 
 def konten_uebersicht():
@@ -787,13 +799,14 @@ def zuordnung(uid):
 
 
 def konto_fuer(zweck, uid):
-    """Name des Kontos für diesen Zweck oder None. Noch nichts gespeichert: wie bisher das erste Konto der Datei."""
+    """Name des Kontos für diesen Zweck oder None (bei Server-Mails: None = Server-Versand über mail.env).
+    Noch nichts gespeichert: wie bisher – Kundenmails und Rechnungen über das erste Konto der Datei, alles andere über den Server-Versand."""
     konten = konten_laden()
     if not konten:
         return None
     z = zuordnung(uid)
     if not z:
-        return next(iter(konten))
+        return next(iter(konten)) if zweck in ALTE_ZWECKE else None
     name = z.get(zweck) or ""
     return name if name in konten else None
 
@@ -833,6 +846,17 @@ def zuordnung_speichern(uid, werte, wer):
         H["protokoll"](wer, "mailkonten", "zuordnung", "Mailkonten zugeordnet",
                        json.dumps(vorher, ensure_ascii=False), json.dumps(neu, ensure_ascii=False), uid)
     return "Gespeichert. Die Zuordnung gilt ab sofort, auch für den automatischen Abruf."
+
+
+def versandkonto(zweck, uid=None):
+    """Zugangsdaten des gewählten Kontos für eine Server-Mail (Tagesmail, Export …) oder None = Server-Versand (mail.env)."""
+    try:
+        konten = konten_laden()
+    except Fehler:
+        return None
+    name = konto_fuer(zweck, H["unternehmen"]() if uid is None else uid) if konten else None
+    cfg = konten.get(name) if name else None
+    return cfg if (cfg and cfg.get("smtp_host") and cfg.get("benutzer") and cfg.get("passwort")) else None
 
 
 def postfach_fuer(zweck, uid=None):
