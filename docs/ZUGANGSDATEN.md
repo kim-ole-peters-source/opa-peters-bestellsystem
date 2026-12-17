@@ -235,6 +235,8 @@ Der öffentliche Shop braucht **keine neuen Geheimnisse**: Formularmarken werden
 Gelesen werden konnte nur über den WordPress.com-Lesezugang: Website, Plugin-Liste, Beitragsarten, Produkt- und Gerätetitel. **Nicht lesbar und deshalb nicht übernommen:** Preise und WooCommerce-Einstellungen, Plugin-Code des Reservierungssystems (Regeln, Bestände, Kapazitäten), Gerätebelegung, Zahlungseinstellungen. Benötigt vom Betreiber: (a) Export der Produkte mit Preisen (CSV), (b) Plugin-Ordner „OPA PETERS Bestell- & Reservierungssystem" oder dessen Regeln, (c) Entscheidung über Einbettung (Link/Rahmen) und Zeitpunkt der Umschaltung. Es wurde nichts an der Live-Seite geändert.
 
 ## Z4 – Postfach für Kundenaufträge (AP07)
+**Einfachster Weg (ab Zweig `mail-automatik`):** auf dem Server `sudo bash /opt/opa-peters/app/mailkonten_einrichten.sh` – fragt die Passwörter für bestellung@, info@ und b2b@opapeters.de ab, prüft sie bei STRATO und schreibt alles Folgende selbst. Die vorherige Datei bleibt als `mail_konten.json.vorher-<Zeit>` daneben (enthält Passwörter, Rechte 600; nach erfolgreichem Test löschen).
+
 Pfad in der Umgebungsvariable `OP_MAIL_KONTEN_DATEI`; Datei im JSON-Format mit `imap_host`, `imap_port`, `smtp_host`, `smtp_port`, `benutzer`, `passwort`, `absender`, optional `gesendet_ordner`, `smtp_legt_ab`. Dateirechte **600** (sonst verweigert das Programm das Lesen). Niemals im Repository, im Chat oder in Berichten. Ohne Datei bleibt der Mailabruf aus; unter `TEST_MODUS=1` gibt es nie eine echte Verbindung.
 
 **Richtigstellung 17.12.2026 (Abgleich mit `mailbasis.konten_laden`):** Die Felder stehen nicht direkt oben in der Datei, sondern unter einem Kontonamen; das Programm nimmt das erste Konto. Beispiel (Platzhalter, keine echten Werte):

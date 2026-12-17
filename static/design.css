@@ -740,3 +740,19 @@ main td a { min-width: 44px; justify-content: center; }
 .untere-leiste a[aria-current="page"], .standort-unten a[aria-current="page"], .standort-unten summary[aria-current="page"] { color: var(--op-brand); }
 body.vw .untere-leiste a { color: var(--st-inaktiv-fg); }
 body.vw .untere-leiste a[aria-current="page"] { color: var(--op-brand); background: var(--op-selected); }
+
+/* Mailkonten: eine Zeile je Mail – Name | Von | An; auf schmalen Bildschirmen untereinander */
+.mk-liste { margin-top: 4px; }
+.mk-zeile { display: grid; grid-template-columns: minmax(180px, 1.1fr) minmax(220px, 1fr) minmax(220px, 1fr); gap: 8px 16px; align-items: center;
+            padding: 12px 0; border-top: 1px solid var(--op-border); }
+.mk-zeile:first-child { border-top: 0; }
+.mk-zeile.mk-kopf { padding: 0 0 6px; font-size: .78rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--op-muted); }
+.mk-zeile select, .mk-zeile input { width: 100%; min-width: 0; }
+.mk-zeile .mk-name b { display: block; }
+.mk-zeile .mk-name span, .mk-fest { color: var(--op-muted); font-size: .88rem; }
+.mk-zeile .mk-feldname { display: none; font-size: .78rem; font-weight: 600; color: var(--op-muted); margin-bottom: 4px; }
+@media (max-width: 820px) {
+  .mk-zeile { grid-template-columns: 1fr; gap: 6px; }
+  .mk-zeile.mk-kopf { display: none; }
+  .mk-zeile .mk-feldname { display: block; }
+}

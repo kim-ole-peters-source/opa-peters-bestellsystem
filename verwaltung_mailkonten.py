@@ -25,16 +25,11 @@ def _p(query, name):
     return (query.get(name, [""])[0] or "").strip()
 
 
-def _auswahl(zweck, konten, gewaehlt, leer_text):
-    opt = f'<option value="">{esc(leer_text)}</option>' + "".join(
-        f'<option value="{esc(n)}"{" selected" if n == gewaehlt else ""}>{esc(a or n)}{(" (" + esc(n) + ")") if a and a != n else ""}</option>'
-        for n, a in konten)
-    return f'<select name="{esc(zweck)}" id="mk_{esc(zweck)}">{opt}</select>'
-
-
-def _zeile(titel, text, von, an):
-    return (f'<div class="vw-box"><h3>{esc(titel)}</h3><p class="vw-klein muted">{esc(text)}</p>'
-            f'<div class="vw-zwei"><div>{von}</div><div>{an}</div></div></div>')
+def _auswahl(zweck, konten, gewaehlt, leer_text=""):
+    """Auswahlfeld mit den Adressen der Konten. ``leer_text``: zusätzliche erste Wahl (z. B. „nicht abholen“)."""
+    opt = (f'<option value="">{esc(leer_text)}</option>' if leer_text else "") + "".join(
+        f'<option value="{esc(n)}"{" selected" if n == gewaehlt else ""}>{esc(a or n)}</option>' for n, a in konten)
+    return f'<select name="{esc(zweck)}" aria-label="Konto">{opt}</select>'
 
 
 def seite(h, query):
@@ -44,67 +39,71 @@ def seite(h, query):
     gespeichert = mb.zuordnung(uid)
     empfaenger = H["an_lesen"]()
     server = H["server_absender"]()
-    server_text = f"Server-Versand – {server}" if server else "Server-Versand (nicht eingerichtet)"
+    # Konto mit derselben Adresse wie der bisherige Server-Versand: dann braucht es keine eigene Wahl „wie bisher“
+    server_konto = next((n for n, a in konten if server and a.lower() == server.lower()), "")
     teile = []
+
+    # 1. Die Konten
     if lesefehler:
         teile.append(f'<div class="vw-meldung fehler">Die Kontendatei kann nicht gelesen werden: {esc(lesefehler)}</div>')
-    if not gespeichert:
-        teile.append('<p class="vw-meldung">Noch nicht gespeichert: Alles läuft wie bisher. Mit „Speichern“ wird die Auswahl unten fest.</p>')
+    liste = " · ".join(f"<b>{esc(a or n)}</b>" for n, a in konten) or "noch keins eingerichtet"
+    teile.append(f'<section class="vw-karte"><p>Ihre Konten: {liste}</p>'
+                 '<p class="vw-klein muted">Konto hinzufügen oder Passwort ändern: auf dem Server '
+                 '<code>sudo bash /opt/opa-peters/app/mailkonten_einrichten.sh</code> – Passwörter nie auf dieser Seite.</p></section>')
+    if not konten:
+        return (H["admin_kopf"]("Mailkonten", "Welche Mail über welches Konto läuft", "")
+                + H["admin_meldungen"](_p(query, "msg"), _p(query, "error")) + "".join(teile))
 
     def gewaehlt(zweck):
-        name = mb.konto_fuer(zweck, uid) if konten else None
-        return name if name in namen else ""
+        if zweck in gespeichert:
+            return gespeichert[zweck] if gespeichert[zweck] in namen else ""
+        if zweck == "rechnungen_abruf":
+            return ""                    # sonst stünde dasselbe (erste) Postfach doppelt da
+        name = mb.konto_fuer(zweck, uid)
+        if name in namen:
+            return name
+        return server_konto              # Server-Mail, noch nichts gespeichert: das Konto mit der bisherigen Absenderadresse
 
-    def von_feld(zweck):
-        leer = "– nicht benutzen –" if zweck in mb.ALTE_ZWECKE else server_text
-        hinweis = ""
-        if gespeichert.get(zweck) and gespeichert.get(zweck) not in namen:
-            hinweis = f'<p class="vw-klein fehler">Das gespeicherte Konto „{esc(gespeichert[zweck])}“ steht nicht mehr in der Kontendatei.</p>'
-        return f'<label for="mk_{esc(zweck)}">Von</label>{_auswahl(zweck, konten, gewaehlt(zweck), leer)}{hinweis}'
+    def von(zweck):
+        wahl = gewaehlt(zweck)
+        leer = ""
+        if zweck in mb.SERVER_VERSAND and not wahl and not server_konto:
+            leer = f"wie bisher ({server})" if server else "wie bisher (nicht eingerichtet)"
+        elif zweck == "kunden_senden" and not wahl:
+            leer = "– bitte wählen –"
+        return _auswahl(zweck, konten, wahl, leer)
 
-    # Ausgehende Mails
-    zeilen = []
-    for zweck, titel, text, fest in mb.AUSGANG:
+    def zeile(titel, wann, feld1, feld2, name1, name2):
+        return (f'<div class="mk-zeile"><div class="mk-name"><b>{esc(titel)}</b><span>{esc(wann)}</span></div>'
+                f'<div><span class="mk-feldname">{name1}</span>{feld1}</div><div><span class="mk-feldname">{name2}</span>{feld2}</div></div>')
+
+    # 2. Ausgehend
+    zeilen = ['<div class="mk-zeile mk-kopf"><div>Mail</div><div>Von</div><div>An</div></div>']
+    for zweck, titel, wann, fest in mb.AUSGANG:
         if fest:
-            an = f'<label>An</label><p>{esc(fest)}</p>'
+            an = f'<span class="mk-fest">{esc(fest)}</span>'
         else:
-            an = (f'<label for="an_{esc(zweck)}">An</label><input type="email" name="an_{esc(zweck)}" id="an_{esc(zweck)}" '
-                  f'value="{esc(empfaenger.get(zweck, ""))}" placeholder="name@opapeters.de">')
-            if zweck == "bh_erinnerung":
-                an += '<p class="vw-klein muted">Leer = an die Adresse des Zeiten-Exports.</p>'
-            if zweck == "tagesmail":
-                an += '<p class="vw-klein muted">Leer = es geht keine Tageszusammenfassung hinaus.</p>'
-        zeilen.append(_zeile(titel, text, von_feld(zweck), an))
-    teile.append('<section class="vw-karte"><h2>Mails, die das Programm verschickt</h2>' + "".join(zeilen) + '</section>')
+            an = (f'<input type="email" name="an_{esc(zweck)}" aria-label="An" value="{esc(empfaenger.get(zweck, ""))}" '
+                  f'placeholder="{"wie Zeiten-Export" if zweck == "bh_erinnerung" else "name@opapeters.de"}">')
+        zeilen.append(zeile(titel, wann, von(zweck), an, "Von", "An"))
+    teile.append('<section class="vw-karte"><h2>Verschicken</h2><div class="mk-liste">' + "".join(zeilen) + '</div></section>')
 
-    # Eingehende Mails
-    zeilen = [_zeile(titel, text, f'<label for="mk_{esc(zweck)}">Abholen aus</label>'
-                     f'{_auswahl(zweck, konten, gewaehlt(zweck), "– nicht abholen –")}', "")
-              for zweck, titel, text in mb.EINGANG]
-    teile.append('<section class="vw-karte"><h2>Mails, die das Programm abholt</h2>' + "".join(zeilen)
-                 + '<p class="vw-klein muted">Kundenmails und Lieferantenrechnungen brauchen getrennte Postfächer, weil jede Mail nur an einer Stelle landet. '
-                 'Belege für die Buchhaltung holt das Programm aus eigenen Postfächern: '
-                 '<a href="/admin/buchhaltung/einstellungen">Buchhaltung → Postfächer und Belegquellen</a>.</p></section>')
-
-    formular = (f'<form method="post" action="{AKTION}">' + "".join(teile)
-                + '<div class="vw-dialog-fuss"><button class="button primary" type="submit">Speichern</button></div></form>')
-
-    # Konten und automatischer Abruf
-    tab = "".join(f"<tr><td>{esc(a)}</td><td>{esc(n)}</td></tr>" for n, a in konten) or \
-        '<tr><td colspan="2">Noch keine Konten auf dem Server hinterlegt.</td></tr>'
-    unten = ('<section class="vw-karte"><h2>Konten auf dem Server</h2>'
-             f'<table class="vw-tabelle"><thead><tr><th>Adresse</th><th>Name in der Kontendatei</th></tr></thead><tbody>{tab}</tbody></table>'
-             f'<p class="vw-klein muted">Dazu kommt der Server-Versand{(" (" + esc(server) + ")") if server else ""}. Ein weiteres Konto oder ein neues '
-             'Passwort wird nur auf dem Server in der Kontendatei eingetragen, nie hier (Anleitung: <code>docs/ZUGANGSDATEN.md</code>, Abschnitt Z4).</p></section>')
+    # 3. Eingehend
+    zeilen = ['<div class="mk-zeile mk-kopf"><div>Mails</div><div>Abholen aus</div><div></div></div>']
+    for zweck, titel, wann in mb.EINGANG:
+        zeilen.append(zeile(titel, wann, _auswahl(zweck, konten, gewaehlt(zweck), "– nicht abholen –"), "", "Abholen aus", ""))
     st = mb.AUTOMATIK
-    auto = (f"Die Postfächer werden alle {int(st['minuten'])} Minuten automatisch abgerufen. Dabei wird nie etwas gesendet."
-            if st.get("minuten") else "Der automatische Abruf ist ausgeschaltet.")
-    zuletzt = (f'<p class="vw-klein{" fehler" if st.get("fehler") else " muted"}">Zuletzt: {esc(st["letzter_lauf"][:16])} – {esc(st["meldung"])}</p>'
-               if st.get("letzter_lauf") else f'<p class="vw-klein muted">{esc(st.get("meldung", ""))}</p>')
-    unten += f'<section class="vw-karte"><h2>Automatischer Abruf</h2><p>{esc(auto)}</p>{zuletzt}</section>'
+    auto = (f'Zuletzt abgerufen: {esc(st["letzter_lauf"][:16])} – {esc(st["meldung"])}' if st.get("letzter_lauf")
+            else ("Automatischer Abruf ist ausgeschaltet." if not st.get("minuten") else esc(st.get("meldung", ""))))
+    teile.append('<section class="vw-karte"><h2>Abholen</h2><div class="mk-liste">' + "".join(zeilen) + '</div>'
+                 f'<p class="vw-klein{" fehler" if st.get("fehler") else " muted"}">{auto}</p>'
+                 '<p class="vw-klein muted">Kundenmails und Rechnungen brauchen zwei verschiedene Postfächer. Belege für die Buchhaltung: '
+                 '<a href="/admin/buchhaltung/einstellungen">Buchhaltung → Postfächer</a>.</p></section>')
 
-    return (H["admin_kopf"]("Mailkonten", "Welche Mail von welchem Konto an wen geht", "")
-            + H["admin_meldungen"](_p(query, "msg"), _p(query, "error")) + formular + unten)
+    return (H["admin_kopf"]("Mailkonten", "Welche Mail über welches Konto läuft", "")
+            + H["admin_meldungen"](_p(query, "msg"), _p(query, "error"))
+            + f'<form method="post" action="{AKTION}">' + "".join(teile)
+            + '<div class="vw-dialog-fuss"><button class="button primary" type="submit">Speichern</button></div></form>')
 
 
 def aktion(h, form, wer):

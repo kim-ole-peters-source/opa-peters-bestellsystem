@@ -761,16 +761,16 @@ def versandliste(bestell_id=None, nur_offene=False):
 
 # Eingehend: aus welchem Postfach geholt wird
 EINGANG = (
-    ("kunden_abruf", "Kundenmails", "Mails der Kundschaft landen in der Auftragsakte. Wird alle 15 Minuten automatisch abgerufen."),
-    ("rechnungen_abruf", "Lieferantenrechnungen", "Rechnungsanhänge landen unter „Lieferantenrechnungen“. Wird alle 15 Minuten automatisch abgerufen."),
+    ("kunden_abruf", "Kundenmails", "landen in der Auftragsakte · alle 15 Minuten"),
+    ("rechnungen_abruf", "Lieferantenrechnungen", "landen unter Lieferantenrechnungen · alle 15 Minuten"),
 )
 # Ausgehend: jede Mail, die das Programm verschickt – (Zweck, Titel, wann sie kommt, Empfänger fest oder None = einstellbar)
 AUSGANG = (
-    ("kunden_senden", "Kundenkommunikation", "Antworten aus der Auftragsakte an die Kundschaft.", "die Kundin bzw. der Kunde des Auftrags"),
-    ("tagesmail", "Tageszusammenfassung der Bestellungen", "Jeden Morgen um 6 Uhr alle Bestellungen vom Vortag mit den PDFs. Die Test-Mail geht ebenfalls hierhin.", None),
-    ("zeiten_export", "Zeiterfassung – Monats-Export", "Am Monatsanfang die Zeiterfassung des Vormonats als Datei.", None),
-    ("bh_erinnerung", "Buchhaltung – Monatserinnerung", "Am 3. jedes Monats: was in der Buchhaltung für den Vormonat noch offen ist.", None),
-    ("beleg_anfordern", "Buchhaltung – Beleg anfordern", "Wenn Sie in der Buchhaltung zu einer Zahlung einen fehlenden Beleg per Mail anfordern.", "die Adresse, die Sie beim Anfordern eintragen"),
+    ("kunden_senden", "Kundenkommunikation", "Antworten aus der Auftragsakte", "Kundin / Kunde des Auftrags"),
+    ("tagesmail", "Tageszusammenfassung Bestellungen", "täglich 6 Uhr, Bestellungen vom Vortag (auch die Test-Mail)", None),
+    ("zeiten_export", "Zeiterfassung Monats-Export", "am Monatsanfang", None),
+    ("bh_erinnerung", "Monatserinnerung Buchhaltung", "am 3. jedes Monats", None),
+    ("beleg_anfordern", "Beleg anfordern", "wenn Sie einen fehlenden Beleg anfordern", "Adresse, die Sie beim Anfordern eintragen"),
 )
 ZWECKE = EINGANG + tuple((z[0], z[1], z[2]) for z in AUSGANG)
 ZWECK_NAMEN = {z[0]: z[1] for z in ZWECKE}

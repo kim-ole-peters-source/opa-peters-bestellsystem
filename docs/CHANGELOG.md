@@ -14,6 +14,14 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 17.12.2026 – Mailkonten übersichtlicher, drei Konten per Server-Befehl (Zweig `mail-automatik`)
+
+**Datenbank:** keine Änderung. **Rückrollen:** nur Programm; die Kontendatei bleibt, ältere Stände nutzen ihr erstes Konto. **Kosten:** keine. Nichts eingespielt.
+
+- **Neu:** `mailkonten_einrichten.sh` (auf dem Server: `sudo bash /opt/opa-peters/app/mailkonten_einrichten.sh`) richtet `bestellung@`, `info@` und `b2b@opapeters.de` (oder angegebene Adressen) ein: Passwort abfragen (nur im Terminal), Anmeldung bei STRATO für Abholen und Senden prüfen, Gesendet-Ordner automatisch erkennen, Kontendatei mit Rechten 600 für den Dienstbenutzer schreiben, `OP_MAIL_KONTEN_DATEI` für den Dienst setzen, neu starten; startet das Programm nicht, wird der alte Zustand wiederhergestellt. Ein vorhandenes Konto mit gleicher Adresse behält seinen Namen (sonst würden geholte Mails doppelt eingelesen).
+- **Geändert:** Seite *Mailkonten* als knappe Liste: oben die eingerichteten Konten, darunter „Verschicken“ (Mail · Von · An) und „Abholen“ (Mails · Abholen aus); auf dem Handy untereinander. In „Von“ stehen nur die Adressen; der bisherige Server-Versand erscheint nur, solange seine Adresse kein eigenes Konto ist. Lieferantenrechnungen stehen anfangs auf „nicht abholen“.
+- **Behoben:** In der Tabellenansicht verdeckte die Kopfzeile die erste Zeile (Kundenkommunikation, Kundenmails).
+
 ### 17.12.2026 – Mailkonten nach Mailarten: Von und An für jede Mail (Zweig `mail-automatik`)
 
 **Datenbank:** keine neue Tabelle (weitere Zwecke in `mail_zuordnung`). **Rückrollen:** nur Programm; ältere Stände senden wieder alles über den Server-Versand (`mail.env`), die Empfänger stehen unverändert an ihren alten Stellen. **Kosten:** keine. Nichts eingespielt.

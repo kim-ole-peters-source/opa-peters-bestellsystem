@@ -9,6 +9,17 @@ seine Tests hier stehen.
 **Syntaxprüfungen sind kein Beleg für funktionierende Geschäftsprozesse.**
 Darum gibt es vier Stufen.
 
+## Mailkonten übersichtlicher, Einrichtungsskript (17.12.2026, Zweig `mail-automatik`)
+
+| Prüfung | Ergebnis |
+|---|---|
+| `werkzeuge/mailkonten_skript_test.py` (neu): Anmeldeprüfung und Schreiben der Kontendatei mit nachgebautem STRATO – falsches Passwort abgelehnt, vorhandenes Konto behält Namen und Unternehmen, Gesendet-Ordner erkannt, neues Konto angehängt | 7/7 |
+| Ganzes Skript `mailkonten_einrichten.sh` einmal mit nachgebautem `systemctl`/`su` und nachgebautem STRATO in einem Ordner statt `/etc` (Eingaben: richtig, leer, falsch→richtig, 3× falsch) | Datei 600, gehört dem Dienstbenutzer, zwei Konten, Ergänzungsdatei mit `OP_MAIL_KONTEN_DATEI`, Neustart und Prüfung aufgerufen |
+| Bildschirmfotos der Seite bei 1280 und 390 Pixel Breite (Chrome ohne Fenster, künstliche Konten) | alle Zeilen sichtbar, Handy untereinander |
+| `mailabruf_test.py` 42/42, `mailversand_test.py` 8/8, `mailkonten_web.py` 16/16, `auftragstest_web.py` 83/83, `ap10test_web.py` 90/90 | bestanden |
+
+**Nicht geprüft:** das Skript auf dem echten Server mit echtem STRATO und echtem systemd.
+
 ## Mailkonten nach Mailarten, Von und An (17.12.2026, Zweig `mail-automatik`)
 
 Entwicklungsrechner, künstliche Daten, nachgebaute Mailverbindung (kein echter Mailserver).
