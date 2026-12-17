@@ -16,7 +16,7 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ### 17.12.2026 – Freigabe: Auftragsakte und Bestell-PIN in der Personalakte
 
-Nur Dokumentation. Der Betreiber hat am 17.12.2026 beide Änderungen ausdrücklich freigegeben; die Markierung `freigabe` wurde auf diesen Stand gesetzt (vorher `4f27d79`). Eingespielt ist damit noch nichts – das macht der Betreiber mit `opa-update`.
+Nur Dokumentation. Der Betreiber hat am 17.12.2026 beide Änderungen ausdrücklich freigegeben; freigegeben ist Commit `3d7ed67fe275a1f637802c8a16e1c883dd431ab2`. Die Markierung `freigabe` ließ sich von der Entwicklungsumgebung aus nicht umsetzen und zeigt weiter auf `4f27d79`; eingespielt wird deshalb mit `sudo opa-update aktualisieren 3d7ed67fe275a1f637802c8a16e1c883dd431ab2`. Eingespielt ist damit noch nichts.
 
 ### 16.12.2026 – Dokumentation: Fortschrittsseite nachgeführt (Zweig `design-manufaktur-premium`)
 

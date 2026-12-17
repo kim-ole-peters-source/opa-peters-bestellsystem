@@ -15,12 +15,12 @@ als Nächstes kommt.
 | **Auftrag** | `docs/MASTERAUFTRAG.md` Version 1.0 vom 08.12.2026 |
 | **Repository** | `kim-ole-peters-source/opa-peters-bestellsystem`. **Aktueller Entwicklungsstand im Zweig `design-manufaktur-premium`** (Kette `ap02-fundament` → … → `ap13-abschluss` → `design-manufaktur-premium`). `main` enthält nur den Dokumentationsstand bis AP02. |
 | **Produktivstand** | `https://bestellung.opapeters.de`. Ursprünglich Commit `e37cbbe` vom 07.12.2026. Laut Verlauf vom 16.12.2026 wurde mit `opa-update` bereits mindestens einmal aktualisiert (siehe „`origin`-Fehler nach dem ersten Update behoben“ unten). **Welcher Stand tatsächlich läuft, ist im Repository nicht belegt** – auf dem Server mit `sudo opa-update status` ansehen und hier eintragen. |
-| **Freigegebener Stand** | Am 17.12.2026 vom Betreiber freigegeben: Auftragsakte (`73efa05`) und Bestell-PIN in der Personalakte (`5ddf556`). Die Markierung `freigabe` zeigt auf den Commit, der diese Zeile einführt (Kopf des Zweigs `design-manufaktur-premium` am 17.12.2026). Vorher: `4f27d79`. Eingespielt wird erst, wenn der Betreiber `opa-update` ausführt |
+| **Freigegebener Stand** | Am 17.12.2026 vom Betreiber freigegeben: Auftragsakte (`73efa05`) und Bestell-PIN in der Personalakte (`5ddf556`), zusammen als Commit `3d7ed67fe275a1f637802c8a16e1c883dd431ab2`. **Die Markierung `freigabe` konnte von der Entwicklungsumgebung aus nicht verschoben werden** (GitHub lehnte das Umsetzen ab) und zeigt weiter auf `4f27d79`. Einspielen deshalb mit `sudo opa-update aktualisieren 3d7ed67fe275a1f637802c8a16e1c883dd431ab2` |
 | **Aktuelles Arbeitspaket** | AP13 – Gesamttests, Performance, Produktivbetrieb (Abschlussauftrag vom 14.12.2026 mit Zusatzaufträgen vom 16.12.2026) |
 | **Status** | **in Arbeit / zur Abnahme.** AP01 abgenommen; AP02–AP10 bedingt abgenommen; AP11 und AP12 zur Abnahme |
 | **Entscheidung des Betreibers (14.12.2026)** | kein Testserver, keine dauerhafte Testinstanz, keine weiteren Arbeitspakete. Aktualisiert wird das bestehende System, nur nach ausdrücklicher Freigabe, über `opa-update` |
 | **Branch** | `design-manufaktur-premium` (aufbauend auf `ap13-abschluss`) |
-| **Nächster Schritt** | 1. Betreiber prüft mit `sudo opa-update status`, welcher Stand läuft. 2. Betreiber spielt den freigegebenen Stand mit `opa-update` ein und prüft danach Auftragsakte und PIN in der Personalakte |
+| **Nächster Schritt** | 1. Betreiber prüft mit `sudo opa-update status`, welcher Stand läuft. 2. Betreiber spielt den freigegebenen Stand mit `sudo opa-update aktualisieren 3d7ed67fe275a1f637802c8a16e1c883dd431ab2` ein und prüft danach Auftragsakte und PIN in der Personalakte |
 | **Produktivdaten verändert** | durch die Entwicklung nein; Einspielungen nimmt nur der Betreiber vor |
 | **Geschäftsabläufe verändert** | in den Entwicklungszweigen ja (siehe Pakete), live nur soweit eingespielt |
 | **Programmcode verändert** | ja, in den Entwicklungszweigen |
