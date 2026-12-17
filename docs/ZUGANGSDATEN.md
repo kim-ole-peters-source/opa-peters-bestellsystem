@@ -237,6 +237,15 @@ Gelesen werden konnte nur über den WordPress.com-Lesezugang: Website, Plugin-Li
 ## Z4 – Postfach für Kundenaufträge (AP07)
 Pfad in der Umgebungsvariable `OP_MAIL_KONTEN_DATEI`; Datei im JSON-Format mit `imap_host`, `imap_port`, `smtp_host`, `smtp_port`, `benutzer`, `passwort`, `absender`, optional `gesendet_ordner`, `smtp_legt_ab`. Dateirechte **600** (sonst verweigert das Programm das Lesen). Niemals im Repository, im Chat oder in Berichten. Ohne Datei bleibt der Mailabruf aus; unter `TEST_MODUS=1` gibt es nie eine echte Verbindung.
 
+**Richtigstellung 17.12.2026 (Abgleich mit `mailbasis.konten_laden`):** Die Felder stehen nicht direkt oben in der Datei, sondern unter einem Kontonamen; das Programm nimmt das erste Konto. Beispiel (Platzhalter, keine echten Werte):
+
+```json
+{"kunden": {"imap_host": "imap.strato.de", "imap_port": 993, "smtp_host": "smtp.strato.de", "smtp_port": 465,
+            "benutzer": "<Postfachadresse>", "passwort": "<Passwort>", "absender": "<Postfachadresse>"}}
+```
+
+Die Datei muss dem Dienstbenutzer (`opa-peters-app`) gehören, Rechte 600, und der Dienst braucht `Environment=OP_MAIL_KONTEN_DATEI=<Pfad>` (z. B. als systemd-Ergänzungsdatei). `/etc/opa-peters/mail.env` (aus `mail_einrichten.sh`) ist davon getrennt und gilt nur für die älteren Benachrichtigungsmails.
+
 
 ## Personalschlüssel `personal.key` (AP11)
 
