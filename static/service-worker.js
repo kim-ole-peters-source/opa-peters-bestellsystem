@@ -1,4 +1,4 @@
-const CACHE_NAME = 'opa-peters-bestellung-v109-mailkonten';
+const CACHE_NAME = 'opa-peters-bestellung-v110-mailflut';
 const STATIC_ASSETS = [
   '/login',
   '/static/style.css',

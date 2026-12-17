@@ -1,6 +1,6 @@
 # Änderungsverzeichnis
 
-**Letzte Aktualisierung:** 16. Dezember 2026
+**Letzte Aktualisierung:** 17. Dezember 2026
 
 Alle Änderungen am System, neueste zuerst. Ab dem 8. Dezember 2026 wird jede
 Änderung beim Entstehen eingetragen; der Teil davor ist aus dem
@@ -13,6 +13,20 @@ Versionsverlauf des Repositorys zusammengestellt.
 ---
 
 ## Unveröffentlicht
+
+### 17.12.2026 – Mailflut nach dem ersten automatischen Abruf behoben (Zweig `mail-automatik`)
+
+Anlass: Nach dem Einspielen von `f24b445` las der erste automatische Abruf das ganze Kundenpostfach ein (alte Mails, Newsletter, Werbung). Jede Mail ohne Auftrag wurde eine eigene Aufgabe und eine eigene Push-Meldung „Eine E-Mail braucht eine Zuordnung“; HTML-Mails zeigten Stilcode, `&nbsp;` und unsichtbare Füllzeichen.
+
+**Datenbank:** keine Strukturänderung. Neuer Wert `aussortiert` in `mail_nachrichten.zuordnung_status` (ältere Stände behandeln ihn wie „offen“). Nichts wird gelöscht. **Rückrollen:** nur Programm; aussortierte Mails erscheinen in älteren Ständen wieder in der Liste. **Kosten:** keine.
+
+- **Behoben:** Der erste automatische Abruf nach dem Programmstart sieht nur die letzten 7 Tage an (früher das ganze Postfach), danach wie bisher 3 Tage. Der Knopf „Postfach jetzt abrufen“ holt die letzten 30 Tage.
+- **Behoben:** Alle ungeklärten Mails sind zusammen **eine** Aufgabe („12 E-Mails ohne Zuordnung“) und eine Meldung. Eine neue Meldung kommt nur, wenn eine neue Mail Aufmerksamkeit braucht – nicht beim Zuordnen, Abhaken oder bei aussortierten Mails.
+- **Behoben:** Mailtext lesbar: HTML wird sauber in Text umgewandelt (ohne Stil- und Skriptcode, Zeichencodes aufgelöst, unsichtbare Füllzeichen entfernt). Bereits gespeicherte Texte werden beim Anzeigen bereinigt (Seite E-Mails und Auftragsakte).
+- **Neu:** Newsletter, Massenmails, Abwesenheitsnotizen und Absender wie `noreply@` werden beim Einlesen aussortiert (nur eindeutige Kennzeichen im Mailkopf). Sie bleiben gespeichert und stehen unten auf *Kundenaufträge → E-Mails* unter „Aussortiert“, mit „Zurückholen“.
+- **Neu:** „Viele alte Mails auf einmal abhaken“: alle offenen Mails bis zu einem Tag als „Kein Kundenauftrag“ markieren (zurückholbar).
+- **Geändert:** Seite E-Mails zeigt die neuesten 50 (nach Eingangsdatum), kompakter; gesendete Mails stehen nicht mehr in der Liste „ohne Zuordnung“.
+- Service-Worker-Kennung `v110-mailflut`.
 
 ### 17.12.2026 – Eingespielt: `f24b445` (Zweig `mail-automatik`)
 

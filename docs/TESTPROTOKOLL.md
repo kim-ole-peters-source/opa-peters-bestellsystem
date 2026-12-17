@@ -9,6 +9,14 @@ seine Tests hier stehen.
 **Syntaxprüfungen sind kein Beleg für funktionierende Geschäftsprozesse.**
 Darum gibt es vier Stufen.
 
+## 17.12.2026 – Mailflut nach dem ersten automatischen Abruf
+
+- `werkzeuge/mailflut_test.py` (neu): **29/29** – HTML-Mail ohne Stilcode/Zeichencodes/Füllzeichen, alter gespeicherter Text wird beim Anzeigen lesbar, Newsletter/Massenmail/Abwesenheit/noreply aussortiert, Kundenmails bleiben offen, gesendete Mails nicht in der Liste, EINE Aufgabe und EINE Meldung (Schlüssel ändert sich nur bei neuer Kundenmail, nicht bei Zuordnen/Abhaken/Aussortiertem/Zurückholen), gesammelt abhaken bis Datum, nichts gelöscht, Zurückholen, erster Lauf 7 Tage, danach 3, Knopf 30.
+- `werkzeuge/auftragstest.py` **68/68** (M1f/M1g auf die Sammelaufgabe umgestellt), `mailabruf_test.py` 42/42, `mailversand_test.py` 8/8, `mailkonten_web.py` 16/16, `nachbesserungstest.py` 42/42.
+- `werkzeuge/ap12test_web.py`: 101/106. Dieselben Fehler S8b, N6b, P40, M2 hat auch der Ausgangsstand `43e4697` (Gegenprobe 102/106); M5 (Ladezeit 2,3 s statt < 2 s) lief gleichzeitig mit der Gegenprobe auf demselben Rechner und war dort 0,7 s – Zeitmessung, nicht ursächlich.
+- Bildschirmfotos der Seiten E-Mails und Mailkonten (Computer, Handy) mit künstlichen Mails angesehen.
+- **Nicht ausgeführt:** echter Abruf bei STRATO, echte Push-Meldungen (simuliert), echter Server.
+
 ## Mailkonten übersichtlicher, Einrichtungsskript (17.12.2026, Zweig `mail-automatik`)
 
 | Prüfung | Ergebnis |

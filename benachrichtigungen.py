@@ -165,7 +165,7 @@ def _q_aufgaben(con, uid):
         if not art:
             continue
         # Der Titel der Aufgabe kann Betreffzeilen oder Fehlertexte enthalten – deshalb nur der feste Name der Aufgabenart.
-        erg.append({"art": art, "schluessel": f"{a['art']}|{a['ziel']}|{a['seit']}"[:180], "titel": a["name"], "detail": str(a.get("seit") or "")[:16], "link": a["ziel"]})
+        erg.append({"art": art, "schluessel": (a.get("schluessel") or f"{a['art']}|{a['ziel']}|{a['seit']}")[:180], "titel": a["name"], "detail": str(a.get("seit") or "")[:16], "link": a["ziel"]})
     return erg
 
 

@@ -15,6 +15,8 @@
 import email
 import email.policy
 import hashlib
+import html
+from html.parser import HTMLParser
 import json
 import os
 import re
@@ -301,19 +303,92 @@ def _adressen(wert):
     return [a.lower() for _, a in getaddresses([str(wert or "")]) if a]
 
 
+# Unsichtbare Füllzeichen, mit denen Newsletter ihre Vorschauzeile auffüllen (erscheinen sonst als „kryptische Zeichen“)
+_UNSICHTBAR = re.compile("[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufeff\uffa0]")
+
+
+def lesbar(text):
+    """Text einer Mail für die Anzeige: HTML-Zeichencodes (&nbsp; …) aufgelöst, unsichtbare Füllzeichen entfernt, Leerraum gestrafft.
+    Wirkt auch auf früher gespeicherte Texte; ändert nichts in der Datenbank."""
+    t = html.unescape(str(text or "")) if "&" in str(text or "") else str(text or "")
+    t = _UNSICHTBAR.sub("", t).replace("\u00a0", " ").replace("\r\n", "\n").replace("\r", "\n")
+    t = re.sub(r"[ \t]+", " ", t)
+    t = re.sub(r" *\n *", "\n", t)
+    return re.sub(r"\n{3,}", "\n\n", t).strip()
+
+
+class _HtmlText(HTMLParser):
+    """HTML → reiner Text: Stil-, Skript- und Kopfbereiche fallen weg, Absätze werden Zeilenumbrüche, Links behalten ihr Ziel nicht."""
+    UNSICHTBARE_BEREICHE = {"style", "script", "head", "title", "noscript", "template"}
+    ABSATZ = {"p", "div", "br", "tr", "li", "h1", "h2", "h3", "h4", "h5", "h6", "table", "blockquote", "hr", "section", "article"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.teile, self.tiefe = [], 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.UNSICHTBARE_BEREICHE:
+            self.tiefe += 1
+        elif tag in self.ABSATZ:
+            self.teile.append("\n")
+
+    def handle_startendtag(self, tag, attrs):
+        if tag in self.ABSATZ:
+            self.teile.append("\n")
+
+    def handle_endtag(self, tag):
+        if tag in self.UNSICHTBARE_BEREICHE:
+            self.tiefe = max(0, self.tiefe - 1)
+        elif tag in self.ABSATZ:
+            self.teile.append("\n")
+
+    def handle_data(self, daten):
+        if not self.tiefe:
+            self.teile.append(daten)
+
+
+def html_zu_text(quelle):
+    p = _HtmlText()
+    try:
+        p.feed(str(quelle or ""))
+        p.close()
+    except Exception:
+        return lesbar(re.sub(r"<[^>]+>", " ", str(quelle or "")))
+    return lesbar("".join(p.teile))
+
+
 def _text_von(msg):
     teil = msg.get_body(preferencelist=("plain",))
     if teil is not None:
         try:
-            return teil.get_content()[:50000]
+            return lesbar(teil.get_content())[:50000]
         except Exception:
             return ""
     teil = msg.get_body(preferencelist=("html",))
     if teil is not None:
         try:
-            return re.sub(r"<[^>]+>", " ", teil.get_content())[:50000]       # nur Text; nie als HTML ausgeliefert
+            return html_zu_text(teil.get_content())[:50000]       # nur Text; nie als HTML ausgeliefert
         except Exception:
             return ""
+    return ""
+
+
+# Newsletter, Werbung und automatische Mails: keine Kundenmails, werden beim Einlesen aussortiert (nicht gelöscht, zurückholbar)
+_AUTOMATISCHE_ABSENDER = re.compile(r"^(no-?reply|do-?not-?reply|noreply-[^@]*|mailer-daemon|postmaster|newsletter|news|marketing|notifications?|benachrichtigung(en)?)@", re.I)
+
+
+def automatische_mail(msg, absender):
+    """-> Grund (Text) oder "" – nur eindeutige Kennzeichen, damit keine Kundenmail aussortiert wird."""
+    if msg.get("List-Unsubscribe") or msg.get("List-Id"):
+        return "Newsletter (Abmeldelink)"
+    if str(msg.get("Precedence") or "").strip().lower() in ("bulk", "list", "junk"):
+        return "Massenversand"
+    auto = str(msg.get("Auto-Submitted") or "").strip().lower()
+    if auto and auto != "no":
+        return "automatische Mail"
+    for a in _adressen(absender):
+        if _AUTOMATISCHE_ABSENDER.match(a):
+            return "automatischer Absender"
     return ""
 
 
@@ -380,6 +455,8 @@ def nachricht_einlesen(roh, konto, bereich="auftrag", richtung="ein"):
                 status, vorschlag = "mehrdeutig", stark
             elif schwach:
                 status, vorschlag = ("vorschlag", schwach)
+            elif richtung == "ein" and automatische_mail(msg, absender):
+                status, grund = "aussortiert", automatische_mail(msg, absender) + " – automatisch aussortiert"
             cur = con.execute("""INSERT INTO mail_nachrichten (unternehmen_id, konto, message_id, in_reply_to, referenzen, richtung, bereich, absender, empfaenger,
                                  betreff, datum, text, bestellung_id, zuordnung_status, vorschlag, zuordnung_grund, importiert_am) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                               (int(H["unternehmen"]()), konto, mid, str(msg.get("In-Reply-To") or ""), str(msg.get("References") or ""), richtung, bereich,
@@ -461,15 +538,85 @@ def mails_zum_auftrag(bestell_id):
         con.close()
 
 
-def ungeklaerte_mails():
+OFFEN_BEDINGUNG = "bereich='auftrag' AND richtung='ein' AND bestellung_id IS NULL AND zuordnung_status NOT IN ('ignoriert','aussortiert')"
+
+
+def ungeklaerte_mails(grenze=None):
+    """Eingegangene Mails ohne Auftrag, die noch jemand ansehen muss (neueste zuerst). Gesendete Mails und Aussortiertes zählen nicht."""
     con = _con()
     try:
         liste = []
-        for z in con.execute("SELECT * FROM mail_nachrichten WHERE bereich='auftrag' AND bestellung_id IS NULL AND zuordnung_status!='ignoriert' AND unternehmen_id=? ORDER BY id DESC", (int(H["unternehmen"]()),)).fetchall():
+        sql = f"SELECT * FROM mail_nachrichten WHERE {OFFEN_BEDINGUNG} AND unternehmen_id=? ORDER BY datum DESC, id DESC" + (" LIMIT ?" if grenze else "")
+        for z in con.execute(sql, (int(H["unternehmen"]()),) + ((int(grenze),) if grenze else ())).fetchall():
             d = dict(z)
             d["vorschlag"] = json.loads(d["vorschlag"]) if d["vorschlag"] else []
             liste.append(d)
         return liste
+    finally:
+        con.close()
+
+
+def ungeklaerte_anzahl():
+    con = _con()
+    try:
+        return con.execute(f"SELECT COUNT(*) FROM mail_nachrichten WHERE {OFFEN_BEDINGUNG} AND unternehmen_id=?", (int(H["unternehmen"]()),)).fetchone()[0]
+    finally:
+        con.close()
+
+
+def ungeklaert_stand(con, unternehmen_id):
+    """Für Aufgabe und Benachrichtigung: (Anzahl, Datum der neuesten, Kennung). Die Kennung wächst nur, wenn eine NEUE Mail
+    Aufmerksamkeit braucht – Zuordnen oder „Kein Kundenauftrag“ ändern sie nicht, also kommt dadurch keine neue Meldung."""
+    n, datum = con.execute(f"SELECT COUNT(*), MAX(datum) FROM mail_nachrichten WHERE {OFFEN_BEDINGUNG} AND unternehmen_id=?", (unternehmen_id,)).fetchone()
+    if not n:
+        return 0, "", ""
+    hoch = con.execute("SELECT MAX(id) FROM mail_nachrichten WHERE bereich='auftrag' AND richtung='ein' AND unternehmen_id=? "
+                       "AND zuordnung_status NOT IN ('automatisch','aussortiert','buchhaltung','gesendet')", (unternehmen_id,)).fetchone()[0]
+    return n, datum or "", str(hoch or 0)
+
+
+def aussortierte_mails(grenze=200):
+    """Als „Kein Kundenauftrag“ markierte oder automatisch aussortierte Eingänge (neueste zuerst) – zum Zurückholen."""
+    con = _con()
+    try:
+        return [dict(z) for z in con.execute("SELECT id, absender, betreff, datum, zuordnung_status, zuordnung_grund FROM mail_nachrichten WHERE bereich='auftrag' "
+                                             "AND richtung='ein' AND bestellung_id IS NULL AND zuordnung_status IN ('ignoriert','aussortiert') AND unternehmen_id=? "
+                                             "ORDER BY datum DESC, id DESC LIMIT ?", (int(H["unternehmen"]()), int(grenze))).fetchall()]
+    finally:
+        con.close()
+
+
+def aussortiert_anzahl():
+    con = _con()
+    try:
+        return con.execute("SELECT COUNT(*) FROM mail_nachrichten WHERE bereich='auftrag' AND richtung='ein' AND bestellung_id IS NULL "
+                           "AND zuordnung_status IN ('ignoriert','aussortiert') AND unternehmen_id=?", (int(H["unternehmen"]()),)).fetchone()[0]
+    finally:
+        con.close()
+
+
+def zurueckholen(nachricht_id):
+    """Eine aussortierte oder als „Kein Kundenauftrag“ markierte Mail wieder in die offene Liste."""
+    con = _con()
+    try:
+        with dbk.transaktion(con):
+            con.execute("UPDATE mail_nachrichten SET zuordnung_status='offen' WHERE id=? AND bestellung_id IS NULL AND bereich='auftrag' "
+                        "AND zuordnung_status IN ('ignoriert','aussortiert') AND unternehmen_id=?", (nachricht_id, int(H["unternehmen"]())))
+    finally:
+        con.close()
+
+
+def alle_ignorieren(bis_datum, wer=""):
+    """Alle offenen Eingänge, die vor oder an ``bis_datum`` (JJJJ-MM-TT) eingegangen sind, als „Kein Kundenauftrag“ markieren.
+    Nichts wird gelöscht; jede Mail lässt sich einzeln zurückholen. -> Anzahl"""
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(bis_datum or "")):
+        raise Fehler("Bitte ein Datum angeben.")
+    con = _con()
+    try:
+        with dbk.transaktion(con):
+            cur = con.execute(f"UPDATE mail_nachrichten SET zuordnung_status='ignoriert', zuordnung_grund=? WHERE {OFFEN_BEDINGUNG} AND unternehmen_id=? AND substr(datum,1,10)<=?",
+                              (f"gesammelt als „Kein Kundenauftrag“ markiert{(' von ' + str(wer)[:80]) if wer else ''}", int(H["unternehmen"]()), bis_datum))
+            return cur.rowcount
     finally:
         con.close()
 
@@ -903,6 +1050,14 @@ _automatik = {"thread": None}
 _abruf_sperre = threading.Lock()
 
 
+ERSTLAUF_TAGE = 7          # automatischer Abruf nach dem Programmstart
+HAND_ABRUF_TAGE = 30       # Knopf „Postfach jetzt abrufen“
+
+
+def hand_abruf_seit():
+    return (datetime.now() - timedelta(days=HAND_ABRUF_TAGE)).date()
+
+
 def automatik_minuten():
     """Abstand in Minuten aus OP_MAIL_ABRUF_MINUTEN (Standard 15, mindestens 5; 0 = automatischer Abruf aus)."""
     wert = os.environ.get("OP_MAIL_ABRUF_MINUTEN", "15").strip()
@@ -916,14 +1071,15 @@ def automatik_minuten():
 def automatik_lauf(postfach_fabrik=None, unternehmen_setzen=None, voll=False, rechnungen_nachlauf=None):
     """Ein Durchgang über alle zugeordneten Postfächer (wie die Knöpfe „Postfach jetzt abrufen“). Sendet nie etwas.
     ``postfach_fabrik(zweck)`` -> (postfach, konto, absender) für das gerade gesetzte Unternehmen (Standard: ``postfach_fuer``).
-    ``voll``: ganzes Postfach ansehen (erster Lauf nach dem Start), sonst nur die letzten drei Tage.
+    ``voll``: erster Lauf nach dem Start – die letzten ERSTLAUF_TAGE Tage (nie das ganze Postfach, sonst kommen alte Mails,
+    Newsletter und Werbung in die Liste „ohne Zuordnung“), sonst nur die letzten drei Tage.
     ``rechnungen_nachlauf(uid)``: erkennt Rechnungen in neu geholten Anhängen. -> Meldungstext oder None (läuft schon)."""
     if not _abruf_sperre.acquire(blocking=False):
         return None
     fabrik = postfach_fabrik or postfach_fuer
     teile, fehlerhaft = [], False
     try:
-        seit = None if voll else (datetime.now() - timedelta(days=3)).date()
+        seit = (datetime.now() - timedelta(days=ERSTLAUF_TAGE if voll else 3)).date()
         for uid, zweck, konto in abruf_auftraege():
             try:
                 if unternehmen_setzen:

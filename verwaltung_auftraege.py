@@ -133,7 +133,7 @@ def karte_aufgaben():
     liste = au.aufgaben_offen()
     zaehl = {}
     for a in liste:
-        zaehl[a["name"]] = zaehl.get(a["name"], 0) + 1
+        zaehl[a["name"]] = zaehl.get(a["name"], 0) + int(a.get("anzahl") or 1)
     inhalt = "".join(f"<li><b>{n}</b> × {esc(k)}</li>" for k, n in zaehl.items()) or "<li>Keine offenen Aufgaben.</li>"
     return (f'<section class="vw-karte"><h3>Offene Aufgaben <span class="vw-zahl">{len(liste)}</span></h3><ul>{inhalt}</ul>'
             '<a class="button primary" href="/admin/kundenbestellungen#offen">Alle ansehen</a></section>')
@@ -228,7 +228,7 @@ def akte_zusatz(h, bid, query):
         an = "".join(f' <a href="/admin/auftrag/anhang?id={a["id"]}">📎 {esc(a["dateiname"])}</a>' for a in m["anhaenge"])
         rand = "margin-left:2.5rem" if aus else "margin-right:2.5rem"
         mails.append(f'<div class="vw-box" style="{rand}"><b>{"→ Von uns gesendet" if aus else "← Antwort der Kundschaft"}</b> · {esc((m["datum"] or "")[:16])} · {esc(m["absender"])}<br>'
-                     f'<b>{esc(m["betreff"])}</b><pre style="white-space:pre-wrap">{esc(m["text"][:4000])}</pre>{an}</div>')
+                     f'<b>{esc(m["betreff"])}</b><pre style="white-space:pre-wrap">{esc(mb.lesbar(m["text"])[:4000])}</pre>{an}</div>')
     vorl = mb.vorlagen()
     vorl_opt = "".join(f'<option value="{v["id"]}">{esc(v["name"])}</option>' for v in vorl)
     vorsch = _p(query, "vorlage")
@@ -267,7 +267,7 @@ def offene_vorgaenge_box():
     """Ersetzt die frühere Seite „Änderungswünsche und Rechnungen“: offene Vorgänge stehen oben in den Kundenaufträgen und führen in die Akte."""
     liste = au.aufgaben_offen()
     try:
-        ungeklaert = len(mb.ungeklaerte_mails())
+        ungeklaert = mb.ungeklaerte_anzahl()
     except Exception:
         ungeklaert = 0
     links = ('<p><a class="button" href="/admin/auftraege">Auftragsliste mit Filtern</a> '
@@ -311,20 +311,50 @@ def seite_detail(h, query):
     return _kopf("Auftrag", "", "auftraege") + f'<p><a class="button" href="{AKTE}?id={esc(_p(query, "id"))}">Zum Auftrag</a></p>'
 
 
+MAILS_JE_SEITE = 50
+
+
 def seite_mails(h, query):
     if not h.darf("kundenauftraege.verwalten"):
         return _kopf("E-Mails", "", "mails") + '<div class="vw-meldung fehler">Dafür fehlt die Berechtigung.</div>'
-    liste = mb.ungeklaerte_mails()
+    anzahl = mb.ungeklaerte_anzahl()
+    liste = mb.ungeklaerte_mails(MAILS_JE_SEITE)
     teile = []
     for m in liste:
         vorschl = "".join(f'<form method="post" action="/admin/auftraege/aktion" style="display:inline"><input type="hidden" name="aktion" value="mail_zuordnen"><input type="hidden" name="mail" value="{m["id"]}"><input type="hidden" name="id" value="{b}"><button class="button">Zu Auftrag {b} zuordnen</button></form>' for b in m["vorschlag"])
-        teile.append(f'<div class="vw-box" id="m{m["id"]}"><b>{esc(m["betreff"])}</b><br><span class="vw-klein">{esc(m["absender"])} · {esc((m["datum"] or "")[:16])} · {esc(m["zuordnung_grund"] or "kein Hinweis")}</span>'
-                     f'<pre style="white-space:pre-wrap">{esc(m["text"][:1500])}</pre>{("<p>Vorschlag (bitte prüfen): " + vorschl + "</p>") if vorschl else ""}'
-                     f'<form method="post" action="/admin/auftraege/aktion"><input type="hidden" name="aktion" value="mail_zuordnen"><input type="hidden" name="mail" value="{m["id"]}"><label>Auftrags-Nr. (intern)<input name="id" size="6"></label><button class="button primary">Zuordnen</button></form>'
-                     f'<form method="post" action="/admin/auftraege/aktion"><input type="hidden" name="aktion" value="mail_ignorieren"><input type="hidden" name="mail" value="{m["id"]}"><button class="button">Kein Kundenauftrag</button></form></div>')
-    abruf = ('<form method="post" action="/admin/auftraege/aktion"><input type="hidden" name="aktion" value="mail_abrufen"><button class="button primary">Postfach jetzt abrufen</button></form>')
+        text = mb.lesbar(m["text"])
+        hinweis = f' · {esc(m["zuordnung_grund"])}' if m["zuordnung_grund"] else ""
+        teile.append(f'<div class="vw-box mt-mail" id="m{m["id"]}"><b>{esc(m["betreff"] or "(ohne Betreff)")}</b><br><span class="vw-klein">{esc(m["absender"])} · {esc((_datum(m["datum"]) + " " + (m["datum"] or "")[11:16]).strip())}{hinweis}</span>'
+                     f'<div class="mt-text">{esc(text[:1500])}{" …" if len(text) > 1500 else ""}</div>{("<p>Vorschlag (bitte prüfen): " + vorschl + "</p>") if vorschl else ""}'
+                     f'<div class="mt-aktionen"><form method="post" action="/admin/auftraege/aktion" class="vw-inline-form"><input type="hidden" name="aktion" value="mail_zuordnen"><input type="hidden" name="mail" value="{m["id"]}">'
+                     f'<label>Auftrags-Nr. (intern)<input name="id" inputmode="numeric" class="mt-nr"></label><button class="button primary">Zuordnen</button></form>'
+                     f'<form method="post" action="/admin/auftraege/aktion"><input type="hidden" name="aktion" value="mail_ignorieren"><input type="hidden" name="mail" value="{m["id"]}"><button class="button">Kein Kundenauftrag</button></form></div></div>')
+    abruf = ('<form method="post" action="/admin/auftraege/aktion"><input type="hidden" name="aktion" value="mail_abrufen"><button class="button primary">Postfach jetzt abrufen</button>'
+             f' <span class="vw-klein muted">holt die Mails der letzten {mb.HAND_ABRUF_TAGE} Tage</span></form>')
     abruf += _automatik_hinweis()
-    return _kopf("E-Mails ohne sichere Zuordnung", f"{len(liste)} offen", "mails") + _meld(query) + abruf + ("".join(teile) or '<p class="muted">Alle E-Mails sind zugeordnet.</p>')
+    sammel = ""
+    if anzahl:
+        heute = datetime.now().strftime("%Y-%m-%d")
+        sammel = ('<details class="vw-box"><summary><b>Viele alte Mails auf einmal abhaken</b></summary>'
+                  '<p class="vw-klein">Markiert alle E-Mails dieser Liste, die bis zu dem Tag eingegangen sind, als „Kein Kundenauftrag“. '
+                  'Gelöscht wird nichts – jede Mail steht danach unten unter „Aussortiert“ und lässt sich einzeln zurückholen.</p>'
+                  '<form method="post" action="/admin/auftraege/aktion"><input type="hidden" name="aktion" value="mail_alle_ignorieren">'
+                  f'<label>Eingegangen bis einschließlich <input type="date" name="bis" value="{heute}" max="{heute}" required class="mt-datum"></label> '
+                  '<button class="button">Alle diese als „Kein Kundenauftrag“ markieren</button></form></details>')
+    mehr = (f'<p class="vw-klein muted">Angezeigt werden die neuesten {MAILS_JE_SEITE} von {anzahl}. Wenn Sie diese erledigt haben, erscheinen die nächsten.</p>'
+            if anzahl > len(liste) else "")
+    weg = mb.aussortierte_mails(100)
+    weg_zahl = mb.aussortiert_anzahl() if weg else 0
+    aussortiert = ""
+    if weg:
+        zeilen = "".join(f'<li><b>{esc(w["betreff"] or "(ohne Betreff)")}</b> <span class="vw-klein">{esc(w["absender"])} · {esc(_datum(w["datum"]))} · '
+                         f'{esc(w["zuordnung_grund"] if w["zuordnung_status"] == "aussortiert" else "Kein Kundenauftrag")}</span> '
+                         f'<form method="post" action="/admin/auftraege/aktion" style="display:inline"><input type="hidden" name="aktion" value="mail_zurueckholen">'
+                         f'<input type="hidden" name="mail" value="{w["id"]}"><button class="button">Zurückholen</button></form></li>' for w in weg)
+        aussortiert = (f'<details class="vw-box"><summary><b>Aussortiert</b> ({weg_zahl}) – Newsletter, Werbung, automatische Mails und „Kein Kundenauftrag“</summary>'
+                       f'<ul>{zeilen}</ul>{f"<p class=vw-klein>… die neuesten 100 von {weg_zahl}</p>" if weg_zahl > 100 else ""}</details>')
+    return (_kopf("E-Mails ohne sichere Zuordnung", f"{anzahl} offen", "mails") + _meld(query) + abruf + sammel + mehr
+            + ("".join(teile) or '<p class="muted">Alle E-Mails sind zugeordnet.</p>') + aussortiert)
 
 
 def _automatik_hinweis():
@@ -416,7 +446,7 @@ def aktion(h, path, form, wer):
             return (ziel + "#bearbeiten", au.posten_aendern(bid, zeilen, neu, weg, _w(form, "summe"), wer), "")
         if art == "mail_abrufen_akte":
             pf, konto, _ = H["postfach"]("kunden_abruf")
-            neu_m, dop = mb.abrufen(pf, konto)
+            neu_m, dop = mb.abrufen(pf, konto, "auftrag", mb.hand_abruf_seit())
             nach = _nacharbeit_senden()
             return (ziel + "#mails", f"{neu_m} neue Nachrichten, {dop} schon bekannt." + (f" {nach} Versand-Einträge nachbearbeitet." if nach else ""), "")
         if art == "antworten":
@@ -440,9 +470,15 @@ def aktion(h, path, form, wer):
         if art == "mail_ignorieren":
             mb.ignorieren(int(_w(form, "mail") or 0))
             return ("/admin/auftraege/mails", "Als „kein Kundenauftrag“ markiert.", "")
+        if art == "mail_alle_ignorieren":
+            n = mb.alle_ignorieren(_w(form, "bis"), wer)
+            return ("/admin/auftraege/mails", f"{n} E-Mail{'s' if n != 1 else ''} als „kein Kundenauftrag“ markiert. Sie stehen unten unter „Aussortiert“ und lassen sich zurückholen.", "")
+        if art == "mail_zurueckholen":
+            mb.zurueckholen(int(_w(form, "mail") or 0))
+            return ("/admin/auftraege/mails", "Zurück in der Liste „ohne Zuordnung“.", "")
         if art == "mail_abrufen":
             pf, konto, _ = H["postfach"]("kunden_abruf")
-            neu, dop = mb.abrufen(pf, konto)
+            neu, dop = mb.abrufen(pf, konto, "auftrag", mb.hand_abruf_seit())
             nach = _nacharbeit_senden()
             return ("/admin/auftraege/mails", f"{neu} neue Nachrichten, {dop} schon bekannt." + (f" {nach} Versand-Einträge nachbearbeitet." if nach else ""), "")
         if art == "vorlage_speichern":

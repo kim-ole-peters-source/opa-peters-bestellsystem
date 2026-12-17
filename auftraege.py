@@ -985,8 +985,12 @@ def aufgaben_offen():
                 ziel = f"/admin/auftrag?id={w['bestellung_id']}#aenderungen" if w else "/admin/auftraege"
             liste.append({"art": z["art"], "name": AUFGABEN_ARTEN.get(z["art"], z["art"]), "titel": z["titel"] or "", "seit": z["erstellt_am"], "ziel": ziel or "/admin/auftraege"})
         if con.execute("SELECT name FROM sqlite_master WHERE name='mail_nachrichten'").fetchone():
-            for z in con.execute("SELECT id, betreff, datum FROM mail_nachrichten WHERE bereich='auftrag' AND bestellung_id IS NULL AND richtung='ein' AND zuordnung_status!='ignoriert' AND unternehmen_id=? ORDER BY id", (uid(),)).fetchall():
-                liste.append({"art": "mail_unklar", "name": AUFGABEN_ARTEN["mail_unklar"], "titel": z["betreff"] or "(ohne Betreff)", "seit": z["datum"] or "", "ziel": f"/admin/auftraege/mails#m{z['id']}"})
+            # EIN Eintrag für alle ungeklärten Mails (früher einer je Mail – bei vielen Mails eine Flut von Meldungen)
+            import mailbasis as _mb
+            anzahl, neueste, kennung = _mb.ungeklaert_stand(con, uid())
+            if anzahl:
+                liste.append({"art": "mail_unklar", "name": AUFGABEN_ARTEN["mail_unklar"], "titel": f"{anzahl} E-Mail{'s' if anzahl != 1 else ''} ohne Zuordnung",
+                              "seit": neueste, "ziel": "/admin/auftraege/mails", "anzahl": anzahl, "schluessel": f"mail_unklar|bis{kennung}"})
         for z in con.execute("SELECT id, bestell_id, bestellnummer, art, letzter_fehler, erstellt_am FROM auf_nacharbeit WHERE unternehmen_id=? AND erledigt_am IS NULL", (uid(),)).fetchall():
             liste.append({"art": "nacharbeit", "name": AUFGABEN_ARTEN["nacharbeit"], "titel": f"{z['bestellnummer']}: {z['letzter_fehler'] or 'wartet auf Wiederholung'}", "seit": z["erstellt_am"],
                           "ziel": f"/admin/auftrag?id={z['bestell_id']}" if z["bestell_id"] else "/admin/offene-punkte"})

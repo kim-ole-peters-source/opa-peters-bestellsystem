@@ -756,3 +756,10 @@ body.vw .untere-leiste a[aria-current="page"] { color: var(--op-brand); backgrou
   .mk-zeile.mk-kopf { display: none; }
   .mk-zeile .mk-feldname { display: block; }
 }
+
+/* E-Mails ohne Zuordnung: kompakte Karte je Mail, Text in normaler Schrift, Aktionen in einer Reihe */
+.mt-mail .mt-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 10px 0; max-height: 16em; overflow: auto; color: var(--op-text); }
+.mt-aktionen { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+.mt-aktionen form { margin: 0; }
+.mt-aktionen .mt-nr { width: 9rem; }
+.mt-datum { max-width: 14rem; }
