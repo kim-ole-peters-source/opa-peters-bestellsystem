@@ -14,6 +14,10 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 17.12.2026 – Eingespielt: `f24b445` (Zweig `mail-automatik`)
+
+Nur Dokumentation. Der Betreiber hat `f24b44538f4d77ff84638283c029d5eeeef41c91` freigegeben und eingespielt (`OP_OHNE_SITZUNG=1 opa-update aktualisieren …`; die geschützte tmux-Sitzung endete sofort mit „[exited]“, Ursache noch nicht geklärt). Danach `mailkonten_einrichten.sh`: drei Konten, alle Anmeldungen erfolgreich, Gesendet-Ordner „Sent Items“. Die Einträge unten bis einschließlich 17.12. sind damit live.
+
 ### 17.12.2026 – Mailkonten übersichtlicher, drei Konten per Server-Befehl (Zweig `mail-automatik`)
 
 **Datenbank:** keine Änderung. **Rückrollen:** nur Programm; die Kontendatei bleibt, ältere Stände nutzen ihr erstes Konto. **Kosten:** keine. Nichts eingespielt.
