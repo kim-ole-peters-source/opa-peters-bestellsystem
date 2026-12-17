@@ -23,6 +23,7 @@ from email.message import EmailMessage
 from email.utils import getaddresses, make_msgid, parsedate_to_datetime
 
 import datenbank as dbk
+import auftragsmail_stichtag as altmail
 
 DB_PFAD = None
 ABLAGE = None
@@ -351,6 +352,10 @@ def nachricht_einlesen(roh, konto, bereich="auftrag", richtung="ein"):
             if vorhanden:
                 return vorhanden["id"], False, vorhanden["bestellung_id"]
             stark, schwach, grund = kandidaten(con, absender if richtung == "ein" else empf, betreff, text, msg.get("In-Reply-To"), msg.get("References"))
+            # Historische Nachrichten ohne eindeutigen Auftragsbezug nicht erneut
+            # importieren. Zugeordnete Nachrichten und Buchhaltung bleiben unberührt.
+            if altmail.ist_alt(int(H["unternehmen"]()), bereich, richtung, datum) and len(stark) != 1:
+                return None, False, None
             bestellung, status, vorschlag = None, "offen", None
             if bereich != "auftrag":
                 status = "buchhaltung"
@@ -444,7 +449,7 @@ def ungeklaerte_mails():
     con = _con()
     try:
         liste = []
-        for z in con.execute("SELECT * FROM mail_nachrichten WHERE bereich='auftrag' AND bestellung_id IS NULL AND zuordnung_status!='ignoriert' AND unternehmen_id=? ORDER BY id DESC", (int(H["unternehmen"]()),)).fetchall():
+        for z in con.execute("SELECT * FROM mail_nachrichten WHERE bereich='auftrag' AND bestellung_id IS NULL AND zuordnung_status!='ignoriert' AND unternehmen_id=? AND " + altmail.SICHTBAR_SQL + " ORDER BY id DESC", (int(H["unternehmen"]()),) + altmail.ALT_PARAMS).fetchall():
             d = dict(z)
             d["vorschlag"] = json.loads(d["vorschlag"]) if d["vorschlag"] else []
             liste.append(d)
@@ -734,3 +739,4 @@ def versandliste(bestell_id=None, nur_offene=False):
         return liste
     finally:
         con.close()
+
