@@ -53,13 +53,14 @@ BEREICHE = [
     ("einstellungen", "Einstellungen", "Standorte, Rechte, Sicherheit, Datensicherung", "/admin/settings", "/admin/settings",
      [("/admin/locations", "Standorte", "Zugänge, Sortiment, Mindestbestand"),
       ("/admin/settings", "Einstellungen", "E-Mail, PIN, Push"),
+      ("/admin/mailkonten", "Mailkonten", "Welches Konto wofür"),
       ("/admin/benutzer", "Benutzer und Rechte", "Konten der Verwaltung"),
       ("/admin/sicherung", "Sicherheit und Datensicherung", "Sicherungen, Schlüssel"),
       ("/admin/geraete", "Geräte", "Angemeldete Geräte"),
       ("/admin/protokoll", "Protokoll", "Änderungsprotokoll"),
       ("/admin/system", "System", "Version und Stand")],
      ["/admin/locations", "/admin/location", "/admin/visibility", "/admin/settings", "/admin/benutzer", "/admin/geraete", "/admin/sitzungen",
-      "/admin/unternehmen", "/admin/protokoll", "/admin/zwei-faktor", "/admin/sicherung", "/admin/system", "/admin/mehr"]),
+      "/admin/unternehmen", "/admin/protokoll", "/admin/zwei-faktor", "/admin/sicherung", "/admin/system", "/admin/mailkonten", "/admin/mehr"]),
 ]
 
 BEREICH_NACH_ID = {b[0]: b for b in BEREICHE}

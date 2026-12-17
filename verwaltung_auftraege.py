@@ -415,15 +415,15 @@ def aktion(h, path, form, wer):
             neu = {n: _w(form, "neu_" + n) for n in ("produkt", "variante", "menge", "preis", "hinweis")}
             return (ziel + "#bearbeiten", au.posten_aendern(bid, zeilen, neu, weg, _w(form, "summe"), wer), "")
         if art == "mail_abrufen_akte":
-            pf, konto, _ = H["postfach"]()
+            pf, konto, _ = H["postfach"]("kunden_abruf")
             neu_m, dop = mb.abrufen(pf, konto)
-            nach = mb.nacharbeit(pf)
+            nach = _nacharbeit_senden()
             return (ziel + "#mails", f"{neu_m} neue Nachrichten, {dop} schon bekannt." + (f" {nach} Versand-Einträge nachbearbeitet." if nach else ""), "")
         if art == "antworten":
-            pf, konto, adresse = H["postfach"]()
+            pf, konto, adresse = H["postfach"]("kunden_senden")
             return (ziel, mb.antworten(pf, konto, adresse, bid, _w(form, "betreff"), _w(form, "text"), wer), "")
         if art in ("versand_pruefen", "versand_gesendet", "versand_nicht_gesendet", "versand_wiederholen", "versand_nacharbeit"):
-            pf, konto, _ = H["postfach"]()
+            pf, konto, _ = H["postfach"]("kunden_senden")
             vid = int(_w(form, "versand") or 0)
             if art == "versand_pruefen":
                 return (ziel, mb.versand_pruefen(pf, vid), "")
@@ -441,9 +441,9 @@ def aktion(h, path, form, wer):
             mb.ignorieren(int(_w(form, "mail") or 0))
             return ("/admin/auftraege/mails", "Als „kein Kundenauftrag“ markiert.", "")
         if art == "mail_abrufen":
-            pf, konto, _ = H["postfach"]()
+            pf, konto, _ = H["postfach"]("kunden_abruf")
             neu, dop = mb.abrufen(pf, konto)
-            nach = mb.nacharbeit(pf)
+            nach = _nacharbeit_senden()
             return ("/admin/auftraege/mails", f"{neu} neue Nachrichten, {dop} schon bekannt." + (f" {nach} Versand-Einträge nachbearbeitet." if nach else ""), "")
         if art == "vorlage_speichern":
             mb.vorlage_speichern(int(_w(form, "vid") or 0), _w(form, "name"), _w(form, "betreff"), str(form.get("text", "")))
@@ -456,16 +456,19 @@ def aktion(h, path, form, wer):
     return ("/admin/auftraege", "", "Unbekannte Aktion.")
 
 
-def postfach_aus_konfiguration():
-    """Echtes Postfach nach der geschützten Konfiguration. Im Testbetrieb (TEST_MODUS=1) wird nie verbunden."""
-    if os.environ.get("TEST_MODUS") == "1":
-        raise mb.Fehler("Im Testbetrieb werden keine echten E-Mails abgerufen oder gesendet.")
-    konten = mb.konten_laden()
-    if not konten:
-        raise mb.Fehler("Es sind noch keine Mail-Zugangsdaten auf dem Server hinterlegt (siehe docs/ZUGANGSDATEN.md, Z4).")
-    name = next(iter(konten))
-    cfg = konten[name]
-    return mb.ImapSmtpPostfach(cfg), name, cfg.get("absender") or cfg["benutzer"]
+def postfach_aus_konfiguration(zweck="kunden_abruf"):
+    """Echtes Postfach für einen Zweck (Einstellungen → Mailkonten; ohne Zuordnung wie bisher das erste Konto der Datei).
+    Im Testbetrieb (TEST_MODUS=1) wird nie verbunden."""
+    return mb.postfach_fuer(zweck)
+
+
+def _nacharbeit_senden():
+    """Versand-Nacharbeit über das Konto, das Antworten sendet (dort liegt der Gesendet-Ordner). Ohne Sendekonto: nichts zu tun."""
+    try:
+        pf, _, _ = H["postfach"]("kunden_senden")
+    except mb.Fehler:
+        return 0
+    return mb.nacharbeit(pf)
 
 
 # ================================================================== Standort

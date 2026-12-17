@@ -14,6 +14,16 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 17.12.2026 – Einstellungsseite „Mailkonten“: welches Konto wofür (Zweig `mail-automatik`)
+
+**Datenbank:** additiv, neue Tabelle `mail_zuordnung` (Unternehmen, Zweck, Kontoname – keine Zugangsdaten), legt sich beim Start selbst an. **Rückrollen:** nur Programm (`opa-update zurueck`); ältere Stände kennen die Tabelle nicht und benutzen wie früher das erste Konto. **Kosten:** keine. Nichts eingespielt.
+
+- **Neu:** *Einstellungen → Mailkonten* (`/admin/mailkonten`, Recht „Einstellungen des Unternehmens“). Je Unternehmen wird gewählt, welches Konto aus der Kontendatei benutzt wird für: **Kundenmails abholen**, **Antworten an Kunden senden** (Absender = Adresse dieses Kontos), **Lieferantenrechnungen abholen** – oder „nicht benutzen“. Passwörter und Serveradressen werden weder angezeigt noch gespeichert; Konten kommen weiterhin nur über die Datei auf dem Server dazu. Jede Änderung steht im Änderungsprotokoll.
+- **Prüfungen:** Kundenmails und Rechnungen nicht aus demselben Postfach (jede Mail landet nur an einer Stelle); ein Postfach wird nicht von zwei Unternehmen abgerufen; nur Konten aus der Datei.
+- **Geändert:** Abruf, Antworten, Versandprüfung (*Kundenaufträge*) und Rechnungsabruf (*Lieferantenrechnungen*) nutzen das gewählte Konto. **Ohne gespeicherte Auswahl bleibt alles wie bisher** (erstes Konto für alles).
+- **Neu:** Der automatische Abruf holt alle zugeordneten Postfächer, also auch das Rechnungspostfach; neue Rechnungsanhänge werden dabei gleich erkannt (wie der Knopf auf der Rechnungsseite).
+- Die Seite zeigt außerdem den automatischen Abruf und verweist für Benachrichtigungen/Tagesmail auf *Einstellungen* und für Belegpostfächer auf *Buchhaltung → Postfächer und Belegquellen*.
+
 ### 17.12.2026 – Kundenpostfach wird alle 15 Minuten automatisch abgerufen (Zweig `mail-automatik`)
 
 **Datenbank:** keine Änderung, keine Migration. **Rückrollen:** nur Programm (`opa-update zurueck`); die Daten bleiben unverändert. **Kosten:** keine. Nichts eingespielt.

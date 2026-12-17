@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Automatischer Abruf des Kundenpostfachs (alle 15 Minuten): Lauf, Sperre, Unternehmen, Abstand, IMAP-Suche.
+"""Mailkonten und automatischer Abruf (alle 15 Minuten): Zuordnung je Zweck, Lauf, Sperre, Unternehmen, Abstand, IMAP-Suche.
 Nur simulierte Postfächer, keine echte Verbindung.  Aufruf: python3 werkzeuge/mailabruf_test.py"""
 import json
 import os
@@ -57,6 +57,14 @@ class FalschesImap:
         pass
 
 
+def _fehler(f, *a):
+    try:
+        f(*a)
+    except mb.Fehler as e:
+        return str(e)
+    return None
+
+
 def main():
     ordner = tempfile.mkdtemp(prefix="mailabruf-")
     os.environ.pop("TEST_MODUS", None)
@@ -76,12 +84,20 @@ def main():
         print("M1 Lauf")
         pf = mb.SimuliertesPostfach()
         pf.eingang += [roh("Frage 1"), roh("Frage 2")]
-        fabrik = lambda: (pf, "kunden", "info@example.org")  # noqa: E731
+        postfaecher = {"kunden": pf}
+        protokoll = []
+        mb.H["protokoll"] = lambda *a: protokoll.append(a)
+
+        def fabrik(zweck):
+            name = mb.konto_fuer(zweck, mb.H["unternehmen"]())
+            if not name:
+                raise mb.Fehler("kein Konto")
+            return postfaecher.setdefault(name, mb.SimuliertesPostfach()), name, name + "@example.org"
         setzen = lambda uid: setattr(lokal, "uid", int(uid or 1))  # noqa: E731
         text = mb.automatik_lauf(fabrik, setzen, voll=True)
-        pruefe("M1a", "zwei neue Nachrichten werden übernommen", text and text.startswith("2 neue"), text)
+        pruefe("M1a", "ohne Zuordnung wie bisher: erstes Konto, zwei neue Kundenmails", text == "kunden: 2 neue Kundenmails", text)
         text = mb.automatik_lauf(fabrik, setzen)
-        pruefe("M1b", "zweiter Lauf: nichts doppelt", text and text.startswith("0 neue") and "2 schon bekannt" in text, text)
+        pruefe("M1b", "zweiter Lauf: nichts doppelt", text == "kunden: 0 neue Kundenmails", text)
         con = dbk.verbinden(db)
         uids = {z[0] for z in con.execute("SELECT unternehmen_id FROM mail_nachrichten")}
         con.close()
@@ -96,14 +112,10 @@ def main():
         finally:
             mb._abruf_sperre.release()
 
-        def kaputt():
+        def kaputt(zweck):
             raise mb.Fehler("keine Verbindung (Test)")
-        try:
-            mb.automatik_lauf(kaputt, setzen)
-            geworfen = False
-        except mb.Fehler:
-            geworfen = True
-        pruefe("M2b", "Fehler wird gemeldet und auf der Seite angezeigt", geworfen and mb.AUTOMATIK["fehler"] and "keine Verbindung" in mb.AUTOMATIK["meldung"])
+        mb.automatik_lauf(kaputt, setzen)
+        pruefe("M2b", "Fehler wird gemeldet und auf der Seite angezeigt", mb.AUTOMATIK["fehler"] and "keine Verbindung" in mb.AUTOMATIK["meldung"], mb.AUTOMATIK["meldung"])
         pruefe("M2c", "Sperre ist nach einem Fehler wieder frei", mb._abruf_sperre.acquire(blocking=False))
         mb._abruf_sperre.release()
 
@@ -120,6 +132,49 @@ def main():
         os.environ["TEST_MODUS"] = "1"
         pruefe("M3c", "Testbetrieb: kein Hintergrundabruf", mb.automatik_starten(fabrik, setzen) is False)
         os.environ.pop("TEST_MODUS", None)
+
+        print("M5 Welches Konto wofür")
+        with open(konten, "w", encoding="utf-8") as f:
+            json.dump({"kunden": {"benutzer": "info@example.org", "passwort": "geheim", "unternehmen_id": 2},
+                       "rechnung": {"benutzer": "rechnung@example.org", "passwort": "geheim"},
+                       "zweitfirma": {"benutzer": "info@zweit.example", "passwort": "geheim"}}, f)
+        pruefe("M5a", "Übersicht zeigt Namen und Adressen, keine Passwörter", "geheim" not in repr(mb.konten_uebersicht()) and
+               mb.konten_uebersicht()[0][1] == ("rechnung", "rechnung@example.org"))
+        pruefe("M5b", "ohne Zuordnung: erstes Konto für jeden Zweck (bisheriges Verhalten)", mb.konto_fuer("rechnungen_abruf", 1) == "kunden")
+        fehler = _fehler(mb.zuordnung_speichern, 2, {"kunden_abruf": "kunden", "kunden_senden": "kunden", "rechnungen_abruf": "kunden"}, "Chef")
+        pruefe("M5c", "dasselbe Postfach für Kundenmails und Rechnungen wird abgelehnt", fehler and "demselben Postfach" in fehler, str(fehler))
+        fehler = _fehler(mb.zuordnung_speichern, 2, {"kunden_abruf": "gibtsnicht"}, "Chef")
+        pruefe("M5d", "unbekanntes Konto wird abgelehnt", fehler and "gibtsnicht" in fehler, str(fehler))
+        mb.zuordnung_speichern(2, {"kunden_abruf": "kunden", "kunden_senden": "kunden", "rechnungen_abruf": "rechnung"}, "Chef")
+        pruefe("M5e", "Zuordnung gespeichert", mb.zuordnung(2) == {"kunden_abruf": "kunden", "kunden_senden": "kunden", "rechnungen_abruf": "rechnung"})
+        pruefe("M5f", "Änderung steht im Protokoll (Unternehmen 2)", protokoll and protokoll[-1][1] == "mailkonten" and protokoll[-1][6] == 2, str(protokoll[-1:]))
+        pruefe("M5g", "Rechnungen nutzen jetzt ihr eigenes Konto", mb.konto_fuer("rechnungen_abruf", 2) == "rechnung")
+        fehler = _fehler(mb.zuordnung_speichern, 3, {"kunden_abruf": "kunden"}, "Chef")
+        pruefe("M5h", "ein anderes Unternehmen kann dasselbe Postfach nicht abrufen", fehler and "anderen Unternehmen" in fehler, str(fehler))
+        mb.zuordnung_speichern(3, {"kunden_abruf": "zweitfirma", "kunden_senden": "zweitfirma"}, "Chef")
+        pruefe("M5i", "nicht benutzter Zweck: kein Konto", mb.konto_fuer("rechnungen_abruf", 3) is None)
+        pruefe("M5j", "Abruf-Liste: je Unternehmen seine Postfächer", sorted(mb.abruf_auftraege()) ==
+               [(2, "kunden_abruf", "kunden"), (2, "rechnungen_abruf", "rechnung"), (3, "kunden_abruf", "zweitfirma")], str(mb.abruf_auftraege()))
+        postfaecher["rechnung"] = mb.SimuliertesPostfach()
+        postfaecher["rechnung"].eingang.append(roh("Rechnung 4711"))
+        postfaecher["zweitfirma"] = mb.SimuliertesPostfach()
+        postfaecher["zweitfirma"].eingang.append(roh("Frage Zweitfirma"))
+        nachlauf = []
+        text = mb.automatik_lauf(fabrik, setzen, rechnungen_nachlauf=lambda uid: nachlauf.append(uid) or 1)
+        pruefe("M5k", "Lauf holt alle zugeordneten Postfächer", "rechnung: 1 neue Mails für Rechnungen, 1 Rechnung(en) erkannt" in text
+               and "zweitfirma: 1 neue Kundenmails" in text, text)
+        con = dbk.verbinden(db)
+        z = {r[0]: (r[1], r[2]) for r in con.execute("SELECT betreff, unternehmen_id, bereich FROM mail_nachrichten")}
+        con.close()
+        pruefe("M5l", "Rechnungsmail im Bereich Buchhaltung von Unternehmen 2", z.get("Rechnung 4711") == (2, "buchhaltung"), str(z))
+        pruefe("M5m", "Mail der Zweitfirma bleibt bei Unternehmen 3", z.get("Frage Zweitfirma") == (3, "auftrag"), str(z))
+        pruefe("M5n", "Rechnungserkennung läuft für das richtige Unternehmen", nachlauf == [2], str(nachlauf))
+        os.environ["TEST_MODUS"] = "1"
+        fehler = _fehler(mb.postfach_fuer, "kunden_abruf", 2)
+        pruefe("M5o", "Testbetrieb: nie eine echte Verbindung", fehler and "Testbetrieb" in fehler)
+        os.environ.pop("TEST_MODUS", None)
+        fehler = _fehler(mb.postfach_fuer, "rechnungen_abruf", 3)
+        pruefe("M5p", "kein Konto gewählt: verständliche Meldung", fehler and "Mailkonten" in fehler, str(fehler))
 
         print("M4 IMAP-Anfragen (ohne Verbindung)")
         import imaplib

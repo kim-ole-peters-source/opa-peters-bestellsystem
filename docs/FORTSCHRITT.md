@@ -27,7 +27,7 @@ als Nächstes kommt.
 | **Veröffentlicht** | nur was der Betreiber selbst mit `opa-update` eingespielt hat (siehe Produktivstand) |
 
 ## Automatischer Mailabruf (17.12.2026, Wunsch des Betreibers)
-Zweig `mail-automatik` (aufbauend auf `design-manufaktur-premium`): Kundenpostfach wird alle 15 Minuten automatisch abgerufen, Anzeige auf *Kundenaufträge → E-Mails*. Getestet mit simulierten Postfächern (`docs/TESTPROTOKOLL.md`), **nicht freigegeben, nicht eingespielt**. Offene Beobachtung: Es gibt nur **ein** Kundenpostfach für Abruf und Antworten; der Rechnungsabruf (*Rechnungen*) nutzt dasselbe erste Konto. Eine Zuordnung „welches Konto wofür“ in der Oberfläche gibt es nicht.
+Zweig `mail-automatik` (aufbauend auf `design-manufaktur-premium`): Kundenpostfach wird alle 15 Minuten automatisch abgerufen, Anzeige auf *Kundenaufträge → E-Mails*. Getestet mit simulierten Postfächern (`docs/TESTPROTOKOLL.md`), **nicht freigegeben, nicht eingespielt**. Auf Wunsch des Betreibers ergänzt: Seite *Einstellungen → Mailkonten* (welches Konto für Kundenmails, Antworten, Lieferantenrechnungen), der automatische Abruf holt alle zugeordneten Postfächer. Ohne gespeicherte Auswahl bleibt alles wie bisher.
 
 ## UX- und Bedienungsoptimierung (16.12.2026, Zusatzauftrag, aktuell)
 Teilweise umgesetzt (Navigation, Übersicht, Standort, Kundenauftrags-Filter, Formularschutz); offen: §9 Rezept-Assistent, §10 Inventur-Schnellerfassung, §12 Kalender-Agenda, §13 Buchhaltungs-Ablauf, Prüfung auf echten Apple-Geräten. Siehe `docs/UX_KONZEPT.md`.

@@ -162,6 +162,7 @@ iPad und Standort-Tablets.
 | `datenbank.py` (`SCHREIB_FILTER`, `SCHREIB_PRUEFUNG`), `zugriffsstandorte.py` | Abschluss: UPDATE/DELETE eingeschränkter Konten wirken nur auf erlaubte Standorte, INSERT für fremde Standorte wird abgewiesen (403) |
 | `static/design.css` (Designsystem „Manufaktur Premium“), `docs/DESIGNSYSTEM.md` | Tokens, Schriften, Bausteine, Rahmen – neue Farben nur über Tokens, nie als Hex-Wert |
 | `push_schluessel.py`, `werkzeuge/vapid_pruefen.py` | prüft nur lesend, ob öffentlicher und privater Push-Schlüssel zusammengehören |
+| `verwaltung_mailkonten.py`, `mailbasis.py` (`ZWECKE`, `mail_zuordnung`, `postfach_fuer`, `automatik_*`) | Seite `/admin/mailkonten`: welches Konto der Kontendatei wofür (je Unternehmen, keine Zugangsdaten); automatischer Abruf aller zugeordneten Postfächer alle 15 Minuten |
 | `systemstand.py`, `verwaltung_system.py` | AP13: Versionsanzeige, Seite `/admin/system`, Aktualisierungswunsch (nur Testinstanz, führt nichts selbst aus) |
 
 **Neue Leseabfragen auf Tabellen mit Standortbezug** (Kundenbestellungen, interne Bestellungen, Aufgaben, Zeiten, Personal …) müssen in `zugriffsstandorte._bedingungen()` eingetragen werden, sonst sind sie für Standortleitungen ungefiltert.
@@ -189,7 +190,7 @@ prüft `update.sh pruefen` (Sicherung, Wiederherstellungsprobe, Migrationsprobe 
 | `werkzeuge/bestellmessung.py` | AP05: Ladezeiten der Bestellseiten bei 2.000 Bestellungen (`--code <Ordner>`) |
 | `werkzeuge/produktionstest.py`, `werkzeuge/produktionstest_web.py` | AP08: Logik und Web (Rechte, Standort, Mandanten, Kalender, Handy; `--fotos <Ordner>`) |
 | `werkzeuge/nachbesserungstest.py` | AP07-Nachbesserungen: Gleichzeitigkeit, Warteschlange, Mailversand |
-| `werkzeuge/mailabruf_test.py` | automatischer Abruf des Kundenpostfachs (alle 15 Minuten), simuliert |
+| `werkzeuge/mailabruf_test.py`, `werkzeuge/mailkonten_web.py` | Mailkonten je Zweck und automatischer Abruf (simuliert); Seite Mailkonten im laufenden Programm |
 | `werkzeuge/ap09test.py`, `werkzeuge/ap09test_web.py`, `werkzeuge/rechnungsdateien.py` | AP09: Kalkulation, Rechnungslesen, Inventur, Rechte, Mandanten (`--fotos <Ordner>`); künstliche Testrechnungen |
 | `werkzeuge/ap10test.py`, `werkzeuge/ap10test_web.py` | AP10: Import, Abgleich, Sonderfälle, Export, Rechte, Mandantensperre (`--fotos <Ordner> --beispiel <Ordner>`) |
 | `werkzeuge/ap11test.py`, `werkzeuge/ap11test_web.py` | AP11: Übernahme, Zeiterfassung, Freigaben, Konto, Urlaub, Lohnvorbereitung, Export, Rechte, Standortgerät (`--fotos <Ordner> --beispiel <Ordner>`) |
@@ -228,7 +229,7 @@ python -m py_compile app.py buchhaltung.py kundenbestellungen.py \
   kalkulation.py rechnungen.py inventur.py verwaltung_ap09.py belegabgleich.py verwaltung_ap10.py \
   personal.py zeiterfassung.py lohnvorbereitung.py verwaltung_ap11.py \
   benachrichtigungen.py suche_global.py verwaltung_ap12.py zugriffsstandorte.py \
-  navigation.py systemstand.py verwaltung_system.py werkzeuge/update_helfer.py werkzeuge/rueckroll_schutz.py \
+  navigation.py systemstand.py verwaltung_system.py verwaltung_mailkonten.py werkzeuge/update_helfer.py werkzeuge/rueckroll_schutz.py \
   werkzeuge/*.py
 bash -n update.sh
 bash -n testumgebung.sh

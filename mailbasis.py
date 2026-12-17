@@ -70,6 +70,10 @@ def struktur(con):
     con.execute("CREATE INDEX IF NOT EXISTS mail_versand_best ON mail_versand(bestellung_id)")
     con.execute("""CREATE TABLE IF NOT EXISTS mail_anhaenge (
         id INTEGER PRIMARY KEY AUTOINCREMENT, nachricht_id INTEGER NOT NULL, dokument_id INTEGER NOT NULL, dateiname TEXT, typ TEXT, groesse INTEGER)""")
+    # Welches Konto aus der Kontendatei wofür benutzt wird – je Unternehmen, ohne Zugangsdaten (die bleiben in der Datei)
+    con.execute("""CREATE TABLE IF NOT EXISTS mail_zuordnung (
+        unternehmen_id INTEGER NOT NULL, zweck TEXT NOT NULL, konto TEXT NOT NULL DEFAULT '',
+        geaendert_am TEXT, geaendert_von TEXT, PRIMARY KEY (unternehmen_id, zweck))""")
     con.execute("""CREATE TABLE IF NOT EXISTS mail_vorlagen (
         id INTEGER PRIMARY KEY AUTOINCREMENT, unternehmen_id INTEGER NOT NULL DEFAULT 1, name TEXT NOT NULL, betreff TEXT, text TEXT NOT NULL)""")
     if not con.execute("SELECT 1 FROM mail_vorlagen LIMIT 1").fetchone():
@@ -753,7 +757,122 @@ def versandliste(bestell_id=None, nur_offene=False):
         con.close()
 
 
-# ------------------------------------------------------------------ Automatischer Abruf (Kundenpostfach)
+# ------------------------------------------------------------------ Welches Konto wofür (Einstellungsseite „Mailkonten“)
+
+ZWECKE = (
+    ("kunden_abruf", "Kundenmails abholen", "Aus diesem Postfach kommen die Mails der Kundschaft in die Auftragsakte. Wird automatisch abgerufen."),
+    ("kunden_senden", "Antworten an Kunden senden", "Über dieses Konto gehen Antworten aus der Auftragsakte hinaus. Absender ist die Adresse dieses Kontos."),
+    ("rechnungen_abruf", "Lieferantenrechnungen abholen", "Aus diesem Postfach holt „Lieferantenrechnungen“ die Rechnungsanhänge. Wird automatisch abgerufen."),
+)
+ZWECK_NAMEN = {z[0]: z[1] for z in ZWECKE}
+ABRUF_ZWECKE = ("kunden_abruf", "rechnungen_abruf")
+
+
+def konten_uebersicht():
+    """Konten aus der Datei ohne Zugangsdaten: [(name, adresse)]. Fehler beim Lesen -> leere Liste + Meldung."""
+    try:
+        konten = konten_laden()
+    except (Fehler, ValueError, OSError) as fehler:
+        return [], str(fehler)
+    return [(n, str((c or {}).get("absender") or (c or {}).get("benutzer") or "")) for n, c in konten.items()], ""
+
+
+def zuordnung(uid):
+    """{zweck: konto} wie gespeichert ('' = nicht benutzt); leeres dict = noch nie gespeichert (bisheriges Verhalten)."""
+    con = _con()
+    try:
+        return {z["zweck"]: z["konto"] for z in con.execute("SELECT zweck, konto FROM mail_zuordnung WHERE unternehmen_id=?", (int(uid),))}
+    finally:
+        con.close()
+
+
+def konto_fuer(zweck, uid):
+    """Name des Kontos für diesen Zweck oder None. Noch nichts gespeichert: wie bisher das erste Konto der Datei."""
+    konten = konten_laden()
+    if not konten:
+        return None
+    z = zuordnung(uid)
+    if not z:
+        return next(iter(konten))
+    name = z.get(zweck) or ""
+    return name if name in konten else None
+
+
+def zuordnung_speichern(uid, werte, wer):
+    """``werte``: {zweck: kontoname oder ''}. Prüft: Konto existiert, ein Postfach wird nicht für zwei Abrufzwecke
+    und nicht von zwei Unternehmen abgerufen (sonst landen Mails im falschen Bereich bzw. Unternehmen). -> Meldungstext"""
+    uid = int(uid)
+    konten = konten_laden()
+    neu = {}
+    for zweck, _, _ in ZWECKE:
+        name = str(werte.get(zweck) or "").strip()
+        if name and name not in konten:
+            raise Fehler(f"Das Konto „{name}“ steht nicht in der Kontendatei.")
+        neu[zweck] = name
+    if neu["kunden_abruf"] and neu["kunden_abruf"] == neu["rechnungen_abruf"]:
+        raise Fehler("Kundenmails und Lieferantenrechnungen können nicht aus demselben Postfach abgeholt werden – "
+                     "jede Mail landet nur an einer Stelle. Bitte für Rechnungen ein eigenes Postfach wählen oder „nicht benutzen“.")
+    con = _con()
+    try:
+        with dbk.transaktion(con):
+            for zweck in ABRUF_ZWECKE:
+                if not neu[zweck]:
+                    continue
+                fremd = con.execute("SELECT unternehmen_id FROM mail_zuordnung WHERE unternehmen_id<>? AND konto=? AND zweck IN (?,?)",
+                                    (uid, neu[zweck]) + ABRUF_ZWECKE).fetchone()
+                if fremd:
+                    raise Fehler(f"Das Postfach „{neu[zweck]}“ wird schon von einem anderen Unternehmen abgerufen.")
+            vorher = {z["zweck"]: z["konto"] for z in con.execute("SELECT zweck, konto FROM mail_zuordnung WHERE unternehmen_id=?", (uid,))}
+            for zweck, name in neu.items():
+                con.execute("""INSERT INTO mail_zuordnung (unternehmen_id, zweck, konto, geaendert_am, geaendert_von) VALUES (?,?,?,?,?)
+                               ON CONFLICT(unternehmen_id, zweck) DO UPDATE SET konto=excluded.konto, geaendert_am=excluded.geaendert_am,
+                               geaendert_von=excluded.geaendert_von""", (uid, zweck, name, jetzt(), str(wer or "")[:100]))
+    finally:
+        con.close()
+    if H.get("protokoll"):
+        H["protokoll"](wer, "mailkonten", "zuordnung", "Mailkonten zugeordnet",
+                       json.dumps(vorher, ensure_ascii=False), json.dumps(neu, ensure_ascii=False), uid)
+    return "Gespeichert. Die Zuordnung gilt ab sofort, auch für den automatischen Abruf."
+
+
+def postfach_fuer(zweck, uid=None):
+    """Echtes Postfach für einen Zweck -> (postfach, kontoname, absenderadresse). Im Testbetrieb wird nie verbunden."""
+    if os.environ.get("TEST_MODUS") == "1":
+        raise Fehler("Im Testbetrieb werden keine echten E-Mails abgerufen oder gesendet.")
+    konten = konten_laden()
+    if not konten:
+        raise Fehler("Es sind noch keine Mail-Zugangsdaten auf dem Server hinterlegt (siehe docs/ZUGANGSDATEN.md, Z4).")
+    name = konto_fuer(zweck, H["unternehmen"]() if uid is None else uid)
+    if not name:
+        raise Fehler(f"Für „{ZWECK_NAMEN.get(zweck, zweck)}“ ist kein Mailkonto ausgewählt (Einstellungen → Mailkonten).")
+    cfg = konten[name]
+    return ImapSmtpPostfach(cfg), name, cfg.get("absender") or cfg["benutzer"]
+
+
+def abruf_auftraege():
+    """Was der automatische Abruf holt: [(unternehmen_id oder None, zweck, konto)].
+    Gespeicherte Zuordnungen gelten; ein Unternehmen ohne gespeicherte Zuordnung (bisheriges Verhalten) holt nur Kundenmails
+    aus dem ersten Konto – Unternehmen aus der Kontendatei (``unternehmen_id``), sonst das Stammunternehmen –, sofern dieses
+    Postfach nicht schon ausdrücklich zugeordnet ist."""
+    konten = konten_laden()
+    if not konten:
+        return []
+    con = _con()
+    try:
+        zeilen = con.execute("SELECT unternehmen_id, zweck, konto FROM mail_zuordnung WHERE zweck IN (?,?) AND konto<>'' ORDER BY unternehmen_id, zweck",
+                             ABRUF_ZWECKE).fetchall()
+        gespeichert = {z[0] for z in con.execute("SELECT DISTINCT unternehmen_id FROM mail_zuordnung")}
+    finally:
+        con.close()
+    auftraege = [(z["unternehmen_id"], z["zweck"], z["konto"]) for z in zeilen if z["konto"] in konten]
+    erstes = next(iter(konten))
+    alt_uid = (konten.get(erstes) or {}).get("unternehmen_id")
+    if int(alt_uid or 1) not in gespeichert and not any(a[2] == erstes for a in auftraege):
+        auftraege.insert(0, (alt_uid, "kunden_abruf", erstes))
+    return auftraege
+
+
+# ------------------------------------------------------------------ Automatischer Abruf
 
 AUTOMATIK = {"minuten": 0, "letzter_lauf": "", "meldung": "noch nicht gelaufen", "fehler": False}
 _automatik = {"thread": None}
@@ -770,32 +889,47 @@ def automatik_minuten():
     return 0 if minuten <= 0 else max(5, minuten)
 
 
-def automatik_lauf(postfach_fabrik, unternehmen_setzen=None, voll=False):
-    """Ein Durchgang: Kundenpostfach abrufen und Versand-Nacharbeit (wie der Knopf „Postfach jetzt abrufen“). Sendet nie etwas.
-    ``voll``: ganzes Postfach ansehen (erster Lauf nach dem Start), sonst nur die letzten drei Tage. -> Meldungstext oder None (läuft schon)."""
+def automatik_lauf(postfach_fabrik=None, unternehmen_setzen=None, voll=False, rechnungen_nachlauf=None):
+    """Ein Durchgang über alle zugeordneten Postfächer (wie die Knöpfe „Postfach jetzt abrufen“). Sendet nie etwas.
+    ``postfach_fabrik(zweck)`` -> (postfach, konto, absender) für das gerade gesetzte Unternehmen (Standard: ``postfach_fuer``).
+    ``voll``: ganzes Postfach ansehen (erster Lauf nach dem Start), sonst nur die letzten drei Tage.
+    ``rechnungen_nachlauf(uid)``: erkennt Rechnungen in neu geholten Anhängen. -> Meldungstext oder None (läuft schon)."""
     if not _abruf_sperre.acquire(blocking=False):
         return None
+    fabrik = postfach_fabrik or postfach_fuer
+    teile, fehlerhaft = [], False
     try:
-        pf, konto, _ = postfach_fabrik()
-        if unternehmen_setzen:
-            # Unternehmen des Postfachs aus der Kontendatei (optional "unternehmen_id"), sonst das Stammunternehmen
-            unternehmen_setzen((konten_laden().get(konto) or {}).get("unternehmen_id"))
         seit = None if voll else (datetime.now() - timedelta(days=3)).date()
-        neu, dop = abrufen(pf, konto, "auftrag", seit)
-        nach = nacharbeit(pf)
-        text = f"{neu} neue Nachrichten, {dop} schon bekannt." + (f" {nach} Versand-Einträge nachbearbeitet." if nach else "")
-        AUTOMATIK.update({"letzter_lauf": jetzt(), "meldung": text, "fehler": False})
+        for uid, zweck, konto in abruf_auftraege():
+            try:
+                if unternehmen_setzen:
+                    unternehmen_setzen(uid)
+                pf, konto, _ = fabrik(zweck)
+                if zweck == "kunden_abruf":
+                    neu, dop = abrufen(pf, konto, "auftrag", seit)
+                    try:
+                        nach = nacharbeit(fabrik("kunden_senden")[0])
+                    except Fehler:
+                        nach = 0           # kein Sendekonto gewählt: nichts nachzuarbeiten
+                    teile.append(f"{konto}: {neu} neue Kundenmails" + (f", {nach} Versand-Einträge nachbearbeitet" if nach else ""))
+                else:
+                    neu, dop = abrufen(pf, konto, "buchhaltung", seit)
+                    erkannt = rechnungen_nachlauf(H["unternehmen"]()) if (rechnungen_nachlauf and neu) else 0
+                    teile.append(f"{konto}: {neu} neue Mails für Rechnungen" + (f", {erkannt} Rechnung(en) erkannt" if erkannt else ""))
+            except Exception as fehler:
+                fehlerhaft = True
+                teile.append(f"{konto}: Abruf fehlgeschlagen – {str(fehler)[:160]}")
+                print("Mail-Abruf (automatisch):", konto, type(fehler).__name__, str(fehler)[:200], flush=True)
+        text = "; ".join(teile) or "kein Postfach zugeordnet"
+        AUTOMATIK.update({"letzter_lauf": jetzt(), "meldung": text[:400], "fehler": fehlerhaft})
         return text
-    except Exception as fehler:
-        AUTOMATIK.update({"letzter_lauf": jetzt(), "meldung": f"Abruf fehlgeschlagen: {fehler}"[:300], "fehler": True})
-        raise
     finally:
         _abruf_sperre.release()
 
 
-def automatik_starten(postfach_fabrik, unternehmen_setzen=None):
-    """Hintergrundfaden: ruft das Kundenpostfach alle OP_MAIL_ABRUF_MINUTEN Minuten ab (Standard 15).
-    Ohne Zugangsdatei, im Testbetrieb oder bei 0 Minuten passiert nichts. Fehler werden nur protokolliert, nie wiederholt gesendet."""
+def automatik_starten(postfach_fabrik=None, unternehmen_setzen=None, rechnungen_nachlauf=None):
+    """Hintergrundfaden: ruft alle zugeordneten Postfächer alle OP_MAIL_ABRUF_MINUTEN Minuten ab (Standard 15).
+    Ohne Zugangsdatei, im Testbetrieb oder bei 0 Minuten passiert nichts. Fehler werden angezeigt und protokolliert."""
     import time
     minuten = automatik_minuten()
     AUTOMATIK["minuten"] = minuten
@@ -811,7 +945,7 @@ def automatik_starten(postfach_fabrik, unternehmen_setzen=None):
         while True:
             try:
                 if konten_laden():
-                    automatik_lauf(postfach_fabrik, unternehmen_setzen, voll)
+                    automatik_lauf(postfach_fabrik, unternehmen_setzen, voll, rechnungen_nachlauf)
                     voll = False
                 else:
                     AUTOMATIK["meldung"] = "keine Mail-Zugangsdaten hinterlegt"

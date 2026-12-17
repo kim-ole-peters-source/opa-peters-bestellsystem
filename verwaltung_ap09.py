@@ -96,6 +96,17 @@ def _verbinden():
     return H["db"]()
 
 
+def rechnungen_aus_mails(uid, wer="Automatischer Mailabruf"):
+    """Für den automatischen Mailabruf: neu geholte Anhänge im Bereich Buchhaltung auf Rechnungen prüfen. -> Anzahl neuer Rechnungen"""
+    con = _verbinden()
+    try:
+        with dbk.transaktion(con):
+            n, _, _, _ = rg.aus_mails(con, int(uid), wer)
+        return n
+    finally:
+        con.close()
+
+
 # ================================================================== Liste
 
 def seite_rechnungen(h, query):
@@ -415,7 +426,7 @@ def aktion(h, path, form, wer):
             return (_ziel_rechnung(letzte) if len(dateien) == 1 and letzte else "/admin/rechnungen", " ".join(meldungen)[:600], "")
         if art == "mail_abrufen":
             try:
-                postfach, konto, _ = H["postfach"]()
+                postfach, konto, _ = H["postfach"]("rechnungen_abruf")
             except mab.Fehler as fehler:
                 return ("/admin/rechnungen", "", str(fehler))
             neu, doppelt = mab.abrufen(postfach, konto, "buchhaltung")

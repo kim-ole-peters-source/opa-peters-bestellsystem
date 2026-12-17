@@ -60,6 +60,7 @@ import zugriffsstandorte as zugs  # AP13: Standortzuordnung persönlicher Konten
 import suche_global as sg  # AP12: globale Suche (Index, Rechte, Anzeige live aus der Quelle)
 import verwaltung_ap12 as vap12  # AP12: Seiten der Zentrale, Einstellungen, Geräte, Suche
 import verwaltung_system as vsys  # AP13: Version und Aktualisierungswunsch der Entwicklungsinstanz
+import verwaltung_mailkonten as vmk  # Mailkonten: welches Konto wofür
 from difflib import SequenceMatcher
 from email.parser import BytesParser
 from email.policy import default as email_policy
@@ -5294,6 +5295,10 @@ class App(BaseHTTPRequestHandler):
             return self.show_admin_more(query=parse_qs(parsed.query))
         if path == nav8.BEREICHSSEITE:
             return self.show_admin_bereich(query=parse_qs(parsed.query))
+        if path == vmk.SEITE:       # Mailkonten: welches Konto wofür (Recht einstellungen.verwalten, zentral geprüft)
+            if not self.is_admin():
+                return self.redirect("/admin/login")
+            return self.send_html(page("Mailkonten", vmk.seite(self, parse_qs(parsed.query)), admin=True))
         if path == vsys.SEITE:      # AP13: Version / System (Recht einstellungen.verwalten, zentral geprüft)
             if not self.is_admin():
                 return self.redirect("/admin/login")
@@ -12993,6 +12998,11 @@ class App(BaseHTTPRequestHandler):
             benoetigt = self.ap05_recht_fuer(path)
             if benoetigt and self.is_admin() and not self.darf(benoetigt):
                 return self.redirect("/admin?error=" + quote_plus("Dafür fehlt die Berechtigung."))
+            if path == vmk.AKTION:                   # Mailkonten speichern (nur Kontennamen, keine Zugangsdaten)
+                if not self.is_admin():
+                    return self.redirect("/admin/login")
+                ziel, msg, fehler = vmk.aktion(self, self.read_form(), self.ap02_wer())
+                return self.ap02_zurueck(ziel, msg, fehler)
             if path == vsys.AKTION:                  # AP13: Aktualisierungswunsch (nur Entwicklungsinstanz; schreibt nur eine Anforderungsdatei)
                 if not self.is_admin():
                     return self.redirect("/admin/login")
@@ -15105,7 +15115,10 @@ def main():
     prod.init(DB_PATH, {"unternehmen": unternehmen_jetzt, "pin_zuordnen": bw.pin_zuordnen, "onlineshop": ops,
                         "alt_jobs": alt_produktionsjobs_fuer_uebernahme, "manuelle_arten": produktion_manuelle_arten}, aut)     # AP08: Produktionsplanung (hängt sich in die Warteschlange der Aufträge)
     vpr.init({"esc": esc, "admin_kopf": admin_kopf, "admin_meldungen": admin_meldungen, "get_locations": get_locations, "sich": sich})
-    mab.init(DB_PATH, os.path.join(DATA_DIR, "ablage"), {"unternehmen": unternehmen_jetzt})
+    mab.init(DB_PATH, os.path.join(DATA_DIR, "ablage"), {"unternehmen": unternehmen_jetzt,
+                                                          "protokoll": lambda wer, bereich, objekt, was, vorher, nachher, uid:
+                                                          sich.protokollieren(wer, bereich, objekt, was, vorher, nachher, unternehmen_id=uid)})
+    vmk.init({"admin_kopf": admin_kopf, "admin_meldungen": admin_meldungen, "unternehmen": unternehmen_jetzt})
     rg.init(DB_PATH, {"artikel_anlegen": ap09_artikel_anlegen})        # AP09: Rechnungen (nutzt die gemeinsame Dokumentablage)
     vap10.init({"esc": esc, "admin_kopf": admin_kopf, "admin_meldungen": admin_meldungen, "firma": lambda: "OPA PETERS"})
     vap11.init({"esc": esc, "admin_kopf": admin_kopf, "admin_meldungen": admin_meldungen, "get_locations": get_locations, "standort_name": location_label,
@@ -15129,8 +15142,9 @@ def main():
               "log": lambda text: print(text, flush=True)})
     ops.wiederholer_starten()                           # AP06: Aufträge, die noch nicht übergeben sind, werden automatisch erneut versucht
     aut.hintergrund_starten()                           # AP07: Gerätenacharbeit und Produktionsabgleiche werden automatisch wiederholt
-    mab.automatik_starten(vau.postfach_aus_konfiguration,  # Kundenpostfach alle 15 Minuten automatisch abrufen (OP_MAIL_ABRUF_MINUTEN)
-                          lambda uid: setattr(_ANFRAGE, "unternehmen_id", int(uid or mand.STAMM_UNTERNEHMEN)))
+    mab.automatik_starten(vau.postfach_aus_konfiguration,  # zugeordnete Postfächer alle 15 Minuten abrufen (OP_MAIL_ABRUF_MINUTEN)
+                          lambda uid: setattr(_ANFRAGE, "unternehmen_id", int(uid or mand.STAMM_UNTERNEHMEN)),
+                          vap.rechnungen_aus_mails)
     bn.starten()                                        # AP12: Meldungen abgleichen, Push planen und senden (wiederholt sich, blockiert nie)
     sg.starten(os.environ.get("SUCHE_INTERVALL"))        # AP12: Suchindex nachführen
     umgestellt = standort_passwoerter_hashen()

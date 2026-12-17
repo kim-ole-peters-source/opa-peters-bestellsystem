@@ -9,6 +9,18 @@ seine Tests hier stehen.
 **Syntaxprüfungen sind kein Beleg für funktionierende Geschäftsprozesse.**
 Darum gibt es vier Stufen.
 
+## Einstellungsseite „Mailkonten“ (17.12.2026, Zweig `mail-automatik`)
+
+Entwicklungsrechner, künstliche Daten, Testbetrieb bzw. simulierte Postfächer (keine echte Verbindung).
+
+| Prüfung | Ergebnis |
+|---|---|
+| `werkzeuge/mailabruf_test.py` (erweitert): zusätzlich Zuordnung je Zweck, bisheriges Verhalten ohne Zuordnung, gleiches Postfach für Kunden und Rechnungen abgelehnt, unbekanntes Konto abgelehnt, Protokoll, fremdes Unternehmen kann Postfach nicht übernehmen, Abruf aller zugeordneten Postfächer mit richtigem Unternehmen und Bereich, Rechnungserkennung, keine Passwörter in der Übersicht | 37/37 |
+| `werkzeuge/mailkonten_web.py` (neu): Seite im laufenden Programm, keine Passwörter/Serveradressen, Speichern, Ablehnung, Protokoll, ohne Recht weder sehen noch ändern, ohne Anmeldung gesperrt, Menüeintrag, Seite E-Mails und Abrufknopf | 13/13 |
+| Regression: `auftragstest.py` 68/68, `nachbesserungstest.py` 42/42, `ap09test.py` 85/85, `auftragstest_web.py` 83/83, `ap09test_web.py` 119/119, `ap13_system_web.py` 18/18, `ap13_zugangspruefung.py` 512 Aufrufe, 0 Befunde | alle bestanden |
+
+**Nicht ausgeführt:** `uxtest_web.py` (Browser-Werkzeug Playwright fehlt auf diesem Rechner) – Darstellung auf Handy/iPad nicht im Browser geprüft. **Nicht geprüft:** echte STRATO-Postfächer.
+
 ## Automatischer Abruf des Kundenpostfachs (17.12.2026, Zweig `mail-automatik`)
 
 Entwicklungsrechner, künstliche Daten, simuliertes Postfach bzw. nachgebaute IMAP-Verbindung (keine echte Verbindung).

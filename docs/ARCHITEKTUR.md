@@ -690,7 +690,7 @@ jeweils letzten Eintrags. Der Verlust ist damit vor der Entscheidung bekannt.
 ## AP07 – Kunden- und Auftragsverwaltung
 
 - `auftraege.py` erweitert die bestehenden `kb_*`-Tabellen (kein zweites System). `kundenbestellungen.py` filtert alle Abfragen nach `unternehmen_id` (Hook `UNTERNEHMEN`).
-- `mailbasis.py` ist die gemeinsame Mailgrundlage (Bereiche `auftrag`/`buchhaltung` getrennt; AP09/AP10 nutzen sie). Anschlüsse: `SimuliertesPostfach` (Tests), `ImapSmtpPostfach` (nicht in der Praxis getestet). Seit 17.12.2026 (Zweig `mail-automatik`): Hintergrundfaden `mailbasis.automatik_starten` ruft das Kundenpostfach alle `OP_MAIL_ABRUF_MINUTEN` (Standard 15) ab, gesperrt gegen Doppelläufe, Unternehmen aus der Kontendatei, sendet nie.
+- `mailbasis.py` ist die gemeinsame Mailgrundlage (Bereiche `auftrag`/`buchhaltung` getrennt; AP09/AP10 nutzen sie). Anschlüsse: `SimuliertesPostfach` (Tests), `ImapSmtpPostfach` (nicht in der Praxis getestet). Seit 17.12.2026 (Zweig `mail-automatik`): Hintergrundfaden `mailbasis.automatik_starten` ruft das Kundenpostfach alle `OP_MAIL_ABRUF_MINUTEN` (Standard 15) ab, gesperrt gegen Doppelläufe, sendet nie. Welches Konto wofür (Zwecke `kunden_abruf`, `kunden_senden`, `rechnungen_abruf`) steht je Unternehmen in `mail_zuordnung` (nur Kontennamen); `mailbasis.postfach_fuer(zweck)` liefert das Postfach, ohne Eintrag wie früher das erste Konto. Seite: `verwaltung_mailkonten.py` (`/admin/mailkonten`).
 - Schnittstelle für AP08: `auftraege.AENDERUNGS_HAKEN` (Liste von Funktionen, nach jeder genehmigten Änderung aufgerufen).
 - AP11-Vorbereitung: `cockpit_item_states.mitarbeiter_id`, `erledigt_iso`.
 - `verwaltung_auftraege.py`: Verwaltungs- und Standortseiten; Standort sieht nur eigene Aufträge, ohne Preise und E-Mail.

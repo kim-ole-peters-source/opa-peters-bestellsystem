@@ -136,6 +136,7 @@ def detail_erlaubt(rechte, unternehmen_id, pfad, query):
 ALTSEITEN_RECHTE = (
     ("/admin/backup", ["sicherung.verwalten"]),            # lädt die komplette Datensicherung herunter
     ("/admin/settings", ["einstellungen.verwalten"]),
+    ("/admin/mailkonten", ["einstellungen.verwalten"]),    # welches Mailkonto wofür (keine Zugangsdaten)
     ("/admin/system", ["einstellungen.verwalten"]),        # AP13: Version / Aktualisierungswunsch der Entwicklungsinstanz      # Mailadressen, Tagesmail, WhatsApp
     ("/admin/cockpit-content", ["einstellungen.verwalten"]),
     ("/admin/push/test", ["einstellungen.verwalten"]),
