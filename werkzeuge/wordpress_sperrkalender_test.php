@@ -95,7 +95,7 @@ test('Sync erfolgreich',OPSK_Verbindung::sync());
 test('Bestehender Schlüssel, exakter Signaturzweck, feste HTTPS-Zieladresse',$url==='https://bestellung.opapeters.de/api/shop/wordpress-sperrtage'&&$args['sslverify']&&$args['redirection']===0&&hash_hmac('sha256',"op-sperrtage-v1\n".$body,$GLOBALS['secret'])===$args['headers']['X-OP-Sperrtage-Signatur']);
 test('Native Quelle separat: Abbild enthält nur Sperren, keine Einstellungen oder Kundendaten',array_keys($payload)===['typ','revision','sperren']&&$payload['sperren']===$rows&&OPBM_Central_Booking::$s===$vorher);
 mod('bad_ack');test('Falsche Empfangsbestätigung zählt nicht als Erfolg',!OPSK_Verbindung::sync()&&!$GLOBALS['options']['opsk_sync_status']['ok']);mod('ok');
-nativ('ungültig','');$calls=count($GLOBALS['calls']);test('Ungültige Quelle sendet kein leeres Abbild',!OPSK_Verbindung::sync()&&count($GLOBALS['calls'])===$calls);
+nativ('ungültig','');$anzaufrufe=count($GLOBALS['calls']);test('Ungültige Quelle sendet kein leeres Abbild',!OPSK_Verbindung::sync()&&count($GLOBALS['calls'])===$anzaufrufe);
 nativ($tag,$tag2);
 $GLOBALS['remote_rows']=[z($tag3,'torte'),z('2027-02-02',''),z('2027-02-05','vitrine')];
 test('Native Sperre ohne Zentralabruf wirksam',OPSK_Verbindung::entscheidung($tag,['torte'])==='Abholtag gesperrt');
