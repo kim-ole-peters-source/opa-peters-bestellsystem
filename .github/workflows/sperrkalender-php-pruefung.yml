@@ -1,0 +1,25 @@
+name: Sperrkalender PHP-Prüfstand
+on:
+  push:
+    branches:
+      - test/sperrkalender-2026-12-18
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pruefen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: PHP-Syntax
+        run: |
+          php -v
+          php -l wordpress/opa-peters-sperrkalender/opa-peters-sperrkalender.php
+          php -l werkzeuge/wordpress_sperrkalender_test.php
+      - name: PHP-Prüfstand (nur simulierte WordPress- und API-Aufrufe)
+        run: php werkzeuge/wordpress_sperrkalender_test.php
+      - name: Kalender-JavaScript
+        run: |
+          node --check wordpress/opa-peters-sperrkalender/kalender.js
+          node werkzeuge/wordpress_sperrkalender_js_test.js
