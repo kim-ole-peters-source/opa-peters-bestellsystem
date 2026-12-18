@@ -1,10 +1,10 @@
 # Sperrkalender – Prüfstand 18.12.2026
 
-**Nicht für den Produktivbetrieb freigegeben.** Der Python-Teil ist geprüft.
-Der WordPress-Adapter ist noch nicht angeschlossen. Die existierenden
-WordPress-Snippets und Sperrregeln werden bis zur vollständigen Prüfung
-nicht verändert. Das WordPress-Lesezugangslimit und die ausstehende
-Admin-Anmeldung verhinderten die Einsicht in sämtliche aktiven Snippets.
+**Prüfzweig, noch nicht live freigegeben oder installiert.** Python-, PHP- und
+JavaScript-Prüfungen sind bestanden. Die aktiven WordPress-Snippets sowie
+die native Verwaltungsseite wurden nach Anmeldung lesend geprüft. Die
+separate Test-Website war nicht erreichbar; ein echter Ende-zu-Ende-Test
+in einer WordPress-Staginginstanz steht noch aus.
 
 ## Verwendung in der Zentrale
 
@@ -20,7 +20,7 @@ Interne Sperren sind separat löschbar, WordPress-Abbild nur lesbar.
 Die bestehende Tabelle bleibt; zwei neue Tabellen werden additiv angelegt.
 Bestehende Bestellungen werden nicht gelöscht, storniert oder geändert.
 
-## Schnittstellenvertrag für den noch ausstehenden WordPress-Adapter
+## Schnittstellenvertrag für den WordPress-Adapter
 
 - GET /api/shop/sperrtage?von=YYYY-MM-DD&bis=YYYY-MM-DD
   liefert `{"ok":true,"version":1,"von":"...","bis":"...","sperren":[{"datum":"...","art":""}]}`.
@@ -49,8 +49,10 @@ Bestehende Bestellungen werden nicht gelöscht, storniert oder geändert.
   Entsperrungen nicht überschreiben.
 - Bei Ausfall warnen und letzte bestätigte Sperren beibehalten, niemals
   einen leeren Kalender als erfolgreich synchronisiert anzeigen.
-  Die Behandlung noch unbekannter Daten und Timeout im finalen Checkout
-  muss vor Aktivierung mit der Website-Implementierung getestet werden.
+  Der Adapter prüft vor der Bestellannahme frisch und stoppt neue
+  Terminbestätigungen bei Verbindungsfehlern oder ungültigen Antworten.
+  Diese Entscheidung schützt vor Bestellung auf unerkannt gesperrte Tage,
+  kann aber bei Ausfall der Zentrale neue Bestellungen vorübergehend verhindern.
   Die Zentrale zeigt nach 15 Minuten eine Warnung zum Abbild; aktuelle
   Sperren sind dann nicht vollständig garantierbar.
 - Keine erneute Ablehnung bereits angenommener WooCommerce-Aufträge am
@@ -69,3 +71,51 @@ Bestehende Bestellungen werden nicht gelöscht, storniert oder geändert.
 - Kein Live-Checkout, kein Live-WordPress-Kalender-Abgleich und keine
   visuelle Mobilprüfung des neuen Kalenders durchgeführt.
 - Basierend auf 0b644e9a23605ae21c6d52fa955b3b60e0e436b5. Server unverändert.
+
+## WordPress-Adapter: Umsetzung und geprüfte reale Anschlussstellen
+
+Installierbares Plugin-Verzeichnis: `wordpress/opa-peters-sperrkalender/`.
+Es verändert weder die aktive Plugin-Quelle noch die aktiven Code Snippets.
+Verwendet ausschließlich die native Option `opbm_central_options` über
+`OPBM_Central_Booking::settings()`. Die beiden nativen Listen heißen
+`product_blocked` und `device_blocked` (am 18.12. beide leer).
+Die native Produktliste entspricht allen Nicht-Vitrinen-Produktarten,
+die Geräteliste nur Vitrinen. WordPress-Produktarten werden über die
+beobachteten Kategorien `eistorten` und `eispralinen` eingeordnet;
+unbekannte abholbare Woo-Produkte sind Sonstiges. Eistonnen-Anfragen
+sind bisher unverbindliche separate Anfragen und nicht Teil des
+Woo-Checkouts. Deren bestehendes Formular wird bewusst nicht geändert.
+Vorlaufwerte (beide 5 Tage) und native Saisonwerte bleiben unangetastet.
+
+- Übertragung des nativen Abbilds bei Änderung der Option und alle fünf
+  Minuten via WordPress-Cron. Der vorhandene Schlüssel wird ausschließlich
+  serverseitig über `op_uebergabe_geheimnis()` genutzt.
+- Zusätzliche Checkout-Prüfung mit Priorität 19 vor den nativen
+  Kapazitätsreservierungen (20), zusätzliche Vitrinen-Abfrage am
+  unveränderten Reservierungs-POST (Priorität 5), ergänzender REST-Filter
+  für die vorhandene Vitrinen-Verfügbarkeit. Kein Überschreiben des
+  nativen Bestellimports oder der Gerätebelegung.
+- Abholung und explizit gesperrte Rückgabetage werden bei Vitrinen
+  gemeinsam geprüft; die native Rückgabe am Folgetag bleibt erhalten.
+- Vorhandener Monatskalender bleibt erhalten: Ergänzung markiert Tage
+  beider Quellen, verhindert die Auswahl während ungeklärter Abfrage und
+  bei Sperre. Kein Aufheben bestehender nativer disabled-Zustände.
+  30 Sekunden Anzeige-Cache; vor finalem Bestellen frische Anfrage.
+- Plugin-Aktivierung verweigert sich bei fehlender/inkompatibler zentraler
+  Schnittstelle oder fehlgeschlagener signierter Übernahme. Daher zuerst
+  die Zentrale aktualisieren; erst nach Prüfung das WordPress-Plugin
+  installieren und aktivieren. Vor Freigabe Live-Konfiguration,
+  Wiederherstellung und beidseitige Sperr-/Freigabeprobe auf geeigneter
+  Testinstanz verifizieren. Bei Abschalten bleibt das zuletzt bestätigte
+  WordPress-Abbild in der Zentrale bestehen (kein stiller Datenverlust).
+- Kein Live-Checkout, kein Live-Abgleich und keine reale visuelle
+  Mobilprüfung des neuen Kalenders durchgeführt.
+
+### Zusätzliche Prüfergebnisse
+
+GitHub Actions `50271970006`, Commit
+`677a8e503e054b5b7e3a230e9459ccabb6b130ad`:
+beide PHP-Dateien syntaxgeprüft, 40/40 isolierte PHP-Tests (WordPress-,
+WooCommerce- und HTTP-Testdoubles), 11/11 JavaScript-Tests
+(DOM-Testdouble). Zuzüglich unverändertem Python-Prüfstand 220/220.
+Insgesamt 271 erfolgreiche Einzelprüfungen, keine Live-Freigabe.
