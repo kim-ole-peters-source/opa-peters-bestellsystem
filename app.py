@@ -6726,15 +6726,28 @@ class App(BaseHTTPRequestHandler):
                 in_ordnung, grund = self.erneut_bestaetigt(form)
                 if not in_ordnung:
                     return self.ap02_zurueck("/admin/sicherung", fehler=grund)
-                try:
-                    daten, dateiname = sic.download_bytes(
-                        self.form_value(form, "id"), self.form_value(form, "kennwort")
-                    )
-                except Exception as fehler:
-                    return self.ap02_zurueck("/admin/sicherung", fehler=str(fehler))
-                sich.protokollieren(wer, "sicherung", self.form_value(form, "id"),
-                                    "Sicherung heruntergeladen", unternehmen_id=unternehmen)
-                return self.send_bytes(daten, "application/octet-stream", dateiname, inline=False)
+                from contextlib import ExitStack
+                with ExitStack() as stack:
+                    try:
+                        datei, groesse, dateiname = stack.enter_context(sic.download_datei(
+                            self.form_value(form, "id"), self.form_value(form, "kennwort")
+                        ))
+                    except Exception as fehler:
+                        return self.ap02_zurueck("/admin/sicherung", fehler=str(fehler))
+                    sich.protokollieren(wer, "sicherung", self.form_value(form, "id"),
+                                        "Sicherung heruntergeladen", unternehmen_id=unternehmen)
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/octet-stream")
+                    self.send_header("Content-Length", str(groesse))
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{quote(dateiname)}")
+                    self.end_headers()
+                    while True:
+                        block = datei.read(1024 * 1024)
+                        if not block:
+                            break
+                        self.wfile.write(block)
+                    return
             if path == "/admin/sicherung/schluessel":
                 in_ordnung, grund = self.erneut_bestaetigt(form)
                 if not in_ordnung:

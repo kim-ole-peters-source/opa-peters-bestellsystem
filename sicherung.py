@@ -49,6 +49,7 @@ import os
 import uuid
 import shutil
 import tarfile
+import tempfile
 import threading
 import time
 from datetime import datetime, timedelta
@@ -57,6 +58,7 @@ import hashlib
 
 import datenbank as dbk
 import geheimnisse
+import sicherung_datei
 
 # ---------------------------------------------------------------- Einstellungen
 
@@ -408,10 +410,9 @@ def erzeugen(art="manuell", durch=""):
                 _dateien_sichern(arbeits_ordner)
             _umgebung_sichern(arbeits_ordner, zaehlstand)
             inhalt_zaehlung = _inhalt_zaehlen(arbeits_ordner)   # vor dem Verschlüsseln: danach ist das Paket nicht mehr lesbar
-            _packen(arbeits_ordner, paket_pfad)
-            # Immer verschlüsseln. Das unverschlüsselte Zwischenpaket wird in
-            # _paket_verschluesseln entfernt, auch wenn es dabei scheitert.
-            paket_pfad = _paket_verschluesseln(paket_pfad)
+            # Kein benanntes Klartextarchiv; auch nach einem Prozessabbruch
+            # bleibt höchstens eine verschlüsselte Teildatei zurück.
+            paket_pfad = _paket_packen_verschluesseln(arbeits_ordner, paket_pfad)
             eintrag_neu["verschluesselt"] = True
             eintrag_neu["datei"] = os.path.basename(paket_pfad)
             eintrag_neu["bytes"] = os.path.getsize(paket_pfad)
@@ -587,39 +588,29 @@ def _umgebung_sichern(ziel_ordner, zaehlstand):
         json.dump(inhalt, f, indent=2, ensure_ascii=False)
 
 
-def _packen(quell_ordner, paket_pfad):
-    with tarfile.open(paket_pfad, "w:gz") as paket:
-        for name in sorted(os.listdir(quell_ordner)):
-            paket.add(os.path.join(quell_ordner, name), arcname=name)
-    try:
-        os.chmod(paket_pfad, 0o600)
-    except OSError:
-        pass
-
-
-def _paket_verschluesseln(paket_pfad):
+def _paket_packen_verschluesseln(quell_ordner, paket_pfad):
     ziel = paket_pfad + ".verschluesselt"
+    ordner = os.path.dirname(ziel)
+    fd, neben = tempfile.mkstemp(prefix=".verschluesselt-", suffix=".teil", dir=ordner)
     try:
-        with open(paket_pfad, "rb") as f:
-            daten = f.read()
-        alte_maske = os.umask(0o077)
-        try:
-            with open(ziel, "wb") as f:
-                f.write(verschluesseln(daten, KENNWORT_AUF_PLATTE))
-                f.flush()
-                os.fsync(f.fileno())
-        finally:
-            os.umask(alte_maske)
-        schuetzen(ziel)
-    except Exception:
-        if os.path.exists(ziel):
-            os.remove(ziel)
-        raise
+        with os.fdopen(fd, "wb") as verschluesselt:
+            with tempfile.TemporaryFile(mode="w+b", dir=ordner) as klar:
+                with tarfile.open(fileobj=klar, mode="w:gz") as paket:
+                    for name in sorted(os.listdir(quell_ordner)):
+                        paket.add(os.path.join(quell_ordner, name), arcname=name)
+                klar.seek(0)
+                sicherung_datei.verschluesseln(klar, verschluesselt, KENNWORT_AUF_PLATTE, _schluessel_aus_kennwort)
+            verschluesselt.flush()
+            os.fsync(verschluesselt.fileno())
+        os.replace(neben, ziel)
     finally:
-        # Das unverschlüsselte Zwischenpaket darf unter keinen Umständen bleiben
-        if os.path.exists(paket_pfad):
-            os.remove(paket_pfad)
+        if os.path.exists(neben):
+            os.remove(neben)
     return ziel
+
+
+def paket_lesbar(pfad, kennwort):
+    return sicherung_datei.lesbar(pfad, kennwort, _schluessel_aus_kennwort)
 
 
 def _extern_ablegen(paket_pfad):
@@ -737,27 +728,24 @@ def paket_pfad(kennung):
     return pfad if os.path.exists(pfad) else None
 
 
-def download_bytes(kennung, kennwort):
-    """Das Paket, verschlüsselt mit dem eingegebenen Kennwort.
-
-    Der Download ist immer verschlüsselt. Das Kennwort wird nicht gespeichert.
-    """
+@contextlib.contextmanager
+def download_datei(kennung, kennwort):
+    """Verschlüsselter Download ohne großes Paket im Arbeitsspeicher."""
     grund = geheimnisse.schwaches_geheimnis(kennwort, geheimnisse.MIN_DOWNLOAD)
     if grund:
         raise ValueError(f"Das Kennwort für die Datei ist zu schwach: {grund}. "
                          f"Bitte mindestens {geheimnisse.MIN_DOWNLOAD} Zeichen, "
                          "am besten mehrere zufällige Wörter.")
-    with _prozesssperre("paket", exklusiv=False):
-        pfad = paket_pfad(kennung)
-        if not pfad:
-            raise ValueError("Diese Sicherung ist nicht mehr vorhanden.")
-        with open(pfad, "rb") as f:
-            daten = f.read()
-    if daten.startswith(b"OPSIC1\n"):
-        if not KENNWORT_AUF_PLATTE:
-            raise ValueError("Das Paket ist verschlüsselt, aber kein Kennwort eingerichtet.")
-        daten = entschluesseln(daten, KENNWORT_AUF_PLATTE)
-    return verschluesseln(daten, kennwort), f"opa-peters-sicherung_{kennung}.tar.gz.verschluesselt"
+    with tempfile.TemporaryFile(mode="w+b", dir=PAKETE) as ausgabe:
+        with _prozesssperre("paket", exklusiv=False):
+            pfad = paket_pfad(kennung)
+            if not pfad:
+                raise ValueError("Diese Sicherung ist nicht mehr vorhanden.")
+            with paket_lesbar(pfad, KENNWORT_AUF_PLATTE) as quelle:
+                sicherung_datei.verschluesseln(quelle, ausgabe, kennwort, _schluessel_aus_kennwort)
+        groesse = ausgabe.tell()
+        ausgabe.seek(0)
+        yield ausgabe, groesse, f"opa-peters-sicherung_{kennung}.tar.gz.verschluesselt"
 
 
 # ---------------------------------------------------------------- Wiederherstellen
@@ -790,25 +778,16 @@ def _pruefwiederherstellung_intern(kennung, kennwort=""):
     e = eintrag(kennung)
     if not e:
         raise ValueError("Diese Sicherung steht nicht in der Historie.")
-    with _prozesssperre("paket", exklusiv=False):      # solange gelesen wird, wird nichts aufgeräumt
+    ziel = os.path.join(PRUEFSTAND, kennung)
+    shutil.rmtree(ziel, ignore_errors=True)
+    os.makedirs(ziel, mode=0o700, exist_ok=True)
+    with _prozesssperre("paket", exklusiv=False):
         pfad = paket_pfad(kennung)
         if not pfad:
             raise ValueError("Die Paketdatei ist nicht mehr vorhanden.")
-        with open(pfad, "rb") as f:
-            daten = f.read()
-
-    ziel = os.path.join(PRUEFSTAND, kennung)
-    shutil.rmtree(ziel, ignore_errors=True)
-    os.makedirs(ziel, exist_ok=True)
-
-    if daten.startswith(b"OPSIC1\n"):
-        schluessel = kennwort or KENNWORT_AUF_PLATTE
-        if not schluessel:
-            raise ValueError("Für dieses Paket wird das Kennwort gebraucht.")
-        daten = entschluesseln(daten, schluessel)
-
-    with tarfile.open(fileobj=io.BytesIO(daten), mode="r:gz") as paket:
-        _sicher_auspacken(paket, ziel)
+        with paket_lesbar(pfad, kennwort or KENNWORT_AUF_PLATTE) as quelle:
+            with tarfile.open(fileobj=quelle, mode="r:gz") as paket:
+                _sicher_auspacken(paket, ziel)
 
     bericht = {
         "id": kennung,

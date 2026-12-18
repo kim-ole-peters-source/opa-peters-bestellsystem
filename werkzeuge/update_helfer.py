@@ -217,7 +217,6 @@ def http(port, pfad, timeout=15):
 def cmd_migrationsprobe(paket, zaehl_datei):
     sys.path.insert(0, HIER)
     os.chdir(HIER)
-    import io
     import tarfile
     import sicherung as sic
     kw = os.environ.get("SICHERUNG_KENNWORT", "").strip()
@@ -226,13 +225,11 @@ def cmd_migrationsprobe(paket, zaehl_datei):
     os.chmod(tmp, 0o700)
     prozess = None
     try:
-        roh = open(paket, "rb").read()
-        if roh.startswith(b"OPSIC1\n"):
-            roh = sic.entschluesseln(roh, kw)
         entp = os.path.join(tmp, "entpackt")
         os.makedirs(entp)
-        with tarfile.open(fileobj=io.BytesIO(roh), mode="r:gz") as t:
-            sic._sicher_auspacken(t, entp)
+        with sic.paket_lesbar(paket, kw) as quelle:
+            with tarfile.open(fileobj=quelle, mode="r:gz") as t:
+                sic._sicher_auspacken(t, entp)
         daten = os.path.join(tmp, "daten")
         shutil.copytree(os.path.join(entp, "daten"), daten)
         shutil.copy2(os.path.join(entp, "datenbanken", "bestellsystem.db"), os.path.join(daten, "bestellsystem.db"))
