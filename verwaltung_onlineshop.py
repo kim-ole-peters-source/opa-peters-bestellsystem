@@ -7,6 +7,8 @@ Alle Preise hier sind Verkaufspreise. Einkaufspreise kommen in diesem Modul nich
 """
 
 import re
+import calendar
+from datetime import date, timedelta
 
 import onlineshop as op
 import termine as term
@@ -170,13 +172,60 @@ def seite_produkt(h, query):
 
 # ------------------------------------------------------------ Regeln
 
+def _sperrkalender(query, intern, wordpress, stand, art_opt):
+    heute = op.jetzt().date()
+    monat = term.als_tag(_p(query, "sperrmonat") + "-01") or heute.replace(day=1)
+    if not 2000 <= monat.year <= 2099:
+        monat = heute.replace(day=1)
+    monat = monat.replace(day=1)
+    vorher = (monat - timedelta(days=1)).replace(day=1)
+    nachher = (monat.replace(day=28) + timedelta(days=4)).replace(day=1)
+    namen = ("Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember")
+    intern_map, wp_map = {}, {}
+    for z in intern:
+        intern_map.setdefault(z["datum"], set()).add(term.ART_NAMEN.get(z["art"], "alle Produkte"))
+    for z in wordpress:
+        wp_map.setdefault(z["datum"], set()).add(term.ART_NAMEN.get(z["art"], "alle Produkte"))
+    zellen = []
+    for woche in calendar.Calendar(firstweekday=0).monthdayscalendar(monat.year, monat.month):
+        for nummer in woche:
+            if not nummer:
+                zellen.append('<div class="op-sperr-leer" aria-hidden="true"></div>')
+                continue
+            tag = monat.replace(day=nummer).isoformat()
+            i, w = intern_map.get(tag), wp_map.get(tag)
+            quelle = "beide" if i and w else "intern" if i else "wp" if w else "frei"
+            marke = {"beide": "I+W", "intern": "I", "wp": "W", "frei": "–"}[quelle]
+            titel = ", ".join(x for x in (("Intern: " + ", ".join(sorted(i))) if i else "", ("WordPress: " + ", ".join(sorted(w))) if w else "") if x) or "Keine eingetragene Sperre"
+            zellen.append(f'<label class="op-sperrtag {quelle}" title="{esc(titel)}"><input type="checkbox" name="tage" value="{tag}" aria-label="{tag}: {esc(titel)}"><span class="op-sperrtag-zahl">{nummer}</span><span class="op-sperrtag-quelle" aria-hidden="true">{marke}</span></label>')
+    sync = ('<p class="vw-meldung">WordPress-Sperren zuletzt übernommen: <b>' + esc(stand["empfangen_am"].replace("T", " ")) + '</b>. WordPress-Einträge hier nur zur Anzeige; Freigabe erfolgt in WordPress.</p>') if stand else '<p class="vw-meldung">WordPress-Sperren noch nicht synchronisiert. Die Anzeige enthält derzeit nur interne Sperren. Die Website-Anbindung muss eingerichtet werden.</p>'
+    if stand:
+        try:
+            from datetime import datetime
+            if (op.jetzt() - datetime.fromisoformat(stand["empfangen_am"])).total_seconds() > 900:
+                sync += '<p class="vw-meldung fehler">WordPress-Abbild älter als 15 Minuten. Die letzte bekannte Sperre bleibt erhalten; bitte Verbindung prüfen.</p>'
+        except ValueError:
+            pass
+    return f"""<link rel="stylesheet" href="/static/sperrkalender.css?v={esc(H['ASSET_VERSION'])}">
+      <section id="sperrkalender" class="op-sperrkalender"><h3>Sperrkalender</h3>
+      <p class="vw-klein">Einzelne Abholtage, mehrere Tage oder einen Zeitraum sperren. Bestehende Bestellungen bleiben unverändert. „–“ bedeutet keine eingetragene Sperre, nicht zwingend buchbar (Vorlauf, Produktion und Gerätebelegung gelten weiter).</p>{sync}
+      <div class="op-sperr-monat"><a class="button" href="/admin/shop/regeln?sperrmonat={vorher:%Y-%m}#sperrkalender" aria-label="Vorheriger Monat">‹</a><strong>{namen[monat.month-1]} {monat.year}</strong><a class="button" href="/admin/shop/regeln?sperrmonat={nachher:%Y-%m}#sperrkalender" aria-label="Nächster Monat">›</a></div>
+      <form method="post" action="/admin/shop/aktion" class="vw-formular"><input type="hidden" name="aktion" value="sperren_mehrfach"><input type="hidden" name="sperrmonat" value="{monat:%Y-%m}">
+      <div class="op-sperr-grid">{''.join(f'<div class="op-sperr-wtag">{n}</div>' for n in ('Mo','Di','Mi','Do','Fr','Sa','So'))}{''.join(zellen)}</div>
+      <div class="op-sperr-legende"><span><b>I</b> Intern</span><span><b>W</b> WordPress</span><span><b>I+W</b> Beide Quellen</span></div>
+      <div class="vw-raster"><label>Gilt für<select name="art">{art_opt}</select></label><label>Grund<input name="grund" maxlength="120" placeholder="z. B. Feiertag"></label></div>
+      <button class="primary" type="submit">Ausgewählte Tage sperren</button></form>
+      <h3>Zeitraum sperren</h3><form method="post" action="/admin/shop/aktion" class="vw-formular"><input type="hidden" name="aktion" value="sperren_zeitraum"><input type="hidden" name="sperrmonat" value="{monat:%Y-%m}"><div class="vw-raster"><label>Von (einschließlich)<input type="date" name="von" required></label><label>Bis (einschließlich)<input type="date" name="bis" required></label><label>Gilt für<select name="art">{art_opt}</select></label><label>Grund<input name="grund" maxlength="120" placeholder="z. B. Betriebsferien"></label></div><button class="primary" type="submit">Zeitraum sperren</button></form>
+      </section>"""
+
+
 def seite_regeln(h, query):
     if not h.darf("sortiment.verwalten"):
         return _kopf("Regeln", "", "regeln") + '<div class="vw-meldung fehler">Berechtigung fehlt.</div>'
     con = _db()
     try:
         cfg = op.einstellungen(con, _uid())
-        sperren = [dict(z) for z in con.execute("SELECT * FROM shop_sperrtage WHERE unternehmen_id=? ORDER BY datum", (_uid(),))]
+        sperren, wp_sperren, wp_stand = op.sperrtage_quellen(con, _uid())
         globale = [r for r in op.rabatte_laden(con, _uid()) if r["produkt_id"] is None]
         zeitregeln = op.zeitregeln(con, _uid())
         produkte = op.produkte_liste(con, _uid())
@@ -186,9 +235,10 @@ def seite_regeln(h, query):
     tage = "".join(f'<label class="vw-schalter"><input type="checkbox" name="pt" value="{i}"{" checked" if i in prod else ""}> {esc(n)}</label>' for i, n in enumerate(term.WOCHENTAGE))
     vorlauf = "".join(f'<label>{esc(n)} (Tage)<input name="vorlauf_{a}" inputmode="numeric" value="{esc(cfg["vorlauf_" + a])}"></label>' for a, n in term.ARTEN)
     sperr_zeilen = "".join(
-        f'<tr><td>{esc(s["datum"])}</td><td>{esc(term.ART_NAMEN.get(s["art"], "alle Produkte"))}</td><td>{esc(s["grund"])}</td>'
+        f'<tr><td>{esc(s["datum"])}</td><td>{esc(term.ART_NAMEN.get(s["art"], "alle Produkte"))}</td><td>{esc(s["grund"])}</td><td>Intern</td>'
         f'<td><form method="post" action="/admin/shop/aktion"><input type="hidden" name="aktion" value="sperre_loeschen"><input type="hidden" name="sperr_id" value="{s["id"]}"><button class="danger" type="submit">löschen</button></form></td></tr>'
         for s in sperren)
+    sperr_zeilen += "".join(f'<tr><td>{esc(z["datum"])}</td><td>{esc(term.ART_NAMEN.get(z["art"], "alle Produkte"))}</td><td>–</td><td>WordPress</td><td>In WordPress verwalten</td></tr>' for z in wp_sperren)
     art_opt = '<option value="">alle Produkte</option>' + "".join(f'<option value="{a}">{esc(n)}</option>' for a, n in term.ARTEN)
     glob = "".join(
         f'<tr><td>{esc(r["bezeichnung"] or "–")}</td><td>ab {r["ab_menge"]}</td><td>{(f"{r["prozent"]:g} %" if r["prozent"] else "")}</td><td>{esc(r["von"])} {esc(r["bis"])}</td>'
@@ -230,10 +280,11 @@ def seite_regeln(h, query):
       <p class="vw-klein">Rechtliche Texte werden hier nur eingetragen, nicht vorgegeben. Bitte nur geprüfte Formulierungen verwenden.</p>
       <label class="vw-schalter"><input type="checkbox" name="shop_aktiv" value="1"{" checked" if cfg["shop_aktiv"] == "1" else ""}> Shop ist für Kundschaft eingeschaltet</label>
       <button class="primary" type="submit">Speichern</button></form>
+      {_sperrkalender(query, sperren, wp_sperren, wp_stand, art_opt)}
       <h3>Gesperrte Tage</h3>
-      <div class="vw-tabelle-wrap"><table class="vw-tabelle"><tr><th>Tag</th><th>gilt für</th><th>Grund</th><th></th></tr>{sperr_zeilen or '<tr><td colspan="4">Keine gesperrten Tage.</td></tr>'}</table></div>
+      <div class="vw-tabelle-wrap"><table class="vw-tabelle"><tr><th>Tag</th><th>gilt für</th><th>Grund</th><th>Quelle</th><th></th></tr>{sperr_zeilen or '<tr><td colspan="5">Keine gesperrten Tage.</td></tr>'}</table></div>
       <form method="post" action="/admin/shop/aktion" class="vw-formular"><input type="hidden" name="aktion" value="sperre_neu"><div class="vw-raster">
-        <label>Tag (JJJJ-MM-TT)<input name="datum" required></label><label>gilt für<select name="art">{art_opt}</select></label><label>Grund<input name="grund" maxlength="120"></label></div>
+        <label>Einzelner Tag<input type="date" name="datum" required></label><label>gilt für<select name="art">{art_opt}</select></label><label>Grund<input name="grund" maxlength="120"></label></div>
         <button class="primary" type="submit">Tag sperren</button></form>
       """ + zeiten_abschnitt + f"""
       <h3>Rabatte für alle Produkte</h3>
@@ -357,12 +408,23 @@ def aktion(h, path, form, wer):
         if art == "rabatt_loeschen":
             op.rabatt_loeschen(con, uid, int(w("rabatt_id") or 0))
             return (ziel, "Rabatt gelöscht.", "")
-        if art == "sperre_neu":
-            op.sperrtag_setzen(con, uid, w("datum"), w("art"), w("grund"))
-            return ("/admin/shop/regeln", "Tag gesperrt.", "")
+        if art in ("sperre_neu", "sperren_mehrfach", "sperren_zeitraum"):
+            monat = w("sperrmonat")
+            ziel = "/admin/shop/regeln" + ("?sperrmonat=" + monat if re.fullmatch(r"[0-9]{4}-[0-9]{2}", monat) else "")
+            if art == "sperre_neu":
+                tage = [w("datum")]
+            elif art == "sperren_zeitraum":
+                tage = op.sperrzeitraum(w("von"), w("bis"))
+            else:
+                tage = getattr(form, "alle", {}).get("tage", form.get("tage"))
+                tage = [tage] if isinstance(tage, str) else (tage or [])
+            n = op.sperrtage_setzen(con, uid, tage, w("art"), w("grund"))
+            H["sich"].protokollieren(wer, "Onlineshop", "Sperrtage", f"{n} interne Sperrtage ergänzt", unternehmen_id=uid, quelle="AP06")
+            return (ziel, f"{n} neue Sperre(n) gespeichert." if n else "Alle ausgewählten Tage sind bereits intern gesperrt.", "")
         if art == "sperre_loeschen":
             op.sperrtag_loeschen(con, uid, int(w("sperr_id") or 0))
-            return ("/admin/shop/regeln", "Sperre aufgehoben.", "")
+            H["sich"].protokollieren(wer, "Onlineshop", "Sperrtage", "Interne Sperre aufgehoben", unternehmen_id=uid, quelle="AP06")
+            return ("/admin/shop/regeln", "Interne Sperre aufgehoben; WordPress-Sperren bleiben bestehen.", "")
         if art == "regeln_speichern":
             zusatz = op.cent_aus_text(w("zusatztag"))
             if zusatz is None:

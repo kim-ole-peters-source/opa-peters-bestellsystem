@@ -13,8 +13,12 @@ Schnittstellen (alle unter /api/shop/, nur JSON, mit Ratenbegrenzung):
 """
 
 import ipaddress
+import hashlib
+import hmac
 import json
 import os
+import re
+from datetime import timedelta
 
 import onlineshop as op
 import termine as term
@@ -91,6 +95,18 @@ def _preis_antwort(b):
 
 def api_get(h, path, query):
     uid = H["unternehmen"]()
+    if path == "/api/shop/sperrtage":
+        # Öffentliche Shop-Verfügbarkeit für OPA PETERS Eis; bewusst kein Mandant aus Query/Cookie.
+        try:
+            von = query.get("von", [_heute().isoformat()])[0]
+            bis = query.get("bis", [(_heute() + timedelta(days=729)).isoformat()])[0]
+            con = op._db()
+            try:
+                return h.send_json({"ok": True, "version": 1, "von": von, "bis": bis, "sperren": op.sperrtage_export(con, 1, von, bis)}, 200)
+            finally:
+                con.close()
+        except op.Fehler as f:
+            return _antwort_fehler(h, f)
     if path == "/api/shop/katalog":
         k = op.katalog(uid, _heute())
         if not k["shop_aktiv"] and not h.is_admin():       # solange der Shop aus ist, gibt die Schnittstelle nichts heraus
@@ -104,7 +120,36 @@ def api_get(h, path, query):
     return h.send_json({"ok": False, "fehler": "Unbekannte Adresse."}, 404)
 
 
+def _wordpress_sperrtage(h):
+    # Eigener Signatur-Zweck: eine signierte Bestellung ist kein Sperrtage-Abbild.
+    try:
+        laenge = int(h.headers.get("Content-Length", 0) or 0)
+    except (ValueError, TypeError):
+        laenge = 0
+    if laenge <= 0 or laenge > 256 * 1024:
+        return h.send_json({"ok": False, "fehler": "Ungültige Anfragegröße."}, 400)
+    roh = h.rfile.read(laenge)
+    secret = os.environ.get("WEBSHOP_SECRET", "")
+    sig = h.headers.get("X-OP-Sperrtage-Signatur", "")
+    if not secret or not re.fullmatch(r"[0-9a-f]{64}", sig) or not hmac.compare_digest(hmac.new(secret.encode("utf-8"), b"op-sperrtage-v1\n" + roh, hashlib.sha256).hexdigest(), sig):
+        return h.send_json({"ok": False, "fehler": "Signatur stimmt nicht."}, 401)
+    try:
+        daten = json.loads(roh)
+        con = op._db()
+        try:
+            anzahl = op.wordpress_sperrtage_ersetzen(con, 1, daten, roh)
+        finally:
+            con.close()
+        return h.send_json({"ok": True, "anzahl": anzahl}, 200)
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return h.send_json({"ok": False, "fehler": "Ungültiges JSON."}, 400)
+    except op.Fehler as f:
+        return _antwort_fehler(h, f, 409 if f.code == "version" else 400)
+
+
 def api_post(h, path):
+    if path == "/api/shop/wordpress-sperrtage":
+        return _wordpress_sperrtage(h)
     uid = H["unternehmen"]()
     ip = ip_der_anfrage(h)
     try:

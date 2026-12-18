@@ -175,6 +175,18 @@ def struktur():
                     grund TEXT NOT NULL DEFAULT '',
                     UNIQUE(unternehmen_id, datum, art)
                 );
+                CREATE TABLE IF NOT EXISTS shop_wordpress_sperrtage (
+                    unternehmen_id INTEGER NOT NULL,
+                    datum TEXT NOT NULL,
+                    art TEXT NOT NULL DEFAULT '',
+                    PRIMARY KEY(unternehmen_id, datum, art)
+                );
+                CREATE TABLE IF NOT EXISTS shop_wordpress_sperrstand (
+                    unternehmen_id INTEGER PRIMARY KEY,
+                    revision INTEGER NOT NULL,
+                    fingerabdruck TEXT NOT NULL,
+                    empfangen_am TEXT NOT NULL
+                );
                 CREATE TABLE IF NOT EXISTS shop_produktionsausnahmen (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     unternehmen_id INTEGER NOT NULL,
@@ -352,12 +364,77 @@ def produktionsregeln(con, uid):
 
 
 def sperrtage(con, uid, art=None):
-    """Menge der gesperrten Tage. Eintrag ohne Art sperrt alles, mit Art nur diese Produktart."""
-    if art is None:
-        zeilen = con.execute("SELECT datum FROM shop_sperrtage WHERE unternehmen_id=?", (uid,)).fetchall()
-    else:
-        zeilen = con.execute("SELECT datum FROM shop_sperrtage WHERE unternehmen_id=? AND (art='' OR art=?)", (uid, art)).fetchall()
+    """Die Vereinigungsmenge beider Quellen. Eine Freigabe löscht nie die andere Quelle."""
+    where = "unternehmen_id=?" if art is None else "unternehmen_id=? AND (art='' OR art=?)"
+    params = (uid,) if art is None else (uid, art)
+    zeilen = con.execute(f"SELECT datum FROM shop_sperrtage WHERE {where} UNION SELECT datum FROM shop_wordpress_sperrtage WHERE {where}", params + params).fetchall()
     return {term.als_tag(z["datum"]) for z in zeilen if term.als_tag(z["datum"])}
+
+
+def sperrdatum(wert):
+    """Streng vollständiges ISO-Datum; nie eine fehlerhafte Eingabe still kürzen."""
+    if not isinstance(wert, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", wert):
+        raise Fehler("Datum bitte als JJJJ-MM-TT eingeben.")
+    try:
+        return date.fromisoformat(wert)
+    except ValueError:
+        raise Fehler("Ungültiger Kalendertag.") from None
+
+
+def sperrzeitraum(von, bis):
+    anfang, ende = sperrdatum(von), sperrdatum(bis)
+    if ende < anfang or (ende - anfang).days >= 730:
+        raise Fehler("Bitte einen Zeitraum von höchstens 730 Tagen wählen (Ende nicht vor Beginn).")
+    return [(anfang + timedelta(days=i)).isoformat() for i in range((ende - anfang).days + 1)]
+
+
+def sperrtyp(art):
+    if not isinstance(art, str) or (art != "" and art not in term.ART_NAMEN):
+        raise Fehler("Unbekannte Produktart – bitte neu auswählen.")
+    return art
+
+
+def sperrtage_quellen(con, uid):
+    intern = [dict(z) for z in con.execute("SELECT id,datum,art,grund FROM shop_sperrtage WHERE unternehmen_id=? ORDER BY datum,art", (uid,))]
+    wordpress = [dict(z) for z in con.execute("SELECT datum,art FROM shop_wordpress_sperrtage WHERE unternehmen_id=? ORDER BY datum,art", (uid,))]
+    zeile = con.execute("SELECT empfangen_am,revision FROM shop_wordpress_sperrstand WHERE unternehmen_id=?", (uid,)).fetchone()
+    return intern, wordpress, dict(zeile) if zeile else None
+
+
+def sperrtage_export(con, uid, von, bis):
+    """Nur interne, öffentlich buchungsrelevante Daten: keine Gründe, IDs oder Kundendaten."""
+    liste = sperrzeitraum(von, bis)
+    return [dict(z) for z in con.execute("SELECT datum,art FROM shop_sperrtage WHERE unternehmen_id=? AND datum BETWEEN ? AND ? ORDER BY datum,art", (uid, liste[0], liste[-1]))]
+
+
+def wordpress_sperrtage_ersetzen(con, uid, daten, rohdaten, jetzt_ms=None):
+    """Authentifiziertes, vollständiges Abbild NUR der WP-Sperren. Transaktional,
+    monoton versioniert und wiederholsicher. Ein ungültiges Abbild ändert nichts.
+    Signatur wird vor Aufruf in shop_oeffentlich geprüft; niemals Kundendaten übergeben.
+    """
+    jetzt_ms = int(time.time() * 1000) if jetzt_ms is None else jetzt_ms
+    if not isinstance(daten, dict) or set(daten) != {"typ", "revision", "sperren"} or daten.get("typ") != "wordpress-sperrtage-v1":
+        raise Fehler("Ungültiges Sperrtage-Abbild.")
+    rev, rows = daten["revision"], daten["sperren"]
+    if type(rev) is not int or abs(rev - jetzt_ms) > 300_000 or not isinstance(rows, list) or len(rows) > 5000:
+        raise Fehler("Ungültige oder veraltete Sperrtage-Version.")
+    neu = set()
+    for z in rows:
+        if not isinstance(z, dict) or set(z) != {"datum", "art"}:
+            raise Fehler("Ungültiger Sperrtage-Eintrag.")
+        neu.add((sperrdatum(z["datum"]).isoformat(), sperrtyp(z["art"])))
+    finger = hashlib.sha256(rohdaten).hexdigest()
+    with dbk.transaktion(con):
+        alt = con.execute("SELECT revision,fingerabdruck FROM shop_wordpress_sperrstand WHERE unternehmen_id=?", (uid,)).fetchone()
+        if alt and rev <= alt["revision"]:
+            if rev == alt["revision"] and finger == alt["fingerabdruck"]:
+                return len(neu)
+            raise Fehler("Diese Sperrtage-Version ist bereits überholt; bitte neu synchronisieren.", "version")
+        con.execute("DELETE FROM shop_wordpress_sperrtage WHERE unternehmen_id=?", (uid,))
+        con.executemany("INSERT INTO shop_wordpress_sperrtage (unternehmen_id,datum,art) VALUES (?,?,?)", [(uid,d,a) for d,a in sorted(neu)])
+        con.execute("INSERT INTO shop_wordpress_sperrstand (unternehmen_id,revision,fingerabdruck,empfangen_am) VALUES (?,?,?,?) ON CONFLICT(unternehmen_id) DO UPDATE SET revision=excluded.revision,fingerabdruck=excluded.fingerabdruck,empfangen_am=excluded.empfangen_am", (uid,rev,finger,jetzt().isoformat(timespec="seconds")))
+    cache_leeren()
+    return len(neu)
 
 
 # ---------------------------------------------------------------- Produkte
@@ -593,15 +670,21 @@ def rabatt_loeschen(con, uid, rabatt_id):
     cache_leeren()
 
 
-def sperrtag_setzen(con, uid, datum, art="", grund=""):
-    tag = term.als_tag(datum)
-    if not tag:
-        raise Fehler("Datum bitte als JJJJ-MM-TT eingeben.")
-    art = art if art in term.ART_NAMEN else ""
+def sperrtage_setzen(con, uid, tage, art="", grund=""):
+    """Einzeltag, Mehrfachauswahl und Zeitraum benutzen dieselbe Tabelle und Prüfung."""
+    art = sperrtyp(art)
+    if not isinstance(tage, (tuple, list)) or not tage or len(tage) > 730:
+        raise Fehler("Bitte 1 bis 730 Tage auswählen.")
+    daten = sorted({sperrdatum(t).isoformat() for t in tage})
     with dbk.transaktion(con):
-        con.execute("INSERT OR IGNORE INTO shop_sperrtage (unternehmen_id, datum, art, grund) VALUES (?,?,?,?)",
-                    (uid, tag.isoformat(), art, str(grund)[:120]))
+        cursor = con.executemany("INSERT OR IGNORE INTO shop_sperrtage (unternehmen_id,datum,art,grund) VALUES (?,?,?,?)", [(uid,d,art,str(grund)[:120]) for d in daten])
+        anzahl = cursor.rowcount
     cache_leeren()
+    return anzahl
+
+
+def sperrtag_setzen(con, uid, datum, art="", grund=""):
+    return sperrtage_setzen(con, uid, [datum], art, grund)
 
 
 def sperrtag_loeschen(con, uid, sperr_id):

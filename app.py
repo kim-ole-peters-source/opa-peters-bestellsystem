@@ -12988,7 +12988,7 @@ class App(BaseHTTPRequestHandler):
     # Diese Adressen schützen sich selbst: die Webshop-Schnittstelle über
     # eine Signatur, der Produktionsauftrag über ein Token. Sie kommen von
     # einem Server, nicht aus einem Formular, und haben kein Merkmal.
-    CSRF_AUSNAHMEN = ("/api/webshop-bestellung", "/api/production-job")
+    CSRF_AUSNAHMEN = ("/api/webshop-bestellung", "/api/production-job", "/api/shop/wordpress-sperrtage")
 
     def do_POST(self):
         # AP13: ein eingeschränktes Konto, das auf einen fremden Standort schreiben will, bekommt eine klare Absage statt eines Verbindungsabbruchs

@@ -1,0 +1,17 @@
+/* Sperrkalender: vorhandene OPA PETERS Gestaltung, keine zweite Buchungslogik. */
+.op-sperrkalender { max-width: 720px; margin: 20px 0; scroll-margin-top: 85px; }
+.op-sperr-monat { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:12px 0; }
+.op-sperr-monat strong { text-align:center; font-size:1.04rem; }
+.op-sperr-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:5px; }
+.op-sperr-grid .op-sperr-wtag { text-align:center; font-weight:700; font-size:.8rem; color:var(--op-text); }
+.op-sperr-grid .op-sperrtag { display:grid; grid-template-columns:1fr; grid-template-rows:auto auto auto; justify-items:center; align-items:center; gap:2px; min-width:0; margin:0; padding:6px 1px; min-height:75px; background:var(--op-surface,#fffdf9); border:1px solid var(--op-muted,#dbd5cc); border-radius:8px; color:var(--op-text,#332a2a); cursor:pointer; }
+.op-sperr-grid .op-sperrtag input[type=checkbox] { width:16px; height:16px; margin:0; accent-color:var(--op-primary,#943d49); }
+.op-sperr-grid .op-sperrtag:has(input:checked) { outline:2px solid var(--op-primary,#943d49); outline-offset:-2px; }
+.op-sperr-grid .op-sperrtag-zahl { font-weight:700; font-size:1rem; line-height:1.15; }
+.op-sperr-grid .op-sperrtag-quelle { font-weight:700; font-size:.7rem; line-height:1.25; }
+.op-sperr-grid .op-sperrtag.intern { background:#f0dce0; color:#7d303d; border-color:#c49ca5; }
+.op-sperr-grid .op-sperrtag.wp { background:#e2ebf3; color:#294e69; border-color:#9bb7cb; }
+.op-sperr-grid .op-sperrtag.beide { background:#eadfe7; color:#652e53; border-color:#ad8ba2; }
+.op-sperr-legende { display:flex; flex-wrap:wrap; gap:8px 16px; margin:12px 0; font-size:.84rem; }
+.op-sperr-legende b { margin-right:4px; }
+@media (max-width:480px) { .op-sperr-grid { gap:3px; } .op-sperr-grid .op-sperrtag { padding:5px 0; min-height:65px; border-radius:5px; } .op-sperr-grid .op-sperrtag-quelle { font-size:.65rem; } .op-sperr-grid .op-sperrtag-zahl { font-size:.9rem; } .op-sperr-monat a { min-width:44px; min-height:44px; } }
