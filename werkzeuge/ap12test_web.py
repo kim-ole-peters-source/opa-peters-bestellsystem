@@ -252,11 +252,11 @@ def main():
         melde("S4", "Auftragsnummer mit und ohne Trennzeichen und als Teil: KB-2026-0041 / 20260041 / kb2026", all(any("KB-2026-0041" in x for x in treffer_titel(chef, q, "kundenbestellungen")) for q in ("KB-2026-0041", "20260041", "kb2026 0041")))
         melde("S5", "Kleine Tippfehler werden verziehen: „Mullr“, „Zitronnenhain“, „Schaefer Cateing“", "Müller Feinkost" in treffer_titel(chef, "Mullr") and "Zitronenhain GmbH" in treffer_titel(chef, "Zitronnenhain") and "Schäfer Catering" in treffer_titel(chef, "Schaefer Cateing"))
         melde("S6", "Telefonnummer und E-Mail finden den Kunden (mit Recht)", "Müller Feinkost" in treffer_titel(chef, "555123", "kunden") and "Schäfer Catering" in treffer_titel(chef, "schaefer@kunde", "kunden"))
-        erwartet = {"kunden": "Müller", "kundenbestellungen": "KB-2026-0041", "mails": "Torte", "intern": "B-2026-0101", "artikel": "Weizenmehl", "lieferanten": "Großmann", "shopprodukte": "Vanille",
+        erwartet = {"kunden": "Müller", "kundenbestellungen": "KB-2026-0041", "intern": "B-2026-0101", "artikel": "Weizenmehl", "lieferanten": "Großmann", "shopprodukte": "Vanille",
                     "rezepte": "Erdbeereis", "produktion": "Eistorte", "kalender": "KB-2026-0041", "abwesenheiten": "Beispielfrau", "mitarbeiter": "Beispielfrau", "zeiten": "Ohneende",
                     "rechnungen": "RE-2026-777", "belege": "RE-2026-777"}
         fehlt = [b for b, q in erwartet.items() if not warte(lambda b=b, q=q: gruppen(chef, q).get(b), 20)]
-        melde("S7", "Alle 15 Bereiche liefern für die Geschäftsführung Treffer (Kunden … Belege)", not fehlt, fehlt)
+        melde("S7", "Alle 14 aktiven Bereiche liefern für die Geschäftsführung Treffer (Kunden … Belege)", not fehlt, fehlt)
         st, d = api(chef, "Weizenmehl")
         link = d["gruppen"][0]["treffer"][0]["link"] if d.get("gruppen") else ""
         st2, _, _ = lt.ruf(link, cookie=chef) if link else (0, 0, 0)
@@ -286,7 +286,7 @@ def main():
         # Vertraulichkeit der Anzeige
         roh_chef = json.dumps([[(t["titel"], t["untertitel"], t["link"]) for g in api(chef, q)[1]["gruppen"] for t in g["treffer"]] for q in list(erwartet.values()) + ["555123", "mueller@kunde", "geheimwort", "14,00", "123,45", "999,99"]], ensure_ascii=False)
         melde("S16", "Trefferanzeige enthält nie Telefon, E-Mail, Beträge, Mailtext", not any(x in roh_chef for x in ("555123", "@kunde.invalid", "@grossmann", "123.45", "123,45", "999.99", "999,99", "geheimwort", "Himbeer", "04151 999")), "")
-        melde("S17", "Mailtext wird nicht über den Inhalt verraten (Suche im Text findet die Mail, zeigt aber nur den Betreff)", "Frage zur Torte Hochzeit" in treffer_titel(chef, "geheimwort", "mails"))
+        melde("S17", "Kundenmail-Betreff und Mailtext sind nicht mehr über die Suche erreichbar", not treffer_titel(chef, "geheimwort", "mails") and not treffer_titel(chef, "Frage zur Torte Hochzeit", "mails"))
         st, d = api(chef, "Fremdfirma")
         st2, d2 = api(chef, "Fremdfirma", unternehmen_id=2, unternehmen=2, uid=2, firma=2)
         melde("S18", "Mandanten: Daten des Fremdunternehmens (2) werden nie gefunden – auch nicht mit manipulierten Parametern", d["gesamt"] == 0 and d2["gesamt"] == 0 and all(not treffer_titel(chef, q) for q in ("Nordlicht", "Fremdartikel", "Fremdlieferant", "RE-NORD", "B-2026-0999", "KB-2026-9999")))
@@ -327,9 +327,9 @@ def main():
         warte(lambda: ereignis("kundenbestellung_neu"), 20)
         abgleichen(chef)
         arten = {e["art"] for e in sql("SELECT art FROM bn_ereignisse WHERE unternehmen_id=1")}
-        soll = {"kundenbestellung_neu", "rechnungswunsch", "mail_unzugeordnet", "bestellung_intern", "mail_bestellung", "zeit_freigabe", "arbeitsende_fehlt", "produktion_ueberfaellig",
+        soll = {"kundenbestellung_neu", "rechnungswunsch", "bestellung_intern", "zeit_freigabe", "arbeitsende_fehlt", "produktion_ueberfaellig",
                 "produktion_konflikt", "preisfreigabe", "kalkulation_unter_ziel", "sicherung_fehler", "sicherheit_kritisch"}
-        melde("N1", "Meldungen entstehen aus den vorhandenen Aufgaben und Zuständen (13 Arten im Test)", soll <= arten, sorted(soll - arten))
+        melde("N1", "Meldungen entstehen aus den vorhandenen Aufgaben und Zuständen (11 Arten im Test)", soll <= arten and not ({"mail_unzugeordnet", "mail_bestellung", "mailversand"} & arten), sorted(soll - arten))
         vor = sql("SELECT COUNT(*) c FROM bn_ereignisse")[0]["c"]
         for _ in range(3):
             abgleichen(chef)
@@ -352,9 +352,9 @@ def main():
         offen_quelle = sql("SELECT erledigt_am FROM auf_aufgaben WHERE art='neue_bestellung'")[0]["erledigt_am"]
         e_nach = ereignis("kundenbestellung_neu")[0]
         st, t, _ = lt.ruf("/admin/benachrichtigungen?filter=offen", cookie=chef)
-        melde("N6", "Gelesen erledigt nichts: Aufgabe im Auftragsbereich bleibt offen, Meldung bleibt „Aufgabe offen“", offen_quelle is None and e_nach["erledigt_am"] == "" and "Aufgabe offen" in t and "ungelesen" in t)
-        st, t, _ = lt.ruf("/admin/offene-punkte", cookie=chef)
-        melde("N6b", "Die Aufgabenübersicht der Aufträge („Offene Punkte“) zeigt die Aufgabe weiter (unabhängig vom Lesen)", st == 200 and "Neuer Kundenauftrag" in t)
+        melde("N6", "Gelesen verändert keine Bestelldaten: Neue Bestellung bleibt eine Information", offen_quelle is None and e_nach["erledigt_am"] == "" and "Information" in t and "ungelesen" in t)
+        st, t, _ = lt.ruf("/admin/kundenbestellungen", cookie=chef)
+        melde("N6b", "Die Bestellübersicht enthält keine manuelle Übernahmeaufgabe", st == 200 and not re.search(r"<summary><b>\d+ · Neuer Kundenauftrag</b>", t))
         senden(chef, "/admin/benachrichtigungen/aktion/ungelesen", {"id": e_kb["id"]}, "/admin/benachrichtigungen")
         melde("N7", "Als ungelesen zurücknehmen funktioniert", bell_zahl(chef)["ungelesen"] == zc0["ungelesen"])
         sql_w("UPDATE auf_aufgaben SET erledigt_am='2026-12-14 12:00:00' WHERE art='neue_bestellung'")
@@ -576,7 +576,7 @@ def main():
         sw = open(os.path.join(HIER, "static", "service-worker.js"), encoding="utf-8").read()
         melde("P39", "Service Worker speichert keine Verwaltungsseiten und keine Schnittstellen zwischen", "nurZwischenspeichern" in sw and "p.startsWith('/static/')" in sw and "'/admin" not in sw.split("function nurZwischenspeichern")[1].split("}")[0])
         st, t, kopf = lt.ruf("/static/service-worker.js")
-        melde("P40", "Service Worker wird ausgeliefert", st == 200 and re.search(r"opa-peters-bestellung-v\d+-(?:ap1[23]|design|suche|ux)", t))
+        melde("P40", "Service Worker wird ausgeliefert", st == 200 and re.search(r"opa-peters-bestellung-v\d+-(?:ap1[23]|design|suche|ux|mailkonten)", t))
 
         # ================================================================ NEUSTART
         zw = sql("SELECT id, status FROM bn_zustellung WHERE geraet_id=?", g_fail)

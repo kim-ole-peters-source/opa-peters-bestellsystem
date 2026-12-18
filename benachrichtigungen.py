@@ -157,8 +157,7 @@ def _meta_setzen(con, schluessel, wert):
 
 def _q_aufgaben(con, uid):
     zuordnung = {"neue_bestellung": "kundenbestellung_neu", "aenderung": "aenderungswunsch", "wunsch_haengt": "aenderungswunsch", "rechnung": "rechnungswunsch",
-                 "mail_unklar": "mail_unzugeordnet", "nacharbeit": "uebergabe_fehler", "abgleich_fehler": "uebergabe_fehler", "uebergabe": "uebergabe_fehler",
-                 "mailversand": "mailversand"}
+                 "nacharbeit": "uebergabe_fehler", "abgleich_fehler": "uebergabe_fehler", "uebergabe": "uebergabe_fehler"}
     erg = []
     for a in H["aufgaben_offen"]():
         art = zuordnung.get(a["art"])
@@ -178,11 +177,8 @@ def _q_intern(con, uid):
 
 
 def _q_mails(con, uid):
-    grenze = (_jetzt() - timedelta(days=MAIL_TAGE)).strftime("%Y-%m-%d")
-    return [{"art": "mail_bestellung", "schluessel": str(z["id"]), "titel": "Neue E-Mail zu einer Bestellung", "detail": str(z["datum"] or "")[:16],
-             "link": f"/admin/auftrag?id={z['bestellung_id']}#mails"}
-            for z in con.execute("SELECT id, bestellung_id, datum FROM mail_nachrichten WHERE unternehmen_id=? AND richtung='ein' AND bestellung_id IS NOT NULL "
-                                 "AND substr(importiert_am,1,10)>=? ORDER BY id DESC LIMIT 200", (uid, grenze))]
+    # Leere Quelle beendet alte Meldungen beim normalen Abgleich.
+    return []
 
 
 def _q_zeiten(con, uid):
@@ -315,7 +311,7 @@ def abgleichen(uid):
 # ------------------------------------------------------------------ Sicht je Person
 
 def sichtbare_arten(rechte):
-    return [a for a, d in ARTEN.items() if all(r in rechte for r in d.rechte)]
+    return [a for a, d in ARTEN.items() if a not in ("mailversand", "mail_bestellung", "mail_unzugeordnet") and all(r in rechte for r in d.rechte)]
 
 
 def _standort_ok(rechte, uid, e):

@@ -53,7 +53,7 @@ def main():
                     (uid, mid, richtung, bereich, mid, datum, bestellung_id))
             con.execute("INSERT INTO mail_anhaenge(nachricht_id,dokument_id,dateiname) SELECT id, 42, 'test.pdf' FROM mail_nachrichten WHERE message_id IN ('alt','linked')")
             assert altmail.anzahl(con) == 2
-        assert {x["titel"] for x in aut.aufgaben_offen() if x["art"] == "mail_unklar"} == {"dez", "unknown"}
+        assert {x["titel"] for x in aut.aufgaben_offen() if x["art"] == "mail_unklar"} == set()
         assert {x["betreff"] for x in mb.ungeklaerte_mails()} == {"dez", "sent", "unknown"}
         raw_old = mail("reimport", "Mon, 30 Nov 2026 23:59:00 +0100")
         raw_new = mail("new", "Tue, 01 Dec 2026 00:00:00 +0100")

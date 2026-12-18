@@ -777,7 +777,8 @@ AUSGANG = (
 )
 ZWECKE = EINGANG + tuple((z[0], z[1], z[2]) for z in AUSGANG)
 ZWECK_NAMEN = {z[0]: z[1] for z in ZWECKE}
-ABRUF_ZWECKE = ("kunden_abruf", "rechnungen_abruf")
+INAKTIVE_KUNDENZWECKE = ("kunden_abruf", "kunden_senden")
+ABRUF_ZWECKE = ("rechnungen_abruf",)
 # Nur diese drei benutzten früher das erste Konto der Datei; alle übrigen Mails gingen über den Server-Versand (mail.env)
 ALTE_ZWECKE = ("kunden_abruf", "kunden_senden", "rechnungen_abruf")
 SERVER_VERSAND = ("tagesmail", "zeiten_export", "bh_erinnerung", "beleg_anfordern")
@@ -815,26 +816,25 @@ def konto_fuer(zweck, uid):
 
 
 def zuordnung_speichern(uid, werte, wer):
-    """``werte``: {zweck: kontoname oder ''}. Prüft: Konto existiert, ein Postfach wird nicht für zwei Abrufzwecke
-    und nicht von zwei Unternehmen abgerufen (sonst landen Mails im falschen Bereich bzw. Unternehmen). -> Meldungstext"""
+    """``werte``: {zweck: kontoname oder ''}. Prüft: aktive Konten existieren und ein Rechnungs-Postfach wird nicht von zwei Unternehmen abgerufen.
+    Alte Kundenmail-Zuordnungen werden nicht mehr geändert. -> Meldungstext"""
     uid = int(uid)
     konten = konten_laden()
     neu = {}
     for zweck, _, _ in ZWECKE:
+        if zweck in INAKTIVE_KUNDENZWECKE:
+            continue  # frühere Zuordnungen bleiben gespeichert, aber inaktiv
         name = str(werte.get(zweck) or "").strip()
         if name and name not in konten:
             raise Fehler(f"Das Konto „{name}“ steht nicht in der Kontendatei.")
         neu[zweck] = name
-    if neu["kunden_abruf"] and neu["kunden_abruf"] == neu["rechnungen_abruf"]:
-        raise Fehler("Kundenmails und Lieferantenrechnungen können nicht aus demselben Postfach abgeholt werden – "
-                     "jede Mail landet nur an einer Stelle. Bitte für Rechnungen ein eigenes Postfach wählen oder „nicht benutzen“.")
     con = _con()
     try:
         with dbk.transaktion(con):
             for zweck in ABRUF_ZWECKE:
                 if not neu[zweck]:
                     continue
-                fremd = con.execute("SELECT unternehmen_id FROM mail_zuordnung WHERE unternehmen_id<>? AND konto=? AND zweck IN (?,?)",
+                fremd = con.execute("SELECT unternehmen_id FROM mail_zuordnung WHERE unternehmen_id<>? AND konto=? AND zweck IN (?)",
                                     (uid, neu[zweck]) + ABRUF_ZWECKE).fetchone()
                 if fremd:
                     raise Fehler(f"Das Postfach „{neu[zweck]}“ wird schon von einem anderen Unternehmen abgerufen.")
@@ -847,7 +847,7 @@ def zuordnung_speichern(uid, werte, wer):
         con.close()
     if H.get("protokoll"):
         H["protokoll"](wer, "mailkonten", "zuordnung", "Mailkonten zugeordnet",
-                       json.dumps(vorher, ensure_ascii=False), json.dumps(neu, ensure_ascii=False), uid)
+                       json.dumps(vorher, ensure_ascii=False), json.dumps({**vorher, **neu}, ensure_ascii=False), uid)
     return "Gespeichert. Die Zuordnung gilt ab sofort, auch für den automatischen Abruf."
 
 
@@ -864,6 +864,8 @@ def versandkonto(zweck, uid=None):
 
 def postfach_fuer(zweck, uid=None):
     """Echtes Postfach für einen Zweck -> (postfach, kontoname, absenderadresse). Im Testbetrieb wird nie verbunden."""
+    if zweck in INAKTIVE_KUNDENZWECKE:
+        raise Fehler("Die Kundenmail-Funktion ist deaktiviert.")
     if os.environ.get("TEST_MODUS") == "1":
         raise Fehler("Im Testbetrieb werden keine echten E-Mails abgerufen oder gesendet.")
     konten = konten_laden()
@@ -877,26 +879,19 @@ def postfach_fuer(zweck, uid=None):
 
 
 def abruf_auftraege():
-    """Was der automatische Abruf holt: [(unternehmen_id oder None, zweck, konto)].
-    Gespeicherte Zuordnungen gelten; ein Unternehmen ohne gespeicherte Zuordnung (bisheriges Verhalten) holt nur Kundenmails
-    aus dem ersten Konto – Unternehmen aus der Kontendatei (``unternehmen_id``), sonst das Stammunternehmen –, sofern dieses
-    Postfach nicht schon ausdrücklich zugeordnet ist."""
+    """Nur ausdrücklich konfigurierte Rechnungs-Postfächer automatisch abrufen.
+    Das bisherige Kundenpostfach wird nie ersatzweise für Rechnungen verwendet.
+    """
     konten = konten_laden()
     if not konten:
         return []
     con = _con()
     try:
-        zeilen = con.execute("SELECT unternehmen_id, zweck, konto FROM mail_zuordnung WHERE zweck IN (?,?) AND konto<>'' ORDER BY unternehmen_id, zweck",
-                             ABRUF_ZWECKE).fetchall()
-        gespeichert = {z[0] for z in con.execute("SELECT DISTINCT unternehmen_id FROM mail_zuordnung")}
+        zeilen = con.execute("SELECT unternehmen_id, zweck, konto FROM mail_zuordnung "
+                             "WHERE zweck='rechnungen_abruf' AND konto<>'' ORDER BY unternehmen_id").fetchall()
+        return [(z["unternehmen_id"], z["zweck"], z["konto"]) for z in zeilen if z["konto"] in konten]
     finally:
         con.close()
-    auftraege = [(z["unternehmen_id"], z["zweck"], z["konto"]) for z in zeilen if z["konto"] in konten]
-    erstes = next(iter(konten))
-    alt_uid = (konten.get(erstes) or {}).get("unternehmen_id")
-    if int(alt_uid or 1) not in gespeichert and not any(a[2] == erstes for a in auftraege):
-        auftraege.insert(0, (alt_uid, "kunden_abruf", erstes))
-    return auftraege
 
 
 # ------------------------------------------------------------------ Automatischer Abruf
@@ -928,21 +923,15 @@ def automatik_lauf(postfach_fabrik=None, unternehmen_setzen=None, voll=False, re
     try:
         seit = None if voll else (datetime.now() - timedelta(days=3)).date()
         for uid, zweck, konto in abruf_auftraege():
+            if zweck != "rechnungen_abruf":
+                continue
             try:
                 if unternehmen_setzen:
                     unternehmen_setzen(uid)
                 pf, konto, _ = fabrik(zweck)
-                if zweck == "kunden_abruf":
-                    neu, dop = abrufen(pf, konto, "auftrag", seit)
-                    try:
-                        nach = nacharbeit(fabrik("kunden_senden")[0])
-                    except Fehler:
-                        nach = 0           # kein Sendekonto gewählt: nichts nachzuarbeiten
-                    teile.append(f"{konto}: {neu} neue Kundenmails" + (f", {nach} Versand-Einträge nachbearbeitet" if nach else ""))
-                else:
-                    neu, dop = abrufen(pf, konto, "buchhaltung", seit)
-                    erkannt = rechnungen_nachlauf(H["unternehmen"]()) if (rechnungen_nachlauf and neu) else 0
-                    teile.append(f"{konto}: {neu} neue Mails für Rechnungen" + (f", {erkannt} Rechnung(en) erkannt" if erkannt else ""))
+                neu, dop = abrufen(pf, konto, "buchhaltung", seit)
+                erkannt = rechnungen_nachlauf(H["unternehmen"]()) if (rechnungen_nachlauf and neu) else 0
+                teile.append(f"{konto}: {neu} neue Mails für Rechnungen" + (f", {erkannt} Rechnung(en) erkannt" if erkannt else ""))
             except Exception as fehler:
                 fehlerhaft = True
                 teile.append(f"{konto}: Abruf fehlgeschlagen – {str(fehler)[:160]}")

@@ -290,7 +290,6 @@ KB, SORT_, PROD, PERS, BUCH = "kundenauftraege.verwalten", "sortiment.verwalten"
 BEREICHE = [
     ("kunden", "Kunden", "Verkauf", (KB,), _b_kunden, _a_kunden, False),
     ("kundenbestellungen", "Kundenbestellungen", "Verkauf", (KB,), _b_kundenbestellungen, _a_kundenbestellungen, False),
-    ("mails", "E-Mails zu Bestellungen", "Verkauf", (KB,), _b_mails, _a_mails, False),
     ("intern", "Interne Bestellungen", "Einkauf", ("bestellungen.verwalten",), _b_intern, _a_intern, False),
     ("artikel", "Artikel", "Sortiment", (SORT_,), _b_artikel, _a_artikel, False),
     ("lieferanten", "Lieferanten", "Einkauf", (SORT_,), _b_lieferanten, _a_lieferanten, False),

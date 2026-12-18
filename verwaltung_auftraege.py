@@ -34,8 +34,7 @@ def _w(form, name, standard=""):
     return str(wert if wert is not None and not hasattr(wert, "content") else standard).strip()
 
 
-REITER = [("auftraege", "Aufträge", "/admin/auftraege"),
-          ("mails", "E-Mails", "/admin/auftraege/mails"), ("vorlagen", "Vorlagen", "/admin/auftraege/vorlagen")]
+REITER = [("auftraege", "Aufträge", "/admin/auftraege")]
 
 
 def _kopf(titel, unter, aktiv, aktionen=""):
@@ -121,7 +120,6 @@ def seite_uebersicht(h, query):
 # tatsächlichen Arbeitspunkte bleiben erhalten, aber nur bei Bedarf sichtbar.
 WARN_ARTEN = {
     "uebergabe", "nacharbeit", "abgleich_fehler", "wunsch_haengt",
-    "mailversand", "mail_unklar",
 }
 
 
@@ -133,7 +131,7 @@ def auftragshinweise(liste=None):
         return '<p id="offen" class="vw-meldung fehler" role="alert">Auftragswarnungen konnten nicht geprüft werden. Bitte System prüfen.</p>'
     gruppen = {}
     for a in aufgaben:
-        if a["art"] == "neue_bestellung":
+        if a["art"] in ("neue_bestellung", "mail_unklar", "mailversand"):
             continue
         gruppen.setdefault(a["art"], []).append(a)
     if not gruppen:
@@ -157,9 +155,7 @@ def auftragshinweise(liste=None):
 def auftragswerkzeuge():
     """Die bisherigen fachlichen Werkzeuge bleiben erreichbar, ohne Vorgangsliste."""
     return ('<details class="kb-werkzeuge"><summary>Weitere Auftragsfunktionen</summary>'
-            '<div><a class="button" href="/admin/auftraege">Auftragsliste mit Filtern</a>'
-            '<a class="button" href="/admin/auftraege/mails">E-Mails ohne Zuordnung</a>'
-            '<a class="button" href="/admin/auftraege/vorlagen">Mailvorlagen</a></div></details>')
+            '<div><a class="button" href="/admin/auftraege">Auftragsliste mit Filtern</a></div></details>')
 
 
 def seite_aufgaben(h, query):
@@ -172,7 +168,7 @@ def _wert_zeile(name, wert):
     return f"<tr><th>{esc(name)}</th><td>{esc(wert)}</td></tr>"
 
 
-AKTE = "/admin/kundenbestellung"      # die eine Auftragsakte (Kundenaufträge): Bestellung, Bearbeiten, Mailverlauf, Änderungswünsche, Rechnung, Verlauf
+AKTE = "/admin/kundenbestellung"      # die eine Auftragsakte (Kundenaufträge): Bestellung, Bearbeiten, Änderungswünsche, Rechnung, Verlauf
 
 
 def _knopf_form(aktion, bid, text, klasse="button", extra=""):
@@ -193,8 +189,6 @@ def akte_zusatz(h, bid, query):
     knoepfe = []
     if e["rechnung_noetig"] and not e["rechnung_erledigt_am"]:
         knoepfe.append(_knopf_form("rechnung_erledigt", bid, "Rechnung ist erstellt", "button primary"))
-    if any(a["art"] == "neue_bestellung" and a["ziel"].endswith(f"id={bid}") for a in au.aufgaben_offen()):
-        knoepfe.append(_knopf_form("uebernommen", bid, "Neuen Auftrag übernommen", "button primary"))
     if e["storniert"]:
         knoepfe.append(_knopf_form("wiederherstellen", bid, "Stornierung zurücknehmen"))
     else:
@@ -250,45 +244,10 @@ def akte_zusatz(h, bid, query):
              "standort": "Abholort geändert", "uebernommen": "Auftrag übernommen", "posten_geaendert": "Posten geändert"}
     vl = "".join(f'<tr><td>{esc(v["zeit"][:16])}</td><td>{esc(namen.get(v["art"], v["art"]))}</td><td>{esc(v["wer"])} {esc(v["standort"])}</td><td class="vw-klein">{esc(v["vorher"] or "")} → {esc(v["nachher"] or "")} {esc(v["bemerkung"])}</td></tr>' for v in au.verlauf(bid))
 
-    # ---- Mailverlauf wie ein Gespräch: ältestes oben, eigene Mails rechts eingerückt
-    mails = []
-    for m in mb.mails_zum_auftrag(bid):
-        aus = m["richtung"] == "aus"
-        an = "".join(f' <a href="/admin/auftrag/anhang?id={a["id"]}">📎 {esc(a["dateiname"])}</a>' for a in m["anhaenge"])
-        rand = "margin-left:2.5rem" if aus else "margin-right:2.5rem"
-        mails.append(f'<div class="vw-box" style="{rand}"><b>{"→ Von uns gesendet" if aus else "← Antwort der Kundschaft"}</b> · {esc((m["datum"] or "")[:16])} · {esc(m["absender"])}<br>'
-                     f'<b>{esc(m["betreff"])}</b><pre style="white-space:pre-wrap">{esc(m["text"][:4000])}</pre>{an}</div>')
-    vorl = mb.vorlagen()
-    vorl_opt = "".join(f'<option value="{v["id"]}">{esc(v["name"])}</option>' for v in vorl)
-    vorsch = _p(query, "vorlage")
-    betreff, text = "", ""
-    for v in vorl:
-        if vorsch == str(v["id"]):
-            betreff, text = mb.vorlage_fuellen(v, e)
-    antwort = ((f'<form method="get" action="{AKTE}"><input type="hidden" name="id" value="{bid}"><label>Vorlage laden<select name="vorlage"><option value="">–</option>{vorl_opt}</select></label><button class="button">Laden</button></form>'
-                f'<form method="post" action="/admin/auftraege/aktion"><input type="hidden" name="aktion" value="antworten"><input type="hidden" name="id" value="{bid}">'
-                f'<label>Betreff<input name="betreff" value="{esc(betreff)}"></label><label>Text<textarea name="text" rows="8">{esc(text)}</textarea></label>'
-                f'<button class="button primary">An {esc(e["kunde_email"])} senden</button></form>') if e["kunde_email"] else '<p class="muted">Keine E-Mail-Adresse hinterlegt. Unter „Auftrag bearbeiten“ eintragen.</p>')
-    versand = []
-    for v in mb.versandliste(bid):
-        knopf = lambda a, t, cls="button": _knopf_form(a, bid, t, cls, extra=f'<input type="hidden" name="versand" value="{v["id"]}">')
-        akt = ""
-        if v["wirksam"] == "unklar":
-            akt = knopf("versand_pruefen", "Im Gesendet-Ordner nachsehen") + knopf("versand_gesendet", "Ist angekommen") + knopf("versand_nicht_gesendet", "Wurde nicht gesendet (erneutes Senden erlauben)")
-        elif v["wirksam"] in ("fehlgeschlagen", "ausstehend"):
-            akt = knopf("versand_wiederholen", "Erneut senden", "button primary")
-        elif v["nacharbeit"]:
-            akt = knopf("versand_nacharbeit", "Ablage nachholen")
-        versand.append(f'<div class="vw-box"><b>{esc(v["text"])}</b> · {esc(v["erstellt_am"][:16])} · {esc(v["betreff"])}'
-                       f'{(" · Gesendet-Ordner: " + ("ok" if v["archiv_status"] == "erledigt" else "fehlt noch")) if v["wirksam"] == "gesendet" else ""}'
-                       f'{("<br><span class=vw-klein>" + esc(v["fehler"]) + "</span>") if v["fehler"] and v["wirksam"] != "gesendet" else ""}<br>{akt}</div>')
-    abrufen = _knopf_form("mail_abrufen_akte", bid, "Postfach jetzt abrufen")
     return (f'<style>.vw-akte h3{{margin-top:1.4rem}}</style><div class="vw-akte">'
             f'<h3>Stand und Aktionen</h3>{status}<p>{drucken} {" ".join(knoepfe)}</p>{standort_form}'
             f'{bearbeiten}'
             f'<h3 id="aenderungen">Änderungswünsche der Standorte</h3>{"".join(wunsch_html) or "<p class=muted>Keine.</p>"}'
-            f'<h3 id="mails">E-Mail-Verlauf mit der Kundschaft</h3>{"".join(versand)}{"".join(mails) or "<p class=muted>Noch keine E-Mails zu diesem Auftrag.</p>"}'
-            f'<h4>Antworten</h4>{antwort}<p>{abrufen}</p>'
             f'<h3>Verlauf</h3><table class="vw-tabelle"><thead><tr><th>Zeit</th><th>Was</th><th>Wer</th><th>Einzelheiten</th></tr></thead><tbody>{vl}</tbody></table></div>')
 
 
@@ -324,48 +283,20 @@ def seite_detail(h, query):
 
 
 def seite_mails(h, query):
+    """Alte URLs bleiben gültig; keine Kundennachrichten mehr anzeigen."""
     if not h.darf("kundenauftraege.verwalten"):
-        return _kopf("E-Mails", "", "mails") + '<div class="vw-meldung fehler">Dafür fehlt die Berechtigung.</div>'
-    liste = mb.ungeklaerte_mails()
-    teile = []
-    for m in liste:
-        vorschl = "".join(f'<form method="post" action="/admin/auftraege/aktion" style="display:inline"><input type="hidden" name="aktion" value="mail_zuordnen"><input type="hidden" name="mail" value="{m["id"]}"><input type="hidden" name="id" value="{b}"><button class="button">Zu Auftrag {b} zuordnen</button></form>' for b in m["vorschlag"])
-        teile.append(f'<div class="vw-box" id="m{m["id"]}"><b>{esc(m["betreff"])}</b><br><span class="vw-klein">{esc(m["absender"])} · {esc((m["datum"] or "")[:16])} · {esc(m["zuordnung_grund"] or "kein Hinweis")}</span>'
-                     f'<pre style="white-space:pre-wrap">{esc(m["text"][:1500])}</pre>{("<p>Vorschlag (bitte prüfen): " + vorschl + "</p>") if vorschl else ""}'
-                     f'<form method="post" action="/admin/auftraege/aktion"><input type="hidden" name="aktion" value="mail_zuordnen"><input type="hidden" name="mail" value="{m["id"]}"><label>Auftrags-Nr. (intern)<input name="id" size="6"></label><button class="button primary">Zuordnen</button></form>'
-                     f'<form method="post" action="/admin/auftraege/aktion"><input type="hidden" name="aktion" value="mail_ignorieren"><input type="hidden" name="mail" value="{m["id"]}"><button class="button">Kein Kundenauftrag</button></form></div>')
-    abruf = ('<form method="post" action="/admin/auftraege/aktion"><input type="hidden" name="aktion" value="mail_abrufen"><button class="button primary">Postfach jetzt abrufen</button></form>')
-    abruf += _automatik_hinweis()
-    return _kopf("E-Mails ohne sichere Zuordnung", f"{len(liste)} offen", "mails") + _meld(query) + abruf + ("".join(teile) or '<p class="muted">Alle E-Mails sind zugeordnet.</p>')
+        return _kopf("Aufträge", "", "auftraege") + '<div class="vw-meldung fehler">Dafür fehlt die Berechtigung.</div>'
+    return (_kopf("Aufträge", "", "auftraege")
+            + '<p>Die Kundenkommunikation erfolgt im normalen Mailprogramm.</p>'
+            + '<a class="button" href="/admin/kundenbestellungen">Zu den Bestellungen</a>')
 
 
-def _automatik_hinweis():
-    """Eine Zeile: ob und wann das Kundenpostfach zuletzt automatisch abgerufen wurde."""
-    st = mb.AUTOMATIK
-    if not st.get("minuten"):
-        return '<p class="vw-klein muted">Automatischer Abruf: ausgeschaltet.</p>'
-    zuletzt = f' Zuletzt: {esc(st["letzter_lauf"][:16])} – {esc(st["meldung"])}' if st.get("letzter_lauf") else f' ({esc(st.get("meldung", ""))})'
-    return f'<p class="vw-klein{" fehler" if st.get("fehler") else " muted"}">Das Postfach wird alle {int(st["minuten"])} Minuten automatisch abgerufen.{zuletzt}</p>'
-
-
-def seite_vorlagen(h, query):
-    if not h.darf("kundenauftraege.verwalten"):
-        return _kopf("Vorlagen", "", "vorlagen") + '<div class="vw-meldung fehler">Dafür fehlt die Berechtigung.</div>'
-    teile = []
-    for v in mb.vorlagen() + [{"id": 0, "name": "", "betreff": "", "text": ""}]:
-        loe = f'<button class="button" name="aktion" value="vorlage_loeschen">Löschen</button>' if v["id"] else ""
-        teile.append(f'<form method="post" action="/admin/auftraege/aktion" class="vw-box"><input type="hidden" name="vid" value="{v["id"]}">'
-                     f'<label>Name<input name="name" value="{esc(v["name"])}"></label><label>Betreff<input name="betreff" value="{esc(v["betreff"])}"></label>'
-                     f'<label>Text<textarea name="text" rows="6">{esc(v["text"])}</textarea></label><button class="button primary" name="aktion" value="vorlage_speichern">{"Speichern" if v["id"] else "Neue Vorlage anlegen"}</button> {loe}</form>')
-    return (_kopf("Antwortvorlagen", "Platzhalter: {kunde_name} {bestellnummer} {abholdatum} {abholzeit} {standort} {rueckgabe}", "vorlagen") + _meld(query) + "".join(teile)
-            + '<p class="muted">KI-Entwürfe sind vorbereitet, aber ausgeschaltet: Es werden keine Kundendaten an externe Dienste übertragen und es entstehen keine Kosten.</p>')
+seite_vorlagen = seite_mails
 
 
 def anhang_antwort(h, query):
-    """-> (Bytes, Name) oder wirft mb.Fehler. Nur Verwaltung mit Recht; nur Auftragsbereich."""
-    if not h.darf("kundenauftraege.verwalten"):
-        raise mb.Fehler("Kein Zugriff.")
-    return mb.anhang_holen(int(_p(query, "id") or 0), ("auftrag",))
+    """Alte Links können keine Kundenmail-Anhänge mehr abrufen."""
+    raise mb.Fehler("Die Kundenmail-Funktion ist deaktiviert.")
 
 
 # ------------------------------------------------------------------ Aktionen der Verwaltung
@@ -398,9 +329,6 @@ def aktion(h, path, form, wer):
         if art == "rechnung_erledigt":
             au.rechnung_erledigt(bid, wer)
             return (ziel, "Rechnung als erstellt vermerkt.", "")
-        if art == "uebernommen":
-            au.neue_bestellung_erledigen(bid, wer)
-            return (ziel, "Aufgabe erledigt.", "")
         if art == "standort":
             au.standort_setzen(bid, _w(form, "standort"), wer)
             return (ziel, "Abholort gespeichert.", "")
@@ -426,43 +354,11 @@ def aktion(h, path, form, wer):
                     zeilen.setdefault(pid, {})[feld] = _w(form, k)
             neu = {n: _w(form, "neu_" + n) for n in ("produkt", "variante", "menge", "preis", "hinweis")}
             return (ziel + "#bearbeiten", au.posten_aendern(bid, zeilen, neu, weg, _w(form, "summe"), wer), "")
-        if art == "mail_abrufen_akte":
-            pf, konto, _ = H["postfach"]("kunden_abruf")
-            neu_m, dop = mb.abrufen(pf, konto)
-            nach = _nacharbeit_senden()
-            return (ziel + "#mails", f"{neu_m} neue Nachrichten, {dop} schon bekannt." + (f" {nach} Versand-Einträge nachbearbeitet." if nach else ""), "")
-        if art == "antworten":
-            pf, konto, adresse = H["postfach"]("kunden_senden")
-            return (ziel, mb.antworten(pf, konto, adresse, bid, _w(form, "betreff"), _w(form, "text"), wer), "")
-        if art in ("versand_pruefen", "versand_gesendet", "versand_nicht_gesendet", "versand_wiederholen", "versand_nacharbeit"):
-            pf, konto, _ = H["postfach"]("kunden_senden")
-            vid = int(_w(form, "versand") or 0)
-            if art == "versand_pruefen":
-                return (ziel, mb.versand_pruefen(pf, vid), "")
-            if art == "versand_gesendet":
-                return (ziel, mb.versand_entscheiden(vid, "gesendet", wer), "")
-            if art == "versand_nicht_gesendet":
-                return (ziel, mb.versand_entscheiden(vid, "nicht_gesendet", wer), "")
-            if art == "versand_wiederholen":
-                return (ziel, mb.versand_wiederholen(pf, konto, vid, wer), "")
-            return (ziel, f"{mb.nacharbeit(pf)} Einträge nachbearbeitet.", "")
-        if art == "mail_zuordnen":
-            mb.zuordnen(int(_w(form, "mail") or 0), bid, wer)
-            return ("/admin/auftraege/mails", "Zugeordnet.", "")
-        if art == "mail_ignorieren":
-            mb.ignorieren(int(_w(form, "mail") or 0))
-            return ("/admin/auftraege/mails", "Als „kein Kundenauftrag“ markiert.", "")
-        if art == "mail_abrufen":
-            pf, konto, _ = H["postfach"]("kunden_abruf")
-            neu, dop = mb.abrufen(pf, konto)
-            nach = _nacharbeit_senden()
-            return ("/admin/auftraege/mails", f"{neu} neue Nachrichten, {dop} schon bekannt." + (f" {nach} Versand-Einträge nachbearbeitet." if nach else ""), "")
-        if art == "vorlage_speichern":
-            mb.vorlage_speichern(int(_w(form, "vid") or 0), _w(form, "name"), _w(form, "betreff"), str(form.get("text", "")))
-            return ("/admin/auftraege/vorlagen", "Vorlage gespeichert.", "")
-        if art == "vorlage_loeschen":
-            mb.vorlage_loeschen(int(_w(form, "vid") or 0))
-            return ("/admin/auftraege/vorlagen", "Vorlage gelöscht.", "")
+        if art in ("uebernommen", "mail_abrufen_akte", "antworten", "versand_pruefen",
+                   "versand_gesendet", "versand_nicht_gesendet", "versand_wiederholen",
+                   "versand_nacharbeit", "mail_zuordnen", "mail_ignorieren", "mail_abrufen",
+                   "vorlage_speichern", "vorlage_loeschen"):
+            return (ziel, "", "Diese Funktion ist deaktiviert. Onlinebestellungen werden direkt angelegt.")
     except (au.Fehler, mb.Fehler) as f:
         return (ziel, "", str(f))
     return ("/admin/auftraege", "", "Unbekannte Aktion.")
@@ -472,15 +368,6 @@ def postfach_aus_konfiguration(zweck="kunden_abruf"):
     """Echtes Postfach für einen Zweck (Einstellungen → Mailkonten; ohne Zuordnung wie bisher das erste Konto der Datei).
     Im Testbetrieb (TEST_MODUS=1) wird nie verbunden."""
     return mb.postfach_fuer(zweck)
-
-
-def _nacharbeit_senden():
-    """Versand-Nacharbeit über das Konto, das Antworten sendet (dort liegt der Gesendet-Ordner). Ohne Sendekonto: nichts zu tun."""
-    try:
-        pf, _, _ = H["postfach"]("kunden_senden")
-    except mb.Fehler:
-        return 0
-    return mb.nacharbeit(pf)
 
 
 # ================================================================== Standort

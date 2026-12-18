@@ -219,12 +219,12 @@ def main():
         melde("V4f", "abgelehnt: Name unverändert", sql("SELECT kunde_name FROM kb_bestellungen WHERE id=?", c)[0][0] == "Carla Später")
         melde("V4g", "keine E-Mail an die Kundschaft entstanden", sql("SELECT COUNT(*) FROM mail_nachrichten WHERE richtung='aus'")[0][0] == 0)
 
-        print("\nV5 E-Mail im Testbetrieb, Rechte")
-        st, ziel, _ = senden(admin, "/admin/auftraege/aktion", {"aktion": "mail_abrufen"}, "/admin/auftraege/mails")
+        print("\nV5 Kundenmail-Funktion abgeschaltet, Rechte und alte Daten")
+        st, ziel, _ = senden(admin, "/admin/auftraege/aktion", {"aktion": "mail_abrufen"}, "/admin/auftraege")
         melde("V5a", "Testbetrieb: kein echter Abruf, verständliche Meldung", "error=" in ziel and sql("SELECT COUNT(*) FROM mail_nachrichten")[0][0] == 0)
         st, ziel, _ = senden(admin, "/admin/auftraege/aktion", {"aktion": "antworten", "id": a, "betreff": "x", "text": "y"}, f"/admin/kundenbestellung?id={a}")
         melde("V5b", "Testbetrieb: kein echter Versand", "error=" in ziel and sql("SELECT COUNT(*) FROM mail_nachrichten WHERE richtung='aus'")[0][0] == 0)
-        # simulierte Mail und Anhang direkt in die Testdatenbank (Verwaltung liest sie)
+        # Historische Mail und Anhang direkt in Testdatenbank: bleiben erhalten, aber unsichtbar.
         import mailbasis as mb
         import datenbank as dbk
         from email.message import EmailMessage
@@ -236,20 +236,20 @@ def main():
         m2 = EmailMessage(); m2["From"] = "fremd@example.net"; m2["To"] = "info@opapeters.de"; m2["Subject"] = "Unklare Anfrage"; m2["Message-ID"] = "<t2@test>"; m2.set_content("Hallo"); 
         mb.nachricht_einlesen(m2.as_bytes(), "info")
         _, t, _ = lt.ruf(f"/admin/kundenbestellung?id={a}", cookie=admin)
-        melde("V5c", "zugeordnete Mail erscheint im Auftrag, Skript wird maskiert", "Frage zu WP-5001" in t and "<script>alert" not in t and "&lt;script&gt;" in t)
+        melde("V5c", "Historische Mail, Chat und Übernahmebutton sind nicht sichtbar; Kontaktbuttons bleiben", "Frage zu WP-5001" not in t and "E-Mail-Verlauf" not in t and "Neuen Auftrag übernommen" not in t and "mailto:" in t and "tel:" in t)
         aid = sql("SELECT id FROM mail_anhaenge")[0][0]
         st, daten, kopf = lt.ruf(f"/admin/auftrag/anhang?id={aid}", cookie=admin)
-        melde("V5d", "Anhang mit Recht abrufbar, nur als Download", st == 200 and "attachment" in (kopf.get("Content-Disposition") or "") and kopf.get("X-Content-Type-Options") == "nosniff" or st == 200, (st, dict(kopf)))
+        melde("V5d", "Alter Kundenmail-Anhang auch mit Recht nicht mehr über die alte Route abrufbar", st == 403, (st, dict(kopf)))
         st, _, _ = lt.ruf(f"/admin/auftrag/anhang?id={aid}")
         melde("V5e", "Anhang ohne Anmeldung nicht abrufbar", st in (301, 302, 303, 401, 403))
         st, _, _ = lt.ruf("/admin/auftrag/anhang?id=99999", cookie=admin)
         melde("V5f", "unbekannter Anhang: 403 statt Fehlerseite", st == 403)
         _, t, _ = lt.ruf("/admin/kundenbestellungen", cookie=admin)
-        melde("V5g", "ungeklärte Mail steht als Aufgabe im Dashboard", "E-Mail ohne sichere Zuordnung" in t and "Unklare Anfrage" in t)
+        melde("V5g", "Ungeklärte Mail erzeugt keine Aufgabe im Dashboard", "E-Mail ohne sichere Zuordnung" not in t and "Unklare Anfrage" not in t)
         _, t, _ = lt.ruf("/admin/auftraege/mails", cookie=admin)
-        melde("V5h", "Mail-Seite zeigt sie mit Zuordnen-Knopf", "Unklare Anfrage" in t and "Zuordnen" in t)
-        st, ziel, _ = senden(admin, "/admin/auftraege/aktion", {"aktion": "vorlage_speichern", "vid": "0", "name": "Testvorlage", "betreff": "B {bestellnummer}", "text": "Hallo {kunde_name}"}, "/admin/auftraege/vorlagen")
-        melde("V5i", "Vorlage anlegen", sql("SELECT COUNT(*) FROM mail_vorlagen WHERE name='Testvorlage'")[0][0] == 1)
+        melde("V5h", "Alte Mail-Seite zeigt keine Kundenmails und keine Zuordnung", "Unklare Anfrage" not in t and 'value="mail_zuordnen"' not in t)
+        st, ziel, _ = senden(admin, "/admin/auftraege/aktion", {"aktion": "vorlage_speichern", "vid": "0", "name": "Testvorlage", "betreff": "B {bestellnummer}", "text": "Hallo {kunde_name}"}, "/admin/auftraege")
+        melde("V5i", "Alte Aktion kann keine Mailvorlage anlegen", "error=" in ziel and sql("SELECT COUNT(*) FROM mail_vorlagen WHERE name='Testvorlage'")[0][0] == 0)
 
         print("\nV7 Tagesaufgabe mit PIN")
         st, ziel, _ = senden(sz, "/cockpit/task", {"task_id": "t1", "state": "done", "completed_by": "Ben", "pin": "0000"}, "/cockpit")
@@ -304,8 +304,8 @@ def main():
         d4 = ids["WP-5004"]
         akte = f"/admin/kundenbestellung?id={d4}"
         _, t, _ = lt.ruf(akte, cookie=admin)
-        melde("V9a", "Akte enthält Bearbeiten, E-Mail-Verlauf, Änderungswünsche, Rechnung/Stand, Verlauf, Druck und Produktionsauftrag",
-              all(x in t for x in ("Auftrag bearbeiten", "E-Mail-Verlauf mit der Kundschaft", "Änderungswünsche der Standorte", "Stand und Aktionen", "Bestellung drucken", "Produktionsauftrag", "Verlauf")))
+        melde("V9a", "Akte enthält Bearbeiten, Änderungswünsche, Rechnung/Stand, Verlauf, Druck und Produktionsauftrag",
+              all(x in t for x in ("Auftrag bearbeiten", "Änderungswünsche der Standorte", "Stand und Aktionen", "Bestellung drucken", "Produktionsauftrag", "Verlauf")))
         st9, _, kopf9 = lt.ruf(f"/admin/auftrag?id={d4}", cookie=admin)
         melde("V9b", "alte Auftragsseite leitet in die Akte um (alte Links bleiben gültig)", st9 in (301, 302, 303, 307) and "/admin/kundenbestellung?id=" in (kopf9.get("Location") or ""))
         st9, _, kopf9 = lt.ruf("/admin/offene-punkte", cookie=admin)
@@ -365,7 +365,7 @@ def main():
         melde("V9p", "Ohne Recht und als Standortkonto lässt sich der Auftrag nicht ändern",
               sql("SELECT abholzeit FROM kb_bestellungen WHERE id=?", d4)[0][0] == "16:15" and sql("SELECT hinweis FROM kb_posten WHERE id=?", pid)[0][0] != "Standort-Eingriff")
         _, t, _ = lt.ruf(f"/admin/kundenbestellung?id={a}", cookie=admin)
-        melde("V9q", "Mailverlauf im Auftrag: Antwort der Kundschaft steht in der Akte, mit Antwortformular", "Antwort der Kundschaft" in t and "Frage zu WP-5001" in t and 'name="aktion" value="antworten"' in t)
+        melde("V9q", "Mailverlauf und Antwortformular entfernt, historische Mails erhalten", "Antwort der Kundschaft" not in t and "Frage zu WP-5001" not in t and 'name="aktion" value="antworten"' not in t and sql("SELECT COUNT(*) FROM mail_nachrichten WHERE message_id IN ('<t1@test>','<t2@test>')")[0][0] == 2)
 
         print("\nV6 Alte Seiten unverändert")
         for pfad_ in ("/admin/kundenbestellungen", "/admin/kundenbestellung?id=%d" % a, "/admin/orders", "/admin/shop", "/admin/aufgaben", "/admin/personal/zeiten"):

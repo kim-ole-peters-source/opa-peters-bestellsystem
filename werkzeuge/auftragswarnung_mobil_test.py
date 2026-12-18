@@ -27,7 +27,11 @@ def test_warnungen():
     assert 'href="/admin/auftrag?id=42"' in html
     with patch.object(va.au, 'aufgaben_offen', side_effect=RuntimeError("test")):
         assert "nicht geprüft" in va.auftragshinweise()
-    assert "/admin/auftraege/vorlagen" in va.auftragswerkzeuge()
+    assert "/admin/auftraege/vorlagen" not in va.auftragswerkzeuge()
+    mail = e("mail_unklar", "E-Mail ohne sichere Zuordnung", "Alte Kundenmail")
+    versand = e("mailversand", "Versandproblem", "Alte Ausgangsmail")
+    assert va.auftragshinweise([neu, mail, versand]) == ""
+    assert "Fehlerauftrag" in va.auftragshinweise([mail, versand, ueber])
     print("PASS: keine Sammelliste bei normalen Aufträgen; Fehler/Rechnungswünsche bleiben erreichbar")
 
 

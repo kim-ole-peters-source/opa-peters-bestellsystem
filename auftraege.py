@@ -19,7 +19,6 @@ import uuid
 from datetime import date, datetime, timedelta
 
 import datenbank as dbk
-import auftragsmail_stichtag as altmail
 from zoneinfo import ZoneInfo
 
 DB_PFAD = None
@@ -975,19 +974,19 @@ def standort_setzen(bestell_id, standort_name, wer):
 # ------------------------------------------------------------------ Aufgaben (Dashboard)
 
 def aufgaben_offen():
-    """Alle offenen Punkte der Verwaltung. Bleiben sichtbar, bis sie wirklich erledigt sind (unabhängig vom Lesen)."""
+    """Offene fachliche Punkte und zeitlich begrenzte Hinweise auf neue Bestellungen. Keine Kundenmail-Aufgaben."""
     con = _con()
     try:
         liste = []
-        for z in con.execute("SELECT a.* FROM auf_aufgaben a WHERE a.unternehmen_id=? AND a.erledigt_am IS NULL ORDER BY a.id", (uid(),)).fetchall():
+        info_ab = (datetime.now() - timedelta(days=7)).strftime("%Y-%m-%d %H:%M:%S")
+        for z in con.execute("SELECT a.* FROM auf_aufgaben a WHERE a.unternehmen_id=? AND a.erledigt_am IS NULL "
+                             "AND a.art NOT IN ('mail_unklar','mailversand') "
+                             "AND (a.art!='neue_bestellung' OR a.erstellt_am>=?) ORDER BY a.id", (uid(), info_ab)).fetchall():
             ziel = {"neue_bestellung": f"/admin/auftrag?id={z['bezug_id']}", "rechnung": f"/admin/auftrag?id={z['bezug_id']}"}.get(z["art"])
             if z["art"] == "aenderung":
                 w = con.execute("SELECT bestellung_id FROM kb_aenderungswuensche WHERE id=?", (z["bezug_id"],)).fetchone()
                 ziel = f"/admin/auftrag?id={w['bestellung_id']}#aenderungen" if w else "/admin/auftraege"
             liste.append({"art": z["art"], "name": AUFGABEN_ARTEN.get(z["art"], z["art"]), "titel": z["titel"] or "", "seit": z["erstellt_am"], "ziel": ziel or "/admin/auftraege"})
-        if con.execute("SELECT name FROM sqlite_master WHERE name='mail_nachrichten'").fetchone():
-            for z in con.execute("SELECT id, betreff, datum FROM mail_nachrichten WHERE bereich='auftrag' AND bestellung_id IS NULL AND richtung='ein' AND zuordnung_status!='ignoriert' AND unternehmen_id=? AND " + altmail.SICHTBAR_SQL + " ORDER BY id", (uid(),) + altmail.ALT_PARAMS).fetchall():
-                liste.append({"art": "mail_unklar", "name": AUFGABEN_ARTEN["mail_unklar"], "titel": z["betreff"] or "(ohne Betreff)", "seit": z["datum"] or "", "ziel": f"/admin/auftraege/mails#m{z['id']}"})
         for z in con.execute("SELECT id, bestell_id, bestellnummer, art, letzter_fehler, erstellt_am FROM auf_nacharbeit WHERE unternehmen_id=? AND erledigt_am IS NULL", (uid(),)).fetchall():
             liste.append({"art": "nacharbeit", "name": AUFGABEN_ARTEN["nacharbeit"], "titel": f"{z['bestellnummer']}: {z['letzter_fehler'] or 'wartet auf Wiederholung'}", "seit": z["erstellt_am"],
                           "ziel": f"/admin/auftrag?id={z['bestell_id']}" if z["bestell_id"] else "/admin/offene-punkte"})
@@ -999,10 +998,6 @@ def aufgaben_offen():
         for z in con.execute("SELECT w.id, w.bestellung_id, k.bestellnummer, w.entschieden_am FROM kb_aenderungswuensche w JOIN kb_bestellungen k ON k.id=w.bestellung_id "
                              "WHERE w.status='in_arbeit' AND w.entschieden_am<? AND k.unternehmen_id=?", (grenze, uid())).fetchall():
             liste.append({"art": "wunsch_haengt", "name": AUFGABEN_ARTEN["wunsch_haengt"], "titel": z["bestellnummer"], "seit": z["entschieden_am"], "ziel": f"/admin/auftrag?id={z['bestellung_id']}#aenderungen"})
-        if con.execute("SELECT name FROM sqlite_master WHERE name='mail_versand'").fetchone():
-            for z in con.execute("SELECT id, bestellung_id, betreff, status, versuch_am, archiv_status, eingelesen, erstellt_am FROM mail_versand WHERE unternehmen_id=? AND (status!='gesendet' OR archiv_status!='erledigt' OR eingelesen=0)", (uid(),)).fetchall():
-                text = {"ausstehend": "Versand ausstehend", "sendet": "Versand unklar", "fehlgeschlagen": "Versand fehlgeschlagen", "unklar": "Versand unklar", "gesendet": "Ablage ausstehend"}.get(z["status"], z["status"])
-                liste.append({"art": "mailversand", "name": AUFGABEN_ARTEN["mailversand"], "titel": f"{text}: {z['betreff'] or ''}", "seit": z["erstellt_am"], "ziel": f"/admin/auftrag?id={z['bestellung_id']}#mails"})
         if con.execute("SELECT name FROM sqlite_master WHERE name='shop_bestellungen'").fetchone():
             for z in con.execute("SELECT bestellnummer, erstellt_am FROM shop_bestellungen WHERE unternehmen_id=? AND uebergabe!='uebergeben' ORDER BY id", (uid(),)).fetchall():
                 liste.append({"art": "uebergabe", "name": AUFGABEN_ARTEN["uebergabe"], "titel": z["bestellnummer"], "seit": z["erstellt_am"] or "", "ziel": "/admin/shop/bestellungen"})

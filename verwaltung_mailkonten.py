@@ -80,6 +80,8 @@ def seite(h, query):
     # 2. Ausgehend
     zeilen = ['<div class="mk-zeile mk-kopf"><div>Mail</div><div>Von</div><div>An</div></div>']
     for zweck, titel, wann, fest in mb.AUSGANG:
+        if zweck in mb.INAKTIVE_KUNDENZWECKE:
+            continue
         if fest:
             an = f'<span class="mk-fest">{esc(fest)}</span>'
         else:
@@ -91,13 +93,15 @@ def seite(h, query):
     # 3. Eingehend
     zeilen = ['<div class="mk-zeile mk-kopf"><div>Mails</div><div>Abholen aus</div><div></div></div>']
     for zweck, titel, wann in mb.EINGANG:
+        if zweck in mb.INAKTIVE_KUNDENZWECKE:
+            continue
         zeilen.append(zeile(titel, wann, _auswahl(zweck, konten, gewaehlt(zweck), "– nicht abholen –"), "", "Abholen aus", ""))
     st = mb.AUTOMATIK
     auto = (f'Zuletzt abgerufen: {esc(st["letzter_lauf"][:16])} – {esc(st["meldung"])}' if st.get("letzter_lauf")
             else ("Automatischer Abruf ist ausgeschaltet." if not st.get("minuten") else esc(st.get("meldung", ""))))
     teile.append('<section class="vw-karte"><h2>Abholen</h2><div class="mk-liste">' + "".join(zeilen) + '</div>'
                  f'<p class="vw-klein{" fehler" if st.get("fehler") else " muted"}">{auto}</p>'
-                 '<p class="vw-klein muted">Kundenmails und Rechnungen brauchen zwei verschiedene Postfächer. Belege für die Buchhaltung: '
+                 '<p class="vw-klein muted">Kundenmails werden nicht mehr abgerufen. Belege für die Buchhaltung: '
                  '<a href="/admin/buchhaltung/einstellungen">Buchhaltung → Postfächer</a>.</p></section>')
 
     return (H["admin_kopf"]("Mailkonten", "Welche Mail über welches Konto läuft", "")

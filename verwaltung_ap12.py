@@ -108,7 +108,7 @@ def seite_zentrale(h, query):
         status = []
         status.append('<span class="vw-marke rot" style="color:var(--st-fehler-fg);font-weight:600">kritisch</span>' if m["kritisch"] and m["offen"] else "")
         status.append("<span class='bn-gelesen'>gelesen</span>" if m["gelesen"] else "<b class='bn-neu'>ungelesen</b>")
-        status.append("<span class='bn-offen'>Aufgabe offen</span>" if m["offen"] else f"<span class='bn-erledigt'>erledigt {esc(_zeit(m['erledigt_am']))}</span>")
+        status.append(("<span class='bn-offen'>Information · 7 Tage</span>" if m["art"] == "kundenbestellung_neu" else "<span class='bn-offen'>Aufgabe offen</span>") if m["offen"] else f"<span class='bn-erledigt'>erledigt {esc(_zeit(m['erledigt_am']))}</span>")
         knopf = (f'<form method="post" action="{PRAEFIX}/aktion/{"ungelesen" if m["gelesen"] else "gelesen"}" class="vw-inline-form"><input type="hidden" name="id" value="{m["id"]}">'
                  f'<input type="hidden" name="zurueck" value="{esc(f)}"><button class="button" type="submit">{"Als ungelesen markieren" if m["gelesen"] else "Als gelesen markieren"}</button></form>')
         zeilen.append(f'<tr class="{"bn-zeile-neu" if not m["gelesen"] and m["offen"] else ""}"><td><b>{esc(m["titel"])}</b><br><span class="vw-klein">{esc(m["art_titel"])}{" · " + esc(m["detail"]) if m["detail"] else ""} · seit {esc(_zeit(m["erstellt_am"]))}</span></td>'
@@ -116,7 +116,7 @@ def seite_zentrale(h, query):
                       f'<td><a class="button primary" href="{PRAEFIX}/oeffnen?id={m["id"]}">Öffnen</a> {knopf}</td></tr>')
     tabelle = ('<div class="vw-tabelle-wrap"><table class="vw-tabelle bn-tabelle"><tr><th>Meldung</th><th>Bereich</th><th>Stand</th><th></th></tr>' + "".join(zeilen) + "</table></div>") if zeilen else \
         '<p class="vw-klein">Keine Meldungen in dieser Ansicht.</p>'
-    kopf = _kopf("zentrale", "Hinweise aus allen Bereichen, für die Sie berechtigt sind. <b>Gelesen ist nicht erledigt:</b> eine Aufgabe bleibt offen, bis sie im jeweiligen Bereich wirklich erledigt wird.")
+    kopf = _kopf("zentrale", "Hinweise aus allen Bereichen, für die Sie berechtigt sind. <b>Gelesen ist nicht erledigt:</b> eine Aufgabe bleibt offen, bis sie im jeweiligen Bereich wirklich erledigt wird. Reine Informationen erfordern keine Bestätigung.")
     ausgabe = (f'{kopf}{_meld(query)}<section class="vw-karte"><div class="vw-knopfreihe">{reiter}'
                f'<form method="get" action="{PRAEFIX}" class="vw-inline-form"><input type="hidden" name="filter" value="{esc(f)}"><label>Art <select name="art" onchange="this.form.submit()"><option value="">alle</option>{arten}</select></label></form></div>'
                f'<p class="vw-klein">{z["ungelesen"]} ungelesen · {z["offen"]} offen{" · <b>" + str(z["kritisch"]) + " kritisch</b>" if z["kritisch"] else ""}</p>{tabelle}'
