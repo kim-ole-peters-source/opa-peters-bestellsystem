@@ -7,7 +7,7 @@ Preise, Rabatte, Optionen, Termine und freie Geräte werden bei der Bestellung n
 Aufbau (alle Tabellen neu, additiv, mit ``unternehmen_id``):
   shop_produkte, shop_gruppen, shop_optionen   Verkaufsprodukte mit Größen, Sorten, Extras
   shop_rabatte                                  Mengenrabatte und Aktionen
-  shop_sperrtage, shop_einstellungen            Ausnahmen und Regeln
+  shop_sperrtage, shop_sperrzeitraeume, shop_einstellungen   Ausnahmen und Regeln
   shop_geraete, shop_reservierungen             Mietgeräte und ihre Belegung
   shop_bestellungen                             jede Bestellung mit Übergabestatus an die Zentrale
   shop_ereignisse                               Zähler für Ratenbegrenzung und einmalige Formularmarken
@@ -174,6 +174,16 @@ def struktur():
                     art TEXT NOT NULL DEFAULT '',
                     grund TEXT NOT NULL DEFAULT '',
                     UNIQUE(unternehmen_id, datum, art)
+                );
+                CREATE TABLE IF NOT EXISTS shop_sperrzeitraeume (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    unternehmen_id INTEGER NOT NULL,
+                    von TEXT NOT NULL,
+                    bis TEXT NOT NULL,
+                    art TEXT NOT NULL DEFAULT '',
+                    grund TEXT NOT NULL DEFAULT '',
+                    CHECK(von <= bis),
+                    UNIQUE(unternehmen_id, von, bis, art)
                 );
                 CREATE TABLE IF NOT EXISTS shop_produktionsausnahmen (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -357,7 +367,17 @@ def sperrtage(con, uid, art=None):
         zeilen = con.execute("SELECT datum FROM shop_sperrtage WHERE unternehmen_id=?", (uid,)).fetchall()
     else:
         zeilen = con.execute("SELECT datum FROM shop_sperrtage WHERE unternehmen_id=? AND (art='' OR art=?)", (uid, art)).fetchall()
-    return {term.als_tag(z["datum"]) for z in zeilen if term.als_tag(z["datum"])}
+    tage = {term.als_tag(z["datum"]) for z in zeilen if term.als_tag(z["datum"])}
+    sql = "SELECT von, bis FROM shop_sperrzeitraeume WHERE unternehmen_id=?"
+    parameter = (uid,)
+    if art is not None:
+        sql += " AND (art='' OR art=?)"
+        parameter += (art,)
+    for z in con.execute(sql, parameter):
+        von, bis = term.als_tag(z["von"]), term.als_tag(z["bis"])
+        if von and bis and von <= bis:
+            tage.update(von + timedelta(days=i) for i in range((bis - von).days + 1))
+    return tage
 
 
 # ---------------------------------------------------------------- Produkte
@@ -607,6 +627,29 @@ def sperrtag_setzen(con, uid, datum, art="", grund=""):
 def sperrtag_loeschen(con, uid, sperr_id):
     with dbk.transaktion(con):
         con.execute("DELETE FROM shop_sperrtage WHERE id=? AND unternehmen_id=?", (sperr_id, uid))
+    cache_leeren()
+
+
+def sperrzeitraum_setzen(con, uid, von, bis, art="", grund=""):
+    """Beide Grenzen einschließlich; bestehende Einzeltage bleiben unabhängig."""
+    anfang, ende = term.als_tag(von), term.als_tag(bis)
+    if not anfang or not ende:
+        raise Fehler("Bitte ein gültiges Start- und Enddatum eingeben.")
+    if ende < anfang:
+        raise Fehler("Das Enddatum darf nicht vor dem Startdatum liegen.")
+    if (ende - anfang).days >= 730:
+        raise Fehler("Ein Sperrzeitraum darf höchstens 730 Tage umfassen.")
+    if art and art not in term.ART_NAMEN:
+        raise Fehler("Unbekannte Produktart.")
+    with dbk.transaktion(con):
+        con.execute("INSERT OR IGNORE INTO shop_sperrzeitraeume (unternehmen_id, von, bis, art, grund) VALUES (?,?,?,?,?)",
+                    (uid, anfang.isoformat(), ende.isoformat(), art, str(grund)[:120]))
+    cache_leeren()
+
+
+def sperrzeitraum_loeschen(con, uid, sperr_id):
+    with dbk.transaktion(con):
+        con.execute("DELETE FROM shop_sperrzeitraeume WHERE id=? AND unternehmen_id=?", (sperr_id, uid))
     cache_leeren()
 
 

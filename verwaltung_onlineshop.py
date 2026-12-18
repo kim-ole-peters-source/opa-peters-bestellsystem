@@ -176,7 +176,14 @@ def seite_regeln(h, query):
     con = _db()
     try:
         cfg = op.einstellungen(con, _uid())
-        sperren = [dict(z) for z in con.execute("SELECT * FROM shop_sperrtage WHERE unternehmen_id=? ORDER BY datum", (_uid(),))]
+        sperren = [dict(z) for z in con.execute("""
+            SELECT id, datum AS von, datum AS bis, art, grund, 'tag' AS typ
+            FROM shop_sperrtage WHERE unternehmen_id=?
+            UNION ALL
+            SELECT id, von, bis, art, grund, 'zeitraum' AS typ
+            FROM shop_sperrzeitraeume WHERE unternehmen_id=?
+            ORDER BY von, bis
+            """, (_uid(), _uid()))]
         globale = [r for r in op.rabatte_laden(con, _uid()) if r["produkt_id"] is None]
         zeitregeln = op.zeitregeln(con, _uid())
         produkte = op.produkte_liste(con, _uid())
@@ -186,8 +193,8 @@ def seite_regeln(h, query):
     tage = "".join(f'<label class="vw-schalter"><input type="checkbox" name="pt" value="{i}"{" checked" if i in prod else ""}> {esc(n)}</label>' for i, n in enumerate(term.WOCHENTAGE))
     vorlauf = "".join(f'<label>{esc(n)} (Tage)<input name="vorlauf_{a}" inputmode="numeric" value="{esc(cfg["vorlauf_" + a])}"></label>' for a, n in term.ARTEN)
     sperr_zeilen = "".join(
-        f'<tr><td>{esc(s["datum"])}</td><td>{esc(term.ART_NAMEN.get(s["art"], "alle Produkte"))}</td><td>{esc(s["grund"])}</td>'
-        f'<td><form method="post" action="/admin/shop/aktion"><input type="hidden" name="aktion" value="sperre_loeschen"><input type="hidden" name="sperr_id" value="{s["id"]}"><button class="danger" type="submit">löschen</button></form></td></tr>'
+        f'<tr><td>{esc(s["von"])}{" – " + esc(s["bis"]) if s["bis"] != s["von"] else ""}</td><td>{esc(term.ART_NAMEN.get(s["art"], "alle Produkte"))}</td><td>{esc(s["grund"])}</td>'
+        f'<td><form method="post" action="/admin/shop/aktion"><input type="hidden" name="aktion" value="{("sperrzeitraum_loeschen" if s["typ"] == "zeitraum" else "sperre_loeschen")}"><input type="hidden" name="sperr_id" value="{s["id"]}"><button class="danger" type="submit">löschen</button></form></td></tr>'
         for s in sperren)
     art_opt = '<option value="">alle Produkte</option>' + "".join(f'<option value="{a}">{esc(n)}</option>' for a, n in term.ARTEN)
     glob = "".join(
@@ -230,11 +237,12 @@ def seite_regeln(h, query):
       <p class="vw-klein">Rechtliche Texte werden hier nur eingetragen, nicht vorgegeben. Bitte nur geprüfte Formulierungen verwenden.</p>
       <label class="vw-schalter"><input type="checkbox" name="shop_aktiv" value="1"{" checked" if cfg["shop_aktiv"] == "1" else ""}> Shop ist für Kundschaft eingeschaltet</label>
       <button class="primary" type="submit">Speichern</button></form>
-      <h3>Gesperrte Tage</h3>
-      <div class="vw-tabelle-wrap"><table class="vw-tabelle"><tr><th>Tag</th><th>gilt für</th><th>Grund</th><th></th></tr>{sperr_zeilen or '<tr><td colspan="4">Keine gesperrten Tage.</td></tr>'}</table></div>
-      <form method="post" action="/admin/shop/aktion" class="vw-formular"><input type="hidden" name="aktion" value="sperre_neu"><div class="vw-raster">
-        <label>Tag (JJJJ-MM-TT)<input name="datum" required></label><label>gilt für<select name="art">{art_opt}</select></label><label>Grund<input name="grund" maxlength="120"></label></div>
-        <button class="primary" type="submit">Tag sperren</button></form>
+      <h3>Gesperrte Tage &amp; Zeiträume</h3>
+      <p class="vw-klein">Abholtermine und Vitrinen-Rückgabetermine im Zeitraum sind nicht buchbar. Beide Daten zählen mit; ohne Bis-Datum wird nur ein Tag gesperrt. Bereits bestehende Buchungen bleiben unverändert.</p>
+      <div class="vw-tabelle-wrap"><table class="vw-tabelle"><tr><th>Tag / Zeitraum</th><th>gilt für</th><th>Grund</th><th></th></tr>{sperr_zeilen or '<tr><td colspan="4">Keine gesperrten Tage oder Zeiträume.</td></tr>'}</table></div>
+      <form method="post" action="/admin/shop/aktion" class="vw-formular"><input type="hidden" name="aktion" value="sperre_neu"><input type="hidden" name="zurueck" value="/admin/shop/regeln"><div class="vw-raster">
+        <label>Von<input type="date" name="datum" required></label><label>Bis (optional)<input type="date" name="bis"></label><label>gilt für<select name="art">{art_opt}</select></label><label>Grund<input name="grund" maxlength="120" placeholder="z. B. Betriebsferien"></label></div>
+        <button class="primary" type="submit">Sperre hinzufügen</button></form>
       """ + zeiten_abschnitt + f"""
       <h3>Rabatte für alle Produkte</h3>
       <div class="vw-tabelle-wrap"><table class="vw-tabelle"><tr><th>Bezeichnung</th><th>Menge</th><th>Prozent</th><th>Zeitraum</th><th></th></tr>{glob or '<tr><td colspan="5">Keine allgemeinen Rabatte.</td></tr>'}</table></div>
@@ -358,8 +366,14 @@ def aktion(h, path, form, wer):
             op.rabatt_loeschen(con, uid, int(w("rabatt_id") or 0))
             return (ziel, "Rabatt gelöscht.", "")
         if art == "sperre_neu":
+            if w("bis") and w("bis") != w("datum"):
+                op.sperrzeitraum_setzen(con, uid, w("datum"), w("bis"), w("art"), w("grund"))
+                return ("/admin/shop/regeln", "Sperrzeitraum gespeichert.", "")
             op.sperrtag_setzen(con, uid, w("datum"), w("art"), w("grund"))
             return ("/admin/shop/regeln", "Tag gesperrt.", "")
+        if art == "sperrzeitraum_loeschen":
+            op.sperrzeitraum_loeschen(con, uid, int(w("sperr_id") or 0))
+            return ("/admin/shop/regeln", "Sperrzeitraum aufgehoben.", "")
         if art == "sperre_loeschen":
             op.sperrtag_loeschen(con, uid, int(w("sperr_id") or 0))
             return ("/admin/shop/regeln", "Sperre aufgehoben.", "")

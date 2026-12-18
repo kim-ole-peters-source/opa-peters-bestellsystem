@@ -156,6 +156,25 @@ def main():
     erster = op.abholtage_liste(con, UID, [v1], HEUTE, HEUTE.replace(day=1), STANDORTE)
     pruefe("T3f", "Vitrine: Mi 17.12. frei (Vorlauf 3)", {t["datum"]: t for t in erster["tage"]}["2026-12-17"]["frei"])
 
+    print("\nT3x Sperrzeiträume")
+    op.sperrzeitraum_setzen(con, UID, "2026-12-26", "2027-01-03", "", "Betriebsferien")
+    sp = con.execute("SELECT id FROM shop_sperrzeitraeume WHERE unternehmen_id=?", (UID,)).fetchone()[0]
+    pruefe("T3x1", "Beide Grenzen und Jahreswechsel enthalten", all(date(2026, 12, 26) + timedelta(days=i) in op.sperrtage(con, UID, "torte") for i in range(9)))
+    pruefe("T3x2", "Mandantentrennung", not op.sperrtage(con, 2, "torte"))
+    op.sperrzeitraum_loeschen(con, 2, sp)
+    pruefe("T3x3", "Falscher Mandant kann Sperre nicht löschen", date(2027, 1, 3) in op.sperrtage(con, UID, "torte"))
+    calx = op.abholtage_liste(con, UID, [{"p": torte, "m": 1, "o": [klein]}], HEUTE, date(2027, 1, 1), STANDORTE)
+    pruefe("T3x4", "Januarkalender sperrt den Zeitraum, Folgetag bleibt frei", all(not z["frei"] for z in calx["tage"][:3]) and calx["tage"][3]["frei"])
+    pruefe("T3x5", "Umgekehrte und zu lange Zeiträume abgewiesen", wirft(op.sperrzeitraum_setzen, con, UID, "2027-01-03", "2026-12-26") is not None and wirft(op.sperrzeitraum_setzen, con, UID, "2027-01-01", "2030-01-01") is not None)
+    op.sperrzeitraum_loeschen(con, UID, sp)
+    pruefe("T3x6", "Nach Löschen bleiben überlappende einzelne Sperrtage erhalten", op.sperrtage(con, UID, "torte") == {date(2026, 12, 27)})
+    op.sperrzeitraum_setzen(con, UID, "2027-01-01", "2027-01-03", "vitrine")
+    pruefe("T3x7", "Produktartbezogener Zeitraum", date(2027, 1, 1) in op.sperrtage(con, UID, "vitrine") and date(2027, 1, 1) not in op.sperrtage(con, UID, "torte"))
+    sp = con.execute("SELECT id FROM shop_sperrzeitraeume WHERE unternehmen_id=?", (UID,)).fetchone()[0]
+    calv = op.abholtage_liste(con, UID, [v1], HEUTE, date(2026, 12, 1), STANDORTE)
+    pruefe("T3x8", "Rückgabe in gesperrtem Zeitraum wird blockiert", not calv["tage"][30]["frei"])
+    op.sperrzeitraum_loeschen(con, UID, sp)
+
     print("\nT4 Bestellung")
     marken = [op.formular_marke()[0] for _ in range(90)]
     lsg = [loesen(m) for m in marken]
@@ -188,6 +207,10 @@ def main():
     pruefe("T4f", "Abholtag ohne genug Vorlauf wird abgewiesen", f is not None and f.code == "datum", f and str(f))
     f = wirft(bestelle, [{"p": torte, "m": 1, "o": [klein]}], tag(13))
     pruefe("T4g", "gesperrter Tag wird abgewiesen", f is not None and f.code == "datum")
+    op.sperrzeitraum_setzen(con, UID, "2027-01-01", "2027-01-03")
+    f = wirft(bestelle, [{"p": torte, "m": 1, "o": [klein]}], "2027-01-02", ip="8.8.8.8", mail="sperrtest@example.org")
+    pruefe("T4gx", "Bestellabschluss lehnt einen Tag innerhalb des Zeitraums serverseitig ab", f is not None and f.code == "datum")
+    op.sperrzeitraum_loeschen(con, UID, con.execute("SELECT id FROM shop_sperrzeitraeume WHERE unternehmen_id=?", (UID,)).fetchone()[0])
     f = wirft(bestelle, [{"p": torte, "m": 1, "o": [klein]}], "2026-12-18", standort="Hamburg")
     pruefe("T4h", "unbekannter Abholort wird abgewiesen", f is not None and f.code == "standort")
     f = wirft(bestelle, [{"p": torte, "m": 1, "o": [99999]}], "2026-12-18")
