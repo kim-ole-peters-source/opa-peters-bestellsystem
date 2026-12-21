@@ -100,8 +100,8 @@ def rechnungen_aus_mails(uid, wer="Automatischer Mailabruf"):
     """Für den automatischen Mailabruf: neu geholte Anhänge im Bereich Buchhaltung auf Rechnungen prüfen. -> Anzahl neuer Rechnungen"""
     con = _verbinden()
     try:
-        with dbk.transaktion(con):
-            n, _, _, _ = rg.aus_mails(con, int(uid), wer)
+        # jede Datei einzeln und kurz (nie die ganze Datenbank minutenlang sperren); höchstens 25 je Lauf, der Rest im nächsten
+        n, _, _, _ = rg.aus_mails(con, int(uid), wer, grenze=25, einzeln=True)
         return n
     finally:
         con.close()
@@ -430,8 +430,7 @@ def aktion(h, path, form, wer):
             except mab.Fehler as fehler:
                 return ("/admin/rechnungen", "", str(fehler))
             neu, doppelt = mab.abrufen(postfach, konto, "buchhaltung")
-            with dbk.transaktion(con):
-                n, schon, keine, fehler = rg.aus_mails(con, uid, wer)
+            n, schon, keine, fehler = rg.aus_mails(con, uid, wer, einzeln=True)   # jede Datei kurz für sich, Datenbank bleibt frei
             return ("/admin/rechnungen", f"{neu} neue Mails abgerufen. {n} neue Rechnung(en) erkannt, {schon} schon bekannt, {keine} Anhang/Anhänge ohne Rechnung.", "")
         with dbk.transaktion(con):
             if art == "lieferant":

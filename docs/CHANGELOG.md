@@ -14,6 +14,15 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 21.12.2026 (nachmittags) – Zentrale nach dem Update blockiert: Rechnungserkennung und Mailabruf entschärft
+
+**Datenbank:** keine Änderung. **Rückrollen:** nur Programm. **Nichts eingespielt** (wartet auf Freigabe).
+
+- **Behoben:** Die Rechnungserkennung nach dem automatischen Mailabruf las alle neuen PDF-Anhänge in **einer** Datenbanktransaktion. Nach dem Update (erster Lauf über 30 Tage) war die Datenbank dadurch minutenlang für alle anderen gesperrt („database is locked“, 91 % Prozessorlast, Zentrale nicht erreichbar). Jetzt jede Datei in einer eigenen kurzen Transaktion, Pause dazwischen, höchstens 25 je Lauf (Rest im nächsten Lauf); der Knopf „Postfach abrufen“ ebenso einzeln.
+- **Behoben:** Mailabruf lädt bereits eingelesene Mails nicht erneut herunter (Prüfung der Kennung vorab), neueste zuerst, höchstens 300 je Ordner und Lauf (`OP_MAIL_MAX_JE_LAUF`), kurze Pause je Nachricht (`OP_MAIL_PAUSE`).
+- **Behoben:** Fehler im Mailabruf vom Vormittag (Grenze nicht als Angabe vorgesehen) hätte den echten Abruf abbrechen lassen.
+- **Behoben:** Seite *Bestellungen abgleichen* scheitert nicht mehr an einer belegten Datenbank (nur lesen; verständliche Meldung beim Starten).
+
 ### 21.12.2026 – Bestellabgleich und Serverstabilität (Zweig `fix/bestellabgleich-serverstabilitaet-2026-12-21`)
 
 **Datenbank:** additiv, neue Tabellen `kb_abgleich_laeufe`, `kb_abgleich_zustand` (legen sich beim Start selbst an); neuer Ordner `eingang/` im Datenordner (0700). **Rückrollen:** nur Programm (`opa-update zurueck`); ältere Stände ignorieren die Tabellen; ein nicht abgearbeiteter Eingangspuffer bleibt als Datei liegen und wird beim erneuten Einspielen übernommen. **Kosten:** keine. **Nichts eingespielt.** Details: `docs/BESTELLABGLEICH.md`, `docs/SERVERSTABILITAET_2026-12-21.md`.

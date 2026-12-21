@@ -300,8 +300,17 @@ def zustand(uid=None):
     uid = uid or _uid()
     con = _con()
     try:
-        with dbk.transaktion(con):
-            z = _zustand(con, uid)
+        # nur lesen: die Seite darf nie an einer gerade belegten Datenbank scheitern
+        z = con.execute("SELECT * FROM kb_abgleich_zustand WHERE unternehmen_id=?", (uid,)).fetchone()
+        if z:
+            z = dict(z)
+        else:
+            try:
+                with dbk.transaktion(con):
+                    z = _zustand(con, uid)
+            except Exception:
+                z = {"unternehmen_id": uid, "letzte_erfolgreiche": None, "abgedeckt_ab": None, "fehlversuche": 0, "naechster_versuch": None,
+                     "letzter_fehler": None, "letzter_versuch": None, "webseite_arten": None, "webseite_stand": None}
         z["puffer"] = len(_pufferdateien())
         z["eingerichtet"] = eingerichtet()
         z["automatik_minuten"] = automatik_minuten()

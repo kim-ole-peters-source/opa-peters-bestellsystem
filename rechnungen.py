@@ -1199,9 +1199,16 @@ class _Savepoint:
 
 # ================================================================ Postfach
 
-def aus_mails(con, uid, benutzer="Postfach"):
-    """Prüft die im Bereich Buchhaltung abgelegten Mailanhänge (PDF, XML) einmalig auf Rechnungen. -> (neu, schon_da, keine_rechnung, fehler)"""
+def aus_mails(con, uid, benutzer="Postfach", grenze=None, einzeln=False):
+    """Prüft die im Bereich Buchhaltung abgelegten Mailanhänge (PDF, XML) einmalig auf Rechnungen. -> (neu, schon_da, keine_rechnung, fehler)
+
+    ``einzeln=True`` (automatischer Abruf, ``con`` ohne offene Transaktion): jede Datei in einer eigenen, kurzen Transaktion mit
+    Pause dazwischen, höchstens ``grenze`` Dateien je Aufruf. Früher lief alles in EINER Transaktion: nach einem Ausfall wurden
+    Dutzende PDFs gelesen, während die Datenbank für alle anderen gesperrt war (21.12.2026: Zentrale nicht erreichbar)."""
+    import time as _zeit
+    import datenbank as _dbk
     neu = schon = keine = fehler = 0
+    geprueft = 0
     for a in con.execute(
             """SELECT a.id, a.dokument_id, a.dateiname, n.id AS mail_id, d.pfad FROM mail_anhaenge a
                JOIN mail_nachrichten n ON n.id=a.nachricht_id JOIN doc_ablage d ON d.id=a.dokument_id
@@ -1214,21 +1221,29 @@ def aus_mails(con, uid, benutzer="Postfach"):
             continue
         if not os.path.realpath(a["pfad"]).startswith(os.path.realpath(mab.ABLAGE) + os.sep):
             continue
+        if grenze and geprueft >= grenze:
+            break
+        geprueft += 1
         with open(a["pfad"], "rb") as f:
             daten = f.read()
+        rahmen = _dbk.transaktion(con) if einzeln else _Savepoint(con)
         try:
-            with _Savepoint(con):
-                rid, ist_neu, _ = erfassen(con, uid, daten, a["dateiname"], benutzer, quelle="mail", mail_id=a["mail_id"])
-            if ist_neu:
-                neu += 1
-            else:
-                schon += 1
-            con.execute("INSERT OR REPLACE INTO rg_gesehen (unternehmen_id, dokument_id, ergebnis, zeit) VALUES (?,?,?,?)",
-                        (uid, a["dokument_id"], f"rechnung:{rid}", jetzt()))
-        except RgFehler as f:
-            keine += 1
-            con.execute("INSERT OR REPLACE INTO rg_gesehen (unternehmen_id, dokument_id, ergebnis, zeit) VALUES (?,?,?,?)",
-                        (uid, a["dokument_id"], "keine_rechnung: " + str(f)[:150], jetzt()))
+            with rahmen:
+                try:
+                    with _Savepoint(con):
+                        rid, ist_neu, _ = erfassen(con, uid, daten, a["dateiname"], benutzer, quelle="mail", mail_id=a["mail_id"])
+                    if ist_neu:
+                        neu += 1
+                    else:
+                        schon += 1
+                    con.execute("INSERT OR REPLACE INTO rg_gesehen (unternehmen_id, dokument_id, ergebnis, zeit) VALUES (?,?,?,?)",
+                                (uid, a["dokument_id"], f"rechnung:{rid}", jetzt()))
+                except RgFehler as f:
+                    keine += 1
+                    con.execute("INSERT OR REPLACE INTO rg_gesehen (unternehmen_id, dokument_id, ergebnis, zeit) VALUES (?,?,?,?)",
+                                (uid, a["dokument_id"], "keine_rechnung: " + str(f)[:150], jetzt()))
         except Exception:
             fehler += 1
+        if einzeln:
+            _zeit.sleep(0.2)          # Seitenaufrufe und Bestellungen kommen zwischendurch dran
     return neu, schon, keine, fehler

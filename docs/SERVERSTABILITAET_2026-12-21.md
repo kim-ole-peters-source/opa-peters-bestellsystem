@@ -61,3 +61,9 @@ Nach dem Einspielen: `opa-update diagnose`. Der Bericht liegt unter `/var/lib/op
 - **Platte über 80 % belegt:** größere Platte oder weniger aufbewahrte Sicherungen (`SICHERUNG_TAEGLICH`, `SICHERUNG_MONATLICH`) – nur nach Entscheidung,
 - **Last dauerhaft über der Zahl der Prozessorkerne:** mehr Kerne.
 Eine konkrete Empfehlung folgt mit dem Diagnosebericht.
+
+## 7. Nachweis vom Server (21.12.2026, nachmittags)
+
+- **Nachgewiesen:** `opa-peters.service` wurde am 21.12. um 11:13 UTC wegen Speichermangels beendet (`oom-kill`) und um 11:35 UTC erneut (`KILL`); 98 Sekunden nach einem Neustart belegte das Programm 707 MB (Server: 1,8 GB Arbeitsspeicher, 4 GB Auslagerung). Ursache: Der Mailabruf des Live-Stands `21b3a8a` las eine Minute nach jedem Start alle Postfächer komplett in den Speicher.
+- Nach dem Update `caa9a8d`: 139 MB fünf Minuten nach dem Start.
+- Danach neues Problem: 91 % Prozessorlast und „database is locked“ – die Rechnungserkennung prüfte alle Anhänge der letzten 30 Tage in **einer** Transaktion. Korrigiert (siehe CHANGELOG), Notbremse `OP_MAIL_ABRUF_MINUTEN=0` bis zum Einspielen.

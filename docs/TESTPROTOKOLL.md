@@ -26,6 +26,7 @@ Entwicklungsrechner, nur künstliche Daten. Alle Ergebnisse tatsächlich ausgef�
 | `update_skript_test.py` (Prüfen, Einspielen, automatischer Rückweg bei kaputtem Stand, Zurück, Speicherprüfung) | **42/43**; einziger Fehler B2a (Hinweistext ohne Freigabe-Markierung) **schon im Ausgangsstand** (Vergleichslauf 42/43). Ein früher Lauf scheiterte an S8 nur wegen verkürzter Versionsgeschichte der Entwicklungsumgebung; mit vollständiger Geschichte bestanden |
 | `auftragstest_web.py` 91/91, `mailversand_test.py` 8/8, `mailkonten_skript_test.py` 7/7 | bestanden |
 | `mailabruf_test.py` 30/42, `mailkonten_web.py` 11/16, `nachbesserungstest.py` 41/42, `sicherungstest.py` (bricht ab: `download_bytes` fehlt) | **gleiche Fehler schon im Ausgangsstand** `21b3a8a` (Vergleichslauf), nicht durch diese Änderung; offen |
+| Nachtrag nachmittags: `mailabruf_schonend_test.py` (bekannte Mails übersprungen, Grenze) bestanden; `ap09test.py` 85/85 und `ap09test_web.py` 119/119 (wie Ausgangsstand); `bestellabgleich_test.py --menge 200` 35/35; `auftragstest_web.py` 91/91; Mail-Speicher weiter 24 MB | bestanden |
 | Syntax: alle `.py`, `bash -n`, `node --check`, `php -l` | ohne Fehler |
 
 **Nicht getestet:** echtes WordPress/WooCommerce der Webseite; echter STRATO-Server, echte Postfächer, echte nginx-Einstellung; `opa-update stabilitaet` auf einem echten systemd; Diagnosebefehl nur auf dem Entwicklungsrechner probeweise ausgeführt (ohne Fehler).

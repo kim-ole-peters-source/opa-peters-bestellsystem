@@ -19,6 +19,7 @@ import json
 import os
 import re
 import threading
+import time
 from datetime import datetime, timedelta
 from email.message import EmailMessage
 from email.utils import getaddresses, make_msgid, parsedate_to_datetime
@@ -32,7 +33,9 @@ H = {}
 BEREICHE = ("auftrag", "buchhaltung")
 MAX_ANHANG = 15 * 1024 * 1024
 MAX_NACHRICHT_BYTES = int(os.environ.get("OP_MAIL_MAX_MB", "40")) * 1024 * 1024     # größere Nachrichten werden beim Abruf übersprungen (Speicherschutz)
-VOLL_RUECKBLICK_TAGE = 30      # erster automatischer Lauf nach einem Programmstart: so weit zurück (früher: ganzes Postfach)
+VOLL_RUECKBLICK_TAGE = 30
+MAX_JE_LAUF = int(os.environ.get("OP_MAIL_MAX_JE_LAUF", "300") or 300)   # Nachrichten je Postfach und Ordner in einem automatischen Lauf
+PAUSE_JE_NACHRICHT = float(os.environ.get("OP_MAIL_PAUSE", "0.05") or 0.05)      # erster automatischer Lauf nach einem Programmstart: so weit zurück (früher: ganzes Postfach)
 ERLAUBTE_ENDUNGEN = {".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".txt", ".csv", ".xlsx", ".docx", ".doc", ".xls", ".odt", ".zip"}
 
 
@@ -120,7 +123,7 @@ class Postfach:
     """Schnittstelle. ``abrufen`` liefert Roh-Nachrichten (bytes) mit Ordnername; ``senden`` verschickt; ``in_gesendet_ablegen`` legt eine Kopie ab."""
     smtp_legt_ab = False
 
-    def abrufen(self, ordner="INBOX", seit=None):
+    def abrufen(self, ordner="INBOX", seit=None, bekannt=None, grenze=None):
         """``seit`` (Datum oder None): nur Nachrichten ab diesem Tag – None = alle."""
         raise NotImplementedError
 
@@ -144,7 +147,7 @@ class SimuliertesPostfach(Postfach):
         self.sende_fehler = sende_fehler
         self.ablegen_fehler = False
 
-    def abrufen(self, ordner="INBOX", seit=None):
+    def abrufen(self, ordner="INBOX", seit=None, bekannt=None, grenze=None):
         return list(self.eingang if ordner == "INBOX" else self.gesendet)
 
     def senden(self, nachricht):
@@ -173,7 +176,7 @@ class ImapSmtpPostfach(Postfach):
         self.cfg = cfg
         self.smtp_legt_ab = bool(cfg.get("smtp_legt_ab", False))
 
-    def abrufen(self, ordner="INBOX", seit=None):
+    def abrufen(self, ordner="INBOX", seit=None, bekannt=None, grenze=None):
         """Liefert die Nachrichten EINZELN nacheinander (Generator).
 
         Früher wurden alle Nachrichten des Zeitraums – beim ersten Lauf nach jedem Programmstart das ganze
@@ -195,19 +198,41 @@ class ImapSmtpPostfach(Postfach):
                 _, daten = m.search(None, "SINCE", f"{seit.day:02d}-{monat}-{seit.year}")
             else:
                 _, daten = m.search(None, "ALL")
-            for nr in (daten[0].split() if daten and daten[0] else []):
+            nummern = daten[0].split() if daten and daten[0] else []
+            nummern.reverse()                       # neueste zuerst: bei einer Grenze bleiben die ältesten liegen, nicht die neuesten
+            geholt = 0
+            for nr in nummern:
+                if grenze and geholt >= grenze:
+                    print(f"Mail-Abruf: Grenze von {grenze} Nachrichten je Lauf erreicht, Rest beim nächsten Lauf.", flush=True)
+                    break
+                zahl, mid = 0, ""
                 try:
-                    _, groesse = m.fetch(nr, "(RFC822.SIZE)")
-                    zahl = int(re.search(rb"RFC822\.SIZE (\d+)", groesse[0] if isinstance(groesse[0], bytes) else groesse[0][0]).group(1))
+                    _, kopf = m.fetch(nr, "(RFC822.SIZE BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])")
+                    for teil in kopf or []:
+                        stueck = teil if isinstance(teil, bytes) else (teil[0] + b"\n" + teil[1] if isinstance(teil, tuple) and len(teil) > 1 else b"")
+                        treffer = re.search(rb"RFC822\.SIZE (\d+)", stueck)
+                        if treffer:
+                            zahl = int(treffer.group(1))
+                        kennung = re.search(rb"(?im)^message-id:\s*(<[^>\r\n]+>)", stueck)
+                        if kennung:
+                            mid = kennung.group(1).decode("utf-8", "replace").strip()
                 except Exception:
-                    zahl = 0
+                    zahl, mid = 0, ""
+                if mid and bekannt:
+                    try:
+                        if bekannt(mid):
+                            continue                # schon eingelesen: nicht erneut herunterladen und auswerten
+                    except Exception:
+                        pass
                 if zahl > MAX_NACHRICHT_BYTES:
                     print(f"Mail-Abruf: Nachricht mit {zahl // (1024 * 1024)} MB übersprungen (Grenze {MAX_NACHRICHT_BYTES // (1024 * 1024)} MB).", flush=True)
                     continue
                 _, teil = m.fetch(nr, "(BODY.PEEK[])")
                 if teil and isinstance(teil[0], tuple):
+                    geholt += 1
                     yield teil[0][1]
                 teil = None
+                time.sleep(PAUSE_JE_NACHRICHT)      # andere Arbeiten (Seitenaufrufe, Bestellungen) kommen zwischendurch dran
         finally:
             try:
                 m.logout()
@@ -435,11 +460,29 @@ def nachricht_einlesen(roh, konto, bereich="auftrag", richtung="ein"):
         con.close()
 
 
-def abrufen(postfach, konto, bereich="auftrag", seit=None):
+def _bekannt_pruefer(konto):
+    def bekannt(mid):
+        con = _con()
+        try:
+            return con.execute("SELECT 1 FROM mail_nachrichten WHERE konto=? AND message_id=?", (konto, mid)).fetchone() is not None
+        finally:
+            con.close()
+    return bekannt
+
+
+def _postfach_abrufen(postfach, ordner, seit, bekannt, grenze):
+    try:
+        return postfach.abrufen(ordner, seit, bekannt=bekannt, grenze=grenze)
+    except TypeError:                       # ältere oder nachgebaute Postfächer ohne diese Angaben
+        return postfach.abrufen(ordner, seit)
+
+
+def abrufen(postfach, konto, bereich="auftrag", seit=None, grenze=None):
     """Neue Nachrichten holen. -> (neue, doppelte). Doppelte (gleiche Message-ID) werden ignoriert.
     ``seit``: nur Nachrichten ab diesem Tag ansehen (automatischer Abruf); None = das ganze Postfach."""
     neu = doppelt = 0
-    for roh in postfach.abrufen("INBOX", seit):
+    bekannt = _bekannt_pruefer(konto)
+    for roh in _postfach_abrufen(postfach, "INBOX", seit, bekannt, grenze):
         try:
             _, ist_neu, _ = nachricht_einlesen(roh, konto, bereich, "ein")
         except Exception as fehler:
@@ -448,7 +491,7 @@ def abrufen(postfach, konto, bereich="auftrag", seit=None):
         neu += ist_neu
         doppelt += (not ist_neu)
     # selbst oder extern (z. B. Apple Mail) beantwortete Nachrichten stehen im Gesendet-Ordner: ebenfalls importieren
-    for roh in postfach.abrufen("Sent", seit):
+    for roh in _postfach_abrufen(postfach, "Sent", seit, bekannt, grenze):
         try:
             _, ist_neu, _ = nachricht_einlesen(roh, konto, bereich, "aus")
         except Exception:
@@ -975,7 +1018,7 @@ def _automatik_lauf_innen(postfach_fabrik=None, unternehmen_setzen=None, voll=Fa
                 if unternehmen_setzen:
                     unternehmen_setzen(uid)
                 pf, konto, _ = fabrik(zweck)
-                neu, dop = abrufen(pf, konto, "buchhaltung", seit)
+                neu, dop = abrufen(pf, konto, "buchhaltung", seit, grenze=MAX_JE_LAUF)
                 erkannt = rechnungen_nachlauf(H["unternehmen"]()) if (rechnungen_nachlauf and neu) else 0
                 teile.append(f"{konto}: {neu} neue Mails für Rechnungen" + (f", {erkannt} Rechnung(en) erkannt" if erkannt else ""))
             except Exception as fehler:

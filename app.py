@@ -14930,8 +14930,11 @@ class App(BaseHTTPRequestHandler):
         if not self.darf("kundenauftraege.verwalten"):
             raise PermissionError("Für den Bestellabgleich fehlt die Berechtigung „Kundenaufträge verwalten“.")
         form = self.read_form()
-        ok, ergebnis = vabg.starten(lambda name: self.form_value(form, name), self.ap02_wer())
         ziel = "/admin/kundenbestellungen/abgleich?"
+        try:
+            ok, ergebnis = vabg.starten(lambda name: self.form_value(form, name), self.ap02_wer())
+        except sqlite3.OperationalError:
+            return self.redirect(ziel + "error=" + quote_plus("Die Datenbank ist gerade beschäftigt. Bitte in einer Minute erneut versuchen."))
         if ok:
             sich.protokollieren(self.ap02_wer(), "kundenauftraege", "bestellabgleich", "Bestellabgleich gestartet",
                                 nachher=f"Lauf {ergebnis}")
