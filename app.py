@@ -61,6 +61,8 @@ import suche_global as sg  # AP12: globale Suche (Index, Rechte, Anzeige live au
 import verwaltung_ap12 as vap12  # AP12: Seiten der Zentrale, Einstellungen, Geräte, Suche
 import verwaltung_system as vsys  # AP13: Version und Aktualisierungswunsch der Entwicklungsinstanz
 import verwaltung_mailkonten as vmk  # Mailkonten: welches Konto wofür
+import bestellabgleich as abg  # Bestellabgleich mit der Webseite: nichts geht nach Ausfällen verloren
+import verwaltung_bestellabgleich as vabg  # Seite „Bestellungen abgleichen“
 from difflib import SequenceMatcher
 from email.parser import BytesParser
 from email.policy import default as email_policy
@@ -5321,6 +5323,8 @@ class App(BaseHTTPRequestHandler):
             return self.show_kundenbestellungen(query=parse_qs(parsed.query))
         if path == "/admin/kundenbestellungen/kalender":
             return self.show_kundenbestellungen_kalender(query=parse_qs(parsed.query))
+        if path == "/admin/kundenbestellungen/abgleich":
+            return self.show_bestellabgleich(query=parse_qs(parsed.query))
         if path == "/admin/kundenbestellung":
             return self.show_kundenbestellung(query=parse_qs(parsed.query))
         if path == "/admin/kundenbestellung/druck":      # komplette Bestellung zum Ausdrucken (Recht oben geprüft)
@@ -13136,6 +13140,8 @@ class App(BaseHTTPRequestHandler):
                 return self.handle_kundenbestellung_produktionsauftrag()
             if path == "/admin/kundenbestellung/loeschen":
                 return self.handle_kundenbestellung_loeschen()
+            if path == "/admin/kundenbestellungen/abgleich":
+                return self.handle_bestellabgleich()
             if path == "/push/subscribe":
                 return self.handle_push_subscribe()
             if path == "/push/unsubscribe":
@@ -14825,6 +14831,7 @@ class App(BaseHTTPRequestHandler):
             lambda name: self.query_text(query, name),
             hinweise=vau.auftragshinweise() if darf_bearbeiten else "",
             werkzeuge=vau.auftragswerkzeuge() if darf_bearbeiten else "",
+            aktionen='<a class="button" href="/admin/kundenbestellungen/abgleich">Bestellungen abgleichen</a>' if darf_bearbeiten else "",
         )
         return self.admin_seite("Bestellungen und Reservierungen", body)
 
@@ -14856,9 +14863,14 @@ class App(BaseHTTPRequestHandler):
         return self.admin_seite(kb.quelle_art(eintrag.get("quelle") if eintrag else None), kb.STIL + inhalt + zusatz)
 
     def handle_webshop_bestellung(self):
-        """Nimmt eine Bestellung von opapeters.de entgegen."""
+        """Nimmt eine Bestellung von opapeters.de entgegen.
+
+        Kann die Bestellung gerade nicht gespeichert werden, wird die geprüfte
+        Sendung dauerhaft zwischengespeichert (Bestellabgleich) und später
+        verarbeitet. Die Webseite bekommt trotzdem einen Fehler und wiederholt –
+        doppelt entsteht dadurch nichts."""
         laenge = int(self.headers.get("Content-Length", 0) or 0)
-        if laenge <= 0 or laenge > 512 * 1024:
+        if laenge <= 0 or laenge > 8 * 1024 * 1024:      # bisher 512 KB: größere Bestellbestätigungen wurden dauerhaft abgewiesen
             return self.send_json({"ok": False, "error": "Keine oder zu grosse Daten."}, 400)
         rohdaten = self.rfile.read(laenge)
         signatur = self.headers.get("X-OP-Signatur", "")
@@ -14870,45 +14882,42 @@ class App(BaseHTTPRequestHandler):
             return self.send_json({"ok": False, "error": "Daten sind kein gueltiges JSON."}, 400)
         if not isinstance(daten, dict):
             return self.send_json({"ok": False, "error": "Daten haben ein unerwartetes Format."}, 400)
-        erfolg, meldung, bestell_id = kb.aufnehmen(daten)
+        try:
+            erfolg, meldung, bestell_id, _neu = webshop_verarbeiten(daten, "direkt")
+        except Exception as fehler:
+            # z. B. Datenbank gesperrt oder voll: nichts verlieren
+            try:
+                abg.puffern(rohdaten, signatur)
+                print("Webshop-Eingang: zwischengespeichert (" + type(fehler).__name__ + ")", flush=True)
+            except Exception as fehler2:
+                print("Webshop-Eingang: Zwischenspeichern NICHT möglich:", type(fehler2).__name__, flush=True)
+            return self.send_json({"ok": False, "error": "Vorübergehend nicht gespeichert, bitte wiederholen.", "zwischengespeichert": True}, 503)
         if not erfolg:
             return self.send_json({"ok": False, "error": meldung}, 400)
-
-        # Mitgeschickte Unterlagen, etwa die Bestellbestaetigung, ablegen.
-        unterlagen = daten.get("dokumente")
-        if isinstance(unterlagen, list):
-            for stueck in unterlagen[:5]:
-                if not isinstance(stueck, dict):
-                    continue
-                roh = stueck.get("inhalt_base64") or ""
-                art = str(stueck.get("art") or "sonstiges").strip() or "sonstiges"
-                titel = str(stueck.get("titel") or "Unterlage").strip()
-                if not roh:
-                    continue
-                try:
-                    pdf = base64.b64decode(roh, validate=True)
-                except Exception:
-                    continue
-                if not pdf.startswith(b"%PDF") or len(pdf) > 4 * 1024 * 1024:
-                    continue
-                name = str(stueck.get("dateiname") or f"{art}-{daten.get('bestellnummer')}.pdf")
-                name = os.path.basename(name).replace(" ", "-")
-                if not name.lower().endswith(".pdf"):
-                    name += ".pdf"
-                store_pdf_file(name, pdf)
-                kb.dokument_merken(bestell_id, art, titel, name)
-
-        # Nur bei einer wirklich neuen Bestellung aufs Handy melden, nicht bei
-        # jeder Aktualisierung. Der Versand laeuft nebenher, damit die Webseite
-        # nicht auf die Push-Dienste warten muss.
-        if meldung.startswith("Bestellung aufgenommen"):
-            __import__("threading").Thread(
-                target=send_push_notification,
-                args=(kb.push_nachricht(bestell_id),),
-                daemon=True,
-            ).start()
-
         return self.send_json({"ok": True, "meldung": meldung, "id": bestell_id})
+
+    def show_bestellabgleich(self, query=None):
+        if not self.is_admin():
+            return self.redirect("/admin/login")
+        if not self.darf("kundenauftraege.verwalten"):
+            raise PermissionError("Für den Bestellabgleich fehlt die Berechtigung „Kundenaufträge verwalten“.")
+        query = query or {}
+        body = kb.STIL + vabg.seite(lambda name: self.query_text(query, name), admin_kopf, admin_meldungen)
+        return self.admin_seite("Bestellungen abgleichen", body)
+
+    def handle_bestellabgleich(self):
+        if not self.is_admin():
+            return self.redirect("/admin/login")
+        if not self.darf("kundenauftraege.verwalten"):
+            raise PermissionError("Für den Bestellabgleich fehlt die Berechtigung „Kundenaufträge verwalten“.")
+        form = self.read_form()
+        ok, ergebnis = vabg.starten(lambda name: self.form_value(form, name), self.ap02_wer())
+        ziel = "/admin/kundenbestellungen/abgleich?"
+        if ok:
+            sich.protokollieren(self.ap02_wer(), "kundenauftraege", "bestellabgleich", "Bestellabgleich gestartet",
+                                nachher=f"Lauf {ergebnis}")
+            return self.redirect(ziel + "lauf=" + quote_plus(str(ergebnis)))
+        return self.redirect(ziel + "error=" + quote_plus(str(ergebnis)))
 
     def handle_kundenbestellung_status(self):
         if not self.is_admin():
@@ -14977,6 +14986,72 @@ class App(BaseHTTPRequestHandler):
             f"/admin/kundenbestellung?id={quote_plus(str(bestell_id))}{rueck}&msg=" + quote_plus(titel + " erstellt.")
         )
 
+
+
+def webshop_dokumente_ablegen(bestell_id, daten):
+    """Mitgeschickte Unterlagen, etwa die Bestellbestätigung, ablegen (höchstens 5 PDFs bis 4 MB)."""
+    unterlagen = daten.get("dokumente")
+    if not bestell_id or not isinstance(unterlagen, list):
+        return
+    for stueck in unterlagen[:5]:
+        if not isinstance(stueck, dict):
+            continue
+        roh = stueck.get("inhalt_base64") or ""
+        art = str(stueck.get("art") or "sonstiges").strip() or "sonstiges"
+        titel = str(stueck.get("titel") or "Unterlage").strip()
+        if not roh or len(roh) > 6 * 1024 * 1024:
+            continue
+        try:
+            pdf = base64.b64decode(roh, validate=True)
+        except Exception:
+            continue
+        if not pdf.startswith(b"%PDF") or len(pdf) > 4 * 1024 * 1024:
+            continue
+        name = str(stueck.get("dateiname") or f"{art}-{daten.get('bestellnummer')}.pdf")
+        name = os.path.basename(name).replace(" ", "-")
+        if not name.lower().endswith(".pdf"):
+            name += ".pdf"
+        store_pdf_file(name, pdf)
+        kb.dokument_merken(bestell_id, art, titel, name)
+
+
+def webshop_verarbeiten(daten, wie="direkt"):
+    """Ein Weg für alle Bestellungen der Webseite: direkte Übergabe, Eingangspuffer und Bestellabgleich.
+
+    ``wie``: "direkt" (die Webseite schickt), "puffer", "automatisch"/"neustart"/"manuell" (Bestellabgleich).
+    Der Bestellabgleich ruft dies nur für FEHLENDE Vorgänge auf; vorhandene werden dort nie überschrieben.
+    -> (ok, meldung, id, neu)"""
+    erfolg, meldung, bestell_id = kb.aufnehmen(daten)
+    if not erfolg:
+        return False, meldung, None, False
+    neu = meldung.startswith("Bestellung aufgenommen")
+    webshop_dokumente_ablegen(bestell_id, daten)
+    if neu and wie != "direkt":
+        try:
+            bemerkung = "Nach einem Ausfall automatisch nachgeladen" if wie in ("automatisch", "neustart", "puffer") else "Über „Bestellungen abgleichen“ nachgeladen"
+            if daten.get("abgleich_nachgebaut"):
+                bemerkung += " – Daten von der Webseite neu zusammengestellt, bitte prüfen"
+            aut.verlauf_schreiben(bestell_id, "nachgeladen", "System", "", bemerkung=bemerkung)
+        except Exception as fehler:
+            print("Bestellabgleich: Verlauf nicht geschrieben:", type(fehler).__name__, flush=True)
+    # Nur bei einer wirklich neuen Bestellung aufs Handy melden, nicht bei
+    # jeder Aktualisierung. Der Versand laeuft nebenher, damit die Webseite
+    # nicht auf die Push-Dienste warten muss. Nachgeladene melden gesammelt.
+    if neu and wie in ("direkt", "puffer"):
+        threading.Thread(target=send_push_notification, args=(kb.push_nachricht(bestell_id),), daemon=True).start()
+    return True, meldung, bestell_id, neu
+
+
+def bestellabgleich_melden(neue_ids, wie):
+    """Eine Sammelmeldung statt vieler einzelner, wenn nach einem Ausfall mehrere Bestellungen nachgeladen wurden."""
+    if not neue_ids:
+        return
+    if len(neue_ids) == 1:
+        nachricht = kb.push_nachricht(neue_ids[0])
+    else:
+        nachricht = {"title": f"{len(neue_ids)} Bestellungen nachgeladen",
+                     "body": "Nach einer Unterbrechung von der Webseite übernommen.", "url": "/admin/kundenbestellungen"}
+    threading.Thread(target=send_push_notification, args=(nachricht,), daemon=True).start()
 
 
 def erzeuge_kunden_produktionsauftrag(eintrag):
@@ -15212,6 +15287,9 @@ def main():
     sho.init({"esc": esc, "unternehmen": unternehmen_jetzt, "get_locations": get_locations, "ASSET_VERSION": ASSET_VERSION,
               "log": lambda text: print(text, flush=True)})
     ops.wiederholer_starten()                           # AP06: Aufträge, die noch nicht übergeben sind, werden automatisch erneut versucht
+    abg.init(DB_PATH, DATA_DIR, kb, {"verarbeiten": webshop_verarbeiten, "unternehmen_kontext": unternehmen_setzen_kontext,
+                                     "stamm": lambda: mand.STAMM_UNTERNEHMEN, "melden": bestellabgleich_melden})
+    abg.automatik_starten()                             # Bestellabgleich: nach Neustart und alle 15 Minuten fehlende Bestellungen von der Webseite holen
     aut.hintergrund_starten()                           # AP07: Gerätenacharbeit und Produktionsabgleiche werden automatisch wiederholt
     mab.automatik_starten(vau.postfach_aus_konfiguration,  # zugeordnete Postfächer alle 15 Minuten abrufen (OP_MAIL_ABRUF_MINUTEN)
                           lambda uid: setattr(_ANFRAGE, "unternehmen_id", int(uid or mand.STAMM_UNTERNEHMEN)),

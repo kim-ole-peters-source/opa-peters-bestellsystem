@@ -885,7 +885,7 @@ def _terminwarnungen(werte):
     return "".join(warnungen)
 
 
-def seite_liste(query_text, hinweise="", werkzeuge=""):
+def seite_liste(query_text, hinweise="", werkzeuge="", aktionen=""):
     """Standard: kompakte Übersicht, nach Abholtag gruppiert."""
     filter_ = _filter(query_text)
     werte = kennzahlen()
@@ -895,7 +895,7 @@ def seite_liste(query_text, hinweise="", werkzeuge=""):
     if not inhalt:
         inhalt = '<p class="vw-leer kb-keine-auftraege">Keine Aufträge für diese Auswahl.</p>'
     kopf = _kopf("Bestellungen und Reservierungen", f"{_anzahl_text(len(eintraege))} · {len(gruppen)} Gruppen",
-                  "", _ansicht_reiter(filter_), "liste")
+                  aktionen, _ansicht_reiter(filter_), "liste")
     return (
         f'{_meldungen(query_text("msg"), query_text("error"))}{kopf}'
         f'{_terminwarnungen(werte)}{hinweise}{werkzeuge}'
