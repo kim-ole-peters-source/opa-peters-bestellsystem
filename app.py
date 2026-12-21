@@ -63,6 +63,7 @@ import verwaltung_system as vsys  # AP13: Version und Aktualisierungswunsch der 
 import verwaltung_mailkonten as vmk  # Mailkonten: welches Konto wofür
 import bestellabgleich as abg  # Bestellabgleich mit der Webseite: nichts geht nach Ausfällen verloren
 import verwaltung_bestellabgleich as vabg  # Seite „Bestellungen abgleichen“
+import ressourcen as ress  # Serverstabilität: eine schwere Arbeit zur Zeit, Wächter, Gesundheit
 from difflib import SequenceMatcher
 from email.parser import BytesParser
 from email.policy import default as email_policy
@@ -262,6 +263,7 @@ ORDERS_PRO_SEITE = 40  # AP05: Bestellungen je Seite in der Verwaltung
 # der Flaschenhals – deshalb werden nur die Schreibvorgänge nacheinander
 # abgearbeitet.
 SCHREIB_SPERRE = threading.RLock()
+WEBSHOP_SPERRE_WARTEN = 5     # Sekunden; danach wird eine Webseiten-Bestellung zwischengespeichert statt zu warten
 # Diese Adressen schreiben nur in die Buchhaltungsdatenbank, nicht in die
 # Einstellungen, und können lange laufen (Belegabholung, Monatsexport).
 # Sie laufen außerhalb der Sperre, abgesichert über Transaktionen.
@@ -5183,6 +5185,11 @@ class App(BaseHTTPRequestHandler):
                 "<div class='error box narrow'><p>Für diesen Bereich fehlt die Berechtigung.</p>"
                 "<p><a class=\"button\" href=\"/admin\">Zurück</a></p></div>",
                 admin=True), 403)
+        if path == "/gesundheit":
+            # Für Überwachung (z. B. systemd-Wächter, nginx, externe Prüfung): nur ja/nein, keine Details.
+            zustand = ress.gesundheit(db_pruefen=datenbank_lebt,
+                                      faeden=["bestellabgleich", "sicherung", "systemwaechter"])
+            return self.send_json({"ok": zustand["ok"]}, 200 if zustand["ok"] else 503)
         if path == "/manifest.json":
             return self.serve_manifest()
         if path == "/service-worker.js":
@@ -13043,6 +13050,16 @@ class App(BaseHTTPRequestHandler):
                 ), 403)
         if path.startswith(SPERRE_AUSNAHMEN):
             return self._post_verteilen(parsed, path)
+        if path == "/api/webshop-bestellung":
+            # Eine Bestellung der Webseite wartet höchstens wenige Sekunden auf die Schreibsperre (z. B. während einer
+            # Datensicherung). Danach wird sie unterschrieben zwischengespeichert, statt dass die Webseite in eine
+            # Zeitüberschreitung läuft – nachgeholt wird automatisch.
+            if SCHREIB_SPERRE.acquire(timeout=WEBSHOP_SPERRE_WARTEN):
+                try:
+                    return self._post_verteilen(parsed, path)
+                finally:
+                    SCHREIB_SPERRE.release()
+            return self.handle_webshop_bestellung(nur_puffern=True)
         with SCHREIB_SPERRE:
             return self._post_verteilen(parsed, path)
 
@@ -14862,7 +14879,7 @@ class App(BaseHTTPRequestHandler):
         zusatz = vau.akte_zusatz(self, bestell_id, query) if self.darf("kundenauftraege.verwalten") else ""
         return self.admin_seite(kb.quelle_art(eintrag.get("quelle") if eintrag else None), kb.STIL + inhalt + zusatz)
 
-    def handle_webshop_bestellung(self):
+    def handle_webshop_bestellung(self, nur_puffern=False):
         """Nimmt eine Bestellung von opapeters.de entgegen.
 
         Kann die Bestellung gerade nicht gespeichert werden, wird die geprüfte
@@ -14883,6 +14900,8 @@ class App(BaseHTTPRequestHandler):
         if not isinstance(daten, dict):
             return self.send_json({"ok": False, "error": "Daten haben ein unerwartetes Format."}, 400)
         try:
+            if nur_puffern:
+                raise TimeoutError("Schreibsperre belegt")
             erfolg, meldung, bestell_id, _neu = webshop_verarbeiten(daten, "direkt")
         except Exception as fehler:
             # z. B. Datenbank gesperrt oder voll: nichts verlieren
@@ -14986,6 +15005,14 @@ class App(BaseHTTPRequestHandler):
             f"/admin/kundenbestellung?id={quote_plus(str(bestell_id))}{rueck}&msg=" + quote_plus(titel + " erstellt.")
         )
 
+
+
+def datenbank_lebt():
+    con = db()
+    try:
+        return con.execute("SELECT 1").fetchone() is not None
+    finally:
+        con.close()
 
 
 def webshop_dokumente_ablegen(bestell_id, daten):
@@ -15289,7 +15316,10 @@ def main():
     ops.wiederholer_starten()                           # AP06: Aufträge, die noch nicht übergeben sind, werden automatisch erneut versucht
     abg.init(DB_PATH, DATA_DIR, kb, {"verarbeiten": webshop_verarbeiten, "unternehmen_kontext": unternehmen_setzen_kontext,
                                      "stamm": lambda: mand.STAMM_UNTERNEHMEN, "melden": bestellabgleich_melden})
-    abg.automatik_starten()                             # Bestellabgleich: nach Neustart und alle 15 Minuten fehlende Bestellungen von der Webseite holen
+    abg.automatik_starten()
+    ress.init(DATA_DIR, {"melden": lambda titel, text: threading.Thread(
+        target=send_push_notification, args=({"title": titel, "body": text, "url": "/admin/system"},), daemon=True).start()})
+    ress.waechter_starten()                             # Serverwächter: RAM, Swap, Platte, Last, Programmspeicher – jede Minute, Protokoll ohne Kundendaten                             # Bestellabgleich: nach Neustart und alle 15 Minuten fehlende Bestellungen von der Webseite holen
     aut.hintergrund_starten()                           # AP07: Gerätenacharbeit und Produktionsabgleiche werden automatisch wiederholt
     mab.automatik_starten(vau.postfach_aus_konfiguration,  # zugeordnete Postfächer alle 15 Minuten abrufen (OP_MAIL_ABRUF_MINUTEN)
                           lambda uid: setattr(_ANFRAGE, "unternehmen_id", int(uid or mand.STAMM_UNTERNEHMEN)),

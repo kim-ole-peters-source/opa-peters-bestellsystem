@@ -43,7 +43,29 @@ def seite(h, query):
     else:
         teil += ("<section class='vw-karte'><h2>Aktualisierung</h2><p>Die produktive Anwendung wird ausschließlich vom Betreiber über das Server-Skript "
                  "<code>update.sh</code> aktualisiert (mit Sicherung, Prüfung und Rückweg). Diese Seite ändert nichts.</p></section>")
+    teil += _serverzustand()
     return H["admin_kopf"]("System", "Version und Aktualisierung", "") + H["admin_meldungen"](_p(query, "msg"), _p(query, "error")) + teil
+
+
+def _serverzustand():
+    """Arbeitsspeicher, Auslagerungsspeicher, Platte, Last und Hintergrundarbeiten (gemessen vom Serverwächter)."""
+    import ressourcen as ress
+    g = ress.gesundheit(faeden=["bestellabgleich", "sicherung", "systemwaechter"])
+    m = g["messung"] or {}
+    def mb(x):
+        return f"{x:,} MB".replace(",", ".") if isinstance(x, int) else "–"
+    swap = (f"{mb(m.get('swap_gesamt_mb', 0) - m.get('swap_frei_mb', 0))} von {mb(m.get('swap_gesamt_mb'))} belegt"
+            if m.get("swap_gesamt_mb") else "keiner eingerichtet")
+    zeilen = [("Arbeitsspeicher frei", f"{mb(m.get('frei_mb'))} von {mb(m.get('gesamt_mb'))}"), ("Auslagerungsspeicher (Swap)", swap),
+              ("Plattenplatz frei", f"{m.get('frei_gb', '–')} GB von {m.get('gesamt_gb', '–')} GB ({m.get('frei_prozent', '–')} %)"),
+              ("Speicher des Programms", mb(m.get("programm_mb"))), ("Last (5 Minuten) / Prozessorkerne", f"{m.get('last_5', '–')} / {m.get('kerne', '–')}"),
+              ("Programm läuft seit", f"{g['laeuft_seit_min']} Minuten"), ("Schwere Arbeit gerade", g["schwere_arbeit"] or "keine"),
+              ("Hintergrundarbeiten", "alle laufen" if not g["hintergrund_fehlt"] else "FEHLT: " + ", ".join(g["hintergrund_fehlt"])),
+              ("Gemessen", m.get("zeit", "–"))]
+    tab = "".join(f"<tr><th scope='row'>{esc(k)}</th><td>{esc(v)}</td></tr>" for k, v in zeilen)
+    warn = "".join(f"<p class='vw-meldung fehler'>{esc(t)}</p>" for t in g["warnungen"].values())
+    return (f"<section class='vw-karte'><h2>Serverzustand</h2>{warn}<table class='vw-tabelle'>{tab}</table>"
+            "<p class='vw-hinweis'>Die Werte werden jede Minute gemessen und ohne Kundendaten in <code>systemzustand.log</code> im Datenordner festgehalten.</p></section>")
 
 
 def _p(query, name):

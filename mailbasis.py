@@ -31,6 +31,8 @@ ABLAGE = None
 H = {}
 BEREICHE = ("auftrag", "buchhaltung")
 MAX_ANHANG = 15 * 1024 * 1024
+MAX_NACHRICHT_BYTES = int(os.environ.get("OP_MAIL_MAX_MB", "40")) * 1024 * 1024     # größere Nachrichten werden beim Abruf übersprungen (Speicherschutz)
+VOLL_RUECKBLICK_TAGE = 30      # erster automatischer Lauf nach einem Programmstart: so weit zurück (früher: ganzes Postfach)
 ERLAUBTE_ENDUNGEN = {".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".txt", ".csv", ".xlsx", ".docx", ".doc", ".xls", ".odt", ".zip"}
 
 
@@ -172,6 +174,12 @@ class ImapSmtpPostfach(Postfach):
         self.smtp_legt_ab = bool(cfg.get("smtp_legt_ab", False))
 
     def abrufen(self, ordner="INBOX", seit=None):
+        """Liefert die Nachrichten EINZELN nacheinander (Generator).
+
+        Früher wurden alle Nachrichten des Zeitraums – beim ersten Lauf nach jedem Programmstart das ganze
+        Postfach samt Anhängen – gleichzeitig in den Arbeitsspeicher geladen. Bei großen Postfächern konnte
+        das den Server an die Speichergrenze bringen. Jetzt liegt immer nur eine Nachricht im Speicher;
+        übergroße Nachrichten (über MAX_NACHRICHT_BYTES) werden übersprungen und gemeldet."""
         import imaplib
         c = self.cfg
         if ordner == "Sent":          # der Gesendet-Ordner heißt je Anbieter anders (STRATO z. B. „Gesendete Objekte“)
@@ -187,11 +195,19 @@ class ImapSmtpPostfach(Postfach):
                 _, daten = m.search(None, "SINCE", f"{seit.day:02d}-{monat}-{seit.year}")
             else:
                 _, daten = m.search(None, "ALL")
-            roh = []
             for nr in (daten[0].split() if daten and daten[0] else []):
+                try:
+                    _, groesse = m.fetch(nr, "(RFC822.SIZE)")
+                    zahl = int(re.search(rb"RFC822\.SIZE (\d+)", groesse[0] if isinstance(groesse[0], bytes) else groesse[0][0]).group(1))
+                except Exception:
+                    zahl = 0
+                if zahl > MAX_NACHRICHT_BYTES:
+                    print(f"Mail-Abruf: Nachricht mit {zahl // (1024 * 1024)} MB übersprungen (Grenze {MAX_NACHRICHT_BYTES // (1024 * 1024)} MB).", flush=True)
+                    continue
                 _, teil = m.fetch(nr, "(BODY.PEEK[])")
-                roh.append(teil[0][1])
-            return roh
+                if teil and isinstance(teil[0], tuple):
+                    yield teil[0][1]
+                teil = None
         finally:
             try:
                 m.logout()
@@ -230,7 +246,23 @@ class ImapSmtpPostfach(Postfach):
                 pass
 
     def gesendet_enthaelt(self, message_id):
-        return any(message_id.encode() in raw for raw in self.abrufen(self.cfg.get("gesendet_ordner", "Sent")))
+        """Sucht auf dem Mailserver nach der Message-ID, statt den ganzen Gesendet-Ordner herunterzuladen."""
+        import imaplib
+        c = self.cfg
+        m = imaplib.IMAP4_SSL(c["imap_host"], int(c.get("imap_port", 993)), timeout=60)
+        try:
+            m.login(c["benutzer"], c["passwort"])
+            status, _ = m.select(_imap_ordnername(c.get("gesendet_ordner", "Sent")), readonly=True)
+            if status != "OK":
+                return False
+            kennung = str(message_id).replace('"', "").replace("\\", "")
+            _, daten = m.search(None, "HEADER", "Message-ID", f'"{kennung}"')
+            return bool(daten and daten[0] and daten[0].split())
+        finally:
+            try:
+                m.logout()
+            except Exception:
+                pass
 
 
 def _imap_ordnername(name):
@@ -914,14 +946,28 @@ def automatik_minuten():
 def automatik_lauf(postfach_fabrik=None, unternehmen_setzen=None, voll=False, rechnungen_nachlauf=None):
     """Ein Durchgang über alle zugeordneten Postfächer (wie die Knöpfe „Postfach jetzt abrufen“). Sendet nie etwas.
     ``postfach_fabrik(zweck)`` -> (postfach, konto, absender) für das gerade gesetzte Unternehmen (Standard: ``postfach_fuer``).
-    ``voll``: ganzes Postfach ansehen (erster Lauf nach dem Start), sonst nur die letzten drei Tage.
+    ``voll``: erster Lauf nach dem Start – die letzten 30 Tage, sonst nur die letzten drei Tage.
     ``rechnungen_nachlauf(uid)``: erkennt Rechnungen in neu geholten Anhängen. -> Meldungstext oder None (läuft schon)."""
     if not _abruf_sperre.acquire(blocking=False):
         return None
+    import ressourcen
+    with ressourcen.schwer("mail-abruf", warten=False) as frei:
+        if not frei:          # Sicherung oder Wiederherstellungsprobe läuft, oder zu wenig Speicher: nächster Durchgang
+            _abruf_sperre.release()
+            return None
+        try:
+            return _automatik_lauf_innen(postfach_fabrik, unternehmen_setzen, voll, rechnungen_nachlauf)
+        finally:
+            _abruf_sperre.release()
+
+
+def _automatik_lauf_innen(postfach_fabrik=None, unternehmen_setzen=None, voll=False, rechnungen_nachlauf=None):
     fabrik = postfach_fabrik or postfach_fuer
     teile, fehlerhaft = [], False
     try:
-        seit = None if voll else (datetime.now() - timedelta(days=3)).date()
+        # Früher las der erste Lauf nach JEDEM Programmstart das ganze Postfach (samt Anhängen). Doppelte erkennt die
+        # Message-ID ohnehin; 30 Tage genügen nach einem Ausfall. Das ganze Postfach liest weiterhin der Knopf „Postfach abrufen“.
+        seit = (datetime.now() - timedelta(days=VOLL_RUECKBLICK_TAGE if voll else 3)).date()
         for uid, zweck, konto in abruf_auftraege():
             if zweck != "rechnungen_abruf":
                 continue
@@ -940,7 +986,7 @@ def automatik_lauf(postfach_fabrik=None, unternehmen_setzen=None, voll=False, re
         AUTOMATIK.update({"letzter_lauf": jetzt(), "meldung": text[:400], "fehler": fehlerhaft})
         return text
     finally:
-        _abruf_sperre.release()
+        pass
 
 
 def automatik_starten(postfach_fabrik=None, unternehmen_setzen=None, rechnungen_nachlauf=None):

@@ -10,6 +10,8 @@
 #   opa-update status                       zeigt Stand, Dienst, letzte Berichte (ändert nichts)
 #   ./update.sh installieren                kopiert dieses Skript nach /usr/local/sbin/opa-update (nur einmal nötig)
 #   opa-update aktualisieren <Commit>       wie ohne Zusatz, aber mit einer bestimmten vollständigen, 40-stelligen Kennung statt der Freigabe-Markierung
+#   opa-update diagnose                     rein lesende Ursachenanalyse bei Ausfällen (Speicher, Neustarts, Protokolle); Bericht unter $DATEN/diagnose
+#   opa-update stabilitaet                  zeigt Vorschlag für Neustart-Regeln und Speichergrenze des Dienstes; richtet sie erst nach JA-STABIL ein
 #
 # Freigegeben ist, worauf die Markierung "freigabe" bei GitHub zeigt. Sie wird erst nach Ihrer ausdrücklichen Freigabe gesetzt. Kein "git pull", kein Branchname.
 #
@@ -255,6 +257,13 @@ vorpruefung() {
   [ "$frei_kb" -gt 2000000 ] || abbruch "Zu wenig freier Platz auf dem Datenträger (< 2 GB)."
   frei_kb="$(df -Pk "$(dirname "$APP")" | awk 'NR==2{print $4}')"
   [ "$frei_kb" -gt 1000000 ] || abbruch "Zu wenig freier Platz für den neuen Stand (< 1 GB)."
+  # Arbeitsspeicher: Sicherung, Wiederherstellungsprobe und Startprobe laufen NEBEN dem Betrieb. Bei zu wenig freiem Speicher
+  # lieber abbrechen, als den Server in den Speichermangel zu treiben (18.12.2026: Abbrüche durch Speichermangel).
+  local verf swapfrei
+  verf="$(awk '/^MemAvailable:/{print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 0)"
+  swapfrei="$(awk '/^SwapFree:/{print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 0)"
+  echo "Arbeitsspeicher frei verfügbar: ${verf} MB, Auslagerung frei: ${swapfrei} MB"
+  [ "${verf:-0}" -ge "${OP_UPDATE_RAM_MIN_MB:-350}" ] || abbruch "Zu wenig freier Arbeitsspeicher (${verf} MB). Bitte später erneut versuchen oder erst 'opa-update diagnose' ausführen."
   if [ -n "$(alsgit git -C "$APP" -c safe.directory='*' status --porcelain --untracked-files=no)" ]; then
     abbruch "Im Programmordner gibt es von Hand geänderte Dateien. Bitte zuerst klären:  git -C $APP status"
   fi
@@ -584,6 +593,59 @@ cmd_zurueck() {
   echo "Hinweis: Dieser Stand war vorher nicht als 'aktuell' vermerkt; $AKTUELL wird nicht verändert."
 }
 
+# ------------------------------------------------------------------ diagnose (nur lesen)
+cmd_diagnose() {
+  local d="$APP/werkzeuge/server_diagnose.sh"
+  [ -f "$d" ] || abbruch "Das Diagnosewerkzeug fehlt in diesem Programmstand ($d)."
+  bash "$d"
+}
+
+# ------------------------------------------------------------------ stabilitaet (nur nach ausdrücklicher Bestätigung)
+# Ergänzt den Dienst um: Neustart nach Absturz mit Pause und Obergrenze (keine Endlosschleife), eine Speichergrenze, damit das Programm
+# den Server (und den Fernzugang) nicht mit in den Speichermangel zieht, und einen Vorrang für den Fernzugang (sshd) beim Speichermangel.
+# Ändert keine Daten und kein Programm. Rückgängig:  opa-update stabilitaet entfernen
+cmd_stabilitaet() {
+  local ziel="/etc/systemd/system/$DIENST.service.d" datei
+  datei="$ziel/50-opa-stabilitaet.conf"
+  if [ "${COMMIT:-}" = "entfernen" ]; then
+    [ -f "$datei" ] || { echo "Es ist nichts eingerichtet."; return 0; }
+    rm -f "$datei" "/etc/systemd/system/ssh.service.d/50-opa-vorrang.conf"
+    systemctl daemon-reload; echo "Entfernt. Wirksam beim nächsten Neustart des Dienstes (nichts wurde neu gestartet)."; return 0
+  fi
+  local gesamt grenze hoch
+  gesamt="$(awk '/^MemTotal:/{print int($2/1024)}' /proc/meminfo)"
+  grenze=$(( gesamt * 60 / 100 )); hoch=$(( gesamt * 50 / 100 ))
+  echo "Arbeitsspeicher des Servers: ${gesamt} MB"
+  echo "Vorschlag für den Dienst '$DIENST':"
+  echo "  - nach einem Absturz nach 10 Sekunden neu starten, höchstens 5 Mal in 10 Minuten (danach bleibt er aus und meldet sich im Status)"
+  echo "  - ab ${hoch} MB wird das Programm gebremst, bei ${grenze} MB wird nur das Programm beendet und neu gestartet – nicht der Server"
+  echo "  - beim Speichermangel wird zuerst das Programm beendet, der Fernzugang (SSH) bleibt möglichst erhalten"
+  echo "Aktuell eingestellt: $(systemctl show -p Restart -p MemoryMax -p OOMScoreAdjust "$DIENST" 2>/dev/null | tr '\n' ' ')"
+  local ja="${OP_JA:-}"
+  if [ -z "$ja" ]; then frage "Zum Einrichten JA-STABIL eintippen (sonst wird nichts geändert): " ja; fi
+  [ "$ja" = "JA-STABIL" ] || { echo "Nichts geändert."; return 0; }
+  mkdir -p "$ziel"
+  cat > "$datei" <<CONF
+# eingerichtet von opa-update stabilitaet am $STEMPEL – entfernen mit: opa-update stabilitaet entfernen
+[Unit]
+StartLimitIntervalSec=600
+StartLimitBurst=5
+[Service]
+Restart=on-failure
+RestartSec=10
+MemoryHigh=${hoch}M
+MemoryMax=${grenze}M
+OOMScoreAdjust=500
+TasksMax=512
+CONF
+  if systemctl cat ssh >/dev/null 2>&1; then
+    mkdir -p /etc/systemd/system/ssh.service.d
+    printf '[Service]\nOOMScoreAdjust=-900\n' > /etc/systemd/system/ssh.service.d/50-opa-vorrang.conf
+  fi
+  systemctl daemon-reload
+  gruen "Eingerichtet. Wirksam ab dem nächsten Neustart des Dienstes (z. B. beim nächsten opa-update). Es wurde nichts neu gestartet."
+}
+
 # ------------------------------------------------------------------ Start
 CMD="${1:-aktualisieren}"; COMMIT="${2:-}"
 case "$CMD" in
@@ -594,6 +656,8 @@ case "$CMD" in
   einspielen) brauche_root "$@"; logstart; cmd_einspielen ;;
   zurueck)    brauche_root "$@"; logstart; cmd_zurueck ;;
   abschluss)  abschluss ;;
-  *) sed -n '2,20p' "$0"; exit 2 ;;
+  diagnose)   brauche_root "$@"; cmd_diagnose ;;
+  stabilitaet) brauche_root "$@"; cmd_stabilitaet ;;
+  *) sed -n '2,22p' "$0"; exit 2 ;;
 esac
 

@@ -1,0 +1,146 @@
+<?php
+/**
+ * Prüfstand für das WordPress-Plugin „Bestellübertragung“ – ohne WordPress, ohne Netz, nur künstliche Daten.
+ *   php werkzeuge/wordpress_bestelluebertragung_test.php
+ * Der Gegentest mit der echten Zentrale-Seite (Python) läuft über  werkzeuge/wordpress_bestelluebertragung_gegentest.py
+ */
+require __DIR__ . '/wordpress_bestelluebertragung_stubs.php';
+OPBU_Uebertragung::start();
+global $wpdb;
+$T = OPBU_Uebertragung::tabelle();
+$anz = 0;
+function test($name, $ok) { global $anz; if (!$ok) { fwrite(STDERR, "FEHLER: $name\n"); exit(1); } echo 'OK ' . (++$anz) . ' ' . $name . "\n"; }
+function zeile($fremd) { global $wpdb, $T; return $wpdb->get_row($wpdb->prepare("SELECT * FROM $T WHERE fremd_id=%s", $fremd)); }
+function bestellung($nr, $quelle = 'webshop', $produkt = 'Eistorte Vanille') {
+    return json_encode(array('quelle' => $quelle, 'fremd_id' => (string) $nr, 'bestellnummer' => (string) $nr, 'bestellt_am' => '2026-12-20 14:30:00',
+        'kunde_name' => 'Test Kundin', 'kunde_email' => 'test@example.invalid', 'summe' => 39.5, 'posten' => array(array('produkt' => $produkt, 'menge' => 1))));
+}
+function senden($rumpf) {
+    return wp_remote_post('https://bestellung.example.invalid/api/webshop-bestellung',
+        array('body' => $rumpf, 'headers' => array('Content-Type' => 'application/json', 'X-OP-Signatur' => hash_hmac('sha256', $rumpf, $GLOBALS['geheim']))));
+}
+function faellig_machen() { global $wpdb, $T; $wpdb->query("UPDATE $T SET naechster_versuch='2000-01-01 00:00:00'"); delete_transient('opbu_laeuft'); }
+
+// ---- 1. Mitschreiben und Bestätigen
+$GLOBALS['zentrale'] = 'ok';
+senden(bestellung(1001));
+$z = zeile('1001');
+test('Sendung wird vor dem Senden mitgeschrieben', $z !== null);
+test('Antwort ok der Zentrale bestätigt die Sendung', $z['status'] === 'bestaetigt' && $z['ergebnis'] === 'direkt');
+test('Bestellart erkannt (Eistorte)', $z['bestellart'] === 'eistorte');
+test('Bestelldatum als UTC gespeichert (14:30 Berlin = 13:30 UTC)', $z['bestelldatum'] === '2026-12-20 13:30:00');
+
+// ---- 2. Zentrale aus: bleibt offen, wachsende Abstände, ohne Ende
+$GLOBALS['zentrale'] = 'aus';
+senden(bestellung(1002, 'webshop', 'Eispralinen 12 Stück'));
+$z = zeile('1002');
+test('Zentrale nicht erreichbar: Sendung bleibt offen', $z['status'] === 'offen' && (int) $z['versuche'] === 1 && (int) $z['letzter_code'] === 0);
+test('Fehlertext ohne Kundendaten', strpos($z['letzter_fehler'], 'nicht erreichbar') !== false && strpos($z['letzter_fehler'], 'Test') === false);
+$warte = strtotime($z['naechster_versuch'] . ' UTC') - time();
+test('nächster Versuch nach etwa 40 Minuten', $warte > 39 * 60 && $warte <= 40 * 60 + 5);
+$vorher = count($GLOBALS['gesendet']);
+for ($i = 0; $i < 30; $i++) { faellig_machen(); OPBU_Uebertragung::wiederholen(); }
+$z = zeile('1002');
+test('30 Fehlversuche: immer noch offen (keine Zeitgrenze)', $z['status'] === 'offen' && (int) $z['versuche'] === 31);
+$warte = strtotime($z['naechster_versuch'] . ' UTC') - time();
+test('danach stündlich', $warte > 59 * 60 && $warte <= 60 * 60 + 5);
+test('Wiederholungen werden nicht erneut mitgeschrieben (kein Doppel)', (int) $wpdb->get_var("SELECT COUNT(*) FROM $T WHERE fremd_id='1002'") === 1);
+test('jede Wiederholung trägt die Kennzeichnung Wiederholung', count(array_filter(array_slice($GLOBALS['gesendet'], $vorher), function ($g) { return !empty($g[1]['headers']['X-OPBU-Wiederholung']); })) === 30);
+
+// ---- 3. Mehrere offen, Zentrale aus: kein Dauerfeuer (bricht nach dem ersten Fehler ab)
+for ($n = 2000; $n < 2015; $n++) { senden(bestellung($n)); }
+faellig_machen();
+$vorher = count($GLOBALS['gesendet']);
+OPBU_Uebertragung::wiederholen();
+test('Zentrale aus: je Durchgang nur ein Versuch', count($GLOBALS['gesendet']) - $vorher === 1);
+
+// ---- 4. Zentrale wieder da: alle offenen werden zugestellt, höchstens 10 je Durchgang
+$GLOBALS['zentrale'] = 'ok';
+faellig_machen(); $vorher = count($GLOBALS['gesendet']);
+$n1 = OPBU_Uebertragung::wiederholen();
+test('höchstens 10 je Durchgang', $n1 === 10 && count($GLOBALS['gesendet']) - $vorher === 10);
+faellig_machen(); OPBU_Uebertragung::wiederholen();
+test('nach zwei Durchgängen alles bestätigt', (int) $wpdb->get_var("SELECT COUNT(*) FROM $T WHERE status<>'bestaetigt'") === 0);
+test('Wiederholung frisch unterschrieben', hash_equals(hash_hmac('sha256', end($GLOBALS['gesendet'])[1]['body'], $GLOBALS['geheim']), end($GLOBALS['gesendet'])[1]['headers']['X-OP-Signatur']));
+
+// ---- 5. Server-Fehler 500 und abgelehnt 400
+$GLOBALS['zentrale'] = 'fehler500';
+senden(bestellung(3001));
+test('Fehler 500: offen, wird wiederholt', zeile('3001')['status'] === 'offen' && (int) zeile('3001')['letzter_code'] === 500);
+$GLOBALS['zentrale'] = 'abgelehnt';
+senden(bestellung(3002));
+$z = zeile('3002'); $warte = strtotime($z['naechster_versuch'] . ' UTC') - time();
+test('Abgelehnt (400): bleibt sichtbar, neuer Versuch alle 6 Stunden', $z['status'] === 'abgelehnt' && $warte > 359 * 60);
+
+// ---- 6. Nicht-blockierende Sendung (Antwort unbekannt) bleibt offen, Reservierung erkannt
+$GLOBALS['zentrale'] = 'ok';
+$r = bestellung(77, 'reservierung');
+foreach ($GLOBALS['hooks']['pre_http_request'] as $c) { call_user_func($c, false, array('body' => $r, 'headers' => array()), 'https://x.invalid/api/webshop-bestellung'); }
+foreach ($GLOBALS['hooks']['http_api_debug'] as $c) { call_user_func($c, zentrale_antwort(), 'response', 'x', array('body' => $r, 'blocking' => false), 'https://x.invalid/api/webshop-bestellung'); }
+test('Antwort unbekannt: bleibt offen bis zur Bestätigung', zeile('77')['status'] === 'offen' && zeile('77')['bestellart'] === 'eisvitrine');
+senden(json_encode(array('x' => 1)));
+test('Sendung ohne Kennung wird nicht mitgeschrieben', (int) $wpdb->get_var("SELECT COUNT(*) FROM $T WHERE fremd_id=''") === 0);
+wp_remote_post('https://andere-seite.invalid/api/irgendwas', array('body' => bestellung(9999)));
+test('andere Adressen werden nicht mitgeschrieben', zeile('9999') === null);
+
+// ---- 7. Unterschrift der Abgleichsanfragen
+function anfrage($methode, $route, $param, $body = '', $zeit = null, $nonce = null, $schluessel = null) {
+    $zeit = $zeit === null ? (string) time() : (string) $zeit;
+    $nonce = $nonce ?: bin2hex(random_bytes(16));
+    $sig = hash_hmac('sha256', OPBU_Uebertragung::kanonisch($methode, $route, $param, $zeit, $nonce, $body), $schluessel ?: $GLOBALS['geheim']);
+    return new WP_REST_Request($methode, '/opa-peters/v1/abgleich/' . $route, $param, array('X-OP-Zeit' => $zeit, 'X-OP-Nonce' => $nonce, 'X-OP-Signatur' => $sig), $body);
+}
+test('gültige Anfrage wird angenommen', OPBU_Uebertragung::pruefen(anfrage('GET', 'status', array('n' => 'a1'))) === true);
+test('falscher Schlüssel wird abgewiesen', is_wp_error(OPBU_Uebertragung::pruefen(anfrage('GET', 'status', array(), '', null, null, 'falsch'))));
+test('alte Anfrage (10 Minuten) wird abgewiesen', is_wp_error(OPBU_Uebertragung::pruefen(anfrage('GET', 'status', array(), '', time() - 600))));
+$a = anfrage('GET', 'status', array('n' => 'x'));
+OPBU_Uebertragung::pruefen($a);
+test('dieselbe Anfrage ein zweites Mal wird abgewiesen', is_wp_error(OPBU_Uebertragung::pruefen($a)));
+$a = anfrage('GET', 'bestellungen', array('modus' => 'offen'));
+$b = new WP_REST_Request('GET', $a->get_route(), array('modus' => 'zeitraum'), array('X-OP-Zeit' => $a->get_header('x_op_zeit'), 'X-OP-Nonce' => $a->get_header('x_op_nonce'), 'X-OP-Signatur' => $a->get_header('x_op_signatur')));
+test('veränderte Parameter werden abgewiesen', is_wp_error(OPBU_Uebertragung::pruefen($b)));
+test('unzulässige Zeichen werden abgewiesen', is_wp_error(OPBU_Uebertragung::pruefen(anfrage('GET', 'eintrag', array('fremd_id' => "1' OR 1=1")))));
+$alt = $GLOBALS['geheim']; $GLOBALS['geheim'] = '';
+test('ohne Schlüssel: keine Daten (503)', is_wp_error(OPBU_Uebertragung::pruefen(anfrage('GET', 'status', array(), '', null, null, 'egal'))));
+$GLOBALS['geheim'] = $alt;
+
+// ---- 8. Fortlaufende Liste offener Sendungen und Bestätigen durch die Zentrale
+$wpdb->query("UPDATE $T SET status='bestaetigt'");
+$GLOBALS['zentrale'] = 'aus';
+for ($n = 5000; $n < 5023; $n++) { senden(bestellung($n)); }
+$geholt = array(); $nach = 0;
+for ($s = 0; $s < 10; $s++) {
+    $r = OPBU_Uebertragung::r_bestellungen(anfrage('GET', 'bestellungen', array('modus' => 'offen', 'nach' => (string) $nach, 'pro_seite' => '10')))->get_data();
+    if (!$r['eintraege']) { break; }
+    foreach ($r['eintraege'] as $e) { $geholt[] = $e['fremd_id']; $nach = $e['zeile']; }
+    // die Zentrale bestätigt nach jeder Seite – darf nichts überspringen
+    $best = json_encode(array('eintraege' => array_map(function ($e) { return array('quelle' => $e['quelle'], 'fremd_id' => $e['fremd_id'], 'ergebnis' => 'neu'); }, $r['eintraege'])));
+    OPBU_Uebertragung::r_bestaetigen(anfrage('POST', 'bestaetigen', array(), $best));
+}
+test('offene Liste: alle 23 genau einmal geliefert, trotz Bestätigen zwischendurch', count($geholt) === 23 && count(array_unique($geholt)) === 23);
+test('nach Bestätigung keine offenen Sendungen mehr', (int) $wpdb->get_var("SELECT COUNT(*) FROM $T WHERE status IN ('offen','abgelehnt')") === 0);
+test('Bestätigung einer unbekannten Bestellung legt einen Merkeintrag an (kein Neuversand)', (function () use ($wpdb, $T) {
+    OPBU_Uebertragung::r_bestaetigen(anfrage('POST', 'bestaetigen', array(), json_encode(array('eintraege' => array(array('quelle' => 'eistonne', 'fremd_id' => '4711'))))));
+    $z = zeile('4711'); return $z && $z['status'] === 'bestaetigt' && $z['rumpf'] === '';
+})());
+
+// ---- 9. Zeitraum
+$r = OPBU_Uebertragung::r_bestellungen(anfrage('GET', 'bestellungen', array('von' => '2026-12-20', 'bis' => '2026-12-20')))->get_data();
+test('Zeitraum 20.12.: findet die mitgeschriebenen Bestellungen des Tages', $r['gesamt'] >= 23);
+$r = OPBU_Uebertragung::r_bestellungen(anfrage('GET', 'bestellungen', array('von' => '2026-12-21', 'bis' => '2026-12-21')))->get_data();
+test('Zeitraum 21.12.: keine', $r['gesamt'] === 0);
+test('ungültiger Zeitraum wird abgewiesen', is_wp_error(OPBU_Uebertragung::r_bestellungen(anfrage('GET', 'bestellungen', array('von' => '2026-12-21', 'bis' => '2025-01-01')))));
+test('Zeitraum über 400 Tage wird abgewiesen', is_wp_error(OPBU_Uebertragung::r_bestellungen(anfrage('GET', 'bestellungen', array('von' => '2024-01-01', 'bis' => '2026-01-01')))));
+
+// ---- 10. Antwort unterschrieben, Aufräumen
+$a = anfrage('GET', 'status', array());
+$antwort = OPBU_Uebertragung::r_status($a);
+ob_start(); OPBU_Uebertragung::roh_ausliefern(false, $antwort, $a, null); $roh = ob_get_clean();
+test('Antwort trägt gültige Unterschrift über die ausgelieferten Bytes',
+     hash_equals(hash_hmac('sha256', "op-abgleich-antwort-v1\n" . $a->get_header('x_op_nonce') . "\n" . $roh, $GLOBALS['geheim']), $antwort->headers['X-OP-Signatur']));
+test('Statusantwort enthält keine Kundendaten', strpos($roh, 'example.invalid') === false && strpos($roh, 'Test Kundin') === false);
+$wpdb->query("UPDATE $T SET bestaetigt='2020-01-01 00:00:00' WHERE fremd_id='1001'");
+OPBU_Uebertragung::aufraeumen();
+test('bestätigte Sendungen nach 90 Tagen verschlankt, offene nie', zeile('1001')['rumpf'] === '' && zeile('3001')['rumpf'] !== '');
+
+echo "$anz Prüfungen bestanden.\n";

@@ -203,16 +203,16 @@ def main():
         imaplib.IMAP4_SSL = FalschesImap
         try:
             p = mb.ImapSmtpPostfach({"imap_host": "x", "benutzer": "b", "passwort": "p", "gesendet_ordner": "Gesendete Objekte"})
-            p.abrufen("INBOX", date(2026, 12, 3))
+            list(p.abrufen("INBOX", date(2026, 12, 3)))
             pruefe("M4a", "nur Nachrichten ab einem Tag (englischer Monatsname)", FalschesImap.letzte["suche"] == ("SINCE", "03-Dec-2026"), str(FalschesImap.letzte))
             pruefe("M4b", "Verbindung hat eine Zeitgrenze", FalschesImap.letzte["timeout"] == 60)
-            p.abrufen("INBOX")
+            list(p.abrufen("INBOX"))
             pruefe("M4c", "ohne Datum: ganzes Postfach", FalschesImap.letzte["suche"] == ("ALL",))
-            p.abrufen("Sent")
+            list(p.abrufen("Sent"))
             pruefe("M4d", "Gesendet-Ordner aus der Einstellung, in Anführungszeichen", FalschesImap.letzte["ordner"] == '"Gesendete Objekte"', FalschesImap.letzte["ordner"])
             p2 = mb.ImapSmtpPostfach({"imap_host": "x", "benutzer": "b", "passwort": "p", "gesendet_ordner": "Gibtsnicht"})
             try:
-                p2.abrufen("Sent")
+                list(p2.abrufen("Sent"))
                 fehler = None
             except mb.Fehler as f:
                 fehler = str(f)

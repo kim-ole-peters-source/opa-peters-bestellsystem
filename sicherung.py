@@ -59,6 +59,7 @@ import hashlib
 import datenbank as dbk
 import geheimnisse
 import sicherung_datei
+import ressourcen                 # eine schwere Arbeit zur Zeit, Speicher- und Plattenschutz
 
 # ---------------------------------------------------------------- Einstellungen
 
@@ -187,6 +188,8 @@ def init(daten_dir, datenbanken, schreib_sperre=None):
     for ordner in (BASIS, PAKETE, PRUEFSTAND):
         os.makedirs(ordner, exist_ok=True)
         schuetzen(ordner)
+    if ressourcen.DATEN is None:
+        ressourcen.DATEN = daten_dir
     # Auch alles, was schon da ist (Pakete früherer Stände, Historie)
     for wurzel, ordner, dateien in os.walk(BASIS):
         for name in ordner + dateien:
@@ -360,6 +363,27 @@ def entschluesseln(daten, kennwort):
 # ---------------------------------------------------------------- Erzeugen
 
 def erzeugen(art="manuell", durch=""):
+    """Erzeugt ein Sicherungspaket – nie gleichzeitig mit einer anderen schweren Arbeit (Mail-Abruf, Wiederherstellungsprobe)."""
+    with ressourcen.schwer("sicherung"):
+        return _erzeugen(art, durch)
+
+
+def platz_reicht(ziel_ordner=None):
+    """Reicht der Plattenplatz für eine weitere Sicherung? -> (ja, Text).
+
+    Eine Sicherung braucht zwischenzeitlich etwa das Dreifache der Daten (Kopie, gepacktes Archiv,
+    verschlüsseltes Paket). Gemessen wird an der Größe des letzten erfolgreichen Pakets."""
+    erfolgreiche = [e for e in liste(nur_erfolgreiche=True) if e.get("bytes")]
+    groesse = int(erfolgreiche[0]["bytes"]) if erfolgreiche else 0
+    frei = shutil.disk_usage(ziel_ordner or BASIS).free
+    noetig = 3 * groesse + 1024 ** 3
+    if frei < noetig:
+        return False, (f"Zu wenig Plattenplatz für eine Sicherung: frei {frei / 1e9:.1f} GB, nötig etwa {noetig / 1e9:.1f} GB. "
+                       "Bitte alte Sicherungen auslagern oder den Speicher erweitern.")
+    return True, ""
+
+
+def _erzeugen(art="manuell", durch=""):
     """Erzeugt ein Sicherungspaket.
 
     Gibt den Historieneintrag zurück. Scheitert etwas, steht der Fehler im
@@ -395,19 +419,26 @@ def erzeugen(art="manuell", durch=""):
             problem = verschluesselung_problem()
             if problem:
                 raise VerschluesselungFehlt(problem)
+            ja, grund = platz_reicht()
+            if not ja:
+                raise RuntimeError(grund)      # sichtbar als fehlgeschlagene Sicherung, statt die Platte vollzuschreiben
             os.makedirs(arbeits_ordner, exist_ok=True)
             schuetzen(arbeits_ordner)
-            # Datenbanken und Dateien werden unter der Schreibsperre der
-            # Anwendung erfasst. Sonst könnte eine Bestellung mitten im
-            # Kopieren hereinkommen: die Datenbank hätte sie, die
-            # Einstellungen oder die PDF-Datei nicht.
+            # Datenbanken und Einstellungen werden unter der Schreibsperre der
+            # Anwendung erfasst (passen zueinander). Die großen Dateiordner
+            # (PDFs, Ablage) werden DANACH ohne Sperre kopiert: Dateien kommen
+            # dort nur hinzu, die Kopie enthält also mindestens alles, worauf
+            # die gesicherte Datenbank verweist. Früher blieb die Sperre für die
+            # gesamte Kopie (bei über 1 GB mehrere Minuten) gesetzt – in dieser
+            # Zeit konnte keine Bestellung gespeichert werden.
             if SCHREIB_SPERRE is not None:
                 with SCHREIB_SPERRE:
                     zaehlstand = _datenbanken_sichern(arbeits_ordner)
-                    _dateien_sichern(arbeits_ordner)
+                    _einstellungen_sichern(arbeits_ordner)
             else:
                 zaehlstand = _datenbanken_sichern(arbeits_ordner)
-                _dateien_sichern(arbeits_ordner)
+                _einstellungen_sichern(arbeits_ordner)
+            _dateien_sichern(arbeits_ordner, mit_einstellungen=False)
             _umgebung_sichern(arbeits_ordner, zaehlstand)
             inhalt_zaehlung = _inhalt_zaehlen(arbeits_ordner)   # vor dem Verschlüsseln: danach ist das Paket nicht mehr lesbar
             # Kein benanntes Klartextarchiv; auch nach einem Prozessabbruch
@@ -525,20 +556,35 @@ def _datenbanken_sichern(ziel_ordner):
     return zaehlstand
 
 
-def _dateien_sichern(ziel_ordner):
+def _einstellungen_sichern(ziel_ordner):
     ordner = os.path.join(ziel_ordner, "daten")
     os.makedirs(ordner, exist_ok=True)
     for name in EINSTELLUNGS_DATEIEN:
         quelle = os.path.join(DATEN_DIR, name)
         if os.path.exists(quelle):
             shutil.copy2(quelle, os.path.join(ordner, name))
+
+
+def _kopieren_tolerant(quelle, ziel, *, follow_symlinks=True):
+    """Wie copy2; eine Datei, die während der Kopie gelöscht wurde, wird übergangen statt die ganze Sicherung abzubrechen."""
+    try:
+        return shutil.copy2(quelle, ziel, follow_symlinks=follow_symlinks)
+    except FileNotFoundError:
+        return ziel
+
+
+def _dateien_sichern(ziel_ordner, mit_einstellungen=True):
+    ordner = os.path.join(ziel_ordner, "daten")
+    os.makedirs(ordner, exist_ok=True)
+    if mit_einstellungen:
+        _einstellungen_sichern(ziel_ordner)
     for rel in DATEN_ORDNER:
         quelle = os.path.join(DATEN_DIR, rel)
         if not os.path.isdir(quelle):
             continue
         ziel = os.path.join(ordner, rel)
         os.makedirs(os.path.dirname(ziel) or ziel, exist_ok=True)
-        shutil.copytree(quelle, ziel, dirs_exist_ok=True)
+        shutil.copytree(quelle, ziel, dirs_exist_ok=True, copy_function=_kopieren_tolerant)
     # Sicherheitsnetz: falls ein Schlüssel über einen der Ordner mitgekommen ist
     for rel in NIE_MITSICHERN:
         versehen = os.path.join(ordner, rel)
@@ -758,7 +804,8 @@ def pruefwiederherstellung(kennung, kennwort=""):
     Einstellungen unverschlüsselt auf der Platte.
     """
     try:
-        bericht = _pruefwiederherstellung_intern(kennung, kennwort)
+        with ressourcen.schwer("wiederherstellungsprobe"):
+            bericht = _pruefwiederherstellung_intern(kennung, kennwort)
     finally:
         pruefstand_aufraeumen(kennung)
     bericht["verzeichnis"] = "(nach der Prüfung gelöscht)"

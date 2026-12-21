@@ -474,7 +474,7 @@ final class OPBU_Uebertragung {
         $daten = null;
         if ($quelle === 'webshop') { $daten = self::wc_nachbauen($fremd); }
         foreach (self::BEITRAGSARTEN as $typ => $info) {
-            if ($info[0] === $quelle) { $daten = self::beitrag_nachbauen($typ, (int) $fremd); }
+            if ($info[0] === $quelle && post_type_exists($typ) && ctype_digit((string) $fremd)) { $daten = self::beitrag_nachbauen($typ, (int) $fremd); }
         }
         if (!$daten) { return $z ? array('quelle' => $quelle, 'fremd_id' => $fremd, 'bestellnummer' => $z['bestellnummer'], 'herkunft' => 'bestaetigt', 'daten' => null) : null; }
         return array('quelle' => $quelle, 'fremd_id' => $fremd, 'bestellnummer' => $daten['bestellnummer'], 'bestellart' => self::art_von($daten),
@@ -502,7 +502,7 @@ final class OPBU_Uebertragung {
                 $wpdb->update($t, array('status' => 'bestaetigt', 'bestaetigt' => self::jetzt(), 'ergebnis' => $ergebnis, 'naechster_versuch' => null), array('id' => (int) $id));
             } else {
                 $wpdb->insert($t, array('quelle' => $quelle, 'fremd_id' => $fremd, 'status' => 'bestaetigt', 'erfasst' => self::jetzt(), 'bestaetigt' => self::jetzt(),
-                                        'ergebnis' => $ergebnis, 'rumpf' => '', 'bestelldatum' => self::jetzt()));
+                                        'ergebnis' => $ergebnis, 'rumpf' => ''));   // ohne Bestelldatum: nur Merkeintrag, erscheint in keiner Zeitraumliste
             }
             $n++;
         }

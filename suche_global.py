@@ -488,7 +488,10 @@ def starten(intervall=None):
         while True:
             beginn = time.time()
             try:
-                aktualisieren()
+                import ressourcen
+                with ressourcen.schwer("suchindex", warten=False) as frei:
+                    if frei:          # sonst (Sicherung läuft, wenig Speicher): beim nächsten Durchgang
+                        aktualisieren()
             except Exception as fehler:
                 _LAUF["fehler"] = repr(fehler)[:200]
             # Nie mehr als etwa 1/6 der Zeit für die Nachführung verbrauchen (bei großen Datenmengen wird der Abstand länger).

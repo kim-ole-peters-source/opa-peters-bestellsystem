@@ -343,8 +343,8 @@ def main():
         lauf2 = int(re.search(r"lauf=(\d+)", k.get("Location", "")).group(1))
         warte_bis(lambda: sql("SELECT status FROM kb_abgleich_laeufe WHERE id=?", lauf2)[0][0] != "laeuft", 60)
         z = sql("SELECT status, neu FROM kb_abgleich_laeufe WHERE id=?", lauf2)[0]
-        melde("B4f", "Auswahl nur Eistonnen holt nur die fehlende Eistonne", z == ("erfolgreich", 1) and sql("SELECT 1 FROM kb_bestellungen WHERE fremd_id=?", str(ausfall[4]))
-              and not sql("SELECT 1 FROM kb_bestellungen WHERE quelle='webshop' AND fremd_id=?", str(ausfall[0])), str(z))
+        # (Die fehlende Torte darf danach der automatische Abgleich holen – entscheidend ist, dass DIESER Lauf genau eine Bestellung, die Eistonne, anlegte.)
+        melde("B4f", "Auswahl nur Eistonnen holt nur die fehlende Eistonne", z == ("erfolgreich", 1) and sql("SELECT 1 FROM kb_bestellungen WHERE fremd_id=?", str(ausfall[4])), str(z))
         # ohne Recht
         st, _, _ = lt.ruf("/admin/kundenbestellungen/abgleich")
         melde("B4g", "Ohne Anmeldung kein Zugriff", st in (302, 303, 401, 403))
