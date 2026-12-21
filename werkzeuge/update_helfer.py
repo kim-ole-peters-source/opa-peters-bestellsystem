@@ -257,7 +257,7 @@ def cmd_migrationsprobe(paket, zaehl_datei):
                     "PUBLIC_BASE_URL": f"http://127.0.0.1:{port}", "SICHERUNG_KENNWORT": kw or "Probe-Kennwort-nur-hier-12345",
                     "SUCHE_INTERVALL": "3600", "BENACHRICHTIGUNG_INTERVALL": "3600"})
         for k in list(umg):
-            if k.startswith(("PUSH_", "SMTP", "MAIL_", "IMAP")) or k in ("WEBSHOP_SECRET", "SICHERUNG_EXTERN"):
+            if k.startswith(("PUSH_", "SMTP", "MAIL_", "IMAP")) or k in ("WEBSHOP_SECRET", "SICHERUNG_EXTERN", "WORDPRESS_ABGLEICH_URL"):  # die Probe darf nie mit der Webseite abgleichen (sie würde Bestellungen in eine Wegwerfkopie holen und bestätigen)
                 umg.pop(k)
         protokoll = open(os.path.join(tmp, "server.log"), "w")
         prozess = subprocess.Popen([sys.executable, "-u", os.path.join(HIER, "app.py")], cwd=HIER, env=umg, stdout=protokoll, stderr=subprocess.STDOUT)

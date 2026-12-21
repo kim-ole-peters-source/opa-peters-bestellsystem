@@ -59,7 +59,7 @@ case "$1" in
   stop) pid=$(cat $W/pid 2>/dev/null); [ -n "$pid" ] && kill "$pid" 2>/dev/null; for i in $(seq 1 30); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done; rm -f $W/pid; exit 0 ;;
   start) cd $APP; U=$(cat $W/user 2>/dev/null); if [ -n "$U" ]; then RUN="setpriv --reuid=$U --regid=$U --init-groups"; else RUN=""; fi
          $RUN env DATA_DIR={DATEN} HOST=127.0.0.1 PORT={PORT} APP_SECRET=update-skript-test SICHERUNG_KENNWORT='{KW}' PUBLIC_BASE_URL=http://127.0.0.1:{PORT} \\
-             OP_MAIL_KONTEN_DATEI= WEBSHOP_SECRET={E.GEHEIM} SUCHE_INTERVALL=3600 BENACHRICHTIGUNG_INTERVALL=3600 $(command -v python3) -u app.py > $W/dienst.log 2>&1 &
+             OP_MAIL_KONTEN_DATEI= WORDPRESS_ABGLEICH_URL=http://127.0.0.1:9/nicht-erreichbar WEBSHOP_SECRET={E.GEHEIM} SUCHE_INTERVALL=3600 BENACHRICHTIGUNG_INTERVALL=3600 $(command -v python3) -u app.py > $W/dienst.log 2>&1 &
          echo $! > $W/pid ;;
 esac
 ''')
