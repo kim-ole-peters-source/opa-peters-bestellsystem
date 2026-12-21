@@ -23,7 +23,7 @@ Entwicklungsrechner, nur künstliche Daten. Alle Ergebnisse tatsächlich ausgef�
 | `sicherung_web_test.py` | bestanden (Sicherung, Wiederherstellungsprobe, Migrationskopie, keine Zeile verloren) |
 | Mailabruf-Speicher (Nachbau 200 Mails à 3 MB) | alt 619 MB, neu 24 MB |
 | `update_test.py /tmp/ap12code` | **16/16** |
-| `update_skript_test.py` | ERGEBNIS_UPDATE_SKRIPT |
+| `update_skript_test.py` (Prüfen, Einspielen, automatischer Rückweg bei kaputtem Stand, Zurück, Speicherprüfung) | **42/43**; einziger Fehler B2a (Hinweistext ohne Freigabe-Markierung) **schon im Ausgangsstand** (Vergleichslauf 42/43). Ein früher Lauf scheiterte an S8 nur wegen verkürzter Versionsgeschichte der Entwicklungsumgebung; mit vollständiger Geschichte bestanden |
 | `auftragstest_web.py` 91/91, `mailversand_test.py` 8/8, `mailkonten_skript_test.py` 7/7 | bestanden |
 | `mailabruf_test.py` 30/42, `mailkonten_web.py` 11/16, `nachbesserungstest.py` 41/42, `sicherungstest.py` (bricht ab: `download_bytes` fehlt) | **gleiche Fehler schon im Ausgangsstand** `21b3a8a` (Vergleichslauf), nicht durch diese Änderung; offen |
 | Syntax: alle `.py`, `bash -n`, `node --check`, `php -l` | ohne Fehler |
