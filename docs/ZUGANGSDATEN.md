@@ -224,6 +224,9 @@ Wenn Sie mir etwas zeigen müssen, schwärzen Sie den Wert und schreiben nur,
 * Heute noch **nicht** verschlüsselt, nur durch Rechte geschützt: die Kopien von `update.sh` (S14) und die Sicherheitskopie des Buchhaltungsmoduls beim Leeren (S13) – siehe `AP01_BESTANDSAUFNAHME.md` Abschnitt 10.
 
 
+## Bestellabgleich (21.12.2026)
+Kein neues Geheimnis: Der Abgleich benutzt den vorhandenen Webshop-Schlüssel (`WEBSHOP_SECRET` in der Zentrale, `op_uebergabe_geheimnis()` auf der Webseite). Wird er ausgetauscht, auf **beiden** Seiten gleichzeitig. Neue, nicht geheime Einstellungen: `WORDPRESS_ABGLEICH_URL`, `OP_ABGLEICH_MINUTEN`, `OP_MAIL_MAX_MB`, `OP_WARN_*`, `OP_SCHWER_RAM_FREI_MB`, `OP_UPDATE_RAM_MIN_MB`.
+
 ## Bestell-PINs und APP_SECRET (AP05)
 Die Bestell-PINs der Mitarbeiter werden mit einem aus `APP_SECRET` abgeleiteten Schlüssel geprüft. **Wird `APP_SECRET` ausgetauscht, gelten alle Bestell-PINs nicht mehr.** Danach: Verwaltung › Bestellungen › Bestell-PINs › „Alte PINs verwerfen“, dann jeder Person eine neue PIN geben. Bis dahin kann an den Standorten nicht bestellt werden (kein Ausweg über den Namen). Vor dem Austausch also einen ruhigen Zeitpunkt wählen.
 

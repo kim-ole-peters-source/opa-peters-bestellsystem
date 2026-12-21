@@ -9,6 +9,27 @@ seine Tests hier stehen.
 **Syntaxprüfungen sind kein Beleg für funktionierende Geschäftsprozesse.**
 Darum gibt es vier Stufen.
 
+## Bestellabgleich und Serverstabilität (21.12.2026, Zweig `fix/bestellabgleich-serverstabilitaet-2026-12-21`)
+
+Entwicklungsrechner, nur künstliche Daten. Alle Ergebnisse tatsächlich ausgeführt:
+
+| Test | Ergebnis |
+|---|---|
+| `bestellabgleich_test.py --menge 2000` (Normalbetrieb, 6 Stunden Ausfall mit hartem Absturz, Neustart, Knopf, Schutz, Puffer, 2.000 Bestellungen, Webseite aus) | **35/35**; 2.000 Bestellungen in 140 s nachgeladen, Speicherspitze des Dienstes 97 MiB, keine Dublette, keine Kundenmail |
+| `php wordpress_bestelluebertragung_test.php` (Plugin: Mitschreiben, Wiederholen ohne Ende, Abstände, kein Dauerfeuer, Unterschrift, Wiederholungsschutz, Bestätigen, Zeitraum, Aufräumen) | **37/37** (zwei Fehler im Plugin gefunden und behoben) |
+| `wordpress_bestelluebertragung_gegentest.py` (echtes Plugin-PHP im Webserver gegen echte Zentrale) | **7/7** |
+| `ressourcen_test.py` (eine schwere Arbeit zugleich, auch prozessübergreifend; Speicherprüfung; Warnungen; Gesundheit) | **17/17** |
+| `sicherung_stream_test.py --mib 944` | bestanden, 1.258,7 MiB verschlüsselt, wiederhergestellt, SHA256 identisch, Spitze 95,7 MiB |
+| `sicherung_web_test.py` | bestanden (Sicherung, Wiederherstellungsprobe, Migrationskopie, keine Zeile verloren) |
+| Mailabruf-Speicher (Nachbau 200 Mails à 3 MB) | alt 619 MB, neu 24 MB |
+| `update_test.py /tmp/ap12code` | **16/16** |
+| `update_skript_test.py` | ERGEBNIS_UPDATE_SKRIPT |
+| `auftragstest_web.py` 91/91, `mailversand_test.py` 8/8, `mailkonten_skript_test.py` 7/7 | bestanden |
+| `mailabruf_test.py` 30/42, `mailkonten_web.py` 11/16, `nachbesserungstest.py` 41/42, `sicherungstest.py` (bricht ab: `download_bytes` fehlt) | **gleiche Fehler schon im Ausgangsstand** `21b3a8a` (Vergleichslauf), nicht durch diese Änderung; offen |
+| Syntax: alle `.py`, `bash -n`, `node --check`, `php -l` | ohne Fehler |
+
+**Nicht getestet:** echtes WordPress/WooCommerce der Webseite; echter STRATO-Server, echte Postfächer, echte nginx-Einstellung; `opa-update stabilitaet` auf einem echten systemd; Diagnosebefehl nur auf dem Entwicklungsrechner probeweise ausgeführt (ohne Fehler).
+
 ## Mailkonten übersichtlicher, Einrichtungsskript (17.12.2026, Zweig `mail-automatik`)
 
 | Prüfung | Ergebnis |

@@ -14,6 +14,19 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 21.12.2026 – Bestellabgleich und Serverstabilität (Zweig `fix/bestellabgleich-serverstabilitaet-2026-12-21`)
+
+**Datenbank:** additiv, neue Tabellen `kb_abgleich_laeufe`, `kb_abgleich_zustand` (legen sich beim Start selbst an); neuer Ordner `eingang/` im Datenordner (0700). **Rückrollen:** nur Programm (`opa-update zurueck`); ältere Stände ignorieren die Tabellen; ein nicht abgearbeiteter Eingangspuffer bleibt als Datei liegen und wird beim erneuten Einspielen übernommen. **Kosten:** keine. **Nichts eingespielt.** Details: `docs/BESTELLABGLEICH.md`, `docs/SERVERSTABILITAET_2026-12-21.md`.
+
+- **Neu:** automatischer Bestellabgleich (nach jedem Start und alle 15 Minuten) und Knopf *Kundenbestellungen → Bestellungen abgleichen* mit Zeitraum und Bestellarten; Ergebnis neu/vorhanden/fehlgeschlagen/gelöscht und letzte erfolgreiche Synchronisierung.
+- **Neu:** WordPress-Plugin `wordpress/opa-peters-bestelluebertragung` (hält jede Sendung fest, bis die Zentrale bestätigt; wiederholt ohne Zeitgrenze; unterschriebene Abgleichsschnittstelle). Muss nach Freigabe auf der Webseite installiert werden.
+- **Neu:** Eingangspuffer der Bestellschnittstelle (bei belegter oder gestörter Datenbank), Grenze 8 MB statt 512 KB.
+- **Behoben:** Mailabruf lud das ganze Postfach mit Anhängen in den Speicher (gemessen 619 MB → 24 MB); Gesendet-Prüfung lud den ganzen Gesendet-Ordner.
+- **Behoben:** Sicherung hielt die Schreibsperre minutenlang und blockierte eingehende Bestellungen; jetzt nur für die Datenbankkopie. Platzprüfung vor jeder Sicherung.
+- **Neu:** `ressourcen.py` – nur eine schwere Arbeit zugleich (auch zusammen mit `opa-update`), Serverwächter mit Warnungen, Anzeige auf *System*, `/gesundheit`.
+- **Neu:** `opa-update diagnose` (nur lesen), `opa-update stabilitaet` (nur nach `JA-STABIL`), Speicherprüfung vor dem Einspielen.
+- **Nicht enthalten:** die Mailflut-Korrektur `97c35cc` (Zweig `mail-automatik`) – Zusammenführen ergab Konflikte, offen.
+
 ### 17.12.2026 – Mailkonten übersichtlicher, drei Konten per Server-Befehl (Zweig `mail-automatik`)
 
 **Datenbank:** keine Änderung. **Rückrollen:** nur Programm; die Kontendatei bleibt, ältere Stände nutzen ihr erstes Konto. **Kosten:** keine. Nichts eingespielt.

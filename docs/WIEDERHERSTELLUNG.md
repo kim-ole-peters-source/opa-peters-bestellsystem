@@ -336,3 +336,10 @@ Getestet: Probelauf und Kopie auf ein lokales Ziel, Klartext wird verweigert, Au
 * `update.sh einspielen` erzeugt **vor** dem Umschalten ein verschlüsseltes Datenpaket (Kennung `…_update_…`), **prüft dessen Wiederherstellung**, legt ein getrenntes **Schlüsselpaket** an (`/var/lib/opa-peters/update/schluessel/`, eigenes Kennwort – nicht das der Datensicherung) und – bei stehendem Dienst – eine letzte Kopie in `sicherungen/vor-update/`.
 * **Zurück** (`update.sh zurueck`) tauscht nur das Programm. Die Datenbank wird **nicht** ersetzt: alles seit dem Einspielen Eingegebene bleibt. Konten mit Standortzuordnung sind danach gesperrt (`rueckroll_gesperrt.json`), bis wieder eingespielt wird – oder von Hand: `python3 werkzeuge/rueckroll_schutz.py freigeben --daten /var/lib/opa-peters`, **nur** wenn wieder ein Stand ab AP13 läuft.
 * Ein **Zurückspielen der Daten** aus einem Paket bleibt ein Notfall (Abschnitte 3 und 10) und gehört nie zum normalen Zurück.
+
+## 13. Ergänzung 21.12.2026 – Bestellabgleich und Serverausfall
+
+- **Nach einem Ausfall muss nichts von Hand nachgetragen werden:** Die Webseite hält Bestellungen fest, die Zentrale holt sie nach dem Start selbst. Zur Kontrolle: *Kundenbestellungen → Bestellungen abgleichen*, Zeitraum des Ausfalls wählen.
+- **Eingangspuffer:** `/var/lib/opa-peters/eingang/` – Dateien dort sind noch nicht übernommene Bestellungen. Nicht löschen; sie werden automatisch übernommen. Sie gehören zu den Daten (Sicherung enthält den Datenordner).
+- **Ursache suchen:** `opa-update diagnose` (nur lesen).
+- **Sicherung bricht mit „zu wenig Platz“ ab:** bewusst, damit die Platte nicht vollläuft. Platz schaffen (alte Programmstände, Protokolle) oder weniger Sicherungen aufbewahren – nur nach Entscheidung.

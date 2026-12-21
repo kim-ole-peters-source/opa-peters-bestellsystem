@@ -163,6 +163,8 @@ iPad und Standort-Tablets.
 | `static/design.css` (Designsystem „Manufaktur Premium“), `docs/DESIGNSYSTEM.md` | Tokens, Schriften, Bausteine, Rahmen – neue Farben nur über Tokens, nie als Hex-Wert |
 | `push_schluessel.py`, `werkzeuge/vapid_pruefen.py` | prüft nur lesend, ob öffentlicher und privater Push-Schlüssel zusammengehören |
 | `verwaltung_mailkonten.py`, `mailbasis.py` (`ZWECKE`, `mail_zuordnung`, `postfach_fuer`, `automatik_*`) | Seite `/admin/mailkonten`: jede verschickte Mail mit Von (Konto oder Server-Versand) und An, Abholpostfächer (je Unternehmen, keine Zugangsdaten); automatischer Abruf alle 15 Minuten. Neue Mails im Programm immer über `app.mail_verschicken(art, msg)` und als Eintrag in `mailbasis.AUSGANG` |
+| `bestellabgleich.py`, `verwaltung_bestellabgleich.py`, `wordpress/opa-peters-bestelluebertragung/` | Bestellabgleich mit der Webseite: automatisch und per Knopf, Eingangspuffer; Plugin hält Sendungen bis zur Bestätigung (`docs/BESTELLABGLEICH.md`) |
+| `ressourcen.py`, `werkzeuge/server_diagnose.sh` | nur eine schwere Arbeit zugleich (Sicherung, Probe, Mailabruf, Suchindex), Serverwächter, `/gesundheit`; Diagnose `opa-update diagnose` (`docs/SERVERSTABILITAET_2026-12-21.md`) |
 | `systemstand.py`, `verwaltung_system.py` | AP13: Versionsanzeige, Seite `/admin/system`, Aktualisierungswunsch (nur Testinstanz, führt nichts selbst aus) |
 
 **Neue Leseabfragen auf Tabellen mit Standortbezug** (Kundenbestellungen, interne Bestellungen, Aufgaben, Zeiten, Personal …) müssen in `zugriffsstandorte._bedingungen()` eingetragen werden, sonst sind sie für Standortleitungen ungefiltert.
@@ -207,6 +209,7 @@ prüft `update.sh pruefen` (Sicherung, Wiederherstellungsprobe, Migrationsprobe 
 | `werkzeuge/test_update_wrapper.sh`, `werkzeuge/update_wrapper_probelauf.sh` | AP13: root-eigenes Update-Hilfsskript der Testinstanz; Probelauf (**nur auf dem Entwicklungsrechner, nie auf dem Server**) |
 | `werkzeuge/personaldaten_pruefen.py`, `werkzeuge/verguetung_zurueck.py` | AP11: sucht Klartextlöhne in Datenordnern; schreibt beim Rückrollen die Stundenlöhne zurück |
 | `werkzeuge/suchtest_regeln.py`, `werkzeuge/suchtest_web.py`, `werkzeuge/suche_inventur.py` | Suche: Regeln (Browser = Server), Oberflächentest (`<Ordner>` für Bildschirmfotos), Bestandsaufnahme der Suchfelder |
+| `werkzeuge/bestellabgleich_test.py`, `werkzeuge/wordpress_bestelluebertragung_test.php`, `werkzeuge/wordpress_bestelluebertragung_gegentest.py`, `werkzeuge/ressourcen_test.py` | Bestellabgleich (Ausfall, Neustart, 2.000 Bestellungen; `--menge`), Plugin-Prüfstand (PHP), Plugin gegen Zentrale, Ressourcenkoordination |
 | `werkzeuge/sicherungstest.py`, `werkzeuge/sicherheitstest.py` | gezielte Tests von Sicherung und Zugang |
 | `werkzeuge/uxtest_web.py` | UX: acht Bereiche, Rollen, Übersicht, Standort-Abläufe, Leisten, Formularschutz (`<Fotoordner>`) |
 | `werkzeuge/oberflaechentest.py` | Browsertest der Oberfläche mit Bildschirmfotos (`--fotos <Ordner>`) |
@@ -229,13 +232,16 @@ python -m py_compile app.py buchhaltung.py kundenbestellungen.py \
   kalkulation.py rechnungen.py inventur.py verwaltung_ap09.py belegabgleich.py verwaltung_ap10.py \
   personal.py zeiterfassung.py lohnvorbereitung.py verwaltung_ap11.py \
   benachrichtigungen.py suche_global.py verwaltung_ap12.py zugriffsstandorte.py \
-  navigation.py systemstand.py verwaltung_system.py verwaltung_mailkonten.py werkzeuge/update_helfer.py werkzeuge/rueckroll_schutz.py \
+  navigation.py systemstand.py verwaltung_system.py verwaltung_mailkonten.py \
+  bestellabgleich.py verwaltung_bestellabgleich.py ressourcen.py werkzeuge/update_helfer.py werkzeuge/rueckroll_schutz.py \
   werkzeuge/*.py
 bash -n update.sh
 bash -n testumgebung.sh
 bash -n werkzeuge/test_update_wrapper.sh
 bash -n werkzeuge/extern_sicherung.sh
 bash -n werkzeuge/server_pruefung.sh
+bash -n werkzeuge/server_diagnose.sh
+php -l wordpress/opa-peters-bestelluebertragung/opa-peters-bestelluebertragung.php
 node --check static/app.js
 node --check static/verwaltung.js
 node --check static/shop.js
