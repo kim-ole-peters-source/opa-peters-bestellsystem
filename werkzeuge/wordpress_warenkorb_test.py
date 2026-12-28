@@ -1,0 +1,339 @@
+#!/usr/bin/env python3
+"""Warenkorb mit Abholtermin: echter Browser, echte MariaDB (Sperren, Transaktionen, gleichzeitige Käufer), WooCommerce nachgebaut.
+
+Braucht mariadbd, mariadb-install-db, PHP mit mysqli und Playwright. Nur künstliche Daten in einer Wegwerf-Datenbank. Optional: --fotos ORDNER
+"""
+import argparse
+import http.cookiejar
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+from playwright.sync_api import sync_playwright
+
+HIER = os.path.dirname(os.path.abspath(__file__))
+PORT = 8794
+BASIS = f"http://127.0.0.1:{PORT}"
+OK = N = 0
+TORTE, TORTE2, BOX = (500, 5001), (510, 5101), (600, 0)
+
+
+def pruefe(nr, text, b, d=""):
+    global OK, N
+    N += 1
+    OK += bool(b)
+    print(f"  {'OK    ' if b else 'FEHLER'} {nr} {text}" + ("" if b else f"  [{str(d)[:900]}]"))
+
+
+def tag(n):
+    return (datetime.now(ZoneInfo("Europe/Berlin")).date() + timedelta(days=n)).isoformat()
+
+
+def deutsch(t):
+    return f"{t[8:]}.{t[5:7]}.{t[:4]}"
+
+
+def regel(typ, art, menge=None, produkt=None, von="", bis="", vorlauf=None, uhrzeit=None):
+    return {"typ": typ, "art": art, "produkt_id": produkt, "von": von, "bis": bis, "menge": menge, "vorlauf_tage": vorlauf, "uhrzeit": uhrzeit}
+
+
+def lage(**neu):
+    produkt = lambda i, wp, art, stueck, var: {"id": i, "wp_id": wp, "art": art, "name": f"Produkt {i}", "vorlauf_tage": None, "stueck": stueck, "varianten": [{"wp_id": v, "stueck": None} for v in var]}  # noqa: E731
+    daten = {"produktionstage": [], "vorlauf": {"torte": 2, "praline": 2}, "max_tage_voraus": 60, "ausnahmen": {a: {"frei": [], "zusatz": []} for a in ("torte", "praline")},
+             "sperren": [{"datum": tag(6), "art": ""}], "tagesregeln": [regel("menge", "torte", 10), regel("menge", "torte", 5, 1), regel("menge", "praline", 100)],
+             "produkte": [produkt(1, 500, "torte", None, (5001, 5002, 5003)), produkt(2, 510, "torte", None, (5101, 5102, 5103)), produkt(3, 600, "praline", 24, ())], "aktionen": [],
+             "rabatte": [{"id": 1, "bezeichnung": "", "art": "torte", "produkte": [], "einheit": "stueck", "ab_menge": 5, "prozent": 5.0, "von": "", "bis": ""}]}
+    daten.update(neu.pop("regeln", {}))
+    return {"optionen": {"opw_modus": "alle", "opw_mehrere_tage": "0", **neu.pop("optionen", {})}, "wp_sperren": tag(7) + "\n", "alter": 60, "daten": daten, **neu}
+
+
+class Kunde:
+    def __init__(self):
+        self.o = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+
+    def ruf(self, weg, daten=None, kopf=True):
+        a = urllib.request.Request(BASIS + weg, urllib.parse.urlencode(daten or {}).encode(), {"X-OPW": "1"} if kopf else {})
+        try:
+            with self.o.open(a, timeout=60) as r:
+                t = r.read().decode()
+        except urllib.error.HTTPError as e:
+            return {"status": e.code}
+        try:
+            return json.loads(t)
+        except ValueError:
+            return {"seite": t}
+
+    def rein(self, was, menge=1):
+        self.ruf(f"/rein?p={was[0]}&m={menge}" + (f"&v={was[1]}" if was[1] else ""))
+        return self
+
+    def tut(self, was, **d):
+        return self.ruf("/?wc-ajax=opw_" + was, d)
+
+    def bestellen(self):
+        return self.ruf("/bestellen")
+
+
+def main():
+    a = argparse.ArgumentParser()
+    a.add_argument("--fotos")
+    a = a.parse_args()
+    ordner = tempfile.mkdtemp(prefix="opw")
+    sockel, db = ordner + "/db.sock", ordner + "/db"
+    os.makedirs(ordner + "/sitzung")
+    ich = subprocess.run(["id", "-un"], capture_output=True, text=True).stdout.strip()
+    subprocess.run(["mariadb-install-db", "--no-defaults", "--datadir=" + db, "--auth-root-authentication-method=normal", "--user=" + ich], check=True, capture_output=True)
+    maria = subprocess.Popen([shutil.which("mariadbd") or "/usr/sbin/mariadbd", "--no-defaults", "--datadir=" + db, "--socket=" + sockel, "--skip-networking", "--user=" + ich, "--pid-file=" + ordner + "/pid"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def sql(s, datenbank="opw"):
+        r = subprocess.run(["mariadb", "--no-defaults", "-uroot", "--socket=" + sockel, "-N", "-B", datenbank, "-e", s], capture_output=True, text=True)
+        if r.returncode:
+            raise RuntimeError(r.stderr)
+        return [z.split("\t") for z in r.stdout.splitlines()]
+
+    def setze(**k):
+        with open(ordner + "/neu", "w") as f:
+            json.dump(lage(**k), f)
+        os.replace(ordner + "/neu", ordner + "/lage.json")
+
+    def leeren():
+        sql("DELETE FROM t_opr2_allocations; DELETE FROM t_bestellungen")
+        setze()
+
+    def belegung(bereich="opw_produkt"):
+        return {(int(r), t): int(n) for r, t, n in sql(f"SELECT resource_id,booking_date,COUNT(*) FROM t_opr2_allocations WHERE scope='{bereich}' AND status='confirmed' GROUP BY 1,2")}
+    vormerkungen = lambda: int(sql("SELECT COUNT(*) FROM t_opr2_allocations WHERE status='pending'")[0][0])  # noqa: E731
+    php = None
+    try:
+        for i in range(100):
+            try:
+                sql("CREATE DATABASE opw", "mysql")
+                break
+            except RuntimeError:
+                time.sleep(0.2)
+        sql("""CREATE TABLE t_opr2_allocations (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, scope VARCHAR(24) NOT NULL, resource_id BIGINT UNSIGNED NOT NULL, booking_date DATE NOT NULL, slot_no INT UNSIGNED NOT NULL,
+            token VARCHAR(64) NOT NULL, reservation_id BIGINT UNSIGNED NULL, order_id BIGINT UNSIGNED NULL, status VARCHAR(20) NOT NULL DEFAULT 'pending', expires_at DATETIME NULL, created_at DATETIME NOT NULL,
+            UNIQUE KEY resource_slot (scope,resource_id,booking_date,slot_no), KEY token (token), KEY reservation_id (reservation_id), KEY order_id (order_id), KEY status_expiry (status,expires_at)) ENGINE=InnoDB;
+            CREATE TABLE t_optionen (k VARCHAR(191) PRIMARY KEY, v TEXT) ENGINE=InnoDB; CREATE TABLE t_bestellungen (id BIGINT AUTO_INCREMENT PRIMARY KEY, stand VARCHAR(20)) ENGINE=InnoDB""")
+        setze()
+        php = subprocess.Popen(["php", "-S", f"127.0.0.1:{PORT}", os.path.join(HIER, "wordpress_warenkorb_seite.php")], stdout=subprocess.DEVNULL, stderr=open(ordner + "/php.log", "w"),
+                               env={**os.environ, "ORDNER": ordner, "SOCKET": sockel, "PHP_CLI_SERVER_WORKERS": "24"})
+        for _ in range(50):
+            try:
+                Kunde().ruf("/korb.css")
+                break
+            except urllib.error.URLError:
+                time.sleep(0.1)
+        pruefungen(a, setze, leeren, belegung, vormerkungen, sql)
+        fehler = [z for z in open(ordner + "/php.log") if "Warning" in z or "Fatal" in z or "Notice" in z or "Deprecated" in z]
+        pruefe("Z1", "keine PHP-Warnung im ganzen Lauf", not fehler, fehler[:5])
+    finally:
+        if php:
+            php.terminate()
+        maria.terminate()
+        maria.wait(30)
+        shutil.rmtree(ordner, ignore_errors=True)
+    print(f"\n{OK}/{N} bestanden")
+    raise SystemExit(OK != N)
+
+
+def pruefungen(a, setze, leeren, belegung, vormerkungen, sql):
+    print("Schalter")
+    setze(optionen={"opw_modus": "aus"})
+    k = Kunde()
+    s = k.ruf("/kasse/")["seite"]
+    pruefe("S1", "ab Werk aus: bisheriges Kassenfeld bleibt, kein neuer Warenkorb", "ALTES FELD" in s and "data-opw " not in s, s[-300:])
+    pruefe("S2", "aus: bisherige Prüfung bleibt zuständig", k.rein(TORTE).bestellen() == {"fehler": ["ALTE PRUEFUNG"]})
+    setze(optionen={"opw_modus": "verwalter"})
+    pruefe("S3", "Vorschau: Kunden sehen weiter die bisherige Kasse", "ALTES FELD" in Kunde().ruf("/kasse/")["seite"])
+    setze(daten=None)
+    pruefe("S4", "eingeschaltet, aber ohne Regeln der Zentrale: bisherige Kasse", "ALTES FELD" in Kunde().ruf("/kasse/")["seite"])
+    leeren()
+    s = Kunde().rein(TORTE).ruf("/kasse/")["seite"]
+    pruefe("S5", "eingeschaltet: nur noch ein Terminfeld", "ALTES FELD" not in s and "Abholung in Schwarzenbek" in s)
+    pruefe("S6", "Kasse über die Schnittstelle gesperrt", Kunde().ruf("/api") == {"gesperrt": True})
+    pruefe("S7", "Aufruf ohne eigene Kopfzeile abgelehnt", Kunde().ruf("/?wc-ajax=opw_stand", {}, False) == {"status": 403})
+
+    print("Termin")
+    k = Kunde().rein(TORTE)
+    s = k.tut("stand")
+    pruefe("T1", "ohne Abholtag nicht bereit, Bestellen abgelehnt", not s["bereit"] and "Abholtag wählen" in k.bestellen()["fehler"][0], s)
+    pruefe("T2", "Einlegen und Ansehen belegt nichts", sql("SELECT COUNT(*) FROM t_opr2_allocations") == [["0"]])
+    for nr, t, wort in (("T3", 1, "Vorlaufzeit"), ("T4", 6, "keine Abholung"), ("T5", 7, "keine Abholung"), ("T6", 61, "Zukunft")):
+        s = k.tut("termin", tag=tag(t))
+        pruefe(nr, f"Tag +{t} abgelehnt mit Grund und nächstem freien Tag" + (" (nur in WordPress gesperrt)" if t == 7 else ""), wort in s["meldung"] and deutsch(tag(2)) in s["meldung"] and not s["bereit"], s["meldung"])
+    s = k.tut("termin", tag="2026-02-31")
+    pruefe("T7", "unmögliches Datum abgelehnt", "Ungültiges Datum" in s["meldung"], s["meldung"])
+    s = k.tut("termin", tag=tag(3))
+    pruefe("T8", "gültiger Tag übernommen, bereit", s["bereit"] and s["tage"] == [deutsch(tag(3))] and s["zeilen"][0]["tag"] == tag(3), s)
+    s = k.rein(TORTE2).tut("stand")
+    pruefe("T9", "weitere Artikel übernehmen den Abholtag", [z["tag"] for z in s["zeilen"]] == [tag(3)] * 2 and s["bereit"], s)
+    t = k.tut("tage", monat=tag(6)[:7])["tage"]
+    pruefe("T10", "Kalender sperrt Sperrtage", t[tag(6)] != "" and (tag(7) not in t or t[tag(7)] != ""), t)
+
+    print("Positionen, Rabatt")
+    s = k.tut("stand")
+    s = k.tut("aendern", key=s["zeilen"][0]["key"], variante=5002)
+    pruefe("P1", "Größe wechseln ändert nur diese Zeile, Reihenfolge und Tag bleiben", [z["variante"] for z in s["zeilen"]] == [5002, 5101] and s["zeilen"][0]["tag"] == tag(3) and s["summe"] == "80,00 €", s)
+    s = k.tut("aendern", key=s["zeilen"][0]["key"], variante=5101)
+    pruefe("P2", "Größe eines anderen Produkts abgelehnt", "nicht verfügbar" in s["meldung"] and s["zeilen"][0]["variante"] == 5002)
+    s = k.tut("aendern", key=s["zeilen"][0]["key"], menge="-1")
+    pruefe("P3", "ungültige Menge abgelehnt", "gültige Menge" in s["meldung"] and s["zeilen"][0]["menge"] == 1)
+    s = k.tut("aendern", key=s["zeilen"][0]["key"], menge=4)
+    pruefe("P4", "ab 5 Torten 5 % Rabatt auf den Bruttopreis", s["rabatt"] == "-10,75 €" and s["summe"] == "204,25 €", (s["rabatt"], s["summe"]))
+    s = k.tut("aendern", key=s["zeilen"][0]["key"], menge=3)
+    pruefe("P5", "unter der Schwelle kein Rabatt, aber Hinweis", s["rabatt"] == "" and s["hinweis"] == "Noch 1 Stück bis 5 % Mengenrabatt.", (s["rabatt"], s["hinweis"]))
+    s = k.tut("aendern", key=s["zeilen"][0]["key"], menge=6)
+    pruefe("P6", "Tagesmenge überschritten: Zeile markiert, Grund genannt, nicht bereit", not s["bereit"] and "nicht mehr verfügbar" in s["zeilen"][0]["fehler"] and s["zeilen"][1]["fehler"] == "", s)
+    s = k.tut("aendern", key=s["zeilen"][0]["key"], menge=0)
+    pruefe("P7", "Entfernen nimmt nur diese Zeile heraus", [z["variante"] for z in s["zeilen"]] == [5101])
+    s = Kunde().rein((700, 0)).tut("stand")
+    pruefe("P8", "der Zentrale unbekanntes Produkt wird nicht verkauft", not s["bereit"] and "nicht online bestellt" in s["zeilen"][0]["fehler"], s)
+
+    print("Abschluss")
+    leeren()
+    k = Kunde().rein(TORTE, 2).rein(BOX, 2)
+    k.tut("termin", tag=tag(4))
+    b = k.bestellen()
+    pruefe("A1", "Bestellung mit Abholtag im Kopf, im alten Feld und je Position", b.get("bestellung") and b["kopf"]["_opr2_pickup_date"] == tag(4) == b["feld"] and [p["Abholung"] for p in b["positionen"]] == [deutsch(tag(4))] * 2, b)
+    pruefe("A2", "Produktnummer der Zentrale und Stück je Einheit mitgegeben", [(p["_op_produkt_id"], p["_op_stueck_je"]) for p in b["positionen"]] == [(1, 1), (3, 24)], b)
+    pruefe("A3", "Belegung in Stück, für Produkt und Gruppe", belegung() == {(1, tag(4)): 2, (3, tag(4)): 48} and belegung("opw_gruppe") == {(1, tag(4)): 2, (2, tag(4)): 48}, (belegung(), belegung("opw_gruppe")))
+    pruefe("A4", "danach leerer Warenkorb, kein alter Wunschtag", k.tut("stand")["wunschtag"] == "" and k.tut("stand")["anzahl"] == 0)
+    sql(f"INSERT INTO t_opr2_allocations (scope,resource_id,booking_date,slot_no,token,status,created_at) VALUES ('device',1,'{tag(4)}',1,'vitrine','confirmed',NOW())")
+    Kunde().ruf(f"/storno?id={b['bestellung']}")
+    pruefe("A5", "Storno gibt alle Plätze frei, Vitrinenreservierung unberührt", sql("SELECT scope FROM t_opr2_allocations") == [["device"]], sql("SELECT scope FROM t_opr2_allocations"))
+    leeren()
+    k = Kunde().rein(TORTE, 2)
+    k.tut("termin", tag=tag(3))
+    setze(stoerung=1)
+    b = k.bestellen()
+    pruefe("A6", "Vormerkung zwischendurch verloren: keine Zusage, nichts bleibt belegt, Notiz am Auftrag", "nicht bestätigt" in b["fehler"][0] and "Nicht bestätigt" in b["notiz"] and sql("SELECT COUNT(*) FROM t_opr2_allocations") == [["0"]] and sql("SELECT stand FROM t_bestellungen") == [["offen"]], b)
+    setze()
+    pruefe("A7", "danach klappt derselbe Warenkorb", "bestellung" in k.bestellen())
+    k = Kunde().rein(TORTE)
+    k.tut("termin", tag=tag(3))
+    setze(alter=4 * 86400)
+    pruefe("A8", "Regelstand älter als 3 Tage: kein Abschluss, Warenkorb bleibt", "nicht sicher geprüft" in k.bestellen()["fehler"][0] and k.tut("stand")["anzahl"] == 1)
+    setze(regeln={"sperren": [{"datum": tag(3), "art": "torte"}]})
+    f = k.bestellen()["fehler"][0]
+    pruefe("A9", "Tag nach der Auswahl gesperrt: Ablehnung mit nächstem freien Tag", "keine Abholung" in f and deutsch(tag(2)) in f, f)
+
+    print("Mehrere Abholtage")
+    leeren()
+    setze(optionen={"opw_mehrere_tage": "1"})
+    k = Kunde().rein(TORTE).rein(TORTE2)
+    s = k.tut("termin", tag=tag(3))
+    s = k.tut("termin", tag=tag(9), key=s["zeilen"][1]["key"])
+    pruefe("M1", "eine Position auf eigenen Tag gelegt, andere bleibt", [z["tag"] for z in s["zeilen"]] == [tag(3), tag(9)] and s["bereit"], s)
+    s = k.tut("termin", tag=tag(4))
+    pruefe("M2", "gemeinsamer Tag ändert die eigene Auswahl nicht", [z["tag"] for z in s["zeilen"]] == [tag(4), tag(9)], s)
+    setze()
+    pruefe("M3", "ohne den Schalter werden zwei Tage in einer Bestellung abgelehnt", any("denselben Abholtag" in f for f in k.bestellen().get("fehler", [])))
+    s = k.tut("termin", tag=tag(5))
+    pruefe("M4", "gemeinsamer Tag führt sie wieder zusammen", s["tage"] == [deutsch(tag(5))], s)
+
+    print("Gleichzeitige Käufer")
+    leeren()
+    kunden = [Kunde().rein(TORTE) for _ in range(12)]
+    for k in kunden:
+        k.tut("termin", tag=tag(3))
+    with ThreadPoolExecutor(24) as t:
+        e = list(t.map(Kunde.bestellen, kunden))
+        gut = [x for x in e if "bestellung" in x]
+        pruefe("G1", "12 gleichzeitig für 5 Plätze: genau 5 Zusagen, nie mehr", len(gut) == 5 and belegung() == {(1, tag(3)): 5} and vormerkungen() == 0, (len(gut), belegung(), vormerkungen(), e))
+        pruefe("G2", "die übrigen 7 behalten ihren Warenkorb und bekommen einen Grund", all(x.get("fehler") for x in e if x not in gut) and sum(k.tut("stand")["anzahl"] for k in kunden) == 7, e)
+        leeren()
+        kunden = [(Kunde().rein(TORTE).rein(TORTE2) if i % 2 else Kunde().rein(TORTE2).rein(TORTE)).rein(BOX) for i in range(12)]
+        for k in kunden:
+            k.tut("termin", tag=tag(3))
+        e = list(t.map(Kunde.bestellen, kunden))
+        n = sum("bestellung" in x for x in e)
+        voll = (belegung(), belegung("opw_gruppe"))
+        pruefe("G3", "gemischte Körbe: ganz oder gar nicht, keine Sperre gegeneinander", 1 <= n <= 4 and voll == ({(1, tag(3)): n, (2, tag(3)): n, (3, tag(3)): 24 * n}, {(1, tag(3)): 2 * n, (2, tag(3)): 24 * n}) and vormerkungen() == 0, (n, voll, vormerkungen(), e))
+        leeren()
+        k = Kunde().rein(TORTE)
+        k.tut("termin", tag=tag(3))
+        setze(bremse=300000)
+        e = [f.result() for f in [t.submit(k.bestellen) for _ in range(4)]]
+        pruefe("G4", "vierfach abgeschickt: eine Bestellung, eine Belegung", sum("bestellung" in x for x in e) == 1 and sql("SELECT COUNT(*) FROM t_bestellungen") == [["1"]] and belegung() == {(1, tag(3)): 1}, (e, belegung()))
+        pruefe("G5", "Doppelklick nennt die vorhandene Bestellnummer", all("schon bei uns eingegangen" in x["fehler"][0] for x in e if "fehler" in x), e)
+
+    oberflaeche(a, setze, leeren, belegung)
+
+
+def oberflaeche(a, setze, leeren, belegung):
+    print("Oberfläche")
+    leeren()
+    os.environ["NO_PROXY"] = "127.0.0.1"
+    with sync_playwright() as pw:
+        br = pw.chromium.launch(executable_path=os.environ.get("CHROMIUM", "/opt/pw-browsers/chromium"))
+        foto = lambda s, n: a.fotos and s.screenshot(path=os.path.join(a.fotos, n + ".png"))  # noqa: E731
+
+        def waehlen(s, t):
+            if not s.locator(f'[data-tag="{t}"]').count():
+                s.get_by_label("Nächster Monat").click()
+            s.locator(f'[data-tag="{t}"]').click()
+        for name, breite, hoehe in (("rechner", 1280, 850), ("telefon", 390, 844)):
+            c = br.new_context(viewport={"width": breite, "height": hoehe}, device_scale_factor=2)
+            s = c.new_page()
+            fehler = []
+            s.on("pageerror", lambda e: fehler.append(str(e)))
+            s.goto(BASIS)
+            s.evaluate("async()=>{for(const u of ['/rein?p=500&v=5001&m=2','/rein?p=510&v=5102&m=1','/rein?p=600&m=1'])await fetch(u)}")
+            s.get_by_role("link", name="Warenkorb").click()
+            s.locator(".opw-zeile").nth(2).wait_for()
+            r = s.locator(".opw").bounding_box()
+            pruefe(f"O1 {name}", "öffnet seitlich, am Telefon ganze Breite", r["width"] == min(breite, 480) and r["x"] + r["width"] == breite and s.url == BASIS + "/", r)
+            pruefe(f"O2 {name}", "Sonderzeichen im Namen sicher dargestellt", s.locator(".opw h3").nth(1).inner_text() == "Baklava & <Nuss>")
+            pruefe(f"O3 {name}", "ohne Abholtag kein Weg zur Kasse", s.get_by_role("button", name="Bitte zuerst einen Abholtag wählen").is_disabled())
+            s.get_by_role("button", name="Abholtag wählen", exact=True).click()
+            s.locator(".opw-kalender").wait_for()
+            gesperrt = s.locator(f'[data-tag="{tag(1)}"], [data-tag="{tag(6)}"]').evaluate_all("l=>l.every(b=>b.disabled&&b.getAttribute('aria-label').includes(': '))")
+            pruefe(f"O4 {name}", "gesperrte Tage nicht wählbar, Grund auch für Vorleseprogramme", gesperrt)
+            foto(s, f"warenkorb-kalender-{name}")
+            waehlen(s, tag(3))
+            s.get_by_role("link", name="Weiter zur Kasse").wait_for()
+            pruefe(f"O5 {name}", "Abholtag oben sichtbar", deutsch(tag(3)) in s.locator("[data-opw-kurz]").inner_text())
+            s.get_by_label("Mehr Waldbeere – Nougat").click()
+            s.get_by_text("Noch 1 Stück bis 5 % Mengenrabatt.").wait_for()
+            pruefe(f"O6 {name}", "Fokus bleibt nach dem Ändern auf der Taste", s.evaluate("document.activeElement.dataset.fokus") == "plus0", s.evaluate("document.activeElement.outerHTML"))
+            s.get_by_label("Mehr Baklava").click()
+            s.get_by_text("Mengenrabatt", exact=True).wait_for()
+            foto(s, f"warenkorb-{name}")
+            s.get_by_label("Größe von Waldbeere").select_option("5003")
+            s.get_by_text("165,00 €").wait_for()
+            for _ in range(3):
+                n = s.locator(".opw-menge span").first.inner_text()
+                s.get_by_label("Mehr Waldbeere – Nougat").click()
+                s.wait_for_function("n=>document.querySelector('.opw-menge span').textContent!==n", arg=n)
+            pruefe(f"O7 {name}", "zu viele: Grund an der Zeile, Kasse gesperrt", s.locator(".opw-problem .opw-grund").count() == 1 and s.get_by_role("button", name="Bitte die markierten Positionen prüfen").is_disabled())
+            foto(s, f"warenkorb-hinweis-{name}")
+            klein = s.locator(".opw button:visible, .opw select:visible").evaluate_all("l=>l.map(b=>b.getBoundingClientRect()).filter(r=>r.height<44).length")
+            quer = s.evaluate("(()=>{const i=document.querySelector('.opw-inhalt');return i.scrollWidth-i.clientWidth})()")
+            pruefe(f"O8 {name}", "Tasten mindestens 44 px hoch, nichts ragt seitlich heraus", klein == 0 and quer <= 0, (klein, quer))
+            pruefe(f"O9 {name}", "Artikelliste behält genug Platz", s.locator(".opw-inhalt").bounding_box()["height"] > hoehe * .45, s.locator(".opw-inhalt").bounding_box())
+            s.keyboard.press("Escape")
+            pruefe(f"O10 {name}", "Escape schließt, Anzahl auf der Seite stimmt", not s.locator(".opw").is_visible() and s.locator("[data-opw-anzahl]").inner_text() == "9", s.locator("[data-opw-anzahl]").inner_text())
+            s.goto(BASIS + "/kasse/")
+            s.get_by_role("button", name="Abholtag ändern").click()
+            s.get_by_label("Baklava & <Nuss> entfernen").click()
+            s.locator(".opw-zeile").nth(2).wait_for(state="detached")
+            with s.expect_navigation():
+                s.get_by_label("Warenkorb schließen").click()
+            pruefe(f"O11 {name}", "Kasse lädt nach einer Änderung neu", s.locator("#opw-termine li").count() == 2)
+            pruefe(f"O12 {name}", "keine Skriptfehler", not fehler, fehler)
+            c.close()
+        br.close()
+
+
+if __name__ == "__main__":
+    main()

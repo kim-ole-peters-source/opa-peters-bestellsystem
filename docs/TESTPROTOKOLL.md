@@ -9,6 +9,10 @@ seine Tests hier stehen.
 **Syntaxprüfungen sind kein Beleg für funktionierende Geschäftsprozesse.**
 Darum gibt es vier Stufen.
 
+## Warenkorb mit Abholtermin (29.12.2026, Zweig `dev/phase4-warenkorb-2026-12-29`)
+
+`wordpress_warenkorb_test.py` **68/68** mit echter MariaDB und echtem Browser (1280 und 390 Pixel, Ansichten angesehen); WooCommerce und `OPR2_Capacity` nachgebaut. Darunter 12 gleichzeitige Käufer für 5 Plätze (genau 5 Zusagen), gemischte Körbe, vierfach abgeschickte Bestellung. Im ersten Lauf gefunden und behoben: Eine überschrittene Tagesmenge wurde auch an unbeteiligten Positionen angezeigt; Sonderzeichen in Namen wären als Code erschienen. `regelvergleich_test.py` **5/5**, `wordpress_shopabgleich_test.py` **18/18** mit Plugin 0.1.2. **Nicht getestet:** echtes WordPress und WooCommerce, echte Belegungsklasse, Steuer auf den Abzug, Snippets 66/168/169, Theme, Safari, echte Telefone.
+
 ## Vergleich der Rechenregeln Zentrale und WordPress (29.12.2026, Zweig `dev/phase4-regelpruefung-2026-12-29`)
 
 `regelvergleich_test.py`: 3000 Zufallsfälle mit je 17 Tagen ohne Abweichung (Abholtag, Begründung, Tagesmenge, nächster freier Tag, Rabatt). Danach **5/5** mit 300 Fällen und echten Regeldaten einer Wegwerf-Datenbank. `wordpress_shopabgleich_test.py` mit Plugin 0.1.1 erneut **18/18**. **Nicht getestet:** gleichzeitige Käufer, Kasse, echtes WordPress.

@@ -3,7 +3,7 @@
  * Verkaufsregeln der Zentrale in WordPress rechnen: Abholtag, Bestellschluss, Tagesmenge, Mengenrabatt.
  *
  * Reine Rechenfunktionen ohne WordPress und ohne Nebenwirkung. Gegenstück zu shopregeln.py und termine.py; beide müssen dasselbe Ergebnis
- * liefern (werkzeuge/regelvergleich_test.py). Noch NICHT an Warenkorb oder Kasse angeschlossen.
+ * liefern (werkzeuge/regelvergleich_test.py). Benutzt vom Plugin „Warenkorb mit Abholtermin“.
  *
  * $daten  = „regeln“ aus der Antwort der Zentrale
  * $zeile  = array('wp_id' => Produkt, 'variante' => Variante oder 0, 'menge' => n, 'brutto_cent' => n, 'aktion' => Aktionsnummer oder 0)
@@ -116,8 +116,8 @@ final class OPSA_Regeln {
         return '';
     }
 
-    /** Produkt- und Gruppengrenze gleichzeitig. $belegt = array(tag => array('produkte' => array(id => n), 'arten' => array(art => n))). */
-    public static function mengen_grund($daten, $zeilen, $tag, $belegt) {
+    /** Produkt- und Gruppengrenze gleichzeitig. $belegt = array(tag => array('produkte' => array(id => n), 'arten' => array(art => n))). $nur = nur diese Zeilen bemängeln (gezählt wird immer alles). */
+    public static function mengen_grund($daten, $zeilen, $tag, $belegt, $nur = null) {
         $b = isset($belegt[$tag]) ? $belegt[$tag] : array('produkte' => array(), 'arten' => array());
         $produkte = $arten = array();
         foreach ($zeilen as $z) {
@@ -125,6 +125,7 @@ final class OPSA_Regeln {
             $produkte[$z['id']] = array($z, (isset($produkte[$z['id']]) ? $produkte[$z['id']][1] : 0) + $n);
             $arten[$z['art']] = (isset($arten[$z['art']]) ? $arten[$z['art']] : 0) + $n;
         }
+        if ($nur !== null) { $produkte = array_intersect_key($produkte, array_flip(array_column($nur, 'id'))); $arten = array_intersect_key($arten, array_flip(array_column($nur, 'art'))); }
         foreach ($produkte as $id => $x) {
             $g = self::grenze($daten, $x[0]['art'], $id, $tag);
             if ($g !== null && (isset($b['produkte'][$id]) ? $b['produkte'][$id] : 0) + $x[1] > $g) { return '„' . $x[0]['name'] . '“ ist in dieser Menge an diesem Tag nicht mehr verfügbar.'; }
@@ -176,5 +177,17 @@ final class OPSA_Regeln {
         $ergebnis = array();
         foreach ($zeilen as $i => $z) { $ergebnis[] = isset($beste[$i]) ? $beste[$i][1] : 0; }
         return $ergebnis;
+    }
+
+    /** „Noch 3 Stück bis 5 % Mengenrabatt.“ oder '' */
+    public static function naechste_stufe($daten, $zeilen, $heute) {
+        $beste = null;
+        foreach ($daten['rabatte'] as $r) {
+            if (($r['von'] !== '' && $heute < $r['von']) || ($r['bis'] !== '' && $heute > $r['bis'])) { continue; }
+            $menge = 0;
+            foreach ($zeilen as $z) { if ($z['art'] === $r['art'] && (!$r['produkte'] || in_array($z['id'], $r['produkte'], true))) { $menge += $z['menge'] * ($r['einheit'] === 'stueck' ? $z['stueck_je'] : 1); } }
+            if ($menge && $menge < $r['ab_menge'] && ($beste === null || $r['ab_menge'] - $menge < $beste[0])) { $beste = array($r['ab_menge'] - $menge, $r['prozent']); }
+        }
+        return $beste ? 'Noch ' . $beste[0] . ' Stück bis ' . str_replace('.', ',', (string) (float) $beste[1]) . ' % Mengenrabatt.' : '';
     }
 }

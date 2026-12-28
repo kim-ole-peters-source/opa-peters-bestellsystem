@@ -14,6 +14,13 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 29.12.2026 – Warenkorb mit Abholtermin (Zweig `dev/phase4-warenkorb-2026-12-29`)
+
+**Datenbank:** keine neue Tabelle. **Rückrollen:** Schalter auf „Aus“. **Nirgends installiert.** Einzelheiten: `docs/WARENKORB.md`.
+
+- **Neu:** WordPress-Plugin mit seitlichem Warenkorb, Abholtag, Tagesmengen, Mengenrabatt und fester Belegung beim Absenden.
+- **Geändert:** Shop-Abgleich 0.1.2 nennt die nächste Rabattstufe und bemängelt bei überschrittener Tagesmenge nur die betroffenen Positionen.
+
 ### 29.12.2026 – Verkaufsregeln in WordPress rechnen (Zweig `dev/phase4-regelpruefung-2026-12-29`)
 
 **Datenbank:** keine Änderung. **Nirgends installiert.**

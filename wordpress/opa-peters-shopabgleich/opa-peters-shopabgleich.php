@@ -2,7 +2,7 @@
 /**
  * Plugin Name: OPA PETERS – Shop-Abgleich mit der Zentrale
  * Description: Holt Produktangaben, Preise und Verkaufsregeln für Eistorten und Eispralinen aus der OPA PETERS Zentrale. Vergleicht zunächst nur; Änderungen an Produkten erst nach dem Einschalten. Legt keine Produkte an, löscht keine und berührt Vitrinen, Eistonnen und Bestellungen nicht.
- * Version: 0.1.1
+ * Version: 0.1.2
  * Requires PHP: 7.4
  * Author: OPA PETERS
  */
@@ -19,7 +19,7 @@ if (!defined('ABSPATH')) { exit; }
 require_once __DIR__ . '/regeln.php';
 
 final class OPSA_Abgleich {
-    const VERSION = '0.1.1';
+    const VERSION = '0.1.2';
     const CRON = 'opsa_abgleich';
     const TYP = 'shopregeln-v1';
     const REGELN = 'opsa_regeln';          // zuletzt geholter Stand
