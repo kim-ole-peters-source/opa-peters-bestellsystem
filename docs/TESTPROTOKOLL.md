@@ -9,6 +9,10 @@ seine Tests hier stehen.
 **Syntaxprüfungen sind kein Beleg für funktionierende Geschäftsprozesse.**
 Darum gibt es vier Stufen.
 
+## Bestelllink und erneut bestellen (29.12.2026, Zweig `dev/phase5-bestelllink-2026-12-29`)
+
+`wordpress_bestelllink_test.py` **28/28** im echten Browser gegen eine echte Wegwerf-Zentrale (1100 und 360 Pixel, Ansichten angesehen), WooCommerce nachgebaut. Wegen der geänderten Schnittstellendatei erneut: `wordpress_shopabgleich_test.py` **18/18**, `shopregeln_web.py` **14/14**, `shoptest_web.py` **71/71**. Deckt T38 ab, soweit ohne echtes WooCommerce möglich. **Nicht getestet:** echte Mails und Mailprogramme, echtes WordPress, Zwischenspeicher der Webseite.
+
 ## Produktnummern in der Bestellübertragung (29.12.2026, Zweig `dev/phase4-produktnummern-2026-12-29`)
 
 `wordpress_bestelluebertragung_test.php` **65/65** (12 neu), `wordpress_bestelluebertragung_gegentest.py` **7/7** gegen die echte Zentrale. Dass die Zentrale mitgegebene Produktnummern zählt, prüft `shopregeln_test.py` (T39, aus Phase 2, nicht erneut gelaufen). **Nicht getestet:** echte Sendung aus Snippet 144 mit den neuen Feldern.

@@ -21,6 +21,7 @@ import re
 import time
 from datetime import timedelta
 
+import bestellstand as bst
 import onlineshop as op
 import shopregeln as sr
 import termine as term
@@ -151,6 +152,10 @@ def _wordpress_sperrtage(h):
 
 def _wordpress_abgleich(h):
     """Versionierter Regelstand für den Server der Webseite. Anfrage und Antwort sind signiert, jede mit eigenem Zweck."""
+    return _wordpress_signiert(h, sr, sr.abgleich, "Regeln")
+
+
+def _wordpress_signiert(h, modul, arbeit, kopf):
     try:
         laenge = int(h.headers.get("Content-Length", 0) or 0)
     except (ValueError, TypeError):
@@ -159,13 +164,13 @@ def _wordpress_abgleich(h):
         return h.send_json({"ok": False, "fehler": "Ungültige Anfragegröße."}, 400)
     roh = h.rfile.read(laenge)
     secret = os.environ.get("WEBSHOP_SECRET", "")
-    if not sr.anfrage_pruefen(secret, roh, h.headers.get("X-OP-Regeln-Signatur", "")):
+    if not modul.anfrage_pruefen(secret, roh, h.headers.get(f"X-OP-{kopf}-Signatur", "")):
         return h.send_json({"ok": False, "fehler": "Signatur stimmt nicht."}, 401)
     try:
         daten = json.loads(roh)
         con = op._db()
         try:
-            antwort = sr.abgleich(con, 1, daten, int(time.time() * 1000))
+            antwort = arbeit(con, 1, daten, int(time.time() * 1000))
         finally:
             con.close()
     except (UnicodeDecodeError, json.JSONDecodeError):
@@ -177,12 +182,14 @@ def _wordpress_abgleich(h):
     h.send_header("Content-Type", "application/json; charset=utf-8")
     h.send_header("Content-Length", str(len(inhalt)))
     h.send_header("Cache-Control", "no-store")
-    h.send_header("X-OP-Regeln-Antwort", sr.antwort_signieren(secret, antwort["nonce"], inhalt))
+    h.send_header(f"X-OP-{kopf}-Antwort", modul.antwort_signieren(secret, antwort["nonce"], inhalt))
     h.end_headers()
     h.wfile.write(inhalt)
 
 
 def api_post(h, path):
+    if path == "/api/shop/wordpress-bestellstand":
+        return _wordpress_signiert(h, bst, bst.stand, "Bestellstand")
     if path == "/api/shop/wordpress-abgleich":
         return _wordpress_abgleich(h)
     if path == "/api/shop/wordpress-sperrtage":

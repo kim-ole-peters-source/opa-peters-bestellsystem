@@ -14,6 +14,13 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 29.12.2026 – Bestelllink und erneut bestellen (Zweig `dev/phase5-bestelllink-2026-12-29`)
+
+**Datenbank:** keine Änderung. **Rückrollen:** Schalter aus. **Nirgends installiert.** Einzelheiten: `docs/BESTELLLINK.md`.
+
+- **Neu:** WordPress-Plugin mit geschütztem Bestelllink ohne Kundenkonto und erneutem Bestellen von Torten und Pralinen.
+- **Neu:** Die Zentrale nennt der Webseite auf signierte Anfrage den Stand einer Bestellung, ohne Angaben zur Person.
+
 ### 29.12.2026 – Produktnummern in der Bestellübertragung (Zweig `dev/phase4-produktnummern-2026-12-29`)
 
 **Datenbank:** keine Änderung. **Nirgends installiert.** Version 1.0.3 bleibt die geprobte Fassung zum Einspielen; 1.1.0 braucht eine eigene Probe.
