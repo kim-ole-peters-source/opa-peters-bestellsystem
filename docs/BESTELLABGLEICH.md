@@ -1,6 +1,6 @@
 # Bestellabgleich – keine Bestellung geht nach Ausfällen verloren
 
-**Stand:** 21.12.2026 · Zweig `fix/bestellabgleich-serverstabilitaet-2026-12-21` · **nicht eingespielt, nicht freigegeben**
+**Stand:** 28.12.2026 · Zweig `dev/phase1-bestelluebertragung-2026-12-28` · **nicht eingespielt, nicht freigegeben**
 
 ## 1. Warum Bestellungen gefehlt haben
 
@@ -29,6 +29,8 @@
 **Schutz der Daten (gilt für alle Wege):**
 - keine Dubletten (eindeutig je Quelle und Kennung; nachgebaute Einträge zusätzlich über Mail, Abholtag und Summe),
 - in der Verwaltung bearbeitete Bestellungen werden nicht überschrieben,
+- ändert sich eine unbearbeitete Bestellung auf der Webseite während eines Ausfalls, wird die Änderung nachgeholt; abgehakt wird immer nur die Fassung, die wirklich angekommen ist (Prüfsumme `stand`),
+- nie gesendete Vorgänge baut die Webseite erst nach 15 Minuten nach, damit die normale Übergabe Vorrang hat,
 - bewusst gelöschte Bestellungen werden nicht neu angelegt (Merkzettel),
 - nachgeladene Bestellungen lösen **keine** Kundenmail und keine neue Reservierung aus; im Auftragsverlauf steht „nachgeladen“; eine Sammelmeldung statt einer Meldung je Bestellung,
 - Sperrtage und Kalender werden nicht verändert (der Abgleich liest nur),

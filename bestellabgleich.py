@@ -17,9 +17,11 @@ Dieses Modul ergänzt den bestehenden Weg, es ersetzt ihn nicht:
    Knopfdruck für einen frei wählbaren Zeitraum. Die Webseite (WordPress-Plugin
    ``wordpress/opa-peters-bestelluebertragung``) hält jede Sendung, bis die
    Zentrale den Empfang bestätigt hat – ohne zeitliche Grenze.
-3. **Nur ergänzen, nie überschreiben.** Der Abgleich legt ausschließlich
-   fehlende Vorgänge an. Was es schon gibt, bleibt unverändert (auch
-   bearbeitete Aufträge). Bewusst gelöschte Vorgänge (``kb_geloescht``) werden
+3. **Ergänzen, Bearbeitetes nie überschreiben.** Der Abgleich legt fehlende
+   Vorgänge an. Was es schon gibt, bleibt unverändert – mit einer Ausnahme:
+   Hält die Webseite eine geänderte Fassung noch als unbestätigt fest, wird die
+   Änderung übernommen, genau wie bei der direkten Übergabe. In der Verwaltung
+   bearbeitete Aufträge bleiben auch dann unverändert. Bewusst gelöschte Vorgänge (``kb_geloescht``) werden
    nicht wieder angelegt. An Kunden geht keine Mail (der Kundenauftrag kennt
    keinen automatischen Versand mehr), Gerätebuchungen entstehen nur für neu
    angelegte Vorgänge, genau wie bei der normalen Übergabe.
@@ -286,6 +288,23 @@ def zustand_von(con, uid, quelle, fremd_id, bestellnummer="", daten=None, nachge
     return "fehlt"
 
 
+def _fassung(daten):
+    """Inhalt ohne Unterlagen und eigene Kennzeichen, zum Vergleichen zweier Fassungen."""
+    return {k: v for k, v in (daten or {}).items() if k not in ("dokumente", "abgleich_nachgebaut")}
+
+
+def geaenderte_fassung(con, uid, quelle, fremd_id, daten):
+    """True, wenn der Vorgang unter genau dieser Kennung vorhanden ist und die Webseite einen anderen Inhalt liefert."""
+    z = con.execute("SELECT rohdaten FROM kb_bestellungen WHERE quelle=? AND fremd_id=? AND unternehmen_id=?", (quelle, fremd_id, uid)).fetchone()
+    if not z or not daten:
+        return False
+    try:
+        alt = json.loads(z["rohdaten"] or "{}")
+    except ValueError:
+        return True
+    return _fassung(alt if isinstance(alt, dict) else {}) != _fassung(daten)
+
+
 # ------------------------------------------------------------------ Zustand und Läufe
 
 def _zustand(con, uid):
@@ -404,7 +423,16 @@ def webseite_merken(uid, arten, stand):
 # ------------------------------------------------------------------ Ein Eintrag
 
 def _eintrag_uebernehmen(eintrag, uid, arten, wie, zaehler, bestaetigen):
-    """Prüft einen Eintrag der Webseite und legt ihn an, wenn er fehlt. Nie überschreiben."""
+    """Prüft einen Eintrag der Webseite und legt ihn an, wenn er fehlt. Eine noch unbestätigte Änderung eines vorhandenen
+    Vorgangs wird übernommen (in der Verwaltung bearbeitete Aufträge schützt ``kb.aufnehmen``)."""
+    fassung = str(eintrag.get("stand") or "")
+
+    def bestaetigt(ergebnis):
+        e = {"quelle": quelle, "fremd_id": fremd_id, "ergebnis": ergebnis}
+        if fassung:
+            e["stand"] = fassung        # die Webseite hakt nur genau diese Fassung ab
+        bestaetigen.append(e)
+
     quelle = str(eintrag.get("quelle") or "webshop").strip() or "webshop"
     fremd_id = str(eintrag.get("fremd_id") or "").strip()
     nummer = str(eintrag.get("bestellnummer") or "").strip()
@@ -424,15 +452,17 @@ def _eintrag_uebernehmen(eintrag, uid, arten, wie, zaehler, bestaetigen):
     con = _con()
     try:
         stand = zustand_von(con, uid, quelle, fremd_id, nummer, daten, nachgebaut)
+        geaendert = (stand == "vorhanden" and not nachgebaut and eintrag.get("status_webseite") in ("offen", "abgelehnt")
+                     and geaenderte_fassung(con, uid, quelle, fremd_id, daten))
     finally:
         con.close()
     if stand == "geloescht":
         zaehler["geloescht"] += 1
-        bestaetigen.append({"quelle": quelle, "fremd_id": fremd_id, "ergebnis": "geloescht"})
+        bestaetigt("geloescht")
         return
-    if stand == "vorhanden":
+    if stand == "vorhanden" and not geaendert:
         zaehler["vorhanden"] += 1
-        bestaetigen.append({"quelle": quelle, "fremd_id": fremd_id, "ergebnis": "vorhanden"})
+        bestaetigt("vorhanden")
         return
     try:
         if eintrag.get("hat_dokumente") or daten is None:
@@ -440,6 +470,7 @@ def _eintrag_uebernehmen(eintrag, uid, arten, wie, zaehler, bestaetigen):
             einzel = _anfrage("GET", "eintrag", {"quelle": quelle, "fremd_id": fremd_id}, grenze=MAX_ANTWORT_EINTRAG)
             daten = einzel.get("daten") if isinstance(einzel.get("daten"), dict) else None
             nachgebaut = einzel.get("herkunft") == "nachgebaut"
+            fassung = str(einzel.get("stand") or "")
         if not daten:
             raise AbgleichFehler("Die Webseite lieferte keine Bestelldaten.")
         if str(daten.get("fremd_id") or daten.get("bestellnummer") or "").strip() != fremd_id:
@@ -454,13 +485,13 @@ def _eintrag_uebernehmen(eintrag, uid, arten, wie, zaehler, bestaetigen):
         if neu:
             zaehler["neu"] += 1
             zaehler["neue_ids"].append(bid)
-            bestaetigen.append({"quelle": quelle, "fremd_id": fremd_id, "ergebnis": "neu"})
+            bestaetigt("neu")
         elif bid is None:          # inzwischen gelöscht
             zaehler["geloescht"] += 1
-            bestaetigen.append({"quelle": quelle, "fremd_id": fremd_id, "ergebnis": "geloescht"})
+            bestaetigt("geloescht")
         else:
             zaehler["vorhanden"] += 1
-            bestaetigen.append({"quelle": quelle, "fremd_id": fremd_id, "ergebnis": "vorhanden"})
+            bestaetigt("vorhanden")
     except AbgleichFehler as f:
         zaehler["fehlgeschlagen"] += 1
         zaehler["fehler"].append({"quelle": quelle, "nummer": nummer or fremd_id, "grund": str(f)[:200]})
@@ -648,7 +679,8 @@ def puffern(rohdaten, signatur):
     tmp = ziel + ".tmp"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump({"signatur": signatur, "rohdaten": rohdaten.decode("utf-8", errors="replace"), "empfangen": zeitstempel(), "versuche": 0}, f)
+        json.dump({"signatur": signatur, "rohdaten": rohdaten.decode("utf-8", errors="replace"), "empfangen": zeitstempel(),
+                   "empfangen_uhr": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "versuche": 0}, f)
         f.flush()
         os.fsync(f.fileno())
     os.replace(tmp, ziel)
@@ -672,6 +704,10 @@ def puffer_verarbeiten(grenze=20):
         try:
             daten = json.loads(roh.decode("utf-8"))
             with H["unternehmen_kontext"](H["stamm"]()):
+                if _puffer_ueberholt(daten, eintrag.get("empfangen_uhr")):
+                    os.remove(pfad)          # inzwischen kam eine neuere Fassung direkt an
+                    erledigt += 1
+                    continue
                 ok, meldung, _bid, _neu = H["verarbeiten"](daten, "puffer")
         except Exception as f:
             _puffer_merken(pfad, eintrag, type(f).__name__)
@@ -682,6 +718,20 @@ def puffer_verarbeiten(grenze=20):
         else:
             _puffer_merken(pfad, eintrag, (meldung or "abgelehnt")[:120])
     return erledigt
+
+
+def _puffer_ueberholt(daten, empfangen):
+    """True, wenn der Vorgang nach dem Zwischenspeichern schon neuer gespeichert wurde (gleiche Uhr wie ``geaendert_am``)."""
+    if not empfangen or not isinstance(daten, dict):
+        return False
+    quelle = str(daten.get("quelle") or "").strip() or "webshop"
+    fremd_id = str(daten.get("fremd_id") or daten.get("bestellnummer") or "").strip()
+    con = _con()
+    try:
+        z = con.execute("SELECT geaendert_am FROM kb_bestellungen WHERE quelle=? AND fremd_id=? AND unternehmen_id=?", (quelle, fremd_id, _uid())).fetchone()
+    finally:
+        con.close()
+    return bool(z and str(z["geaendert_am"] or "") > empfangen)
 
 
 def _puffer_merken(pfad, eintrag, grund):

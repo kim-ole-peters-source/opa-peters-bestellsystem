@@ -14,6 +14,17 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 28.12.2026 – Bestellabgleich: geänderte Bestellungen gehen nicht mehr verloren (Zweig `dev/phase1-bestelluebertragung-2026-12-28`)
+
+**Datenbank:** keine Änderung. **Rückrollen:** nur Programm; das Plugin ist mit älteren Ständen der Zentrale verträglich und umgekehrt. **Kosten:** keine. **Nichts eingespielt, Plugin nicht installiert.**
+
+- **Behoben:** Änderte sich eine schon vorhandene Bestellung auf der Webseite, während die Zentrale aus war (z. B. neuer Abholtag), hakte der Abgleich sie als „vorhanden“ ab, ohne die Änderung zu übernehmen. Jetzt wird die noch unbestätigte Änderung übernommen. In der Verwaltung bearbeitete Aufträge bleiben weiter unverändert, gelöschte bleiben gelöscht.
+- **Behoben:** Kam eine neuere Fassung, während die Zentrale die ältere gerade verarbeitete, konnte die neuere fälschlich als bestätigt gelten. Jede Fassung trägt jetzt eine Prüfsumme (`stand`), abgehakt wird nur die wirklich angekommene.
+- **Behoben:** Eine zwischengespeicherte ältere Sendung (Eingangspuffer) konnte eine inzwischen direkt eingegangene neuere überschreiben.
+- **Behoben:** Der Abgleich konnte eine Bestellung schon in den ersten Sekunden aus WordPress nachbauen, bevor die normale Übergabe (45 Sekunden) die vollständigen Daten schickte. Nachgebaut wird jetzt erst nach 15 Minuten.
+- Plugin „Bestellübertragung“ Version 1.0.1, Paket neu gepackt.
+- **Bewusst nicht übernommen:** die Mailflut-Korrektur `97c35cc` (Zweig `mail-automatik`). Sie betrifft den Abruf und die Aufgabenliste für Kundenmails. Beides ist seit `21b3a8a` (18.12.2026) auf Wunsch des Betreibers abgeschaltet; ein Zusammenführen hätte abgeschaltete Seiten zurückgebracht.
+
 ### 21.12.2026 (nachmittags) – Zentrale nach dem Update blockiert: Rechnungserkennung und Mailabruf entschärft
 
 **Datenbank:** keine Änderung. **Rückrollen:** nur Programm. **Nichts eingespielt** (wartet auf Freigabe).

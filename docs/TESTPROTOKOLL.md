@@ -9,6 +9,20 @@ seine Tests hier stehen.
 **Syntaxprüfungen sind kein Beleg für funktionierende Geschäftsprozesse.**
 Darum gibt es vier Stufen.
 
+## Bestellabgleich, geänderte Fassungen (28.12.2026, Zweig `dev/phase1-bestelluebertragung-2026-12-28`)
+
+Entwicklungsrechner, nur künstliche Daten, tatsächlich ausgeführt:
+
+| Test | Ergebnis |
+|---|---|
+| `bestellabgleich_test.py --menge 200` (neu: B3d2 geänderte Bestellung nach Ausfall, B6d ältere Pufferfassung) | **37/37**. Gegenprobe mit dem Ausgangsstand `f356911` (`--menge 20`): 35/37, genau die beiden neuen Prüfungen scheitern |
+| `php wordpress_bestelluebertragung_test.php` (neu: Fassungen, Wartezeit beim Nachbauen) | **42/42**. Im Ausgangsstand bricht der Test bei der ersten neuen Prüfung ab |
+| `wordpress_bestelluebertragung_gegentest.py` | **7/7** |
+| `ressourcen_test.py` 17/17, `shoptest.py` 122/122, `sperrkalender_test.py` 27/27, `auftragstest_web.py` 91/91, `mailabruf_schonend_test.py` | bestanden |
+| `auftragstest.py` | 66/68; M1f und M1g prüfen die seit 18.12. abgeschaltete Kundenmail-Aufgabe und scheitern im Ausgangsstand genauso |
+
+**Nicht getestet:** echtes WordPress/WooCommerce, das vorhandene Übertragungs-Snippet zusammen mit dem Plugin, Feldnamen echter Reservierungen beim Nachbauen, stornierte Reservierungen beim Nachbauen, Lauf mit 2.000 Bestellungen (zuletzt 21.12.), echter Server.
+
 ## Bestellabgleich und Serverstabilität (21.12.2026, Zweig `fix/bestellabgleich-serverstabilitaet-2026-12-21`)
 
 Entwicklungsrechner, nur künstliche Daten. Alle Ergebnisse tatsächlich ausgeführt:

@@ -143,4 +143,31 @@ $wpdb->query("UPDATE $T SET bestaetigt='2020-01-01 00:00:00' WHERE fremd_id='100
 OPBU_Uebertragung::aufraeumen();
 test('bestätigte Sendungen nach 90 Tagen verschlankt, offene nie', zeile('1001')['rumpf'] === '' && zeile('3001')['rumpf'] !== '');
 
+// ---- 11. Geänderte Bestellung: nur die angekommene Fassung gilt als bestätigt
+$GLOBALS['zentrale'] = 'aus';
+senden(bestellung(6001, 'webshop', 'Eistorte Alt'));
+$alt = OPBU_Uebertragung::r_eintrag(anfrage('GET', 'eintrag', array('quelle' => 'webshop', 'fremd_id' => '6001')))->get_data();
+senden(bestellung(6001, 'webshop', 'Eistorte Neu'));          // Änderung, während die Zentrale die alte Fassung gerade verarbeitet
+$best = function ($stand) { OPBU_Uebertragung::r_bestaetigen(anfrage('POST', 'bestaetigen', array(), json_encode(array('eintraege' => array(array('quelle' => 'webshop', 'fremd_id' => '6001', 'ergebnis' => 'neu', 'stand' => $stand)))))); };
+$best($alt['stand']);
+test('Bestätigung der alten Fassung lässt die neuere offen', zeile('6001')['status'] === 'offen' && strpos(zeile('6001')['rumpf'], 'Eistorte Neu') !== false);
+$neu = OPBU_Uebertragung::r_eintrag(anfrage('GET', 'eintrag', array('quelle' => 'webshop', 'fremd_id' => '6001')))->get_data();
+$best($neu['stand']);
+test('Bestätigung der neuen Fassung schließt sie ab', zeile('6001')['status'] === 'bestaetigt');
+senden(bestellung(6002, 'webshop', 'Eistorte Neu'));
+$frueher = bestellung(6002, 'webshop', 'Eistorte Alt');
+foreach ($GLOBALS['hooks']['http_api_debug'] as $c) { call_user_func($c, array('response' => array('code' => 200), 'body' => '{"ok":true}'), 'response', 'x', array('body' => $frueher), 'https://x.invalid/api/webshop-bestellung'); }
+test('verspätete Antwort auf eine ältere Fassung bestätigt die neuere nicht', zeile('6002')['status'] === 'offen');
+
+// ---- 12. Nachbauen nie gesendeter Bestellungen erst nach der Wartezeit
+if (!function_exists('wc_get_orders')) { function wc_get_orders($a) { $GLOBALS['wc_abfragen'][] = $a; return array(); } }
+$GLOBALS['wc_abfragen'] = array();
+$heute = (new DateTimeImmutable('now', wp_timezone()))->format('Y-m-d');
+$gestern = (new DateTimeImmutable('-1 day', wp_timezone()))->format('Y-m-d');
+OPBU_Uebertragung::r_bestellungen(anfrage('GET', 'bestellungen', array('von' => $gestern, 'bis' => $heute)));
+$ende = (int) explode('...', $GLOBALS['wc_abfragen'][0]['date_created'])[1];
+test('frische Bestellungen (unter 15 Minuten) werden nicht nachgebaut', $ende <= time() - 899 && $ende >= time() - 905);
+OPBU_Uebertragung::r_bestellungen(anfrage('GET', 'bestellungen', array('von' => '2026-12-20', 'bis' => '2026-12-20')));
+test('ältere Zeiträume unverändert bis Tagesende', (int) explode('...', $GLOBALS['wc_abfragen'][1]['date_created'])[1] === strtotime('2026-12-21 00:00:00 Europe/Berlin') - 1);
+
 echo "$anz Prüfungen bestanden.\n";

@@ -2,7 +2,7 @@
 /**
  * Plugin Name: OPA PETERS – Bestellübertragung (dauerhaft)
  * Description: Hält jede an die OPA PETERS Zentrale geschickte Bestellung fest, bis die Zentrale den Empfang bestätigt. Wiederholt mit wachsenden Abständen ohne zeitliche Grenze und beantwortet unterschriebene Abgleichsanfragen der Zentrale. Ändert keine Bestellungen, verschickt keine Kundenmails, bucht keine Reservierungen.
- * Version: 1.0.0
+ * Version: 1.0.1
  * Requires PHP: 7.4
  * Author: OPA PETERS
  */
@@ -24,7 +24,7 @@ if (!defined('ABSPATH')) { exit; }
  * in der die Bestellung ohnehin liegt.
  */
 final class OPBU_Uebertragung {
-    const VERSION = '1.0.0';
+    const VERSION = '1.0.1';
     const DB_VERSION = '1';
     const ZIEL_PFAD = '/api/webshop-bestellung';
     const CRON = 'opbu_wiederholen';
@@ -35,6 +35,7 @@ final class OPBU_Uebertragung {
     const MAX_PRO_SEITE = 25;
     const ABSTAENDE = array(20, 40, 60);          // Minuten; danach stündlich, ohne Ende
     const ABSTAND_ABGELEHNT = 360;                // eine von der Zentrale abgelehnte Sendung: alle 6 Stunden
+    const NACHBAU_WARTEN = 900;                   // Sekunden: so lange hat die normale Übergabe Vorrang vor dem Nachbauen
     const ZEITFENSTER = 300;                      // Sekunden Abweichung der Uhren
     const WC_STATUS = array('wc-processing', 'wc-on-hold', 'wc-completed');
     const BEITRAGSARTEN = array('opr2_reservation' => array('reservierung', 'OPV-'), 'opkw_eistonne' => array('eistonne', 'OPE-'));
@@ -201,14 +202,20 @@ final class OPBU_Uebertragung {
         list($quelle, $fremd) = self::kennung_aus($daten);
         if ($fremd === '') { return; }
         if (isset($args['blocking']) && $args['blocking'] === false) { return; }   // Antwort unbekannt: bleibt offen, die Zentrale bestätigt beim Abgleich
-        self::ergebnis_merken($quelle, $fremd, $antwort, 'direkt');
+        self::ergebnis_merken($quelle, $fremd, $antwort, 'direkt', self::stand_von($args['body']));
     }
 
-    private static function ergebnis_merken($quelle, $fremd, $antwort, $wie) {
+    /** Kennung der Fassung: Nur die Fassung, die wirklich angekommen ist, darf als bestätigt gelten. */
+    public static function stand_von($rumpf) {
+        return hash('sha256', (string) $rumpf);
+    }
+
+    private static function ergebnis_merken($quelle, $fremd, $antwort, $wie, $stand) {
         global $wpdb;
         $t = self::tabelle();
-        $zeile = $wpdb->get_row($wpdb->prepare("SELECT id, versuche FROM $t WHERE quelle=%s AND fremd_id=%s", $quelle, $fremd), ARRAY_A);
+        $zeile = $wpdb->get_row($wpdb->prepare("SELECT id, versuche, rumpf FROM $t WHERE quelle=%s AND fremd_id=%s", $quelle, $fremd), ARRAY_A);
         if (!$zeile) { return; }
+        if (self::stand_von($zeile['rumpf']) !== $stand) { return; }   // inzwischen liegt eine neuere Fassung bereit: sie bleibt offen
         if (is_wp_error($antwort)) {
             $code = 0; $fehler = 'Zentrale nicht erreichbar (' . substr($antwort->get_error_code(), 0, 60) . ')';
         } else {
@@ -249,7 +256,7 @@ final class OPBU_Uebertragung {
                 'headers' => array('Content-Type' => 'application/json', 'X-OP-Signatur' => $sig, self::KOPF_WIEDERHOLUNG => '1'),
                 'body' => $z['rumpf'],
             ));
-            self::ergebnis_merken($z['quelle'], $z['fremd_id'], $antwort, 'wiederholung');
+            self::ergebnis_merken($z['quelle'], $z['fremd_id'], $antwort, 'wiederholung', self::stand_von($z['rumpf']));
             $n++;
             if (is_wp_error($antwort)) { break; }   // Zentrale nicht erreichbar: Rest später, kein Dauerfeuer
         }
@@ -398,7 +405,7 @@ final class OPBU_Uebertragung {
         if (is_array($daten) && !$mit_dokumenten) { unset($daten['dokumente']); }
         return array('zeile' => (int) $z['id'], 'quelle' => $z['quelle'], 'fremd_id' => $z['fremd_id'], 'bestellnummer' => $z['bestellnummer'], 'bestellart' => $z['bestellart'],
                      'bestelldatum' => $z['bestelldatum'], 'herkunft' => 'uebertragung', 'status_webseite' => $z['status'],
-                     'hat_dokumente' => $hat, 'daten' => is_array($daten) ? $daten : null);
+                     'stand' => self::stand_von($z['rumpf']), 'hat_dokumente' => $hat, 'daten' => is_array($daten) ? $daten : null);
     }
 
     public static function r_bestellungen($anfrage) {
@@ -437,9 +444,14 @@ final class OPBU_Uebertragung {
                                                            $grenzen[0], $grenzen[1]), ARRAY_A) as $z) {
             $liste[$z['quelle'] . '|' . $z['fremd_id']] = array($z['quelle'], $z['fremd_id']);
         }
+        // Nie gesendete Vorgänge erst nach einer Wartezeit nachbauen: Die normale Übergabe startet 45 Sekunden nach dem
+        // Speichern und liefert die vollständigen Daten.
+        $ende = min($grenzen[3]->getTimestamp(), time() - self::NACHBAU_WARTEN);
+        if ($ende <= $grenzen[2]->getTimestamp()) { return array_values($liste); }
+        $ende_lokal = (new DateTimeImmutable('@' . $ende))->setTimezone(wp_timezone());
         if (function_exists('wc_get_orders')) {
             $ids = wc_get_orders(array('limit' => 2000, 'return' => 'ids', 'status' => self::WC_STATUS, 'type' => 'shop_order',
-                                       'date_created' => $grenzen[2]->getTimestamp() . '...' . ($grenzen[3]->getTimestamp() - 1)));
+                                       'date_created' => $grenzen[2]->getTimestamp() . '...' . ($ende - 1)));
             foreach ((array) $ids as $id) {
                 $k = self::wc_kennung((int) $id);
                 if ($k !== '' && !isset($liste['webshop|' . $k])) { $liste['webshop|' . $k] = array('webshop', $k); }
@@ -448,7 +460,7 @@ final class OPBU_Uebertragung {
         foreach (self::BEITRAGSARTEN as $typ => $info) {
             if (!post_type_exists($typ)) { continue; }
             $ids = get_posts(array('post_type' => $typ, 'post_status' => array('publish', 'private', 'pending', 'future', 'draft'), 'fields' => 'ids', 'numberposts' => 2000,
-                                   'date_query' => array(array('after' => $grenzen[2]->format('Y-m-d H:i:s'), 'before' => $grenzen[3]->format('Y-m-d H:i:s'), 'inclusive' => false)),
+                                   'date_query' => array(array('after' => $grenzen[2]->format('Y-m-d H:i:s'), 'before' => $ende_lokal->format('Y-m-d H:i:s'), 'inclusive' => false)),
                                    'orderby' => 'date', 'order' => 'ASC', 'suppress_filters' => true));
             foreach ((array) $ids as $id) {
                 $k = (string) (int) $id;
@@ -497,7 +509,10 @@ final class OPBU_Uebertragung {
             $quelle = substr(sanitize_text_field((string) (isset($e['quelle']) ? $e['quelle'] : 'webshop')), 0, 40);
             $fremd = substr((string) $e['fremd_id'], 0, 100);
             $ergebnis = substr(sanitize_key((string) (isset($e['ergebnis']) ? $e['ergebnis'] : 'abgleich')), 0, 20);
-            $id = $wpdb->get_var($wpdb->prepare("SELECT id FROM $t WHERE quelle=%s AND fremd_id=%s", $quelle, $fremd));
+            $zeile = $wpdb->get_row($wpdb->prepare("SELECT id, rumpf FROM $t WHERE quelle=%s AND fremd_id=%s", $quelle, $fremd), ARRAY_A);
+            $id = $zeile ? (int) $zeile['id'] : 0;
+            // Bestätigt wird genau die Fassung, die die Zentrale geholt hat. Kam inzwischen eine neuere, bleibt sie offen.
+            if ($zeile && !empty($e['stand']) && (string) $zeile['rumpf'] !== '' && self::stand_von($zeile['rumpf']) !== (string) $e['stand']) { continue; }
             if ($id) {
                 $wpdb->update($t, array('status' => 'bestaetigt', 'bestaetigt' => self::jetzt(), 'ergebnis' => $ergebnis, 'naechster_versuch' => null), array('id' => (int) $id));
             } else {

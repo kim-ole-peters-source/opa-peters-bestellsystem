@@ -1,6 +1,6 @@
 # Mandantenbezug der Abfragen – verbindliche Liste
 
-**Stand:** 21.12.2026 12:20 · **Offene Abfragen:** 0 (zusätzlich 177 Buchhaltungs-Abfragen, die zentral über die Mandantenbindung abgesichert sind)
+**Stand:** 28.12.2026 18:44 · **Offene Abfragen:** 0 (zusätzlich 177 Buchhaltungs-Abfragen, die zentral über die Mandantenbindung abgesichert sind)
 
 Automatisch erzeugt mit `python3 werkzeuge/mandanten_bericht.py`.
 Nach jedem Arbeitspaket neu erzeugen, dann stimmt der Stand.

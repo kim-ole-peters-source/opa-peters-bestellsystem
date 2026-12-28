@@ -15049,7 +15049,7 @@ def webshop_verarbeiten(daten, wie="direkt"):
     """Ein Weg für alle Bestellungen der Webseite: direkte Übergabe, Eingangspuffer und Bestellabgleich.
 
     ``wie``: "direkt" (die Webseite schickt), "puffer", "automatisch"/"neustart"/"manuell" (Bestellabgleich).
-    Der Bestellabgleich ruft dies nur für FEHLENDE Vorgänge auf; vorhandene werden dort nie überschrieben.
+    Der Bestellabgleich ruft dies für fehlende Vorgänge auf und für Änderungen, die die Webseite noch nicht bestätigt bekommen hat.
     -> (ok, meldung, id, neu)"""
     erfolg, meldung, bestell_id = kb.aufnehmen(daten)
     if not erfolg:

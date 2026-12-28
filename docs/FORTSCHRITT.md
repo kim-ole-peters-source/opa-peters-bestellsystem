@@ -1,6 +1,6 @@
 # Fortschritt – aktueller Entwicklungsstand
 
-**Letzte Aktualisierung:** 16. Dezember 2026 (Stand nachgeführt: AP13-Abschlussphase im Zweig `design-manufaktur-premium`)
+**Letzte Aktualisierung:** 28. Dezember 2026 (Stand nachgeführt: AP13-Abschlussphase im Zweig `design-manufaktur-premium`)
 
 Einstieg in einem neuen Chat: Hier steht, wo wir stehen, was blockiert und was
 als Nächstes kommt.
@@ -25,6 +25,9 @@ als Nächstes kommt.
 | **Geschäftsabläufe verändert** | in den Entwicklungszweigen ja (siehe Pakete), live nur soweit eingespielt |
 | **Programmcode verändert** | ja, in den Entwicklungszweigen |
 | **Veröffentlicht** | nur was der Betreiber selbst mit `opa-update` eingespielt hat (siehe Produktivstand) |
+
+## Shop-Weiterentwicklung, Phase 1: sichere Bestellübertragung (28.12.2026, Freigabe des Betreibers für den Entwicklungszweig)
+Zweig `dev/phase1-bestelluebertragung-2026-12-28` (aufbauend auf `fix/bestellabgleich-serverstabilitaet-2026-12-21`, `f356911`). Vier Schwachstellen im Bestellabgleich behoben (`docs/CHANGELOG.md`). Mailflut-Korrektur geprüft und bewusst nicht übernommen. **Nicht freigegeben, nicht eingespielt, Plugin nicht installiert.** **Offen:** 1. Produktivstand mit `sudo opa-update status` feststellen. 2. Feldnamen und Status echter Reservierungen (`opr2_reservation`, `opkw_eistonne`) prüfen, damit nachgebaute und stornierte Vorgänge richtig ankommen. 3. Vorhandenes Übertragungs-Snippet zusammen mit dem Plugin prüfen. 4. Wiederherstellung und Rückweg vor dem Einspielen proben.
 
 ## Bestellabgleich und Serverstabilität (21.12.2026, Auftrag des Betreibers)
 Zweig `fix/bestellabgleich-serverstabilitaet-2026-12-21` (aufbauend auf `test/sperrkalender-2026-12-18`, enthält die Speicherkorrektur der Sicherung `0b644e9`). Fehlende Bestellungen: Ursache 3-Stunden-Fenster der Webseite, Sperre während der Sicherung, 512-KB-Grenze – behoben durch Abgleich, Plugin, Puffer (`docs/BESTELLABGLEICH.md`). Serverausfälle: Speicherfresser im Code behoben und gemessen, Wächter und Diagnose ergänzt; **die tatsächliche Ursache ist ohne Serverprotokolle nicht nachgewiesen** (`docs/SERVERSTABILITAET_2026-12-21.md`). **Offen:** 1. Betreiber führt den Diagnosebefehl aus. 2. Mailflut-Korrektur `97c35cc` ist in diesem Zweig nicht enthalten (Konflikte beim Zusammenführen). 3. Plugin nur im Prüfstand getestet. 4. Vorbestehende Testfehler (siehe Testprotokoll) sind nicht Teil dieses Auftrags. **Nicht freigegeben, nicht eingespielt.**
