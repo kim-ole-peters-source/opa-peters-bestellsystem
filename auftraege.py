@@ -102,6 +102,7 @@ def init(db_pfad, kb_modul, helfer=None):
     KB.NACH_LOESCHEN = lambda c, bid: aktualisierung_anfordern(c, bid, 'geloescht', uid())
     KB.SCHUTZ_PRUEFEN = _schutz
     KB.NACH_SPEICHERN = _nach_speichern
+    KB.WEBSEITENSTATUS = _webseitenstatus
 
 
 def struktur(con):
@@ -207,6 +208,41 @@ def _schutz(cur, bestell_id):
     return bool(z and z["sync_geschuetzt"])
 
 
+WEBSEITE = "Webseite"            # Name im Verlauf für Stornierungen und Reaktivierungen, die von opapeters.de kommen
+WEBSEITE_STORNO = ("cancelled", "storniert", "refunded", "failed", "trash")
+
+
+def _webseitenstatus(cur, bestell_id, daten, neu=False):
+    """Übernimmt eine Stornierung (oder ihre Rücknahme) aus WordPress in den Auftrag, auch wenn er sonst geschützt ist.
+
+    Vorrang hat die Verwaltung: Abgeholte und erledigte Aufträge bleiben, wie sie sind, eine hier zurückgenommene Stornierung wird
+    nicht erneut gesetzt, und eine hier vorgenommene Stornierung hebt die Webseite nicht auf. -> True, wenn sich etwas geändert hat."""
+    stand = str(daten.get("bestellstatus") or "").strip().lower()
+    stand = stand[3:] if stand.startswith("wc-") else stand
+    if not stand:
+        return False
+    z = cur.execute("SELECT storniert, status, abholstatus, abholdatum, unternehmen_id FROM kb_bestellungen WHERE id=?", (bestell_id,)).fetchone()
+    letzter = cur.execute("SELECT art, wer FROM kb_verlauf WHERE bestellung_id=? AND art IN ('storniert','wiederhergestellt') ORDER BY id DESC LIMIT 1",
+                          (bestell_id,)).fetchone()
+    if stand in WEBSEITE_STORNO:
+        if z["storniert"] or z["abholstatus"] == "abgeholt" or (z["status"] == "erledigt" and not neu):
+            return False
+        if letzter and letzter["art"] == "wiederhergestellt" and letzter["wer"] != WEBSEITE:
+            return False
+        if stand == "trash" and z["abholdatum"] and z["abholdatum"] < date.today().isoformat():
+            return False             # nach dem Termin aufgeräumt, nicht storniert
+        cur.execute("UPDATE kb_bestellungen SET storniert=1, geaendert_am=? WHERE id=?", (zeitstempel(), bestell_id))
+        art = "storniert"
+    else:
+        if not z["storniert"] or not letzter or letzter["art"] != "storniert" or letzter["wer"] != WEBSEITE:
+            return False
+        cur.execute("UPDATE kb_bestellungen SET storniert=0, status='offen', geaendert_am=? WHERE id=?", (zeitstempel(), bestell_id))
+        art = "wiederhergestellt"
+    verlauf_schreiben(bestell_id, art, WEBSEITE, bemerkung=f"Von der Webseite übernommen (Status dort: {stand[:40]})", con=cur)
+    aktualisierung_anfordern(cur, bestell_id, art, z["unternehmen_id"])
+    return True
+
+
 def _nach_speichern(cur, bestell_id, daten, neu):
     posten = daten.get("posten") or []
     quelle = (daten.get("quelle") or "webshop")
@@ -219,7 +255,8 @@ def _nach_speichern(cur, bestell_id, daten, neu):
         if p.get("produktart"):
             cur.execute("UPDATE kb_posten SET produktart=? WHERE id=?", (str(p["produktart"]), z["id"]))
     aktualisierung_anfordern(cur, bestell_id, "neu" if neu else "import", int(daten.get("unternehmen_id") or uid()))
-    if neu:
+    _webseitenstatus(cur, bestell_id, daten, neu)
+    if neu and not cur.execute("SELECT storniert FROM kb_bestellungen WHERE id=?", (bestell_id,)).fetchone()["storniert"]:
         cur.execute("INSERT OR IGNORE INTO auf_aufgaben (unternehmen_id, art, bezug_id, titel, erstellt_am) VALUES (?,?,?,?,?)",
                     (int(daten.get("unternehmen_id") or uid()), "neue_bestellung", bestell_id,
                      f"{daten.get('bestellnummer') or daten.get('fremd_id')} – {daten.get('kunde_name') or ''}", zeitstempel()))

@@ -27,6 +27,7 @@ UNTERNEHMEN = lambda: 1    # AP07: wird von auftraege.init auf das Unternehmen d
 NACH_COMMIT = None     # AP08: Funktion(bestell_id), NACH dem Speichern/Löschen (Abgleich sofort versuchen)
 NACH_LOESCHEN = None   # AP08: Funktion(cur, bestell_id), im selben Schreibvorgang; merkt Folgearbeiten vor
 SCHUTZ_PRUEFEN = None      # (cursor, bestell_id) -> True, wenn der Auftrag in der Verwaltung geändert wurde und nicht überschrieben werden darf
+WEBSEITENSTATUS = None     # (cursor, bestell_id, daten) -> True, wenn eine Stornierung oder Reaktivierung der Webseite übernommen wurde
 NACH_SPEICHERN = None      # (cursor, bestell_id, daten, neu) – ergänzt Standort, Rückgabe usw. in derselben Transaktion
 
 # Eine Bestellung ist entweder offen oder erledigt. Mehr braucht es nicht.
@@ -259,12 +260,24 @@ def aufnehmen(daten):
     con = _db()
     cur = con.cursor()
     vorhanden = cur.execute(
-        "SELECT id FROM kb_bestellungen WHERE quelle=? AND fremd_id=? AND unternehmen_id=?", (quelle, fremd_id, _u())
+        "SELECT id, rohdaten FROM kb_bestellungen WHERE quelle=? AND fremd_id=? AND unternehmen_id=?", (quelle, fremd_id, _u())
     ).fetchone()
 
-    if vorhanden and SCHUTZ_PRUEFEN and SCHUTZ_PRUEFEN(cur, vorhanden["id"]):
+    geschuetzt = bool(vorhanden and SCHUTZ_PRUEFEN and SCHUTZ_PRUEFEN(cur, vorhanden["id"]))
+    if geschuetzt or (vorhanden and vorhanden["rohdaten"] == werte["rohdaten"]):
+        # In der Verwaltung geändert, oder die Webseite schickt genau denselben Inhalt noch einmal (stündliches Nachfassen):
+        # Inhalt und Folgearbeiten bleiben unberührt. Nur eine Stornierung der Webseite muss immer ankommen.
+        bestell_id = vorhanden["id"]
+        if not geschuetzt:
+            cur.execute("UPDATE kb_bestellungen SET geaendert_am=? WHERE id=?", (jetzt, bestell_id))
+        status_neu = bool(WEBSEITENSTATUS and WEBSEITENSTATUS(cur, bestell_id, daten))
+        con.commit()
         con.close()
-        return True, "Auftrag wurde in der Verwaltung geändert und bleibt unverändert.", vorhanden["id"]
+        if status_neu and NACH_COMMIT:
+            NACH_COMMIT(bestell_id)
+        if geschuetzt:
+            return True, "Auftrag wurde in der Verwaltung geändert und bleibt unverändert.", bestell_id
+        return True, "Bestellung unverändert.", bestell_id
 
     if vorhanden:
         bestell_id = vorhanden["id"]

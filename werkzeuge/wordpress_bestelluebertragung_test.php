@@ -170,4 +170,49 @@ test('frische Bestellungen (unter 15 Minuten) werden nicht nachgebaut', $ende <=
 OPBU_Uebertragung::r_bestellungen(anfrage('GET', 'bestellungen', array('von' => '2026-12-20', 'bis' => '2026-12-20')));
 test('ältere Zeiträume unverändert bis Tagesende', (int) explode('...', $GLOBALS['wc_abfragen'][1]['date_created'])[1] === strtotime('2026-12-21 00:00:00 Europe/Berlin') - 1);
 
+// ---- 13. Zusammenspiel mit der vorhandenen Übergabe (Snippets 144/152, Feldnamen am 28.12.2026 auf der Webseite gelesen)
+$GLOBALS['vorgemerkt'] = array();
+$GLOBALS['beitraege'] = array(
+    7001 => (object) array('ID' => 7001, 'post_type' => 'opr2_reservation', 'post_status' => 'publish', 'post_title' => 'OPV-007001', 'post_content' => ''),
+    7002 => (object) array('ID' => 7002, 'post_type' => 'opkw_eistonne', 'post_status' => 'private', 'post_title' => '2027-01-03 · Test Kunde', 'post_content' => ''),
+);
+$GLOBALS['beitragsfelder'] = array(7001 => array('_opr2_status' => 'confirmed', '_opr2_customer_name' => 'Test Kundin', '_opr2_date' => '2027-01-05', '_opr2_quantity' => '2'), 7002 => array());
+function get_post($id) { return isset($GLOBALS['beitraege'][$id]) ? $GLOBALS['beitraege'][$id] : null; }
+function get_post_meta($id, $k = '', $einzeln = false) {
+    $f = $GLOBALS['beitragsfelder'][$id];
+    if ($k === '') { return array_map(function ($v) { return array($v); }, $f); }
+    return isset($f[$k]) ? $f[$k] : '';
+}
+function feld_setzen($id, $k, $v) {
+    $GLOBALS['beitragsfelder'][$id][$k] = $v;
+    foreach (isset($GLOBALS['hooks']['updated_post_meta']) ? $GLOBALS['hooks']['updated_post_meta'] : array() as $c) { call_user_func($c, 1, $id, $k); }
+}
+feld_setzen(7001, '_opr2_status', 'confirmed');
+test('ohne das vorhandene Snippet: kein Fehler beim Statuswechsel', true);
+// verkürzte Nachbildung der Funktionen aus Snippet 152
+if (!function_exists('op_res_vormerken')) {      // erst ab hier vorhanden
+function op_res_vormerken($id, $post = null) { if (get_post($id)->post_type === 'opr2_reservation') { $GLOBALS['vorgemerkt'][$id] = 1; } }
+function op_res_daten($id) {
+    return array('quelle' => 'reservierung', 'fremd_id' => (string) $id, 'bestellnummer' => 'OPV-007001', 'bestellt_am' => '2026-12-20 10:00:00',
+        'kunde_name' => get_post_meta($id, '_opr2_customer_name', true), 'abholdatum' => get_post_meta($id, '_opr2_date', true), 'bestellstatus' => get_post_meta($id, '_opr2_status', true),
+        'posten' => array(array('produkt' => 'Mobile Eisvitrine', 'menge' => (float) get_post_meta($id, '_opr2_quantity', true))));
+}
+}
+feld_setzen(7001, '_opr2_notes', 'x');
+test('andere Felder lösen keine Übergabe aus', !$GLOBALS['vorgemerkt']);
+$d = OPBU_Uebertragung::beitrag_nachbauen('opr2_reservation', 7001);
+test('Nachbauen nutzt die Daten der normalen Übergabe (Name, Abholtag, Gerät, Menge)', $d['kunde_name'] === 'Test Kundin' && $d['abholdatum'] === '2027-01-05' && $d['posten'][0]['menge'] === 2.0 && $d['abgleich_nachgebaut'] === true);
+feld_setzen(7001, '_opr2_status', 'cancelled');
+test('„Stornieren“ merkt die Übergabe vor (bisher ging sie nie raus)', isset($GLOBALS['vorgemerkt'][7001]));
+test('nie gesendete, schon stornierte Reservierung wird nicht nachgebaut', OPBU_Uebertragung::beitrag_nachbauen('opr2_reservation', 7001) === null);
+
+$GLOBALS['zentrale'] = 'ok';
+senden(bestellung(8001));
+$bestaetigt = zeile('8001')['bestaetigt'];
+$GLOBALS['zentrale'] = 'aus';
+senden(bestellung(8001));
+test('stündliche Wiederholung ohne Änderung öffnet Bestätigtes nicht wieder, auch wenn die Zentrale aus ist', zeile('8001')['status'] === 'bestaetigt' && zeile('8001')['bestaetigt'] === $bestaetigt);
+senden(bestellung(8001, 'webshop', 'Eistorte Geändert'));
+test('geänderter Inhalt wird weiterhin offen gehalten', zeile('8001')['status'] === 'offen');
+
 echo "$anz Prüfungen bestanden.\n";

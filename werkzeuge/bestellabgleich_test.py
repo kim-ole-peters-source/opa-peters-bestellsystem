@@ -256,6 +256,48 @@ def main():
             WEB.bestellung(bestellung(nr, (jetzt - timedelta(hours=10, minutes=i)).isoformat(sep=" "), art), zentrale)
         melde("B1a", "6 Bestellungen aller Arten direkt übertragen und bestätigt", not WEB.offen() and sql("SELECT COUNT(*) FROM kb_bestellungen")[0][0] == 6)
 
+        # Stornierung auf der Webseite und mehrfaches Senden (stündliches Nachfassen) – mit eigenen Nummern, danach entfernt
+        def status(n):
+            return sql("SELECT storniert, status, sync_geschuetzt FROM kb_bestellungen WHERE fremd_id=?", str(n))[0]
+
+        def schicken(n, art, stand, **mehr):
+            d = bestellung(n, (jetzt - timedelta(hours=9)).isoformat(sep=" "), art)
+            d.update({"bestellstatus": stand, "status": "erledigt" if stand in ("cancelled", "completed") else "offen"}, **mehr)
+            WEB.bestellung(d, zentrale)
+        schicken(901, "vitrine", "confirmed")
+        folge = lambda: sql("SELECT version FROM auf_aktualisierung WHERE bestell_id=(SELECT id FROM kb_bestellungen WHERE fremd_id='901')")
+        posten = lambda: sql("SELECT id FROM kb_posten WHERE bestellung_id=(SELECT id FROM kb_bestellungen WHERE fremd_id='901')")
+        vorher = (folge(), posten())
+        schicken(901, "vitrine", "confirmed")
+        melde("B1c", "Dieselbe Sendung zweimal: ein Auftrag, keine Folgearbeiten, Positionen unberührt",
+              (folge(), posten()) == vorher and sql("SELECT COUNT(*) FROM kb_bestellungen WHERE fremd_id='901'")[0][0] == 1)
+        schicken(901, "vitrine", "cancelled")
+        melde("B1d", "Stornierung der Webseite kommt an", status(901)[0] == 1, str(status(901)))
+        schicken(901, "vitrine", "confirmed")
+        melde("B1e", "„Wieder aktivieren“ auf der Webseite kommt an", status(901)[:2] == (0, "offen"), str(status(901)))
+        schicken(902, "torte", "processing")
+        sql_schreiben("UPDATE kb_bestellungen SET sync_geschuetzt=1, kunde_name='Hier geändert' WHERE fremd_id='902'")
+        schicken(902, "torte", "cancelled", kunde_name="ÜBERSCHRIEBEN")
+        melde("B1f", "Auch bearbeiteter Auftrag wird storniert, sein Inhalt bleibt",
+              status(902)[0] == 1 and sql("SELECT kunde_name FROM kb_bestellungen WHERE fremd_id='902'")[0][0] == "Hier geändert")
+        schicken(903, "torte", "processing")
+        sql_schreiben("UPDATE kb_bestellungen SET status='erledigt', abholstatus='abgeholt' WHERE fremd_id='903'")
+        schicken(903, "torte", "refunded")
+        melde("B1g", "Abgeholter Auftrag wird durch spätere Erstattung nicht storniert", status(903)[0] == 0)
+        schicken(904, "torte", "processing")
+        bid = sql("SELECT id FROM kb_bestellungen WHERE fremd_id='904'")[0][0]
+        sql_schreiben("UPDATE kb_bestellungen SET storniert=1, sync_geschuetzt=1 WHERE id=?", bid)
+        sql_schreiben("INSERT INTO kb_verlauf (bestellung_id, zeit, art, wer) VALUES (?, '2026-12-28 10:00:00', 'storniert', 'Test Betreiber')", bid)
+        schicken(904, "torte", "on-hold")
+        melde("B1h", "Eine hier vorgenommene Stornierung hebt die Webseite nicht auf", status(904)[0] == 1)
+        schicken(905, "vitrine", "cancelled")
+        melde("B1i", "Schon storniert eintreffender Vorgang erzeugt keine Aufgabe „neue Bestellung“",
+              status(905)[0] == 1 and not sql("SELECT 1 FROM auf_aufgaben WHERE bezug_id=(SELECT id FROM kb_bestellungen WHERE fremd_id='905')"))
+        for n in range(901, 906):
+            sql_schreiben("DELETE FROM kb_posten WHERE bestellung_id=(SELECT id FROM kb_bestellungen WHERE fremd_id=?)", str(n))
+            sql_schreiben("DELETE FROM kb_bestellungen WHERE fremd_id=?", str(n))
+            WEB.ausgang = {k: v for k, v in WEB.ausgang.items() if k[1] != str(n)}
+
         # Bearbeitete und gelöschte Bestellung vorbereiten
         geschuetzt = sql("SELECT id FROM kb_bestellungen WHERE fremd_id=?", str(normal[0]))[0][0]
         sql_schreiben("UPDATE kb_bestellungen SET sync_geschuetzt=1, interne_notiz='in der Verwaltung bearbeitet' WHERE id=?", geschuetzt)

@@ -11,6 +11,16 @@
 | Die Zentrale lehnte Sendungen über 512 KB dauerhaft ab (Fehler 400). | Code `app.py` vor diesem Stand | Bestellungen mit großer Bestellbestätigung (PDF) kamen nie an. |
 | nginx lässt ohne Einstellung nur 1 MB je Anfrage durch. | nginx-Standard; **auf dem Server nicht geprüft** (`opa-update diagnose` zeigt den Wert) | Möglich: große Sendungen werden schon vor der Zentrale abgewiesen. Der neue Abgleich umgeht das (die Zentrale holt selbst ab). |
 
+### Warum Vorgänge doppelt übertragen werden (am 28.12.2026 im Code der Webseite gelesen)
+
+| Beobachtung | Ursache | Bewertung |
+|---|---|---|
+| Shop-Bestellung kommt zweimal | Snippet 144 sendet beim Bestellabschluss und noch einmal beim ersten Statuswechsel (z. B. auf „in Wartestellung“) | gewollt, gleiche Kennung, kein zweiter Auftrag |
+| Vitrine/Eistonne kommt mehrfach | Snippet 152 sendet nach 45 Sekunden und fasst danach stündlich nach. Das Vorzeichen der Zeitverschiebung ist vertauscht: im Winter reicht das Fenster 5 statt 3 Stunden zurück, im Sommer 7 | überflüssig, aber harmlos; die Zentrale lässt gleiche Inhalte jetzt unberührt |
+| Stornierte Vitrine bleibt offen | Das Reservierungsmodul ändert nur `_opr2_status` (`confirmed`/`cancelled`), ohne den Beitrag zu speichern; weder die 45-Sekunden-Übergabe noch das Nachfassen bemerken das. Zusätzlich übernahm die Zentrale den Status vorhandener Aufträge nie | **echter Fehler**, beide Seiten behoben |
+
+Freiwillige Korrektur in Snippet 152 (nicht nötig, Webseite unverändert): `- get_option( 'gmt_offset' )` durch `+ get_option( 'gmt_offset' )` ersetzen.
+
 ## 2. Wie es jetzt funktioniert
 
 **Zwei Seiten, beide halten fest, bis die andere bestätigt hat:**
@@ -46,7 +56,9 @@
 
 ## 4. Grenzen (ehrlich)
 
-- Das Plugin ist mit einem Prüfstand (nachgebautes WordPress, echte Zentrale) getestet, **nicht** mit dem echten WordPress der Webseite. Insbesondere das Nachbauen von Bestellungen, die die Webseite **nie** gesendet hat (aus WooCommerce bzw. den Beiträgen „Reservierung“ und „Eistonne“), muss nach der Installation an einem echten Zeitraum geprüft werden: Die Feldnamen der Reservierungen sind nicht bekannt und werden über Namensmuster gesucht. Solche Einträge sind gekennzeichnet („nachgebaut“) und vollständig mit allen Feldern der Webseite in der Bestellung abgelegt.
+- Das Plugin ist mit einem Prüfstand (nachgebautes WordPress, echte Zentrale) getestet, **nicht** mit dem echten WordPress der Webseite. Insbesondere das Nachbauen von Bestellungen, die die Webseite **nie** gesendet hat (aus WooCommerce bzw. den Beiträgen „Reservierung“ und „Eistonne“), muss nach der Installation an einem echten Zeitraum geprüft werden. Es nutzt die Funktionen der vorhandenen Snippets; nur wenn diese fehlen, werden Felder über Namensmuster gesucht. Solche Einträge sind gekennzeichnet („nachgebaut“) und vollständig mit allen Feldern der Webseite in der Bestellung abgelegt.
+- Aufträge, die **vor** dem Einspielen auf der Webseite storniert wurden, stellt der Abgleich nicht von selbst um; sie müssen einmal von Hand geprüft werden.
+- „Abgeschlossen“ in WooCommerce ändert einen vorhandenen Auftrag bewusst nicht: Ob abgeholt wurde, entscheidet die Zentrale.
 - Bestellungen aus der Zeit **vor** der Installation des Plugins findet der Abgleich nur über diesen Nachbau.
 - Jetpack Boost (Seiten-Zwischenspeicher) darf die Adresse `/wp-json/opa-peters/…` nicht zwischenspeichern; jede Abfrage trägt deshalb eine einmalige Kennung und „no-store“.
 

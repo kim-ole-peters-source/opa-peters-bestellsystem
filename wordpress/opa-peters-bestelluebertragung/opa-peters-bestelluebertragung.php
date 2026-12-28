@@ -2,7 +2,7 @@
 /**
  * Plugin Name: OPA PETERS – Bestellübertragung (dauerhaft)
  * Description: Hält jede an die OPA PETERS Zentrale geschickte Bestellung fest, bis die Zentrale den Empfang bestätigt. Wiederholt mit wachsenden Abständen ohne zeitliche Grenze und beantwortet unterschriebene Abgleichsanfragen der Zentrale. Ändert keine Bestellungen, verschickt keine Kundenmails, bucht keine Reservierungen.
- * Version: 1.0.1
+ * Version: 1.0.2
  * Requires PHP: 7.4
  * Author: OPA PETERS
  */
@@ -16,7 +16,9 @@ if (!defined('ABSPATH')) { exit; }
  * 2. Bestätigen: Antwortet die Zentrale mit {"ok": true}, gilt die Sendung als angekommen. Sonst bleibt sie offen.
  * 3. Wiederholen: Offene Sendungen werden erneut geschickt – nach 20 Minuten, dann 40, dann stündlich, ohne Ende,
  *    bis die Zentrale bestätigt (direkt oder über ihren eigenen Abgleich). Höchstens 10 Sendungen je Durchgang.
- * 4. Abgleich: Die Zentrale fragt unter /wp-json/opa-peters/v1/abgleich/… nach Bestellungen. Jede Anfrage muss mit
+ * 4. Stornierungen: „Stornieren“ und „Wieder aktivieren“ ändern nur ein Zusatzfeld der Vitrinenreservierung; die bestehende
+ *    Übergabe bemerkt das nicht. Das Plugin merkt dann eine normale Übergabe vor (über das vorhandene Snippet).
+ * 5. Abgleich: Die Zentrale fragt unter /wp-json/opa-peters/v1/abgleich/… nach Bestellungen. Jede Anfrage muss mit
  *    dem gemeinsamen Schlüssel unterschrieben sein (HMAC-SHA256, Zeitstempel ±5 Minuten, Einmal-Kennung);
  *    jede Antwort ist ebenfalls unterschrieben. Ohne gültige Unterschrift gibt es keine Daten.
  *
@@ -24,7 +26,7 @@ if (!defined('ABSPATH')) { exit; }
  * in der die Bestellung ohnehin liegt.
  */
 final class OPBU_Uebertragung {
-    const VERSION = '1.0.1';
+    const VERSION = '1.0.2';
     const DB_VERSION = '1';
     const ZIEL_PFAD = '/api/webshop-bestellung';
     const CRON = 'opbu_wiederholen';
@@ -38,6 +40,7 @@ final class OPBU_Uebertragung {
     const NACHBAU_WARTEN = 900;                   // Sekunden: so lange hat die normale Übergabe Vorrang vor dem Nachbauen
     const ZEITFENSTER = 300;                      // Sekunden Abweichung der Uhren
     const WC_STATUS = array('wc-processing', 'wc-on-hold', 'wc-completed');
+    const STORNIERT = array('cancelled', 'storniert');
     const BEITRAGSARTEN = array('opr2_reservation' => array('reservierung', 'OPV-'), 'opkw_eistonne' => array('eistonne', 'OPE-'));
 
     private static $antwort_rumpf = null;
@@ -102,6 +105,8 @@ final class OPBU_Uebertragung {
         add_action(self::CRON_TAEGLICH, array(__CLASS__, 'aufraeumen'));
         add_action('rest_api_init', array(__CLASS__, 'routen'));
         add_filter('rest_pre_serve_request', array(__CLASS__, 'roh_ausliefern'), 10, 4);
+        add_action('added_post_meta', array(__CLASS__, 'status_geaendert'), 10, 3);
+        add_action('updated_post_meta', array(__CLASS__, 'status_geaendert'), 10, 3);
         add_action('admin_menu', array(__CLASS__, 'menue'));
         add_action('admin_post_opbu_jetzt', array(__CLASS__, 'admin_jetzt'));
         add_action('admin_post_opbu_schluessel', array(__CLASS__, 'admin_schluessel'));
@@ -159,6 +164,12 @@ final class OPBU_Uebertragung {
         return $pre;   // nie selbst antworten: die Sendung geht ganz normal raus
     }
 
+    /** Statuswechsel einer Vitrinenreservierung: normale Übergabe vormerken (läuft 45 Sekunden später, nie doppelt vorgemerkt). */
+    public static function status_geaendert($meta_id, $post_id, $schluessel) {
+        if ($schluessel !== '_opr2_status' || !function_exists('op_res_vormerken')) { return; }
+        op_res_vormerken((int) $post_id);      // prüft selbst Beitragsart und ob schon etwas vorgemerkt ist
+    }
+
     public static function kennung_aus($daten) {
         $quelle = isset($daten['quelle']) && is_string($daten['quelle']) && $daten['quelle'] !== '' ? $daten['quelle'] : 'webshop';
         $fremd = isset($daten['fremd_id']) && $daten['fremd_id'] !== '' ? $daten['fremd_id'] : (isset($daten['bestellnummer']) ? $daten['bestellnummer'] : '');
@@ -174,7 +185,9 @@ final class OPBU_Uebertragung {
         $nummer = isset($daten['bestellnummer']) ? substr((string) $daten['bestellnummer'], 0, 100) : $fremd;
         $datum = self::datum_utc(isset($daten['bestellt_am']) ? $daten['bestellt_am'] : '');
         $t = self::tabelle();
-        $vorhanden = $wpdb->get_row($wpdb->prepare("SELECT id, status FROM $t WHERE quelle=%s AND fremd_id=%s", $quelle, $fremd), ARRAY_A);
+        $vorhanden = $wpdb->get_row($wpdb->prepare("SELECT id, status, rumpf FROM $t WHERE quelle=%s AND fremd_id=%s", $quelle, $fremd), ARRAY_A);
+        // Die vorhandene Übergabe schickt Unverändertes stündlich erneut: Bestätigtes bleibt bestätigt.
+        if ($vorhanden && $vorhanden['status'] === 'bestaetigt' && $vorhanden['rumpf'] === $rumpf) { return true; }
         $werte = array(
             'bestellnummer' => $nummer, 'bestellart' => self::art_von($daten), 'ziel_url' => $url, 'rumpf' => $rumpf,
             'signatur' => substr((string) $signatur, 0, 128), 'status' => 'offen', 'naechster_versuch' => self::jetzt(self::ABSTAENDE[0]),
@@ -213,7 +226,7 @@ final class OPBU_Uebertragung {
     private static function ergebnis_merken($quelle, $fremd, $antwort, $wie, $stand) {
         global $wpdb;
         $t = self::tabelle();
-        $zeile = $wpdb->get_row($wpdb->prepare("SELECT id, versuche, rumpf FROM $t WHERE quelle=%s AND fremd_id=%s", $quelle, $fremd), ARRAY_A);
+        $zeile = $wpdb->get_row($wpdb->prepare("SELECT id, status, versuche, rumpf FROM $t WHERE quelle=%s AND fremd_id=%s", $quelle, $fremd), ARRAY_A);
         if (!$zeile) { return; }
         if (self::stand_von($zeile['rumpf']) !== $stand) { return; }   // inzwischen liegt eine neuere Fassung bereit: sie bleibt offen
         if (is_wp_error($antwort)) {
@@ -228,6 +241,7 @@ final class OPBU_Uebertragung {
             }
             $fehler = 'Antwort ' . $code;
         }
+        if ($zeile['status'] === 'bestaetigt') { return; }             // genau diese Fassung ist längst angekommen
         $versuche = (int) $zeile['versuche'] + 1;
         $abgelehnt = ($code === 400 || $code === 401 || $code === 413);
         $warte = $abgelehnt ? self::ABSTAND_ABGELEHNT : self::ABSTAENDE[min($versuche, count(self::ABSTAENDE) - 1)];
@@ -544,6 +558,15 @@ final class OPBU_Uebertragung {
         if (!$order || !in_array('wc-' . $order->get_status(), self::WC_STATUS, true)) { return null; }
         $meta = array();
         foreach ($order->get_meta_data() as $m) { $d = $m->get_data(); $meta[$d['key']] = $d['value']; }
+        if (function_exists('op_uebergabe_daten')) {        // dieselben Daten wie die normale Übergabe
+            $daten = op_uebergabe_daten($order);
+            if (is_array($daten) && !empty($daten['fremd_id'])) {
+                $daten['fremd_id'] = (string) $fremd;
+                if (empty($daten['abholdatum'])) { $daten['abholdatum'] = self::meta_suchen($meta, '/abhol.*dat|pickup.*date|abholtag|_opr2_.*date|termin/i'); }
+                $daten['abgleich_nachgebaut'] = true;
+                return $daten;
+            }
+        }
         $posten = array();
         foreach ($order->get_items() as $item) {
             $variante = array(); $hinweis = array();
@@ -583,6 +606,11 @@ final class OPBU_Uebertragung {
     public static function beitrag_nachbauen($typ, $id) {
         $post = get_post($id);
         if (!$post || $post->post_type !== $typ || in_array($post->post_status, array('trash', 'auto-draft'), true)) { return null; }
+        if (in_array((string) get_post_meta($id, '_opr2_status', true), self::STORNIERT, true)) { return null; }   // nie gesendet und schon storniert
+        if (function_exists('op_res_daten')) {              // dieselben Daten wie die normale Übergabe
+            $daten = op_res_daten($id);
+            if (is_array($daten) && !empty($daten['fremd_id'])) { $daten['abgleich_nachgebaut'] = true; return $daten; }
+        }
         $info = self::BEITRAGSARTEN[$typ];
         $meta = array();
         foreach ((array) get_post_meta($id) as $k => $v) {

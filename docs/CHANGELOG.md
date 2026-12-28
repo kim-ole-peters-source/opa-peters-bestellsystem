@@ -14,6 +14,17 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 28.12.2026 – Doppelte Übertragung geklärt, Stornierungen der Webseite kommen an (Zweig `dev/phase1-bestelluebertragung-2026-12-28`)
+
+**Datenbank:** keine Änderung. **Rückrollen:** nur Programm. **Nichts eingespielt, Plugin nicht installiert, auf der Webseite nur gelesen.**
+
+- **Behoben (Zentrale):** Eine Stornierung auf der Webseite änderte einen schon vorhandenen Auftrag nicht, er blieb „offen“. Jetzt wird er als storniert geführt (Verlauf: „Webseite“), offene Produktionsaufgaben entfallen. „Wieder aktivieren“ nimmt das zurück. Gilt auch für in der Verwaltung bearbeitete Aufträge, deren Inhalt bleibt. Abgeholte und erledigte Aufträge bleiben unverändert; Entscheidungen der Verwaltung (storniert, wiederhergestellt) haben Vorrang.
+- **Behoben (Plugin):** „Stornieren“ und „Wieder aktivieren“ einer Vitrinenreservierung ändern nur das Feld `_opr2_status`; die vorhandene Übergabe bemerkte das nie. Das Plugin merkt jetzt eine normale Übergabe vor.
+- **Behoben (Zentrale):** Schickt die Webseite denselben Inhalt noch einmal (stündliches Nachfassen), schreibt die Zentrale die Positionen nicht mehr neu und stößt keine Folgearbeiten an.
+- **Behoben (Plugin):** Eine unveränderte Wiederholung setzt eine bereits bestätigte Sendung nicht mehr auf „offen“.
+- **Behoben (Plugin):** Nachgebaute Vorgänge verwenden dieselben Funktionen wie die normale Übergabe (`op_res_daten`, `op_uebergabe_daten`) statt geratener Feldnamen. Nie gesendete, schon stornierte Reservierungen werden nicht nachgebaut.
+- Plugin „Bestellübertragung“ Version 1.0.2, Paket neu gepackt.
+
 ### 28.12.2026 – Bestellabgleich: geänderte Bestellungen gehen nicht mehr verloren (Zweig `dev/phase1-bestelluebertragung-2026-12-28`)
 
 **Datenbank:** keine Änderung. **Rückrollen:** nur Programm; das Plugin ist mit älteren Ständen der Zentrale verträglich und umgekehrt. **Kosten:** keine. **Nichts eingespielt, Plugin nicht installiert.**

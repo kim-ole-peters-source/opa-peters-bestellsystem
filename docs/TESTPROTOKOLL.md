@@ -9,6 +9,20 @@ seine Tests hier stehen.
 **Syntaxprüfungen sind kein Beleg für funktionierende Geschäftsprozesse.**
 Darum gibt es vier Stufen.
 
+## Stornierungen und doppelte Übertragung (28.12.2026, Zweig `dev/phase1-bestelluebertragung-2026-12-28`)
+
+Entwicklungsrechner, nur künstliche Daten, tatsächlich ausgeführt:
+
+| Test | Ergebnis |
+|---|---|
+| `bestellabgleich_test.py --menge 200` (neu: B1c bis B1i) | **44/44**. Gegenprobe mit dem Stand davor (`1a9cde6`, `--menge 5`): 40/44, es scheitern B1c, B1d, B1f, B1i |
+| `php wordpress_bestelluebertragung_test.php` (neu: 43 bis 49) | **49/49**. Im Stand davor bricht der Test bei den neuen Prüfungen ab |
+| `wordpress_bestelluebertragung_gegentest.py` 7/7, `auftragstest_web.py` 91/91, `shoptest.py` 122/122, `shoptest_web.py` 71/71 | bestanden |
+| `produktionstest.py` 90/90, `produktionstest_web.py` 112/112 | bestanden mit `TZ=Europe/Berlin`; der Webtest zusätzlich mit auf den 14.12.2026 gestellter Uhr (feste Testdaten im Dezember). Ohne das scheitern beide auch im Stand davor |
+| `auftragstest.py` | 66/68; M1f und M1g wie bisher (Kundenmail abgeschaltet) |
+
+**Nicht getestet:** echtes WordPress (die Snippets 144/152 und das Reservierungsmodul wurden nur gelesen und verkürzt nachgebildet), echter Server.
+
 ## Bestellabgleich, geänderte Fassungen (28.12.2026, Zweig `dev/phase1-bestelluebertragung-2026-12-28`)
 
 Entwicklungsrechner, nur künstliche Daten, tatsächlich ausgeführt:
