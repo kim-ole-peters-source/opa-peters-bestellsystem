@@ -14,6 +14,14 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 29.12.2026 – Wunschtermin und frühester Abholtag (Zweig `dev/phase3-wunschtermin-2026-12-29`)
+
+Nirgends installiert, keine Änderung an Zentrale oder Datenbank. **Rückrollen:** vorige Fassung der beiden Plugins.
+
+- **Neu:** Produktübersicht 0.3.0 zeigt je Produkt den frühesten Abholtag und bietet einen freiwilligen Wunschtermin, der die Liste filtert.
+- **Neu:** Warenkorb 0.1.2 liefert diese Angaben und hält Übersicht und Warenkorb auf demselben Tag.
+- **Behoben:** Produktnamen mit „&“ konnten in der Schnellauswahl als „&amp;“ erscheinen.
+
 ### 29.12.2026 – Abholtag je Artikel (Zweig `dev/phase4-abholtage-2026-12-29`)
 
 **Datenbank:** neue Spalte `kb_posten.abholdatum` und ein Index, additiv und wiederholbar; bestehende Aufträge bleiben unverändert. **Rückrollen:** alter Programmstand läuft mit der zusätzlichen Spalte weiter und zeigt dann nur den Abholtag des Auftrags.

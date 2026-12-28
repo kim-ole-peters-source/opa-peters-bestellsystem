@@ -5,7 +5,9 @@
 .opk-wege { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 24px; }
 .opk .opk-wege a { padding: 12px 22px; border: 1px solid var(--opk-dunkel); border-radius: 8px; color: var(--opk-dunkel); background: #fff; font-weight: 600; text-decoration: none; }
 .opk .opk-wege a[aria-current] { background: var(--opk-dunkel); color: #fff; }
-.opk-filter { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-bottom: 12px; }
+.opk-filter, .opk-feld { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-bottom: 12px; }
+.opk-filter { gap: 12px 28px; }
+.opk .opk-feld { margin: 0; }
 .opk-filter label { font-weight: 600; }
 .opk-filter label span { font-weight: 400; }
 .opk-filter input { display: block; width: 220px; max-width: 100%; min-height: 48px; margin-top: 6px; padding: 8px 14px; border: 1px solid #8a8378; border-radius: 8px; background: #fff; font-size: 16px; }

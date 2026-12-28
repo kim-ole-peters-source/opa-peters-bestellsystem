@@ -9,6 +9,10 @@ seine Tests hier stehen.
 **Syntaxprüfungen sind kein Beleg für funktionierende Geschäftsprozesse.**
 Darum gibt es vier Stufen.
 
+## Wunschtermin und frühester Abholtag (29.12.2026, Zweig `dev/phase3-wunschtermin-2026-12-29`)
+
+`wordpress_warenkorb_test.py` in zwei gleichzeitigen Teilen: `--teil kern` **62/62** (14 neu, U1–U14), `--teil browser` **57/57** (32 neu, echte Produktübersicht und echter Warenkorb zusammen, 1280 und 390 Pixel, Ansichten angesehen). `wordpress_katalog_test.py` **34/34**. Deckt T07 und T08 ab, soweit ohne echtes WooCommerce möglich. **Nicht getestet:** echtes WordPress, Seiten-Cache, Safari und echte Telefone.
+
 ## Abholtag je Artikel (29.12.2026, Zweig `dev/phase4-abholtage-2026-12-29`)
 
 Neu: `abholtage_test.py` **19/19** (alte Datenbank, Produktion, Kalender, Listen, Tagesmengen, Bestelllink, Bearbeiten; deckt T20 ohne Vitrinen und Mails ab). `wordpress_bestelluebertragung_test.php` **65/65**, `wordpress_bestelluebertragung_gegentest.py` **7/7**, `wordpress_bestelllink_test.py` **29/29**.

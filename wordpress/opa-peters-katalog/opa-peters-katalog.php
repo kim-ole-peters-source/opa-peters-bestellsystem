@@ -2,7 +2,7 @@
 /**
  * Plugin Name: OPA PETERS – Produktübersicht mit Schnellauswahl
  * Description: Stellt den Kurzbefehl [opa_katalog kategorie="eistorten"] bereit: alle Produkte einer Kategorie, Größe und Menge ohne Seitenwechsel wählen, freiwilliger Filter nach Personenzahl. Zeigt außerdem Verkaufsaktionen der Zentrale: [opa_aktionen platz="start"] und Seiten unter /aktion/NAME/. Ohne Kurzbefehl und ohne freigegebene Aktion ändert sich nichts.
- * Version: 0.2.0
+ * Version: 0.3.0
  * Requires PHP: 7.4
  * Author: OPA PETERS
  */
@@ -19,7 +19,7 @@ if (!defined('ABSPATH')) { exit; }
  * Nach dem Hinzufügen meldet die Seite die WooCommerce-Ereignisse „added_to_cart“; ein seitlicher Warenkorb kann sich daran öffnen.
  */
 final class OPK_Katalog {
-    const VERSION = '0.2.0';
+    const VERSION = '0.3.0';
     const WEGE = array('eistorten' => array('Eistorten', '/eistorten/'), 'eispralinen' => array('Eispralinen', '/eispralinen/'), 'eisvitrinen' => array('Eisvitrinen', '/eisvitrinen/'), 'eistonnen' => array('Eistonnen', '/eistonne/'));
     const MAX_MENGE = 999;
 
@@ -160,7 +160,7 @@ final class OPK_Katalog {
             } else {
                 $direkt = false;
             }
-            $liste[$id] = array('id' => $id, 'name' => $p->get_name(), 'link' => $p->get_permalink(), 'groessen' => $groessen, 'schnell' => $direkt, 'produkt' => $p);
+            $liste[$id] = array('id' => $id, 'name' => html_entity_decode($p->get_name(), ENT_QUOTES, 'UTF-8'), 'link' => $p->get_permalink(), 'groessen' => $groessen, 'schnell' => $direkt, 'produkt' => $p);
         }
         return array_values($liste);
     }
@@ -199,15 +199,23 @@ final class OPK_Katalog {
     private static function ausgeben($liste, $kategorie, $titel, $aktion = null, $stufe = 'h2') {
         self::dateien();
         $filter = false;
+        $termin = class_exists('OPW_Warenkorb') && method_exists('OPW_Warenkorb', 'eingeschaltet') && OPW_Warenkorb::eingeschaltet();
         foreach ($liste as $p) { foreach ($p['groessen'] as $g) { $filter = $filter || $g['von']; } }
         ob_start();
-        echo '<section class="opk" data-opk data-ziel="' . esc_url(WC_AJAX::get_endpoint('opk_hinzufuegen')) . '" data-korb="' . esc_url(wc_get_cart_url()) . '"' . ($aktion ? ' data-aktion="' . (int) $aktion['id'] . '" data-opk-ende="' . self::aktion_ende($aktion) . '"' : '') . '>';
+        echo '<section class="opk" data-opk data-ziel="' . esc_url(WC_AJAX::get_endpoint('opk_hinzufuegen')) . '" data-korb="' . esc_url(wc_get_cart_url()) . '"' . ($termin ? ' data-termin="' . esc_url(WC_AJAX::get_endpoint('opw_uebersicht')) . '"' : '') . ($aktion ? ' data-aktion="' . (int) $aktion['id'] . '" data-opk-ende="' . self::aktion_ende($aktion) . '"' : '') . '>';
         if (!$aktion || $stufe === 'h1') { echo self::wege($kategorie); }
         if ($aktion) { echo self::aktion_kopf($aktion, $stufe); } elseif ($titel !== '') { echo '<h2 class="opk-titel">' . esc_html($titel) . '</h2>'; }
+        $mit_feld = $termin && (!$aktion || $stufe === 'h1');
+        if ($filter || $mit_feld) { echo '<div class="opk-filter">'; }
+        if ($mit_feld) {
+            echo '<div class="opk-feld" data-opk-termin hidden><label>Wunschtermin <span>(optional)</span><input type="date" data-opk-tag></label>'
+                . '<button type="button" class="opk-neben" data-opk-tag-weg hidden>Termin löschen</button></div>';
+        }
         if ($filter) {
-            echo '<div class="opk-filter" hidden><label>Für wie viele Personen? <span>(optional)</span><input type="number" inputmode="numeric" min="1" max="500" data-opk-personen></label>'
+            echo '<div class="opk-feld" data-opk-personenfeld hidden><label>Für wie viele Personen? <span>(optional)</span><input type="number" inputmode="numeric" min="1" max="500" data-opk-personen></label>'
                 . '<button type="button" class="opk-neben" data-opk-zurueck hidden>Filter zurücksetzen</button></div>';
         }
+        if ($filter || $mit_feld) { echo '</div>'; }
         echo '<p class="opk-status" role="status" data-opk-status></p>';
         if (!$liste) { echo '<p>Zurzeit ist in dieser Kategorie nichts bestellbar.</p>'; }
         echo '<ul class="opk-liste">';
@@ -229,7 +237,7 @@ final class OPK_Katalog {
         echo '<div class="opk-text"><h3><a href="' . esc_url($p['link']) . '">' . esc_html($p['name']) . '</a></h3>';
         if ($preise) { echo '<p class="opk-preis">' . (min($preise) < max($preise) ? 'ab ' : '') . esc_html(self::euro(min($preise))) . '</p>'; }
         if ($namen) { echo '<p class="opk-groessen">' . esc_html(implode(' · ', $namen)) . '</p>'; }
-        echo '<p class="opk-passt" data-opk-passt hidden></p>';
+        echo '<p class="opk-passt" data-opk-passt hidden></p><p class="opk-frueh" data-opk-frueh hidden></p>';
         if (!$da) { echo '<p class="opk-aus">Zurzeit nicht verfügbar</p><a class="opk-neben" href="' . esc_url($p['link']) . '">Details ansehen</a>'; }
         else { echo '<a class="opk-knopf" href="' . esc_url($p['link']) . '"' . ($p['schnell'] ? ' data-opk-waehlen' : '') . ' aria-label="' . esc_attr($p['name'] . ' auswählen') . '">Auswählen</a>'; }
         echo '</div></li>';
@@ -244,7 +252,7 @@ final class OPK_Katalog {
             . '<p class="opk-klein" data-opk-hinweis hidden>Personenzahlen sind ungefähre Empfehlungen.</p>'
             . '<div class="opk-menge"><label for="opk-menge' . $n . '">Menge</label><button type="button" data-opk-schritt="-1" aria-label="Menge verringern">−</button>'
             . '<input id="opk-menge' . $n . '" type="number" inputmode="numeric" required data-opk-menge><button type="button" data-opk-schritt="1" aria-label="Menge erhöhen">+</button></div>'
-            . '<p class="opk-klein">Den Abholtermin wählst du an der Kasse. Mögliche Mengenrabatte zeigt der Warenkorb.</p>'
+            . '<p class="opk-klein"><span data-opk-terminsatz>Den Abholtermin wählst du an der Kasse.</span> Mögliche Mengenrabatte zeigt der Warenkorb.</p>'
             . '<p class="opk-fehler" role="alert" data-opk-fehler></p><button type="submit" class="opk-knopf" data-opk-kaufen></button>'
             . '<a class="opk-details" data-opk-details>Details und Allergene</a></div></form></dialog>';
     }

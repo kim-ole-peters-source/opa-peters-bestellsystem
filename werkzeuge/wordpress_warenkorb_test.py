@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Warenkorb mit Abholtermin: echter Browser, echte MariaDB (Sperren, Transaktionen, gleichzeitige Käufer), WooCommerce nachgebaut.
 
-Braucht mariadbd, mariadb-install-db, PHP mit mysqli und Playwright. Nur künstliche Daten in einer Wegwerf-Datenbank. Optional: --fotos ORDNER
+Braucht mariadbd, mariadb-install-db, PHP mit mysqli und Playwright. Nur künstliche Daten in einer Wegwerf-Datenbank. Optional: --fotos ORDNER, --teil kern oder --teil browser (mit verschiedenen PRUEFPORT gleichzeitig möglich)
 """
 import argparse
 import http.cookiejar
@@ -86,6 +86,7 @@ class Kunde:
 def main():
     a = argparse.ArgumentParser()
     a.add_argument("--fotos")
+    a.add_argument("--teil", choices=("kern", "browser"))
     a = a.parse_args()
     ordner = tempfile.mkdtemp(prefix="opw")
     sockel, db = ordner + "/db.sock", ordner + "/db"
@@ -133,7 +134,10 @@ def main():
                 break
             except urllib.error.URLError:
                 time.sleep(0.1)
-        pruefungen(a, setze, leeren, belegung, vormerkungen, sql, ordner)
+        if a.teil != "browser":
+            pruefungen(a, setze, leeren, belegung, vormerkungen, sql, ordner)
+        if a.teil != "kern":
+            oberflaeche(a, setze, leeren, belegung)
         fehler = [z for z in open(ordner + "/php.log") if "Warning" in z or "Fatal" in z or "Notice" in z or "Deprecated" in z]
         pruefe("Z1", "keine PHP-Warnung im ganzen Lauf", not fehler, fehler[:5])
     finally:
@@ -227,6 +231,45 @@ def pruefungen(a, setze, leeren, belegung, vormerkungen, sql, ordner):
     f = k.bestellen()["fehler"][0]
     pruefe("A9", "Tag nach der Auswahl gesperrt: Ablehnung mit nächstem freien Tag", "keine Abholung" in f and deutsch(tag(2)) in f, f)
 
+    print("Übersicht: frühester Abholtag und Wunschtermin")
+    leeren()
+    produkte = lage()["daten"]["produkte"]
+    produkte[2]["vorlauf_tage"] = 5
+    zwei = {"produkte": produkte, "aktionen": []}
+    setze(regeln=zwei)
+    k = Kunde()
+    u = k.tut("uebersicht")
+    pruefe("U1", "zwei Vorläufe: jedes Produkt mit eigenem frühesten Tag, unbekanntes fehlt", u["frueh"] == {"500": tag(2), "510": tag(2), "600": tag(5)} and u["wunsch"] == "" and (u["von"], u["bis"]) == (tag(1), tag(60)), u)
+    pruefe("U2", "reines Ansehen legt keine Besuchersitzung an und belegt nichts", not [f for f in os.listdir(ordner) if f == "s_" + next(c.value for c in k.o.handlers[[type(h).__name__ for h in k.o.handlers].index("HTTPCookieProcessor")].cookiejar)] and sql("SELECT COUNT(*) FROM t_opr2_allocations") == [["0"]])
+    for i in range(5):
+        sql(f"INSERT INTO t_opr2_allocations (scope,resource_id,booking_date,slot_no,token,status,created_at) VALUES ('opw_produkt',1,'{tag(2)}',{i + 1},'x','confirmed',NOW())")
+    pruefe("U3", "ausverkaufter Tag wird übersprungen, nur für dieses Produkt", k.tut("uebersicht")["frueh"] == {"500": tag(3), "510": tag(2), "600": tag(5)}, k.tut("uebersicht"))
+    u = k.tut("uebersicht", setzen=1, tag=tag(2))
+    pruefe("U4", "Wunschtermin gesetzt, zeigt was an dem Tag geht, bleibt auch ohne Warenkorb gemerkt", u["wunsch"] == tag(2) and u["frei"] == [510] and k.tut("uebersicht")["wunsch"] == tag(2), u)
+    for nr, t, name in (("U5", tag(6), "Sperrtag"), ("U6", tag(0), "heute"), ("U7", tag(61), "zu weit"), ("U8", "2026-02-31", "unmögliches Datum"), ("U9", "morgen", "Unsinn")):
+        u = k.tut("uebersicht", setzen=1, tag=t)
+        pruefe(nr, f"{name}: abgelehnt mit frühestem Tag, alter Wunsch bleibt", u["wunsch"] == tag(2) and deutsch(tag(2)) in u["meldung"], u)
+    k.tut("uebersicht", setzen=1, tag=tag(4))
+    s = k.rein(TORTE).tut("stand")
+    pruefe("U10", "eingelegtes Produkt übernimmt den Wunschtermin", s["zeilen"][0]["tag"] == tag(4) and s["bereit"], s)
+    u = k.tut("uebersicht", setzen=1, tag=tag(8))
+    pruefe("U11", "Ändern in der Übersicht gilt auch für den Warenkorb und wird gesagt", k.tut("stand")["zeilen"][0]["tag"] == tag(8) and "auch für deinen Warenkorb" in u["meldung"], u)
+    u = k.tut("uebersicht", setzen=1, tag=tag(2))
+    pruefe("U12", "geht der Warenkorb an dem Tag nicht, ändert sich nichts, mit Grund", u["wunsch"] == tag(8) and k.tut("stand")["zeilen"][0]["tag"] == tag(8) and "bleibt unverändert" in u["meldung"] and deutsch(tag(3)) in u["meldung"], u)
+    setze(regeln=zwei, optionen={"opw_mehrere_tage": "1"})
+    s = k.rein(TORTE2).tut("stand")
+    s = k.tut("termin", tag=tag(9), key=s["zeilen"][1]["key"])
+    k.tut("uebersicht", setzen=1, tag=tag(5))
+    s1 = [z["tag"] for z in k.tut("stand")["zeilen"]]
+    u = k.tut("uebersicht", setzen=1, tag="")
+    s2 = [z["tag"] for z in k.tut("stand")["zeilen"]]
+    pruefe("U13", "eigener Tag einer Position übersteht Setzen und Löschen des Wunschtermins", s1 == [tag(5), tag(9)] and s2 == ["", tag(9)] and u["wunsch"] == "" and u["frei"] == [], (s1, s2, u))
+    jetzt = datetime.now(ZoneInfo("Europe/Berlin"))
+    valentin = {"id": 9, "slug": "valentin", "beschreibung": "", "bild_url": "", "bild_alt": "", "plaetze": ["kategorie"], "name": "Valentin", "produkte": [1], "von": (jetzt - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M"),
+                "bis": (jetzt + timedelta(days=1)).strftime("%Y-%m-%dT%H:%M"), "abhol_von": tag(8), "abhol_bis": tag(9), "vorlauf_tage": None, "uhrzeit": ""}
+    setze(regeln={**zwei, "aktionen": [valentin]})
+    pruefe("U14", "in der Aktion gilt deren Abholzeitraum, sonst der normale", Kunde().tut("uebersicht", aktion=9)["frueh"] == {"500": tag(8)} and Kunde().tut("uebersicht")["frueh"]["500"] == tag(3))
+
     print("Mehrere Abholtage")
     leeren()
     setze(optionen={"opw_mehrere_tage": "1"})
@@ -300,7 +343,100 @@ def pruefungen(a, setze, leeren, belegung, vormerkungen, sql, ordner):
         print(f"         (Verklemmungen der Datenbank im ganzen Lauf: {verklemmt})")
         pruefe("G6", "160 gemischte Bestellungen bei genug Platz: keine einzige zu Unrecht abgelehnt, Belegung stimmt", gut == 160 and not schlecht and vormerkungen() == 0, (gut, schlecht[:3]))
 
-    oberflaeche(a, setze, leeren, belegung)
+
+def uebersicht(a, setze, leeren, br):
+    print("Produktübersicht im Browser")
+    produkte = lage()["daten"]["produkte"]
+    produkte[2]["vorlauf_tage"] = 5
+    for p, von in zip(produkte, (4, 8, None)):
+        p.update(uebernehmen=True, personen_von=None, personen_bis=None)
+        for i, v in enumerate(p["varianten"]):
+            v.update(personen_von=von and von + 4 * i, personen_bis=von and von + 4 * i + 3)
+    jetzt = datetime.now(ZoneInfo("Europe/Berlin"))
+    valentin = {"id": 9, "slug": "valentin", "beschreibung": "", "bild_url": "", "bild_alt": "", "plaetze": ["kategorie"], "name": "Valentin", "produkte": [1], "von": (jetzt - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M"),
+                "bis": (jetzt + timedelta(days=1)).strftime("%Y-%m-%dT%H:%M"), "abhol_von": tag(8), "abhol_bis": tag(9), "vorlauf_tage": None, "uhrzeit": ""}
+    for name, breite, hoehe in (("desktop", 1280, 900), ("handy", 390, 800)):
+        leeren()
+        setze(regeln={"produkte": produkte})
+        c = br.new_context(viewport={"width": breite, "height": hoehe}, device_scale_factor=2, locale="de-DE")
+        s, fehler = c.new_page(), []
+        s.on("pageerror", lambda e: fehler.append(str(e)))
+        s.goto(BASIS + "/uebersicht")
+        feld, status, sicht = s.get_by_label("Wunschtermin (optional)"), s.locator("[data-opk-status]"), s.locator(".opk-kachel:visible h3")
+        feld.wait_for()
+        fr = s.locator("[data-opk-frueh]").all_inner_texts()
+        pruefe(f"V1 {name}", "ohne Termin alles sichtbar, frühester Tag je Produkt", sicht.all_inner_texts()[1] == "Baklava & <Nuss>" and sicht.count() == 4 and deutsch(tag(2)) in fr[0] and deutsch(tag(5)) in fr[2] and fr[3] == "" and status.inner_text() == "", fr)
+        foto(a, s, f"uebersicht-frueh-{name}")
+        with s.expect_response("**/?wc-ajax=opw_uebersicht"):
+            feld.fill(tag(3))
+        s.get_by_text("2 Produkte am").wait_for()
+        pruefe(f"V2 {name}", "Wunschtermin blendet aus, was an dem Tag nicht geht, und sagt es", sicht.count() == 2 and deutsch(tag(3)) in status.inner_text() and "ausgeblendet" in status.inner_text(), status.inner_text())
+        foto(a, s, f"uebersicht-wunschtermin-{name}")
+        s.get_by_label("Für wie viele Personen?").fill("5")
+        pruefe(f"V3 {name}", "zusammen mit dem Personenfilter", sicht.count() == 1 and "mit passender Größe" in status.inner_text(), status.inner_text())
+        s.get_by_text("Filter zurücksetzen", exact=True).click()
+        s.reload()
+        s.get_by_text("2 Produkte am").wait_for()
+        pruefe(f"V4 {name}", "nach dem Neuladen noch gemerkt", feld.input_value() == tag(3) and sicht.count() == 2)
+        s.locator(".opk-kachel").first.locator(".opk-knopf").click()
+        pruefe(f"V5 {name}", "Auswahlfenster nennt den Abholtag", deutsch(tag(3)) in s.locator("[data-opk-terminsatz]").inner_text(), s.locator("[data-opk-terminsatz]").inner_text())
+        s.keyboard.press("Escape")
+        s.evaluate("fetch('/rein?p=500&m=1&v=5001').then(()=>window.drin=1)")
+        s.wait_for_function("window.drin")
+        s.locator("a[href='/warenkorb/']").click()
+        s.locator(".opw-tagknopf").click()
+        ziel = tag(8)
+        if ziel[:7] != tag(0)[:7]:
+            s.get_by_label("Nächster Monat").click()
+        s.locator(f"[data-tag='{ziel}']").click()
+        s.locator(".opw-tagknopf", has_text=deutsch(ziel)).wait_for()
+        s.keyboard.press("Escape")
+        s.wait_for_function("t=>document.querySelector('[data-opk-tag]').value===t", arg=ziel)
+        pruefe(f"V6 {name}", "im Warenkorb geändert: die Übersicht zieht nach", sicht.count() == 3 and deutsch(ziel) in status.inner_text(), status.inner_text())
+        feld.focus()
+        feld.fill(tag(6))
+        s.get_by_text("keine Abholung möglich").wait_for()
+        pruefe(f"V7 {name}", "Sperrtag: Hinweis mit frühestem Tag, Feld springt zurück", feld.input_value() == ziel and deutsch(tag(2)) in status.inner_text(), (feld.input_value(), status.inner_text()))
+        feld.fill("0202-05-15")
+        s.wait_for_timeout(700)
+        ruhig = "Bitte wähle" not in status.inner_text()
+        feld.blur()
+        pruefe(f"V8 {name}", "Zwischenwerte beim Tippen lösen nichts aus, beim Verlassen Hinweis", ruhig and "Bitte wähle einen Tag zwischen" in status.inner_text() and feld.input_value() == ziel, status.inner_text())
+        s.route("**/?wc-ajax=opw_uebersicht", lambda r: r.abort())
+        feld.fill(tag(9))
+        s.get_by_text("Verbindung wurde unterbrochen").wait_for()
+        pruefe(f"V9 {name}", "Verbindungsabbruch: ehrliche Meldung, alter Termin bleibt", feld.input_value() == ziel and sicht.count() == 3)
+        s.unroute("**/?wc-ajax=opw_uebersicht")
+        s.get_by_role("button", name="Termin löschen").click()
+        s.get_by_text("kein Abholtag mehr gewählt").wait_for()
+        pruefe(f"V10 {name}", "gelöscht: wieder alles sichtbar", sicht.count() == 4 and feld.input_value() == "" and not s.get_by_role("button", name="Termin löschen").is_visible())
+        klein = s.locator(".opk-filter input:visible, .opk-filter button:visible").evaluate_all("l=>l.filter(b=>b.getBoundingClientRect().height<44).length")
+        pruefe(f"V11 {name}", "nichts ragt seitlich heraus, Tasten hoch genug", s.evaluate("document.documentElement.scrollWidth") <= breite and klein == 0)
+        setze(regeln={"produkte": produkte, "aktionen": [valentin]})
+        s.goto(BASIS + "/uebersicht-aktion")
+        s.locator("[data-opk-frueh]:visible").nth(3).wait_for()
+        fr = s.locator("[data-opk-frueh]").all_inner_texts()
+        pruefe(f"V12 {name}", "Aktion auf derselben Seite: eigener frühester Tag, nur ein Terminfeld", deutsch(tag(8)) in fr[0] and deutsch(tag(2)) in fr[1] and s.locator("[data-opk-tag]").count() == 1, fr)
+        feld.fill(tag(3))
+        s.get_by_text("ist hier nichts abholbar").wait_for()
+        s.get_by_text("2 Produkte am").wait_for()
+        pruefe(f"V13 {name}", "Wunschtermin wirkt auf beide Bereiche", sicht.count() == 2)
+        setze(regeln={"produkte": produkte}, optionen={"opw_modus": "aus"})
+        s.goto(BASIS + "/uebersicht")
+        s.wait_for_load_state("networkidle")
+        pruefe(f"V14 {name}", "Warenkorb-Plugin aus: Übersicht wie bisher, kein Terminfeld", s.locator("[data-opk-tag]").count() == 0 and sicht.count() == 4 and s.locator("[data-opk-frueh]:visible").count() == 0)
+        setze(regeln={"produkte": produkte}, optionen={"opw_modus": "verwalter"})
+        s.goto(BASIS + "/uebersicht")
+        s.wait_for_load_state("networkidle")
+        pruefe(f"V15 {name}", "nur Vorschau: Kunden sehen kein Terminfeld", not s.locator("[data-opk-tag]").is_visible() and sicht.count() == 4)
+        pruefe(f"V16 {name}", "keine Skriptfehler", not fehler, fehler)
+        c.close()
+
+
+def foto(a, s, name):
+    if a.fotos:
+        os.makedirs(a.fotos, exist_ok=True)
+        s.screenshot(path=f"{a.fotos}/{name}.png")
 
 
 def oberflaeche(a, setze, leeren, belegung):
@@ -365,6 +501,7 @@ def oberflaeche(a, setze, leeren, belegung):
             pruefe(f"O11 {name}", "Kasse lädt nach einer Änderung neu", s.locator("#opw-termine li").count() == 2)
             pruefe(f"O12 {name}", "keine Skriptfehler", not fehler, fehler)
             c.close()
+        uebersicht(a, setze, leeren, br)
         br.close()
 
 

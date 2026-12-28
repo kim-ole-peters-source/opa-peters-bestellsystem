@@ -26,6 +26,10 @@ als Nächstes kommt.
 | **Programmcode verändert** | ja, in den Entwicklungszweigen |
 | **Veröffentlicht** | nur was der Betreiber selbst mit `opa-update` eingespielt hat (siehe Produktivstand) |
 
+## Shop-Weiterentwicklung, Phase 3: Wunschtermin (29.12.2026)
+
+Zweig `dev/phase3-wunschtermin-2026-12-29`, enthält alles davor. T07 und T08 mit nachgebautem WooCommerce geprüft. Nirgends installiert. Offen: Werte des Betreibers, Probe auf der Testkopie.
+
 ## Shop-Weiterentwicklung, Phase 4: Abholtag je Artikel (29.12.2026)
 Zweig `dev/phase4-abholtage-2026-12-29` (enthält alles davor), nicht eingespielt. **Offen:** Probe auf der Testkopie; Entscheidung, ob Kunden verschiedene Abholtage wählen dürfen; Teilabholung wird nicht einzeln abgehakt.
 

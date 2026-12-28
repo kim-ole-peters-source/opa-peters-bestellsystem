@@ -1,8 +1,10 @@
-/* Schnellauswahl und Personenfilter. Ohne JavaScript führen alle Knöpfe zur Produktseite. */
+/* Schnellauswahl, Personenfilter und Wunschtermin. Abholtage kommen fertig vom Server (Warenkorb-Plugin). Ohne JavaScript führen alle Knöpfe zur Produktseite. */
 (function () {
     'use strict';
     var euro = function (cent) { return (cent / 100).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €'; };
     var personen = function (g) { return g.von ? (g.von === g.bis ? g.von : g.von + '–' + g.bis) + (g.bis === 1 ? ' Person' : ' Personen') : ''; };
+
+    var kurz = function (t) { return new Date(t + 'T12:00:00Z').toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' }).replace(' ', '\u00a0'); };
 
     function einrichten(wurzel) {
         var q = function (s) { return wurzel.querySelector(s); };
@@ -10,21 +12,61 @@
         var menge = q('[data-opk-menge]'), kaufen = q('[data-opk-kaufen]'), fehler = q('[data-opk-fehler]');
         var kacheln = Array.prototype.map.call(wurzel.querySelectorAll('[data-opk-produkt]'), function (k) { return { el: k, p: JSON.parse(k.dataset.opkProdukt) }; });
         var produkt = null, groesse = null, laeuft = false, ausloeser = null;
+        var termin = null, tagfeld = q('[data-opk-tag]'), abfrage = 0;                       // termin: Antwort des Servers oder null
         var passt = function (g, n) { return g.von > 0 && n >= g.von && n <= g.bis; };
 
-        function filtern() {
-            var n = parseInt(feld.value, 10) || 0, treffer = 0;
+        function filtern(meldung) {
+            var n = feld ? parseInt(feld.value, 10) || 0 : 0, wunsch = termin ? termin.wunsch : '', treffer = 0;
             kacheln.forEach(function (k) {
                 var passend = n > 0 ? k.p.groessen.filter(function (g) { return passt(g, n); }) : [];
-                var text = k.el.querySelector('[data-opk-passt]');
-                k.el.hidden = n > 0 && !passend.length;
+                var text = k.el.querySelector('[data-opk-passt]'), frueh = k.el.querySelector('[data-opk-frueh]');
+                var tag = termin && !wunsch ? termin.frueh[k.p.id] : undefined;
+                k.el.hidden = (n > 0 && !passend.length) || (wunsch !== '' && termin.frei.indexOf(k.p.id) < 0);
                 text.hidden = !passend.length;
                 text.textContent = passend.length ? 'Passt für ' + n + ': ' + passend.map(function (g) { return g.name || k.p.name; }).join(', ') : '';
-                if (passend.length) { treffer++; }
+                frueh.hidden = tag === undefined || !k.el.querySelector('.opk-knopf');
+                frueh.textContent = frueh.hidden ? '' : tag ? 'Frühestens abholbar: ' + kurz(tag) : 'Zurzeit kein freier Abholtag';
+                if (!k.el.hidden) { treffer++; }
             });
-            zurueck.hidden = !n;
-            status.textContent = !n ? '' : treffer ? treffer + (treffer === 1 ? ' Produkt' : ' Produkte') + ' mit passender Größe. Du kannst den Filter jederzeit zurücksetzen.'
-                : 'Für diese Personenzahl gibt es keine einzelne passende Größe. Setze den Filter zurück, um alle Produkte zu sehen.';
+            if (zurueck) { zurueck.hidden = !n; }
+            var t = '';
+            if (wunsch) {
+                t = treffer ? treffer + (treffer === 1 ? ' Produkt' : ' Produkte') + ' am ' + kurz(wunsch) + ' abholbar' + (n ? ' und mit passender Größe' : '') + '.' + (treffer < kacheln.length ? ' Die übrigen sind ausgeblendet.' : '')
+                    : 'Am ' + kurz(wunsch) + ' ist hier nichts ' + (n ? 'Passendes ' : '') + 'abholbar. Wähle einen anderen Tag oder lösche den Wunschtermin.';
+            } else if (n) {
+                t = treffer ? treffer + (treffer === 1 ? ' Produkt' : ' Produkte') + ' mit passender Größe. Du kannst den Filter jederzeit zurücksetzen.'
+                    : 'Für diese Personenzahl gibt es keine einzelne passende Größe. Setze den Filter zurück, um alle Produkte zu sehen.';
+            }
+            status.textContent = (typeof meldung === 'string' && meldung ? meldung + ' ' : '') + t;
+        }
+
+        // Der Wunschtermin gehört zum Besucher, die Seite kann aus dem Zwischenspeicher kommen: deshalb immer einzeln abfragen
+        function terminHolen(neu) {
+            if (!wurzel.dataset.termin) { return; }
+            var nummer = ++abfrage, daten = new URLSearchParams();
+            if (wurzel.dataset.aktion) { daten.set('aktion', wurzel.dataset.aktion); }
+            if (neu !== undefined) { daten.set('setzen', '1'); daten.set('tag', neu); }
+            fetch(wurzel.dataset.termin, { method: 'POST', body: daten, credentials: 'same-origin', headers: { 'X-OPW': '1' } }).then(function (a) {
+                if (!a.ok) { throw new Error(); }
+                return a.json();
+            }).then(function (a) {
+                if (nummer !== abfrage || !a || typeof a.wunsch !== 'string') { return; }
+                termin = a;
+                if (tagfeld) {
+                    tagfeld.min = a.von; tagfeld.max = a.bis;
+                    if (neu !== undefined || document.activeElement !== tagfeld) { tagfeld.value = a.wunsch; }
+                    q('[data-opk-tag-weg]').hidden = !a.wunsch;
+                    q('[data-opk-termin]').hidden = false;
+                }
+                var gekauft = neu === undefined && status.querySelector('a') ? Array.prototype.slice.call(status.childNodes) : null;
+                filtern(a.meldung);
+                if (gekauft) { status.replaceChildren.apply(status, gekauft); }              // die Kaufmeldung nicht überschreiben
+                if (neu !== undefined) { document.dispatchEvent(new CustomEvent('opk:termin', { detail: wurzel })); }
+            }).catch(function () {
+                if (nummer !== abfrage || neu === undefined) { return; }                    // ohne Antwort bleibt die Übersicht wie ohne Wunschtermin
+                tagfeld.value = termin ? termin.wunsch : '';
+                status.textContent = 'Die Verbindung wurde unterbrochen. Der Wunschtermin wurde nicht geändert.';
+            });
         }
 
         function anzeigen() {
@@ -55,6 +97,10 @@
                 });
                 return l;
             }));
+            if (termin) {
+                var tag = termin.wunsch || termin.frueh[produkt.id];
+                q('[data-opk-terminsatz]').textContent = termin.wunsch ? 'Abholung am ' + kurz(tag) + ', änderbar im Warenkorb.' : (tag ? 'Frühestens abholbar: ' + kurz(tag) + '. ' : '') + 'Den Abholtag wählst du im Warenkorb.';
+            }
             menge.value = '1';
             fehler.textContent = '';
             grenzen();
@@ -117,9 +163,31 @@
             });
         });
         if (feld) {
-            q('.opk-filter').hidden = false;
-            feld.addEventListener('input', filtern);
+            q('[data-opk-personenfeld]').hidden = false;
+            feld.addEventListener('input', function () { filtern(); });
             zurueck.addEventListener('click', function () { feld.value = ''; filtern(); feld.focus(); });
+        }
+        if (tagfeld) {
+            var warten = 0;
+            var setzen = function () { clearTimeout(warten); if (termin && tagfeld.value !== termin.wunsch) { terminHolen(tagfeld.value); } };
+            tagfeld.addEventListener('change', function () {                                // beim Tippen entstehen Zwischenwerte wie 0002: erst eine Pause abwarten
+                clearTimeout(warten);
+                if (tagfeld.value >= tagfeld.min && tagfeld.value <= tagfeld.max) { warten = setTimeout(setzen, 500); }
+            });
+            tagfeld.addEventListener('blur', function () {
+                if (tagfeld.validity.badInput) { return; }
+                if (tagfeld.value && (tagfeld.value < tagfeld.min || tagfeld.value > tagfeld.max)) {
+                    tagfeld.value = termin.wunsch;
+                    filtern('Bitte wähle einen Tag zwischen ' + kurz(tagfeld.min) + ' und ' + kurz(tagfeld.max) + '.');
+                } else { setzen(); }
+            });
+            q('[data-opk-tag-weg]').addEventListener('click', function () { clearTimeout(warten); terminHolen(''); tagfeld.focus(); });
+        }
+        if (wurzel.dataset.termin) {
+            terminHolen();
+            document.addEventListener('opk:termin', function (e) { if (e.detail !== wurzel) { terminHolen(); } });
+            document.addEventListener('opw:geaendert', function () { terminHolen(); });
+            window.addEventListener('pageshow', function (e) { if (e.persisted) { terminHolen(); } });
         }
     }
 

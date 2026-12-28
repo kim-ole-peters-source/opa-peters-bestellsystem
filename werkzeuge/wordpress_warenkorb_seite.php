@@ -3,6 +3,7 @@
 $weg = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
 $P = dirname(__DIR__) . '/wordpress/';
 if (preg_match('~/(korb\.(css|js))$~', $weg, $m)) { header('Content-Type: ' . ($m[2] === 'css' ? 'text/css' : 'text/javascript')); readfile($P . 'opa-peters-warenkorb/' . $m[1]); exit; }
+if (preg_match('~/(katalog\.(css|js))$~', $weg, $m)) { header('Content-Type: ' . ($m[2] === 'css' ? 'text/css' : 'text/javascript')); readfile($P . 'opa-peters-katalog/' . $m[1]); exit; }
 if ($weg === '/bild.svg') { header('Content-Type: image/svg+xml'); echo '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><rect width="80" height="80" fill="#ecd9cf"/><ellipse cx="40" cy="42" rx="26" ry="16" fill="#c9455a"/></svg>'; exit; }
 define('ABSPATH', __DIR__ . '/'); define('ARRAY_A', 'ARRAY_A'); define('MINUTE_IN_SECONDS', 60);
 $ORDNER = getenv('ORDNER');
@@ -84,7 +85,7 @@ class Produkt {
     public $id, $typ, $d, $kinder = array(), $eltern = 0;
     function __construct($id, $typ, $d) { $this->id = $id; $this->typ = $typ; $this->d = $d + array('kaufbar' => true, 'attr' => array(), 'max' => -1); }
     function get_id() { return $this->id; } function is_type($t) { return $this->typ === $t; } function get_children() { return $this->kinder; } function get_parent_id() { return $this->eltern; } function get_name() { return $this->d['name']; }
-    function is_purchasable() { return $this->d['kaufbar']; } function is_in_stock() { return true; } function get_variation_attributes() { return $this->d['attr']; } function get_max_purchase_quantity() { return $this->d['max']; } function get_permalink() { return '/produkt/' . $this->id; } function get_image_id() { return 1; }
+    function is_purchasable() { return $this->d['kaufbar']; } function is_in_stock() { return true; } function get_variation_attributes() { return $this->d['attr']; } function get_max_purchase_quantity() { return $this->d['max']; } function get_permalink() { return '/produkt/' . $this->id; } function get_image_id() { return 1; } function get_status() { return 'publish'; } function is_visible() { return true; } function get_min_purchase_quantity() { return 1; } function get_image($g, $a) { return '<img src="/bild.svg" alt="">'; }
 }
 $W = array(500 => new Produkt(500, 'variable', array('name' => 'Waldbeere – Nougat')), 510 => new Produkt(510, 'variable', array('name' => 'Baklava &amp; &lt;Nuss&gt;')), 600 => new Produkt(600, 'simple', array('name' => 'Mix-Box 24', 'preis' => 45)), 700 => new Produkt(700, 'simple', array('name' => 'Unbekannt', 'preis' => 9)));
 foreach (array(500, 510) as $e) { foreach (array('15 cm' => 35, '20 cm' => 45, '25 cm' => 55) as $g => $pr) { $v = $e * 10 + count($W[$e]->kinder) + 1; $W[$v] = new Produkt($v, 'variation', array('name' => $W[$e]->d['name'] . ' - ' . $g, 'preis' => $pr, 'attr' => array('attribute_groesse' => $g))); $W[$v]->eltern = $e; $W[$e]->kinder[] = $v; } }
@@ -93,7 +94,9 @@ function wc_get_cart_item_data_hash($p) { return md5($p->id); } function wc_clea
 class Sitzung {
     public $d, $f; function __construct() { global $ORDNER; $id = isset($_COOKIE['s']) ? preg_replace('/\W/', '', $_COOKIE['s']) : bin2hex(random_bytes(8)); setcookie('s', $id, 0, '/'); $this->f = "$ORDNER/s_$id"; $this->d = is_file($this->f) ? json_decode(file_get_contents($this->f), true) : array('korb' => array()); }
     function get($k) { return isset($this->d[$k]) ? $this->d[$k] : null; } function set($k, $v) { $this->d[$k] = $v; }
-    function sichern() { $this->d['korb'] = array_map(function ($p) { unset($p['data']); return $p; }, WC()->cart->cart_contents); $n = $this->f . '.' . getmypid(); file_put_contents($n, json_encode($this->d)); rename($n, $this->f); }
+    private $keks = false; function set_customer_session_cookie($an) { $this->keks = $an; }
+    function sichern() { if (!WC()->cart->cart_contents && !$this->keks && !is_file($this->f)) { return; }           // wie WooCommerce: ohne Warenkorb merkt sich die Sitzung nichts
+        $this->d['korb'] = array_map(function ($p) { unset($p['data']); return $p; }, WC()->cart->cart_contents); $n = $this->f . '.' . getmypid(); file_put_contents($n, json_encode($this->d)); rename($n, $this->f); }
 }
 class Korb {
     public $cart_contents = array(), $fees = array();
@@ -113,6 +116,14 @@ require $P . 'opa-peters-shopabgleich/regeln.php'; require $P . 'opa-peters-ware
 WC(); do_action('wp_loaded');
 if (isset($_GET['wc-ajax'])) { usleep((int) (isset($TEST['bremse']) ? $TEST['bremse'] : 0)); do_action('wc_ajax_' . $_GET['wc-ajax']); exit; }
 if ($weg === '/rein') { WC()->cart->add_to_cart((int) $_GET['p'], (int) $_GET['m'], isset($_GET['v']) ? (int) $_GET['v'] : 0, isset($_GET['v']) ? wc_get_product((int) $_GET['v'])->d['attr'] : array()); wp_send_json(array('ok' => 1)); }
+if (strpos($weg, '/uebersicht') === 0) {                                                                           // echte Produktübersicht zusammen mit dem echten Warenkorb
+    function add_shortcode(...$a) {} function shortcode_atts($s, $w, $n) { return array_merge($s, $w); } function sanitize_title($t) { return $t; } function home_url($p) { return $p; } function wp_json_encode($x) { return json_encode($x); } function get_term_by(...$a) { return null; }
+    function wc_get_products($a) { global $W; return array($W[500], $W[510], $W[600], $W[700]); }
+    require $P . 'opa-peters-katalog/opa-peters-katalog.php';
+    echo '<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Prüfseite</title><link rel="stylesheet" href="/katalog.css"><link rel="stylesheet" href="/korb.css"><style>body{margin:0;padding:20px;font-family:sans-serif;background:#faf9f7}</style><a href="/warenkorb/">Warenkorb (<span data-opw-anzahl>0</span>)</a>';
+    if ($weg === '/uebersicht-aktion') { echo OPK_Katalog::aktionen_kurzbefehl(array('platz' => 'kategorie')); }
+    echo OPK_Katalog::kurzbefehl(array('titel' => 'Unser Eis')); do_action('wp_footer'); echo '<script src="/katalog.js"></script><script src="/korb.js"></script>'; WC()->session->sichern(); exit;
+}
 if ($weg === '/api') { $a = new class { function get_method() { return 'POST'; } function get_route() { return '/wc/store/v1/checkout'; } }; wp_send_json(array('gesperrt' => is_wp_error(apply_filters('rest_pre_dispatch', null, null, $a)))); }
 if ($weg === '/storno') { wp_send_json(array('frei' => OPR2_Capacity::cancel_order($_GET['id']))); }
 if ($weg === '/bestellen') {                                                                                      // Ablauf wie WC_Checkout::process_checkout

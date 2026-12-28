@@ -1,6 +1,6 @@
 # Produktübersicht mit Schnellauswahl (Phase 3)
 
-**Stand:** 29. Dezember 2026, Version 0.2.0, Zweig `dev/phase3-aktionen-2026-12-29`. Nicht freigegeben, nirgends installiert.
+**Stand:** 29. Dezember 2026, Version 0.3.0, Zweig `dev/phase3-wunschtermin-2026-12-29`. Nicht freigegeben, nirgends installiert.
 
 Das Plugin `wordpress/opa-peters-katalog` stellt den Kurzbefehl `[opa_katalog kategorie="eistorten" titel="Unsere Eistorten" ausser="NUMMER"]` bereit. Dazu kommen die Verkaufsaktionen (unten). Ohne Kurzbefehl und ohne freigegebene Aktion ändert sich nichts.
 
@@ -8,6 +8,14 @@ Das Plugin `wordpress/opa-peters-katalog` stellt den Kurzbefehl `[opa_katalog ka
 - Größe und Menge im Fenster über der Seite, Preis und Prüfungen aus WooCommerce. Pralinen mit `schnell="0"`: Knopf führt zur Produktseite mit der vorhandenen Sortenwahl.
 - Personenzahlen und Filter nur mit Angaben aus der Zentrale (Plugin „Shop-Abgleich“).
 - Nach dem Hinzufügen kommt das WooCommerce-Ereignis `added_to_cart`, an das sich der seitliche Warenkorb hängen kann.
+
+## Wunschtermin und frühester Abholtag
+Erscheint nur, wenn der Warenkorb mit Abholtermin (ab 0.1.2) eingeschaltet ist. Sonst bleibt die Übersicht wie bisher.
+
+- Ohne Termin zeigt jede Kachel ihren eigenen frühesten Abholtag. Gerechnet wird mit Vorlauf, Bestellschluss, Sperrtagen, Tagesmenge und vorhandener Belegung, jeweils für die kleinste Bestellmenge. Größere Mengen prüft weiterhin der Warenkorb.
+- Mit Termin sind Produkte ausgeblendet, die an dem Tag nicht gehen. Der Hinweis darüber sagt das, „Termin löschen“ zeigt wieder alles.
+- Es ist derselbe Tag wie im Warenkorb: Neue Artikel übernehmen ihn, und eine Änderung gilt auch für den Warenkorb, was angezeigt wird. Geht der Warenkorb an dem Tag nicht, ändert sich nichts und der Grund steht da. Eigene Tage einzelner Artikel bleiben immer erhalten.
+- Die Angaben werden je Besucher einzeln geholt, der Seiten-Cache stört also nicht. Reines Ansehen setzt kein Cookie; erst ein gewählter Termin legt die normale WooCommerce-Sitzung an.
 
 ## Verkaufsaktionen
 Angelegt, freigegeben und befristet wird nur in der Zentrale. Jeder Platz erscheint nur, wenn er dort angehakt ist und die Aktion läuft.
@@ -25,6 +33,6 @@ Angelegt, freigegeben und befristet wird nur in der Zentrale. Jeder Platz ersche
 
 **Vor dem Einsatz zu klären:** Kurznamen der echten Kategorien; ob die Snippets für Termin und Menge `woocommerce_add_to_cart_validation` nutzen; Zusammenspiel mit Astra, Elementor und dem Seiten-Cache (Saisonwechsel erfordert Leeren des Caches; der Kauf ist unabhängig davon gesperrt).
 
-**Noch offen in Phase 3:** Menü und Startseite (T01), Weiterleitungen und Suchmaschinen (T31, braucht Search-Console-Daten), Wunschtermin und frühester Abholtag (brauchen Werte des Betreibers), Produktseite.
+**Noch offen in Phase 3:** Menü und Startseite (T01), Weiterleitungen und Suchmaschinen (T31, braucht Search-Console-Daten), Produktseite. Für den Wunschtermin fehlen noch die Werte des Betreibers in der Zentrale.
 
 **Rückweg:** Kurzbefehl entfernen, Plugin abschalten. Es speichert keine Daten.

@@ -116,7 +116,7 @@
     }
     function zu() { d.close(); }
 
-    d.addEventListener('close', function () { document.documentElement.classList.remove('opw-offen'); kalender = null; if (geaendert && d.dataset.istKasse === '1') { location.reload(); } });
+    d.addEventListener('close', function () { document.documentElement.classList.remove('opw-offen'); kalender = null; if (geaendert) { document.dispatchEvent(new CustomEvent('opw:geaendert')); } if (geaendert && d.dataset.istKasse === '1') { location.reload(); } });
     d.addEventListener('click', function (e) { if (e.target === d) { zu(); } });
     q('[data-opw-zu]').addEventListener('click', zu);
     document.addEventListener('click', function (e) {
