@@ -13,12 +13,16 @@ from datetime import date, timedelta
 import onlineshop as op
 import termine as term
 import datenbank as dbk
+import verwaltung_shopregeln as vsr
 
 H = {}
 
 REITER = [
     ("produkte", "Produkte", "/admin/shop"),
     ("regeln", "Regeln & Termine", "/admin/shop/regeln"),
+    ("mengen", "Mengen & Bestellschluss", "/admin/shop/mengen"),
+    ("aktionen", "Aktionen", "/admin/shop/aktionen"),
+    ("abgleich", "WordPress-Abgleich", "/admin/shop/abgleich"),
     ("geraete", "Mietgeräte", "/admin/shop/geraete"),
     ("bestellungen", "Shop-Bestellungen", "/admin/shop/bestellungen"),
 ]
@@ -26,6 +30,7 @@ REITER = [
 
 def init(helfer):
     H.update(helfer)
+    vsr.init(H, _kopf, _meldungen, _p, _skript)
 
 
 def esc(w):
@@ -113,7 +118,8 @@ def seite_produkt(h, query):
         return _kopf("Produkt", "", "produkte") + '<div class="vw-meldung fehler">Dieses Produkt gibt es nicht.</div>'
     p = p or {"id": "", "art": "torte", "name": "", "beschreibung": "", "preis_cent": 0, "einheit": "", "sichtbar": 0, "sichtbar_von": "", "sichtbar_bis": "",
               "vorlauf_tage": None, "standorte": [], "abholzeiten": "", "hinweis": "", "reihenfolge": 100, "artikel_id": None, "geraet_groesse": "",
-              "min_menge": 1, "max_menge": 50, "gruppen": [], "bild": "", "bild_breite": 0, "bild_hoehe": 0}
+              "min_menge": 1, "max_menge": 50, "gruppen": [], "bild": "", "bild_breite": 0, "bild_hoehe": 0, "bild_alt": "", "zutaten": "", "allergene": "[]",
+              "spuren": "[]", "allergene_geprueft": "", "personen_von": None, "personen_bis": None, "stueck": 1, "wp_id": None, "wp_abgleich": 0}
     arten = "".join(f'<option value="{k}"{" selected" if k == p["art"] else ""}>{esc(v)}</option>' for k, v in term.ARTEN)
     standorte = ", ".join(p["standorte"])
     bild = (f'<img src="/shop-bild/{esc(p["bild"])}-480.webp" alt="" width="{p["bild_breite"] // 2 or 240}" style="height:auto;max-width:240px;display:block;margin:6px 0">'
@@ -142,13 +148,15 @@ def seite_produkt(h, query):
         <label>Abholzeiten (Text für Kundschaft)<input name="abholzeiten" maxlength="200" value="{esc(p["abholzeiten"])}"></label>
         <label>Reihenfolge (kleiner = weiter vorn)<input name="reihenfolge" inputmode="numeric" value="{p["reihenfolge"]}"></label>
         <label>Verknüpfter Warenartikel (Nummer, nur intern)<input name="artikel_id" inputmode="numeric" value="{"" if p["artikel_id"] is None else p["artikel_id"]}"></label>
-        <label class="vw-schalter"><input type="checkbox" name="sichtbar" value="1"{" checked" if p["sichtbar"] else ""}> im Shop sichtbar</label>
+        <label class="vw-schalter"><input type="checkbox" name="sichtbar" value="1"{" checked" if p["sichtbar"] else ""}><span>im Shop sichtbar</span></label>
       </div>
       <label>Beschreibung<textarea name="beschreibung" rows="4" maxlength="4000">{esc(p["beschreibung"])}</textarea></label>
       <label>Hinweis zum Produkt (zum Beispiel Allergene, Lagerung)<textarea name="hinweis" rows="2" maxlength="600">{esc(p["hinweis"])}</textarea></label>
+      {vsr.produktfelder_html(p)}
       <label>Größen, Sorten und Extras<textarea name="optionen_text" rows="9" placeholder="[Größe] wahl pflicht&#10;Klein 16 cm | 0&#10;Groß 20 cm | 8,00&#10;[Extras] mehrfach optional&#10;Kerze | 1,50">{esc(op.optionen_als_text(p))}</textarea></label>
       <p class="vw-klein">So schreibst du es: Eine Zeile in eckigen Klammern beginnt eine Gruppe, danach <b>wahl</b> (eine Auswahl) oder <b>mehrfach</b>, und <b>pflicht</b> oder <b>optional</b>.
-         Darunter steht je Zeile eine Möglichkeit mit Aufpreis in Euro, getrennt durch einen senkrechten Strich.</p>
+         Darunter steht je Zeile eine Möglichkeit mit Aufpreis in Euro, getrennt durch einen senkrechten Strich.
+         Dahinter kannst du weitere Angaben anhängen: <b>| 8-12 Personen</b> für die Personenzahl einer Größe und <b>| 24 Stück</b> für den Inhalt einer Box. Bitte nur geprüfte Personenzahlen eintragen; ohne Angabe zeigt der Shop keine.</p>
       <label>Produktbild hochladen (JPG, PNG oder WebP; das Seitenverhältnis bleibt erhalten){bild}<input type="file" name="bild" accept="image/jpeg,image/png,image/webp"></label>
       <label>oder Bildadresse aus der Mediathek von opapeters.de<input name="bild_url" maxlength="300" value="{esc(p.get("bild_url", ""))}" placeholder="https://www.opapeters.de/wp-content/uploads/…"></label>
       <div class="vw-knopfreihe"><button class="primary" type="submit">Speichern</button> <a class="button" href="/admin/shop">Zurück</a></div>
@@ -226,13 +234,13 @@ def seite_regeln(h, query):
     try:
         cfg = op.einstellungen(con, _uid())
         sperren, wp_sperren, wp_stand = op.sperrtage_quellen(con, _uid())
-        globale = [r for r in op.rabatte_laden(con, _uid()) if r["produkt_id"] is None]
+        globale = [r for r in op.rabatte_laden(con, _uid()) if r["produkt_id"] is None and r["zaehlweise"] != "gruppe"]
         zeitregeln = op.zeitregeln(con, _uid())
         produkte = op.produkte_liste(con, _uid())
     finally:
         con.close()
     prod = set(op.produktionstage(cfg))
-    tage = "".join(f'<label class="vw-schalter"><input type="checkbox" name="pt" value="{i}"{" checked" if i in prod else ""}> {esc(n)}</label>' for i, n in enumerate(term.WOCHENTAGE))
+    tage = "".join(f'<label class="vw-schalter"><input type="checkbox" name="pt" value="{i}"{" checked" if i in prod else ""}><span>{esc(n)}</span></label>' for i, n in enumerate(term.WOCHENTAGE))
     vorlauf = "".join(f'<label>{esc(n)} (Tage)<input name="vorlauf_{a}" inputmode="numeric" value="{esc(cfg["vorlauf_" + a])}"></label>' for a, n in term.ARTEN)
     sperr_zeilen = "".join(
         f'<tr><td>{esc(s["datum"])}</td><td>{esc(term.ART_NAMEN.get(s["art"], "alle Produkte"))}</td><td>{esc(s["grund"])}</td><td>Intern</td>'
@@ -254,7 +262,7 @@ def seite_regeln(h, query):
         f'<td>{esc(", ".join(wt[t] for t in r["wochentage"].split(",") if t in wt) or "alle")}</td><td>{esc(r["zeiten"].replace(",", ", "))}</td>'
         f'<td><form method="post" action="/admin/shop/aktion"><input type="hidden" name="aktion" value="abholzeit_loeschen"><input type="hidden" name="regel_id" value="{r["id"]}">'
         f'<button class="danger" type="submit">löschen</button></form></td></tr>' for r in zeitregeln)
-    wt_boxen = "".join(f'<label class="vw-schalter"><input type="checkbox" name="wt" value="{i}"> {esc(n)}</label>' for i, n in enumerate(term.WOCHENTAGE))
+    wt_boxen = "".join(f'<label class="vw-schalter"><input type="checkbox" name="wt" value="{i}"><span>{esc(n)}</span></label>' for i, n in enumerate(term.WOCHENTAGE))
     zeiten_abschnitt = f"""<h3>Abholzeiten</h3>
       <p class="vw-klein">Wenn für ein Produkt keine Regel gilt, wählt die Kundschaft nur den Tag. Mit einer Regel wählt sie aus den hier genannten Uhrzeiten. Die genaueste Regel gewinnt: Produkt vor Produktart vor allgemein, Standort vor allgemein. Vitrinen: immer 12:00 Uhr (Abholung) und 11:00 Uhr am Rückgabetag.</p>
       <div class="vw-tabelle-wrap"><table class="vw-tabelle"><tr><th>Standort</th><th>Art</th><th>Produkt</th><th>Wochentage</th><th>Uhrzeiten</th><th></th></tr>{zeit_zeilen or '<tr><td colspan="6">Noch keine Abholzeiten festgelegt.</td></tr>'}</table></div>
@@ -278,7 +286,7 @@ def seite_regeln(h, query):
       <label>Datenschutz-Zustimmung: Text neben dem Ankreuzfeld (leer = kein Feld)<input name="datenschutz_text" maxlength="300" value="{esc(cfg["datenschutz_text"])}"></label>
       <label>Datenschutz: Adresse der Seite<input name="datenschutz_link" maxlength="300" value="{esc(cfg["datenschutz_link"])}" placeholder="https://www.opapeters.de/datenschutz"></label>
       <p class="vw-klein">Rechtliche Texte werden hier nur eingetragen, nicht vorgegeben. Bitte nur geprüfte Formulierungen verwenden.</p>
-      <label class="vw-schalter"><input type="checkbox" name="shop_aktiv" value="1"{" checked" if cfg["shop_aktiv"] == "1" else ""}> Shop ist für Kundschaft eingeschaltet</label>
+      <label class="vw-schalter"><input type="checkbox" name="shop_aktiv" value="1"{" checked" if cfg["shop_aktiv"] == "1" else ""}><span>Shop ist für Kundschaft eingeschaltet</span></label>
       <button class="primary" type="submit">Speichern</button></form>
       {_sperrkalender(query, sperren, wp_sperren, wp_stand, art_opt)}
       <h3>Gesperrte Tage</h3>
@@ -371,6 +379,12 @@ def seite_bestellungen(h, query):
 AKTIONEN = {"/admin/shop/aktion"}
 
 
+def _mehrfach(form, name):
+    """Alle Werte eines Ankreuzfeldes als Liste, auch bei keinem oder einem Kreuz."""
+    werte = getattr(form, "alle", {}).get(name, form.get(name))
+    return [werte] if isinstance(werte, str) else [str(x) for x in (werte or [])]
+
+
 def aktion(h, path, form, wer):
     """-> (Ziel, Meldung, Fehler)"""
     def w(name, standard=""):
@@ -378,6 +392,8 @@ def aktion(h, path, form, wer):
         return str(wert if wert is not None and not hasattr(wert, "content") else standard).strip()
 
     art = w("aktion")
+    if art in vsr.AKTIONEN:
+        return vsr.aktion(h, art, w, lambda name: _mehrfach(form, name), wer)
     ziel = w("zurueck") if w("zurueck").startswith("/admin/shop") else "/admin/shop"
     brauche = "kundenauftraege.verwalten" if art == "nachuebertragen" else "sortiment.verwalten"
     if not h.darf(brauche):
@@ -387,7 +403,8 @@ def aktion(h, path, form, wer):
     try:
         if art == "produkt_speichern":
             daten = {k: w(k) for k in ("name", "art", "preis", "einheit", "geraet_groesse", "vorlauf_tage", "min_menge", "max_menge", "sichtbar_von", "sichtbar_bis",
-                                       "standorte", "abholzeiten", "reihenfolge", "artikel_id", "beschreibung", "hinweis", "optionen_text", "sichtbar", "bild_url")}
+                                       "standorte", "abholzeiten", "reihenfolge", "artikel_id", "beschreibung", "hinweis", "optionen_text", "sichtbar", "bild_url", "zutaten", "bild_alt", "personen_von", "personen_bis", "stueck", "wp_id", "wp_abgleich", "allergene_geprueft")}
+            daten["allergene"], daten["spuren"] = _mehrfach(form, "allergene"), _mehrfach(form, "spuren")
             pid = int(w("id")) if w("id").isdigit() else None
             try:
                 pid = op.produkt_speichern(con, uid, daten, pid)
@@ -469,6 +486,6 @@ def aktion(h, path, form, wer):
 
 
 SEITEN = {"/admin/shop": seite_produkte, "/admin/shop/produkt": seite_produkt, "/admin/shop/regeln": seite_regeln,
-          "/admin/shop/geraete": seite_geraete, "/admin/shop/bestellungen": seite_bestellungen}
+          "/admin/shop/geraete": seite_geraete, "/admin/shop/bestellungen": seite_bestellungen, **vsr.SEITEN}
 TITEL = {"/admin/shop": "Onlineshop", "/admin/shop/produkt": "Produkt", "/admin/shop/regeln": "Regeln & Termine",
-         "/admin/shop/geraete": "Mietgeräte", "/admin/shop/bestellungen": "Shop-Bestellungen"}
+         "/admin/shop/geraete": "Mietgeräte", "/admin/shop/bestellungen": "Shop-Bestellungen", **vsr.TITEL}

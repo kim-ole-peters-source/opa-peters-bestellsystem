@@ -119,6 +119,8 @@ def struktur(con):
     for name, definition in neue:
         dbk.spalte_ergaenzen(con, "kb_bestellungen", name, definition)
     dbk.spalte_ergaenzen(con, "kb_posten", "produktart", "TEXT")
+    for name in POSTEN_NUMMERN:
+        dbk.spalte_ergaenzen(con, "kb_posten", name, "INTEGER")
     dbk.spalte_ergaenzen(con, "kb_geloescht", "unternehmen_id", "INTEGER NOT NULL DEFAULT 1")
     con.execute("""CREATE TABLE IF NOT EXISTS kb_verlauf (
         id INTEGER PRIMARY KEY AUTOINCREMENT, bestellung_id INTEGER NOT NULL, zeit TEXT NOT NULL,
@@ -243,6 +245,9 @@ def _webseitenstatus(cur, bestell_id, daten, neu=False):
     return True
 
 
+POSTEN_NUMMERN = ("shop_produkt_id", "wp_produkt_id", "wp_variante_id", "stueck_je")
+
+
 def _nach_speichern(cur, bestell_id, daten, neu):
     posten = daten.get("posten") or []
     quelle = (daten.get("quelle") or "webshop")
@@ -254,6 +259,9 @@ def _nach_speichern(cur, bestell_id, daten, neu):
                     cur.execute("SELECT id FROM kb_posten WHERE bestellung_id=? ORDER BY id", (bestell_id,)).fetchall()):
         if p.get("produktart"):
             cur.execute("UPDATE kb_posten SET produktart=? WHERE id=?", (str(p["produktart"]), z["id"]))
+        for feld in POSTEN_NUMMERN:              # stabile Produktnummern für die Tagesmengen; ohne Angabe bleibt das Feld leer
+            if str(p.get(feld) or "").isdigit():
+                cur.execute(f"UPDATE kb_posten SET {feld}=? WHERE id=?", (int(p[feld]), z["id"]))
     aktualisierung_anfordern(cur, bestell_id, "neu" if neu else "import", int(daten.get("unternehmen_id") or uid()))
     _webseitenstatus(cur, bestell_id, daten, neu)
     if neu and not cur.execute("SELECT storniert FROM kb_bestellungen WHERE id=?", (bestell_id,)).fetchone()["storniert"]:

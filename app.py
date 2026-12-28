@@ -245,7 +245,7 @@ DEFAULT_SETTINGS = {
 APP_NAME = "Opa Peters Bestellung"
 APP_SHORT_NAME = "OP Bestellung"
 THEME_COLOR = "#702E35"
-ASSET_VERSION = "2026-12-27-ux7-abholtage2"
+ASSET_VERSION = "2026-12-29-shopregeln1"
 BACKGROUND_COLOR = "#F8F5F0"
 MAX_FORM_BYTES = 12 * 1024 * 1024
 MAX_CART_DRAFT_BYTES = 220 * 1024
@@ -3151,7 +3151,7 @@ ADMIN_NAV = [
     ("/admin/kundenbestellungen", "Kundenaufträge", "🛒", ["/admin/kundenbestellungen", "/admin/kundenbestellung", "/admin/kundenbestellungen/kalender", "/admin/auftraege", "/admin/auftrag", "/admin/offene-punkte", "/admin/auftraege/mails", "/admin/auftraege/vorlagen"], False),
     ("/admin/produktion", "Produktion", "🍨", ["/admin/produktion", "/admin/produktion/aufgabe", "/admin/produktion/neu", "/admin/produktion/auftrag", "/admin/produktion/rueckgaben", "/admin/produktion/regeln", "/admin/produktion/uebernahme"], False),
     ("/admin/kalender", "Kalender", "📅", ["/admin/kalender"], False),
-    ("/admin/shop", "Onlineshop", "🛍️", ["/admin/shop", "/admin/shop/produkt", "/admin/shop/regeln", "/admin/shop/geraete", "/admin/shop/bestellungen"], False),
+    ("/admin/shop", "Onlineshop", "🛍️", ["/admin/shop", "/admin/shop/produkt", "/admin/shop/regeln", "/admin/shop/geraete", "/admin/shop/bestellungen", "/admin/shop/mengen", "/admin/shop/aktionen", "/admin/shop/verkaufsaktion", "/admin/shop/abgleich"], False),
     ("/admin/messages", "Nachrichten", "✉️", ["/admin/messages"], False),
     ("/admin/products", "Sortiment", "📦", ["/admin/products", "/admin/edit-product", "/admin/categories", "/admin/import", "/admin/preisliste", "/admin/artikel", "/admin/artikel/detail", "/admin/lieferanten", "/admin/lieferanten/detail", "/admin/stammdaten/pruefliste"], True),
     ("/admin/personal", "Personal", "👥", ["/admin/personal", "/admin/personal/person", "/admin/personal/uebernahme", "/admin/personal/freigaben", "/admin/personal/zeit", "/admin/personal/zeiten", "/admin/personal/urlaub", "/admin/personal/konto", "/admin/personal/lohn", "/admin/personal/export", "/admin/personal/statistik", "/admin/time", "/admin/employees", "/admin/task-report"], False),
@@ -12999,7 +12999,7 @@ class App(BaseHTTPRequestHandler):
     # Diese Adressen schützen sich selbst: die Webshop-Schnittstelle über
     # eine Signatur, der Produktionsauftrag über ein Token. Sie kommen von
     # einem Server, nicht aus einem Formular, und haben kein Merkmal.
-    CSRF_AUSNAHMEN = ("/api/webshop-bestellung", "/api/production-job", "/api/shop/wordpress-sperrtage")
+    CSRF_AUSNAHMEN = ("/api/webshop-bestellung", "/api/production-job", "/api/shop/wordpress-sperrtage", "/api/shop/wordpress-abgleich")
 
     def do_POST(self):
         # AP13: ein eingeschränktes Konto, das auf einen fremden Standort schreiben will, bekommt eine klare Absage statt eines Verbindungsabbruchs
