@@ -23,7 +23,9 @@ Versionsverlauf des Repositorys zusammengestellt.
 - **Behoben (Zentrale):** Schickt die Webseite denselben Inhalt noch einmal (stündliches Nachfassen), schreibt die Zentrale die Positionen nicht mehr neu und stößt keine Folgearbeiten an.
 - **Behoben (Plugin):** Eine unveränderte Wiederholung setzt eine bereits bestätigte Sendung nicht mehr auf „offen“.
 - **Behoben (Plugin):** Nachgebaute Vorgänge verwenden dieselben Funktionen wie die normale Übergabe (`op_res_daten`, `op_uebergabe_daten`) statt geratener Feldnamen. Nie gesendete, schon stornierte Reservierungen werden nicht nachgebaut.
-- Plugin „Bestellübertragung“ Version 1.0.2, Paket neu gepackt.
+- **Behoben (Plugin, bei der Probe auf der Testkopie gefunden):** Die normale Übergabe einer Reservierung hängt an einem WP-Cron-Eintrag. Der ging in der Probe einmal verloren (Ursache nicht sicher geklärt, vermutlich gleichzeitiges Schreiben der Zeitplanliste); der Statuswechsel wäre nie angekommen. Neue Reservierungen, Eistonnen-Anfragen und Statuswechsel stehen jetzt sofort als offene Sendung in der Ausgangstabelle und werden nach 3 Minuten vom Plugin selbst geschickt, falls die normale Übergabe ausbleibt.
+- **Neu:** Prüfstand für echtes WordPress auf der Testkopie (`werkzeuge/testkopie/`).
+- Plugin „Bestellübertragung“ Version 1.0.3, Paket neu gepackt.
 
 ### 28.12.2026 – Bestellabgleich: geänderte Bestellungen gehen nicht mehr verloren (Zweig `dev/phase1-bestelluebertragung-2026-12-28`)
 

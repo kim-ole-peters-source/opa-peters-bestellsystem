@@ -9,6 +9,26 @@ seine Tests hier stehen.
 **Syntaxprüfungen sind kein Beleg für funktionierende Geschäftsprozesse.**
 Darum gibt es vier Stufen.
 
+## Probe in echtem WordPress auf der Testkopie (28.12.2026 abends, Freigabe des Betreibers für die Testkopie)
+
+`opapeters.de/testkopie3`, WordPress 7.2, WooCommerce 11.4.1, echtes Reservierungsmodul 2.0.0, Plugin 1.0.2 und dann 1.0.3, unveränderter Code der Snippets 144 und 152 (nur Ziel und Schlüssel ausgetauscht), nur künstliche Daten. Die Zentrale war in der Kopie nachgestellt; die echte Zentrale war doppelt gesperrt und wurde nicht angesprochen.
+
+| Geprüft | Ergebnis |
+|---|---|
+| Reservierung über das echte Formular, Übergabe, stündliche Wiederholung | bestanden |
+| „Stornieren“ und „Wieder aktivieren“ über die echte Verwaltungsseite | mit 1.0.2 fehlte in einem von sechs Wechseln die Vormerkung (**Fehler, in 1.0.3 behoben**) |
+| Vormerkung absichtlich entfernt, Zentrale aus | 1.0.3 hält den Wechsel sofort fest und schickt ihn nach |
+| Shop-Bestellung: Eingang, Wartestellung, Stornierung, Reaktivierung bei Ausfall | bestanden |
+| Unterschriebener Abgleich über echtes HTTP, falsche Fassung wird nicht abgehakt | bestanden |
+| Nachbauen von Reservierung und Bestellung, frische Vorgänge erst nach der Wartezeit | bestanden, Daten gleich der normalen Übergabe |
+| Die aufgezeichneten Nutzdaten in die echte Programmlogik der Zentrale (Entwicklungsrechner) | Stornierung und Rücknahme richtig, Produktionsaufgabe entfällt und kommt wieder |
+
+`php wordpress_bestelluebertragung_test.php` danach **53/53**, `wordpress_bestelluebertragung_gegentest.py` **7/7**.
+
+**Nicht getestet:** echte Kasse mit Zahlungsart (auf der Kopie gesperrt), Eistonnen-Formular, selbstständig laufender WP-Cron, Verbindung zwischen echter Webseite und echter Zentrale.
+
+**Beobachtung (nicht geändert):** Snippet 144 überträgt Positionspreise netto (32,71 €), die Bestellsumme brutto (35,00 €).
+
 ## Stornierungen und doppelte Übertragung (28.12.2026, Zweig `dev/phase1-bestelluebertragung-2026-12-28`)
 
 Entwicklungsrechner, nur künstliche Daten, tatsächlich ausgeführt:
