@@ -26,6 +26,9 @@ als Nächstes kommt.
 | **Programmcode verändert** | ja, in den Entwicklungszweigen |
 | **Veröffentlicht** | nur was der Betreiber selbst mit `opa-update` eingespielt hat (siehe Produktivstand) |
 
+## Shop-Weiterentwicklung, Phase 4: Produktnummern in der Übertragung (29.12.2026)
+Zweig `dev/phase4-produktnummern-2026-12-29` (enthält alles davor). Plugin „Bestellübertragung“ 1.1.0, nicht installiert. Die Zentrale nimmt die Nummern seit Phase 2 entgegen. **Offen:** Probe auf der Testkopie; ein Abholtag je Position wird in der Zentrale noch nicht gespeichert, deshalb bleibt „Verschiedene Abholtage“ im Warenkorb aus.
+
 ## Shop-Weiterentwicklung, Phase 4: Warenkorb mit Abholtermin (29.12.2026)
 Zweig `dev/phase4-warenkorb-2026-12-29` (aufbauend auf der Vorarbeit). Plugin fertig und mit nachgebautem WooCommerce geprüft, nicht installiert. **Offen:** Probe auf der Testkopie (Freigabe), Werte des Betreibers, Abholtag je Position in der Übertragung, Vitrinen im gemeinsamen Warenkorb (Entscheidung des Betreibers). Siehe `docs/WARENKORB.md`.
 

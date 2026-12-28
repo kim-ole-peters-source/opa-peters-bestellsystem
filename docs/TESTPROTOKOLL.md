@@ -9,6 +9,10 @@ seine Tests hier stehen.
 **Syntaxprüfungen sind kein Beleg für funktionierende Geschäftsprozesse.**
 Darum gibt es vier Stufen.
 
+## Produktnummern in der Bestellübertragung (29.12.2026, Zweig `dev/phase4-produktnummern-2026-12-29`)
+
+`wordpress_bestelluebertragung_test.php` **65/65** (12 neu), `wordpress_bestelluebertragung_gegentest.py` **7/7** gegen die echte Zentrale. Dass die Zentrale mitgegebene Produktnummern zählt, prüft `shopregeln_test.py` (T39, aus Phase 2, nicht erneut gelaufen). **Nicht getestet:** echte Sendung aus Snippet 144 mit den neuen Feldern.
+
 ## Warenkorb mit Abholtermin (29.12.2026, Zweig `dev/phase4-warenkorb-2026-12-29`)
 
 `wordpress_warenkorb_test.py` **68/68** mit echter MariaDB und echtem Browser (1280 und 390 Pixel, Ansichten angesehen); WooCommerce und `OPR2_Capacity` nachgebaut. Darunter 12 gleichzeitige Käufer für 5 Plätze (genau 5 Zusagen), gemischte Körbe, vierfach abgeschickte Bestellung. Im ersten Lauf gefunden und behoben: Eine überschrittene Tagesmenge wurde auch an unbeteiligten Positionen angezeigt; Sonderzeichen in Namen wären als Code erschienen. `regelvergleich_test.py` **5/5**, `wordpress_shopabgleich_test.py` **18/18** mit Plugin 0.1.2. **Nicht getestet:** echtes WordPress und WooCommerce, echte Belegungsklasse, Steuer auf den Abzug, Snippets 66/168/169, Theme, Safari, echte Telefone.

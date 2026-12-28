@@ -14,6 +14,12 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 29.12.2026 – Produktnummern in der Bestellübertragung (Zweig `dev/phase4-produktnummern-2026-12-29`)
+
+**Datenbank:** keine Änderung. **Nirgends installiert.** Version 1.0.3 bleibt die geprobte Fassung zum Einspielen; 1.1.0 braucht eine eigene Probe.
+
+- **Neu:** Plugin „Bestellübertragung“ 1.1.0 gibt je Position Produktnummer, Variante und Stückzahl mit. Damit kann die Zentrale Tagesmengen für Bestellungen der Webseite zählen. Snippet 144 bleibt unverändert. Ist die Zuordnung nicht eindeutig, geht die Sendung unverändert raus.
+
 ### 29.12.2026 – Warenkorb mit Abholtermin (Zweig `dev/phase4-warenkorb-2026-12-29`)
 
 **Datenbank:** keine neue Tabelle. **Rückrollen:** Schalter auf „Aus“. **Nirgends installiert.** Einzelheiten: `docs/WARENKORB.md`.

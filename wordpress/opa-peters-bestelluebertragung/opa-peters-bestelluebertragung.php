@@ -2,7 +2,7 @@
 /**
  * Plugin Name: OPA PETERS – Bestellübertragung (dauerhaft)
  * Description: Hält jede an die OPA PETERS Zentrale geschickte Bestellung fest, bis die Zentrale den Empfang bestätigt. Wiederholt mit wachsenden Abständen ohne zeitliche Grenze und beantwortet unterschriebene Abgleichsanfragen der Zentrale. Ändert keine Bestellungen, verschickt keine Kundenmails, bucht keine Reservierungen.
- * Version: 1.0.3
+ * Version: 1.1.0
  * Requires PHP: 7.4
  * Author: OPA PETERS
  */
@@ -19,6 +19,8 @@ if (!defined('ABSPATH')) { exit; }
  * 4. Stornierungen: „Stornieren“ und „Wieder aktivieren“ ändern nur ein Zusatzfeld der Vitrinenreservierung; die bestehende
  *    Übergabe bemerkt das nicht. Das Plugin merkt dann eine normale Übergabe vor (über das vorhandene Snippet) und hält den
  *    Vorgang zusätzlich sofort als offene Sendung fest, ebenso neue Reservierungen und Eistonnen-Anfragen.
+ *    Shop-Bestellungen bekommen dabei je Position die Produktnummer von WooCommerce dazu, damit die Zentrale Tagesmengen zählen kann.
+ *    Passt etwas nicht eindeutig zusammen, geht die Sendung unverändert raus.
  * 5. Abgleich: Die Zentrale fragt unter /wp-json/opa-peters/v1/abgleich/… nach Bestellungen. Jede Anfrage muss mit
  *    dem gemeinsamen Schlüssel unterschrieben sein (HMAC-SHA256, Zeitstempel ±5 Minuten, Einmal-Kennung);
  *    jede Antwort ist ebenfalls unterschrieben. Ohne gültige Unterschrift gibt es keine Daten.
@@ -27,7 +29,7 @@ if (!defined('ABSPATH')) { exit; }
  * in der die Bestellung ohnehin liegt.
  */
 final class OPBU_Uebertragung {
-    const VERSION = '1.0.3';
+    const VERSION = '1.1.0';
     const DB_VERSION = '1';
     const ZIEL_PFAD = '/api/webshop-bestellung';
     const CRON = 'opbu_wiederholen';
@@ -102,6 +104,7 @@ final class OPBU_Uebertragung {
     public static function start() {
         if (get_option('opbu_db_version') !== self::DB_VERSION) { self::tabelle_anlegen(); }
         add_filter('cron_schedules', array(__CLASS__, 'zeitplaene'));
+        add_filter('http_request_args', array(__CLASS__, 'nummern_mitgeben'), 20, 2);     // läuft vor pre_http_request: mitgeschrieben wird die ergänzte Fassung
         add_filter('pre_http_request', array(__CLASS__, 'vor_dem_senden'), 10, 3);
         add_action('http_api_debug', array(__CLASS__, 'nach_dem_senden'), 10, 5);
         add_action(self::CRON, array(__CLASS__, 'wiederholen'));
@@ -157,6 +160,60 @@ final class OPBU_Uebertragung {
             if (strcasecmp((string) $k, $name) === 0) { return is_array($v) ? (string) reset($v) : (string) $v; }
         }
         return '';
+    }
+
+    /** Ergänzt Produktnummern je Position, nur bei eindeutiger Zuordnung (gleiche Anzahl, je Position gleiche Menge und passender Name). $daten: Objekt aus json_decode. */
+    public static function nummern_ergaenzen($daten, $order) {
+        $positionen = $order ? array_values($order->get_items()) : array();
+        if (!$positionen || !isset($daten->posten) || !is_array($daten->posten) || count($daten->posten) !== count($positionen)) { return false; }
+        foreach ($daten->posten as $i => $p) {
+            if (!is_object($p) || !isset($p->menge) || !is_numeric($p->menge) || abs((float) $p->menge - (float) $positionen[$i]->get_quantity()) > 0.001) { return false; }
+            if (!isset($p->produkt) || !self::gleicher_name($p->produkt, $positionen[$i]->get_name())) { return false; }
+        }
+        $neu = false;
+        foreach ($daten->posten as $i => $p) {
+            $o = $positionen[$i];
+            foreach (array('wp_produkt_id' => $o->get_product_id(), 'wp_variante_id' => $o->get_variation_id(), 'shop_produkt_id' => $o->get_meta('_op_produkt_id'), 'stueck_je' => $o->get_meta('_op_stueck_je')) as $feld => $wert) {
+                if ((int) $wert > 0 && !isset($p->$feld)) { $p->$feld = (int) $wert; $neu = true; }
+            }
+        }
+        return $neu;
+    }
+
+    /** Der eine Name steckt im anderen: WooCommerce hängt die Größe an, die Übergabe trennt sie ab. */
+    private static function gleicher_name($a, $b) {
+        $f = function ($t) { return strtolower(trim(html_entity_decode(wp_strip_all_tags((string) $t), ENT_QUOTES, 'UTF-8'))); };
+        $a = $f($a); $b = $f($b);
+        return $a !== '' && $b !== '' && (strpos($a, $b) !== false || strpos($b, $a) !== false);
+    }
+
+    /** Shop-Sendung vor dem Verschicken ergänzen und neu unterschreiben. Im Zweifel oder bei einem Fehler bleibt alles, wie es war. */
+    public static function nummern_mitgeben($args, $url) {
+        if (!self::ist_ziel($url) || !function_exists('wc_get_order') || empty($args['body']) || !is_string($args['body']) || !isset($args['headers']) || !is_array($args['headers'])
+            || self::kopf($args, self::KOPF_WIEDERHOLUNG) !== '') { return $args; }
+        try {
+            $geheim = self::geheimnis();
+            if ($geheim === '' || !hash_equals(hash_hmac('sha256', $args['body'], $geheim), self::kopf($args, 'X-OP-Signatur'))) { return $args; }
+            $daten = json_decode($args['body']);
+            if (!is_object($daten) || (isset($daten->quelle) && $daten->quelle !== 'webshop') || empty($daten->fremd_id) || !ctype_digit((string) $daten->fremd_id)) { return $args; }
+            $order = wc_get_order((int) $daten->fremd_id);
+            if (!$order || (isset($daten->bestellnummer) && (string) $daten->bestellnummer !== (string) $order->get_order_number())) { return $args; }
+            if (!self::nummern_ergaenzen($daten, $order)) { return $args; }
+            $rumpf = wp_json_encode($daten, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            if (!is_string($rumpf) || $rumpf === '') { return $args; }
+            foreach ($args['headers'] as $k => $v) {
+                if (strcasecmp((string) $k, 'X-OP-Signatur') === 0) { $args['headers'][$k] = hash_hmac('sha256', $rumpf, $geheim); }
+                if (strcasecmp((string) $k, 'Content-Length') === 0) { unset($args['headers'][$k]); }
+            }
+            $args['body'] = $rumpf;
+        } catch (Throwable $e) { return $args; }
+        return $args;
+    }
+
+    /** Dasselbe für nachgebaute Bestellungen (Felder als Liste). */
+    private static function mit_nummern($daten, $order) {
+        $o = json_decode((string) wp_json_encode($daten));
+        return is_object($o) && self::nummern_ergaenzen($o, $order) ? json_decode((string) wp_json_encode($o), true) : $daten;
     }
 
     public static function vor_dem_senden($pre, $args, $url) {
@@ -599,7 +656,7 @@ final class OPBU_Uebertragung {
                 $daten['fremd_id'] = (string) $fremd;
                 if (empty($daten['abholdatum'])) { $daten['abholdatum'] = self::meta_suchen($meta, '/abhol.*dat|pickup.*date|abholtag|_opr2_.*date|termin/i'); }
                 $daten['abgleich_nachgebaut'] = true;
-                return $daten;
+                return self::mit_nummern($daten, $order);
             }
         }
         $posten = array();
@@ -624,7 +681,7 @@ final class OPBU_Uebertragung {
         $adresse = trim(implode("\n", array_filter(array($order->get_billing_address_1(), $order->get_billing_address_2(),
                                                          trim($order->get_billing_postcode() . ' ' . $order->get_billing_city())))));
         $erstellt = $order->get_date_created();
-        return array(
+        return self::mit_nummern(array(
             'quelle' => 'webshop', 'fremd_id' => (string) $fremd, 'bestellnummer' => (string) $order->get_order_number(),
             'bestellt_am' => $erstellt ? $erstellt->date_i18n('Y-m-d H:i:s') : '',
             'kunde_name' => trim($order->get_billing_first_name() . ' ' . $order->get_billing_last_name()),
@@ -635,7 +692,7 @@ final class OPBU_Uebertragung {
             'summe' => round((float) $order->get_total(), 2), 'waehrung' => (string) $order->get_currency(),
             'zahlart' => (string) $order->get_payment_method_title(), 'zahlstatus' => $order->is_paid() ? 'bezahlt' : 'offen',
             'kundennotiz' => (string) $order->get_customer_note(), 'posten' => $posten, 'abgleich_nachgebaut' => true,
-        );
+        ), $order);
     }
 
     public static function beitrag_nachbauen($typ, $id) {

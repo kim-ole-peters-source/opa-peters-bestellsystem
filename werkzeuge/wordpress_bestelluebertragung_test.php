@@ -231,4 +231,33 @@ test('stündliche Wiederholung ohne Änderung öffnet Bestätigtes nicht wieder,
 senden(bestellung(8001, 'webshop', 'Eistorte Geändert'));
 test('geänderter Inhalt wird weiterhin offen gehalten', zeile('8001')['status'] === 'offen');
 
+// ---- Produktnummern je Position (ab 1.1.0)
+class TestPosition {
+    public $w; function __construct($pid, $vid, $menge, $meta = array()) { $this->w = array($pid, $vid, $menge, $meta); }
+    function get_name() { return $this->w[0] === 500 ? 'Torte &amp; Eis - 15 cm' : 'Box'; } function get_product_id() { return $this->w[0]; } function get_variation_id() { return $this->w[1]; } function get_quantity() { return $this->w[2]; } function get_meta($k) { return isset($this->w[3][$k]) ? $this->w[3][$k] : ''; }
+}
+class TestBestellung { public $p, $nr; function __construct($nr, $p) { $this->nr = $nr; $this->p = $p; } function get_items() { if ($this->p === null) { throw new Exception('kaputt'); } return $this->p; } function get_order_number() { return $this->nr; } }
+if (!function_exists('wc_get_order')) { function wc_get_order($id) { return isset($GLOBALS['bestellungen'][$id]) ? $GLOBALS['bestellungen'][$id] : false; } }
+$GLOBALS['bestellungen'] = array(
+    9001 => new TestBestellung('9001', array(11 => new TestPosition(500, 5001, 2), 12 => new TestPosition(600, 0, 1, array('_op_produkt_id' => '3', '_op_stueck_je' => '24')))),
+    9002 => new TestBestellung('9002', array(new TestPosition(500, 0, 1))), 9003 => new TestBestellung('9003', array(new TestPosition(500, 0, 5), new TestPosition(600, 0, 1))),
+    9004 => new TestBestellung('4711', array(new TestPosition(500, 0, 2), new TestPosition(600, 0, 1))), 9005 => new TestBestellung('9005', null), 9006 => new TestBestellung('9006', array(new TestPosition(600, 0, 2), new TestPosition(500, 0, 1))));
+function zwei($nr, $quelle = 'webshop') { return json_encode(array('quelle' => $quelle, 'fremd_id' => (string) $nr, 'bestellnummer' => (string) $nr, 'leer' => new stdClass(), 'notiz' => 'Größe „L“ / 1', 'summe' => 39.5,
+    'posten' => array(array('produkt' => 'Torte & Eis', 'menge' => 2.0), array('produkt' => 'Box', 'menge' => 1))), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES); }
+function letzte() { return end($GLOBALS['gesendet'])[1]; }
+$GLOBALS['zentrale'] = 'ok';
+senden(zwei(9001));
+$d = json_decode(letzte()['body'], true);
+test('Produktnummer, Variante und Stückzahl je Position ergänzt', $d['posten'] === array(array('produkt' => 'Torte & Eis', 'menge' => 2, 'wp_produkt_id' => 500, 'wp_variante_id' => 5001), array('produkt' => 'Box', 'menge' => 1, 'wp_produkt_id' => 600, 'shop_produkt_id' => 3, 'stueck_je' => 24)));
+test('ergänzte Sendung gültig unterschrieben', letzte()['headers']['X-OP-Signatur'] === hash_hmac('sha256', letzte()['body'], $GLOBALS['geheim']));
+test('mitgeschrieben und bestätigt ist genau die ergänzte Fassung', zeile('9001')['rumpf'] === letzte()['body'] && zeile('9001')['status'] === 'bestaetigt');
+$ohne = json_decode(letzte()['body']); foreach ($ohne->posten as $p) { foreach (array('wp_produkt_id', 'wp_variante_id', 'shop_produkt_id', 'stueck_je') as $f) { unset($p->$f); } }
+test('alles andere bleibt gleich, auch leere Felder und Sonderzeichen', $ohne == json_decode(zwei(9001)));
+foreach (array(9002 => 'andere Anzahl Positionen', 9003 => 'andere Menge', 9006 => 'andere Reihenfolge', 9004 => 'andere Bestellnummer', 9005 => 'Fehler beim Lesen der Bestellung', 9099 => 'Bestellung unbekannt') as $nr => $text) {
+    senden(zwei($nr)); test("$text: Sendung geht unverändert raus", letzte()['body'] === zwei($nr) && zeile((string) $nr)['status'] === 'bestaetigt');
+}
+senden(zwei(9001, 'reservierung')); test('Reservierungen bleiben unverändert', letzte()['body'] === zwei(9001, 'reservierung'));
+wp_remote_post('https://bestellung.example.invalid/api/webshop-bestellung', array('body' => zwei(9001), 'headers' => array('X-OP-Signatur' => 'falsch')));
+test('ungültig unterschriebene Sendung wird nicht nachträglich gültig gemacht', letzte()['body'] === zwei(9001) && letzte()['headers']['X-OP-Signatur'] === 'falsch');
+
 echo "$anz Prüfungen bestanden.\n";
