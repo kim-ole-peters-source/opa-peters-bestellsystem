@@ -14,6 +14,15 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 28.12.2026 – Shopregeln in der Zentrale und Abgleich mit WordPress (Zweig `dev/phase2-zentrale-2026-12-28`)
+
+**Datenbank:** neue Tabellen `shop_tagesregeln`, `shop_aktionen`, `shop_aktion_produkte`, `shop_regelstand`, `shop_wp_abgleich`, `shop_wp_katalog`; neue Spalten in `shop_produkte`, `shop_optionen`, `shop_rabatte`, `kb_posten` (nur ergänzend). **Rückrollen:** nur Programm. **Nichts eingespielt, Plugin nicht installiert.** Einzelheiten: `docs/SHOPREGELN.md`.
+
+- **Neu:** Tagesmengen, Bestellschluss, Mengenrabatt über mehrere Sorten und zeitlich begrenzte Verkaufsaktionen für Eistorten und Eispralinen.
+- **Neu:** Zutaten, Allergene mit Prüfdatum, Bildbeschreibung, Personenzahl und Stückzahl je Größe, Zuordnung zum Produkt der Webseite.
+- **Neu:** Unterschriebener Abgleich mit WordPress, Vergleichsseite in der Verwaltung und das passende Plugin 0.1.0 (vergleicht zunächst nur).
+- **Behoben:** Kontrollkästchen auf den Verwaltungsseiten des Shops waren unsichtbar.
+
 ### 28.12.2026 – Doppelte Übertragung geklärt, Stornierungen der Webseite kommen an (Zweig `dev/phase1-bestelluebertragung-2026-12-28`)
 
 **Datenbank:** keine Änderung. **Rückrollen:** nur Programm. **Nichts eingespielt, Plugin nicht installiert, auf der Webseite nur gelesen.**

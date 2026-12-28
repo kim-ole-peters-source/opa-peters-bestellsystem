@@ -9,6 +9,21 @@ seine Tests hier stehen.
 **Syntaxprüfungen sind kein Beleg für funktionierende Geschäftsprozesse.**
 Darum gibt es vier Stufen.
 
+## Shopregeln und Abgleich (28.12.2026, Zweig `dev/phase2-zentrale-2026-12-28`)
+
+Entwicklungsrechner, nur künstliche Daten, tatsächlich ausgeführt:
+
+| Test | Ergebnis |
+|---|---|
+| `shopregeln_test.py` (neu) | **70/70** |
+| `shopregeln_web.py` (neu, Browser, Ansichten an Rechner und Telefon angesehen) | **22/22** |
+| `wordpress_shopabgleich_test.py` (neu, Plugin gegen laufende Zentrale über HTTP) | **18/18** |
+| `shoptest.py` 122/122, `shoptest_web.py` 71/71, `auftragstest_web.py` 91/91, `bestellabgleich_test.py` 44/44, `ap09test.py` 85/85, `sperrkalender_test.py` 27/27 | bestanden |
+| `produktionstest.py` 90/90, `produktionstest_web.py` 112/112 | bestanden mit `TZ=Europe/Berlin` und Uhr auf dem 14.12.2026 (Webtest) |
+| `auftragstest.py` | 66/68; M1f und M1g wie bisher |
+
+**Nicht getestet:** echtes WordPress und WooCommerce (nachgebaut), Verwaltungsseite des Plugins, Produktlisten und Zwischenspeicher der Webseite, Datenbank mit echten Daten.
+
 ## Probe in echtem WordPress auf der Testkopie (28.12.2026 abends, Freigabe des Betreibers für die Testkopie)
 
 `opapeters.de/testkopie3`, WordPress 7.2, WooCommerce 11.4.1, echtes Reservierungsmodul 2.0.0, Plugin 1.0.2 und dann 1.0.3, unveränderter Code der Snippets 144 und 152 (nur Ziel und Schlüssel ausgetauscht), nur künstliche Daten. Die Zentrale war in der Kopie nachgestellt; die echte Zentrale war doppelt gesperrt und wurde nicht angesprochen.

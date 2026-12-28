@@ -26,6 +26,9 @@ als Nächstes kommt.
 | **Programmcode verändert** | ja, in den Entwicklungszweigen |
 | **Veröffentlicht** | nur was der Betreiber selbst mit `opa-update` eingespielt hat (siehe Produktivstand) |
 
+## Shop-Weiterentwicklung, Phase 2: Zentrale und Abgleich (28.12.2026)
+Zweig `dev/phase2-zentrale-2026-12-28` (aufbauend auf dem Zweig der Phase 1). Shopregeln, Verwaltungsseiten, Abgleich und Plugin 0.1.0 fertig und auf dem Entwicklungsrechner geprüft (`docs/SHOPREGELN.md`, `docs/TESTPROTOKOLL.md`). **Nicht freigegeben, nicht eingespielt, Plugin nirgends installiert.** **Offen:** 1. Probe des Plugins in echtem WordPress auf der Testkopie (braucht Freigabe). 2. Werte des Betreibers: Vorlauf, Bestellschluss, Tagesmengen, Personenzahlen, Zutaten und Allergene. 3. Bestellungen der Webseite tragen noch keine Produktnummer und zählen deshalb als „unklar“. **Beobachtung (nicht geändert):** Derselbe Fehler unsichtbarer Kontrollkästchen steckt in `verwaltung_bestellungen.py`, `verwaltung_produktion.py` und `verwaltung_stammdaten.py`.
+
 ## Shop-Weiterentwicklung, Phase 1: sichere Bestellübertragung (28.12.2026, Freigabe des Betreibers für den Entwicklungszweig)
 Zweig `dev/phase1-bestelluebertragung-2026-12-28` (aufbauend auf `fix/bestellabgleich-serverstabilitaet-2026-12-21`, `f356911`). Vier Schwachstellen im Bestellabgleich behoben (`docs/CHANGELOG.md`). Mailflut-Korrektur geprüft und bewusst nicht übernommen. **Nicht freigegeben, nicht eingespielt, Plugin nicht installiert.** **Offen:** 1. Erledigt: Produktivstand ist `f356911`, also genau die Grundlage dieses Zweigs. 2. Erledigt: Feldnamen und Status im Code der Webseite gelesen, Stornierungen und Nachbauen angepasst, doppelte Übertragung geklärt (`docs/BESTELLABGLEICH.md`). 3. Erledigt: Snippets, Reservierungsmodul und Plugin 1.0.3 in echtem WordPress auf der Testkopie geprüft (`docs/TESTPROTOKOLL.md`). 4. Wiederherstellung und Rückweg vor dem Einspielen proben.
 
