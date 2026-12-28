@@ -26,6 +26,9 @@ als Nächstes kommt.
 | **Programmcode verändert** | ja, in den Entwicklungszweigen |
 | **Veröffentlicht** | nur was der Betreiber selbst mit `opa-update` eingespielt hat (siehe Produktivstand) |
 
+## Shop-Weiterentwicklung, Phase 4: nur Vorarbeit (29.12.2026)
+Zweig `dev/phase4-regelpruefung-2026-12-29` (aufbauend auf Phase 3). Rechenregeln in PHP fertig und gegen die Zentrale verglichen. **Offen:** Warenkorb mit Termin je Position, feste Belegung ohne Überbuchung über `OPR2_Capacity`, Vitrinen-Anbindung, Übergabe der Produktnummern. Das braucht die Testkopie und die Werte des Betreibers. Sperrtage, die nur in WordPress stehen, sind in den Regeldaten nicht enthalten und müssen dort zusätzlich geprüft werden. Einzelrabatte je Produkt (nicht je Gruppe) werden nicht übertragen.
+
 ## Shop-Weiterentwicklung, Phase 3: Katalog, erster Teil (29.12.2026)
 Zweig `dev/phase3-katalog-2026-12-29` (aufbauend auf Phase 2). Produktübersicht mit Schnellauswahl und Personenfilter als eigenes Plugin 0.1.0, nur mit nachgebautem WooCommerce geprüft. **Nicht freigegeben, nirgends installiert.** Offene Punkte: `docs/KATALOG.md`.
 

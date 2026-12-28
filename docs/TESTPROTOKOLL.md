@@ -9,6 +9,10 @@ seine Tests hier stehen.
 **Syntaxprüfungen sind kein Beleg für funktionierende Geschäftsprozesse.**
 Darum gibt es vier Stufen.
 
+## Vergleich der Rechenregeln Zentrale und WordPress (29.12.2026, Zweig `dev/phase4-regelpruefung-2026-12-29`)
+
+`regelvergleich_test.py`: 3000 Zufallsfälle mit je 17 Tagen ohne Abweichung (Abholtag, Begründung, Tagesmenge, nächster freier Tag, Rabatt). Danach **5/5** mit 300 Fällen und echten Regeldaten einer Wegwerf-Datenbank. `wordpress_shopabgleich_test.py` mit Plugin 0.1.1 erneut **18/18**. **Nicht getestet:** gleichzeitige Käufer, Kasse, echtes WordPress.
+
 ## Produktübersicht mit Schnellauswahl (29.12.2026, Zweig `dev/phase3-katalog-2026-12-29`)
 
 `wordpress_katalog_test.py` **25/25** im echten Browser (Chromium; Breiten 320, 390, 768, 1280), WooCommerce nachgebaut, Ansichten angesehen. Deckt Teile von T02, T03, T04, T13, T28 und T35 ab. **Nicht getestet:** echtes WordPress, Astra/Elementor, seitlicher Warenkorb, Safari und echte Telefone, Vorleseprogramme.

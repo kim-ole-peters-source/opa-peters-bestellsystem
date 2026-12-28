@@ -14,6 +14,12 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 29.12.2026 – Verkaufsregeln in WordPress rechnen (Zweig `dev/phase4-regelpruefung-2026-12-29`)
+
+**Datenbank:** keine Änderung. **Nirgends installiert.**
+
+- **Neu:** `regeln.php` im Plugin „Shop-Abgleich“ (0.1.1) berechnet Abholtag, Bestellschluss, Tagesmenge, nächsten freien Tag und Mengenrabatt wie die Zentrale. Noch nicht an Warenkorb oder Kasse angeschlossen.
+
 ### 29.12.2026 – Produktübersicht mit Schnellauswahl (Zweig `dev/phase3-katalog-2026-12-29`)
 
 **Datenbank:** keine Änderung. **Rückrollen:** Plugin abschalten. **Nirgends installiert.** Einzelheiten: `docs/KATALOG.md`.
