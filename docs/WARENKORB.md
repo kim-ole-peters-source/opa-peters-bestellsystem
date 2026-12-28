@@ -12,7 +12,7 @@ WordPress-Plugin `wordpress/opa-peters-warenkorb`, Version 0.1.1. **Nirgends ins
 - Stornieren gibt die Plätze über die vorhandene Kopplung frei.
 
 ## Schalter (WooCommerce › Warenkorb-Termine)
-Aus, Vorschau nur für Verwalter, ein für alle. Zusätzlich „Verschiedene Abholtage in einer Bestellung“: **ausgeschaltet lassen**, solange die Übertragung an die Zentrale nur einen Abholtag je Bestellung kennt.
+Aus, Vorschau nur für Verwalter, ein für alle. Zusätzlich „Verschiedene Abholtage in einer Bestellung“: ausgeschaltet lassen, bis der Zentrale-Stand mit Abholtag je Artikel und die Bestellübertragung 1.1.1 eingespielt und erprobt sind.
 
 Solange eingeschaltet, ersetzt das Plugin im Kassenvorgang das Terminfeld des Reservierungssystems und dessen drei Prüfschritte. Zurücknehmen: Schalter auf „Aus“ oder Plugin abschalten. Belegungen bereits bestellter Ware bleiben dabei in der Tabelle stehen.
 

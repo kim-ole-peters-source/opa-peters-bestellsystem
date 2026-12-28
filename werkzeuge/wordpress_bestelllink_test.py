@@ -68,7 +68,7 @@ def main():
     php = None
     try:
         ok, _, bid = kb.aufnehmen({"quelle": "webshop", "fremd_id": "41", "bestellnummer": "41", "abholdatum": abhol, "abholzeit": "ab 12 Uhr", "standort": "Schwarzenbek", "summe": 154, "kunde_name": "Geheim Name",
-                                   "kunde_email": "kunde@example.invalid", "kundennotiz": "Geheime Notiz", "posten": [{"produkt": "Waldbeere – Nougat", "variante": "20 cm", "menge": 2, "hinweis": "interner Hinweis"}, {"produkt": "Mix-Box <24>", "menge": 1}]})
+                                   "kunde_email": "kunde@example.invalid", "kundennotiz": "Geheime Notiz", "posten": [{"produkt": "Waldbeere – Nougat", "variante": "20 cm", "menge": 2, "hinweis": "interner Hinweis"}, {"produkt": "Mix-Box <24>", "menge": 1, "abholdatum": "2099-03-04"}]})
         setze()
         php = subprocess.Popen(["php", "-S", "127.0.0.1:8796", os.path.join(HIER, "werkzeuge", "wordpress_bestelllink_seite.php")], stdout=subprocess.DEVNULL, stderr=open(ordner + "/php.log", "w"),
                                env={**os.environ, "ORDNER": ordner, "GEHEIM": GEHEIM, "BASIS": lt.BASIS})
@@ -115,6 +115,7 @@ def main():
             kopf = r.headers
             text = s.inner_text("main")
             pruefe("L3", "Bestellung sichtbar, Schlüssel nicht mehr in der Adresse", "Bestätigt" in text and s.url == WP + "/?opa-bestellung=ansehen" and "2 × Waldbeere – Nougat, 20 cm" in text and "Mix-Box <24>" in text and "154,00 €" in text and "ab 12 Uhr" in text, (s.url, text))
+            pruefe("A1b", "abweichender Abholtag steht am Artikel, sonst nirgends", text.count("Abholung 04.03.2099") == 1 and "Mix-Box <24> Abholung 04.03.2099" in " ".join(text.split()), text)
             pruefe("L4", "nicht zwischenspeichern, nicht in Suchmaschinen, keine Weitergabe der Adresse", "no-store" in kopf["cache-control"] and "noindex" in kopf["x-robots-tag"] and kopf["referrer-policy"] == "no-referrer", kopf)
             pruefe("L5", "keine Skripte, Cookie für Skripte unlesbar", s.locator("script").count() == 0 and s.evaluate("document.cookie").find("opa_bestellung") < 0 and any(x["name"] == "opa_bestellung" and x["httpOnly"] and x["sameSite"] == "Lax" for x in c.cookies()))
             pruefe("L6", "vor der Abholung kein erneutes Bestellen", s.locator("form").count() == 0)

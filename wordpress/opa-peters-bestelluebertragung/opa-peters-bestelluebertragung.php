@@ -2,7 +2,7 @@
 /**
  * Plugin Name: OPA PETERS – Bestellübertragung (dauerhaft)
  * Description: Hält jede an die OPA PETERS Zentrale geschickte Bestellung fest, bis die Zentrale den Empfang bestätigt. Wiederholt mit wachsenden Abständen ohne zeitliche Grenze und beantwortet unterschriebene Abgleichsanfragen der Zentrale. Ändert keine Bestellungen, verschickt keine Kundenmails, bucht keine Reservierungen.
- * Version: 1.1.0
+ * Version: 1.1.1
  * Requires PHP: 7.4
  * Author: OPA PETERS
  */
@@ -29,7 +29,7 @@ if (!defined('ABSPATH')) { exit; }
  * in der die Bestellung ohnehin liegt.
  */
 final class OPBU_Uebertragung {
-    const VERSION = '1.1.0';
+    const VERSION = '1.1.1';
     const DB_VERSION = '1';
     const ZIEL_PFAD = '/api/webshop-bestellung';
     const CRON = 'opbu_wiederholen';
@@ -176,6 +176,8 @@ final class OPBU_Uebertragung {
             foreach (array('wp_produkt_id' => $o->get_product_id(), 'wp_variante_id' => $o->get_variation_id(), 'shop_produkt_id' => $o->get_meta('_op_produkt_id'), 'stueck_je' => $o->get_meta('_op_stueck_je')) as $feld => $wert) {
                 if ((int) $wert > 0 && !isset($p->$feld)) { $p->$feld = (int) $wert; $neu = true; }
             }
+            $tag = (string) $o->get_meta('_opw_tag');                                     // Abholtag des Artikels aus dem neuen Warenkorb
+            if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $tag) && !isset($p->abholdatum)) { $p->abholdatum = $tag; $neu = true; }
         }
         return $neu;
     }

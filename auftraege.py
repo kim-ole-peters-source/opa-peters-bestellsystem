@@ -231,7 +231,8 @@ def _webseitenstatus(cur, bestell_id, daten, neu=False):
             return False
         if letzter and letzter["art"] == "wiederhergestellt" and letzter["wer"] != WEBSEITE:
             return False
-        if stand == "trash" and z["abholdatum"] and z["abholdatum"] < date.today().isoformat():
+        letzter_tag = cur.execute(f"SELECT {KB.LETZTER_TAG} FROM kb_bestellungen WHERE id=?", (bestell_id,)).fetchone()[0]
+        if stand == "trash" and letzter_tag and letzter_tag < date.today().isoformat():
             return False             # nach dem Termin aufgeräumt, nicht storniert
         cur.execute("UPDATE kb_bestellungen SET storniert=1, geaendert_am=? WHERE id=?", (zeitstempel(), bestell_id))
         art = "storniert"
@@ -248,6 +249,14 @@ def _webseitenstatus(cur, bestell_id, daten, neu=False):
 POSTEN_NUMMERN = ("shop_produkt_id", "wp_produkt_id", "wp_variante_id", "stueck_je")
 
 
+def _tag_oder_leer(wert):
+    """'JJJJ-MM-TT', wenn es diesen Tag gibt, sonst leer."""
+    try:
+        return date.fromisoformat(wert).isoformat() if isinstance(wert, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", wert) else ""
+    except ValueError:
+        return ""
+
+
 def _nach_speichern(cur, bestell_id, daten, neu):
     posten = daten.get("posten") or []
     quelle = (daten.get("quelle") or "webshop")
@@ -255,6 +264,7 @@ def _nach_speichern(cur, bestell_id, daten, neu):
     sid, sname = _standort_ids(str(daten.get("standort") or "").strip())
     cur.execute("UPDATE kb_bestellungen SET standort=?, rueckgabe=?, unternehmen_id=?, produktart=? WHERE id=?",
                 (sname or "", str(daten.get("rueckgabe") or ""), int(daten.get("unternehmen_id") or uid()), art, bestell_id))
+    auftragstag = cur.execute("SELECT abholdatum FROM kb_bestellungen WHERE id=?", (bestell_id,)).fetchone()["abholdatum"] or ""
     for p, z in zip([p for p in posten if isinstance(p, dict)],
                     cur.execute("SELECT id FROM kb_posten WHERE bestellung_id=? ORDER BY id", (bestell_id,)).fetchall()):
         if p.get("produktart"):
@@ -262,6 +272,9 @@ def _nach_speichern(cur, bestell_id, daten, neu):
         for feld in POSTEN_NUMMERN:              # stabile Produktnummern für die Tagesmengen; ohne Angabe bleibt das Feld leer
             if str(p.get(feld) or "").isdigit():
                 cur.execute(f"UPDATE kb_posten SET {feld}=? WHERE id=?", (int(p[feld]), z["id"]))
+        tag = _tag_oder_leer(p.get("abholdatum"))            # nur ein abweichender Tag; sonst folgt der Artikel dem Auftrag
+        if tag and tag != auftragstag:
+            cur.execute("UPDATE kb_posten SET abholdatum=? WHERE id=?", (tag, z["id"]))
     aktualisierung_anfordern(cur, bestell_id, "neu" if neu else "import", int(daten.get("unternehmen_id") or uid()))
     _webseitenstatus(cur, bestell_id, daten, neu)
     if neu and not cur.execute("SELECT storniert FROM kb_bestellungen WHERE id=?", (bestell_id,)).fetchone()["storniert"]:
@@ -343,9 +356,9 @@ def uebersicht(filter=None, standort=None, mit_kontakt=True, grenze=500):
     if f.get("bestellt_bis"):
         bed.append("substr(COALESCE(bestellt_am, eingegangen_am),1,10) <= ?"); arg.append(f["bestellt_bis"])
     if f.get("abhol_von"):
-        bed.append("abholdatum >= ?"); arg.append(f["abhol_von"])
-    if f.get("abhol_bis"):
-        bed.append("abholdatum <= ?"); arg.append(f["abhol_bis"])
+        bed.append(KB.an_tag("BETWEEN ? AND ?")); arg += [f["abhol_von"], f.get("abhol_bis") or "9999-12-31"] * 2
+    elif f.get("abhol_bis"):
+        bed.append(KB.an_tag("<= ?")); arg += [f["abhol_bis"]] * 2
     if f.get("produktart"):
         bed.append("produktart=?"); arg.append(f["produktart"])
     if f.get("zahlung"):
@@ -901,6 +914,13 @@ def posten_aendern(bestell_id, zeilen, neu, entfernen, summe, wer):
                              "variante": str(f["variante"]).strip() if "variante" in f else str(alt["variante"] or ""),
                              "menge": _zahl_aus_text(f.get("menge", alt["menge"]), "Menge", 0.0001),
                              "hinweis": str(f["hinweis"]).strip() if "hinweis" in f else str(alt["hinweis"] or "")}
+                    if "abholdatum" in f:
+                        roh = str(f["abholdatum"]).strip()
+                        werte["abholdatum"] = _tag_oder_leer(roh)
+                        if roh and not werte["abholdatum"]:
+                            raise Fehler("Bitte einen gültigen Abholtag eintragen.")
+                        if werte["abholdatum"] == (e.get("abholdatum") or ""):
+                            werte["abholdatum"] = ""                 # gleicher Tag wie der Auftrag: der Artikel folgt ihm
                     if len(werte["produkt"]) > 200 or len(werte["variante"]) > 200 or len(werte["hinweis"]) > 2000:
                         raise Fehler("Ein Text ist zu lang.")
                     geaendert = {k: v for k, v in werte.items()

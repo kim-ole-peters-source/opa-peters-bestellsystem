@@ -26,6 +26,9 @@ als Nächstes kommt.
 | **Programmcode verändert** | ja, in den Entwicklungszweigen |
 | **Veröffentlicht** | nur was der Betreiber selbst mit `opa-update` eingespielt hat (siehe Produktivstand) |
 
+## Shop-Weiterentwicklung, Phase 4: Abholtag je Artikel (29.12.2026)
+Zweig `dev/phase4-abholtage-2026-12-29` (enthält alles davor), nicht eingespielt. **Offen:** Probe auf der Testkopie; Entscheidung, ob Kunden verschiedene Abholtage wählen dürfen; Teilabholung wird nicht einzeln abgehakt.
+
 ## Shop-Weiterentwicklung, Phase 3: Aktionen (29.12.2026)
 Zweig `dev/phase3-aktionen-2026-12-29` (enthält alles davor), nicht installiert. **Offen:** Probe auf der Testkopie; Kurzbefehle auf Startseite und Shopseite setzen; Texte und Bilder der ersten Aktion.
 

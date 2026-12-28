@@ -9,6 +9,12 @@ seine Tests hier stehen.
 **Syntaxprüfungen sind kein Beleg für funktionierende Geschäftsprozesse.**
 Darum gibt es vier Stufen.
 
+## Abholtag je Artikel (29.12.2026, Zweig `dev/phase4-abholtage-2026-12-29`)
+
+Neu: `abholtage_test.py` **19/19** (alte Datenbank, Produktion, Kalender, Listen, Tagesmengen, Bestelllink, Bearbeiten; deckt T20 ohne Vitrinen und Mails ab). `wordpress_bestelluebertragung_test.php` **65/65**, `wordpress_bestelluebertragung_gegentest.py` **7/7**, `wordpress_bestelllink_test.py` **29/29**.
+
+Erneut gelaufen: `produktionstest.py` 90/90, `produktionstest_web.py` 112/112, `auftragstest_web.py` 91/91, `shoptest.py` 122/122, `shoptest_web.py` 71/71, `shopregeln_test.py` 70/70, `shopregeln_web.py` 14/14, `bestellabgleich_test.py` 44/44, `ap13_standortfilter_web.py` 18/18, `suchtest_web.py` 82/82, `auftragsansicht_test.py`, `sperrkalender_test.py`, `wordpress_shopabgleich_test.py` 18/18. **Ältere Fehler, unverändert:** `auftragstest.py` 66/68 (M1f, M1g), `ap13_ende_zu_ende.py` 64/70 (E1m, E3c bis E3g; dieselben sechs ohne diese Änderung). Ansichten bei 1280 und 390 Pixeln angesehen.
+
 ## Verkaufsaktionen und gleichzeitige Käufer (29.12.2026, Zweig `dev/phase3-aktionen-2026-12-29`)
 
 `wordpress_katalog_test.py` **34/34** (9 neu; 1280 und 360 Pixel, Ansichten angesehen). `wordpress_warenkorb_test.py` **72/72** (4 neu), viermal in Folge. In einem früheren Lauf 68/71: Verklemmung in der Datenbank bei gleichzeitigen Käufern. Neue Prüfung G6 mit 160 gemischten Bestellungen in acht Wellen: mit Wiederholung 160 von 160 angenommen, Gegenprobe ohne Wiederholung nur 100. Der Prüfstand verhält sich bei Datenbankfehlern jetzt wie WordPress (leeres Ergebnis statt Abbruch). **Nicht getestet:** Aktionsseite mit echtem WordPress, Theme und Seiten-Cache.

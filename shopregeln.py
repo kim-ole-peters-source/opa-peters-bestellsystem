@@ -69,7 +69,7 @@ def struktur(con):
         katalog_am TEXT NOT NULL DEFAULT '')""")
     con.execute("""CREATE TABLE IF NOT EXISTS shop_wp_katalog (
         unternehmen_id INTEGER NOT NULL, wp_id INTEGER NOT NULL, daten TEXT NOT NULL, PRIMARY KEY(unternehmen_id, wp_id))""")
-    for name, definition in (("shop_produkt_id", "INTEGER"), ("wp_produkt_id", "INTEGER"), ("wp_variante_id", "INTEGER"), ("stueck_je", "INTEGER")):
+    for name, definition in (("shop_produkt_id", "INTEGER"), ("wp_produkt_id", "INTEGER"), ("wp_variante_id", "INTEGER"), ("stueck_je", "INTEGER"), ("abholdatum", "TEXT")):
         dbk.spalte_ergaenzen(con, "kb_posten", name, definition)
 
 
@@ -367,9 +367,9 @@ def online_belegung(con, uid, von, bis):
     if dbk.hat_tabelle(con, "kb_bestellungen") and "storniert" in dbk.spalten(con, "kb_bestellungen"):
         marken = ",".join("?" * len(ONLINE_QUELLEN))
         for z in con.execute(
-                "SELECT b.abholdatum, b.quelle, p.menge, p.produktart, p.shop_produkt_id, p.wp_produkt_id, p.wp_variante_id, p.stueck_je FROM kb_posten p "
+                "SELECT COALESCE(NULLIF(p.abholdatum,''), b.abholdatum) AS abholdatum, b.quelle, p.menge, p.produktart, p.shop_produkt_id, p.wp_produkt_id, p.wp_variante_id, p.stueck_je FROM kb_posten p "
                 f"JOIN kb_bestellungen b ON b.id=p.bestellung_id WHERE b.unternehmen_id=? AND b.quelle IN ({marken}) AND b.storniert=0 "
-                "AND b.abholdatum BETWEEN ? AND ?", (uid, *ONLINE_QUELLEN, von.isoformat(), bis.isoformat())):
+                "AND COALESCE(NULLIF(p.abholdatum,''), b.abholdatum) BETWEEN ? AND ?", (uid, *ONLINE_QUELLEN, von.isoformat(), bis.isoformat())):
             v_pid, v_stueck = varianten.get(z["wp_variante_id"], (None, None))
             pid = z["shop_produkt_id"] or v_pid or nach_wp.get(z["wp_produkt_id"])
             if pid not in produkte:

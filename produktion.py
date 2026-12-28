@@ -21,6 +21,7 @@ import re
 from datetime import date, datetime, timedelta
 
 import datenbank as dbk
+import kundenbestellungen as kb
 import termine as term
 
 DB_PFAD = None
@@ -193,11 +194,20 @@ def _geraete(con, u, bestellnummer):
         (bestellnummer, u)).fetchall()]
 
 
+def _tag(p, b):
+    """Abholtag eines Postens: der eigene, sonst der des Auftrags."""
+    return p["abholdatum"] or b["abholdatum"] or ""
+
+
+def _letzter_tag(b, posten):
+    return term.als_tag(max([b["abholdatum"] or ""] + [_tag(p, b) for p in posten]))
+
+
 def _details(con, u, b, p, art, sicherheit, nr):
     gr = _gruppen(p["variante"])
     d = {"bestellnummer": b["bestellnummer"], "kunde": b["kunde_name"] or "", "art": art, "produkt": p["produkt"], "menge": p["menge"],
          "gruppen": gr, "sonderwunsch": _ohne_preise(p["hinweis"]), "auftragsnotiz": _ohne_preise(b["kundennotiz"]),
-         "abholdatum": b["abholdatum"] or "", "abholzeit": b["abholzeit"] or "", "standort": b["standort"] or "", "laufnummer": nr,
+         "abholdatum": _tag(p, b), "abholzeit": b["abholzeit"] or "", "standort": b["standort"] or "", "laufnummer": nr,
          "erkannt_aus": {"kennung": "", "quelle": "Quelle des Auftrags", "name": "Produktname (bitte prüfen)"}.get(sicherheit, "")}
     if art == term.ART_VITRINE:
         d["rueckgabe"] = b["rueckgabe"] or ""
@@ -218,8 +228,8 @@ def _fp(d):
 def gewuenscht(con, u, b, posten, regel):
     """-> (Liste {schluessel, art, typ, faellig, details, vorlauf}, Probleme[Text]). Reine Berechnung, schreibt nichts."""
     aufgaben, probleme, zaehler = [], [], {}
-    abhol = term.als_tag(b["abholdatum"])
     for p in posten:
+        abhol = term.als_tag(_tag(p, b))
         art, sicher = erkenne_art(p, b["quelle"])
         if sicher == "unklar":
             probleme.append(f"Posten „{p['produkt']}“: Produktart nicht erkennbar (bitte zuordnen).")
@@ -229,7 +239,7 @@ def gewuenscht(con, u, b, posten, regel):
         n = zaehler[art] = zaehler.get(art, 0) + 1
         if not abhol:
             probleme.append("Es fehlt ein Abholdatum – Termine können nicht berechnet werden.")
-            break
+            continue
         vorlauf = _vorlauf(con, u, regel, art, p["produkt"])
         d = _details(con, u, b, p, art, sicher, n)
         auto = herstellungstag(abhol, art, vorlauf, regel)
@@ -284,7 +294,7 @@ def abgleichen(bestell_id, unternehmen_id=None, heute_tag=None):
             wunsch, _ = gewuenscht(con, u, b, posten, regel)
             wunsch = {w["schluessel"]: w for w in wunsch}
             darf_neu = False
-            if b["status"] != "erledigt" and term.als_tag(b["abholdatum"]) and term.als_tag(b["abholdatum"]) >= heute_t:
+            if b["status"] != "erledigt" and _letzter_tag(b, posten) and _letzter_tag(b, posten) >= heute_t:
                 uebernommen = con.execute("SELECT 1 FROM prod_uebernommen WHERE unternehmen_id=? AND bestellung_id=?", (u, bestell_id)).fetchone()
                 darf_neu = bool(bestehend) or bool(uebernommen) or (b["eingegangen_am"] or "") >= automatik_ab(con, u)
             for schl, w in wunsch.items():
@@ -679,7 +689,8 @@ def uebernahme_vorschau():
             if con.execute("SELECT 1 FROM prod_aufgaben WHERE unternehmen_id=? AND bestellung_id=?", (u, b["id"])).fetchone() or \
                con.execute("SELECT 1 FROM prod_uebernommen WHERE unternehmen_id=? AND bestellung_id=?", (u, b["id"])).fetchone():
                 continue
-            if b["storniert"] or b["status"] == "erledigt" or not term.als_tag(b["abholdatum"]) or term.als_tag(b["abholdatum"]) < h:
+            letzter = None if b["storniert"] or b["status"] == "erledigt" else _letzter_tag(b, _posten_laden(con, b["id"]))
+            if not letzter or letzter < h:
                 historisch += 1
                 continue
             if (b["eingegangen_am"] or "") >= grenze:
@@ -748,14 +759,17 @@ def ereignisse(von, bis, f=None, standort=None):
                            "untertitel": untertitel, "standort": t["standort"] or "", "status": t["status"], "status_name": d["status_name"],
                            "link": f"/admin/produktion/aufgabe?id={t['id']}", "ueberfaellig": d["ueberfaellig"], "kennzeichen": (["manuell verschoben"] if t["manuell_verschoben"] else []) + (["Konflikt"] if t["konflikt"] else [])})
         if typ in ("", "abholung", "rueckgabe"):
-            for b in con.execute("SELECT * FROM kb_bestellungen WHERE unternehmen_id=? AND storniert=0 AND abholdatum>=? AND abholdatum<=?", (u, von.isoformat(), bis.isoformat())).fetchall() if typ in ("", "abholung") else []:
-                arten = {(erkenne_art(p, b["quelle"])[0]) for p in _posten_laden(con, b["id"])} - {None}
+            for b in con.execute("SELECT * FROM kb_bestellungen WHERE unternehmen_id=? AND storniert=0 AND " + kb.an_tag("BETWEEN ? AND ?"), (u, *[von.isoformat(), bis.isoformat()] * 2)).fetchall() if typ in ("", "abholung") else []:
+              posten = _posten_laden(con, b["id"])
+              tage = kb.abholtage(b, posten)
+              for tag in [t for t in tage if von.isoformat() <= t <= bis.isoformat()]:            # je Abholtag ein Eintrag mit den Arten dieses Tages
+                arten = {(erkenne_art(p, b["quelle"])[0]) for p in posten if _tag(p, b) == tag} - {None}
                 art = (sorted(arten)[0] if len(arten) == 1 else "gemischt") if arten else "sonstiges"
-                ev.append({"datum": b["abholdatum"], "zeit": _zeit(b["abholzeit"]), "typ": "abholung", "art": art, "arten": sorted(a for a in arten if a in PLAN_ARTEN) or [art],
+                ev.append({"datum": tag, "zeit": _zeit(b["abholzeit"]), "typ": "abholung", "art": art, "arten": sorted(a for a in arten if a in PLAN_ARTEN) or [art],
                            "titel": "Kundenabholung",
                            "untertitel": f"{b['kunde_name'] or ''} · {b['bestellnummer']}", "standort": b["standort"] or "",
                            "status": "abgeholt" if b["abholstatus"] == "abgeholt" else "offen", "status_name": "abgeholt" if b["abholstatus"] == "abgeholt" else "offen",
-                           "link": f"/admin/auftrag?id={b['id']}", "auftrag_id": b["id"], "ueberfaellig": False, "kennzeichen": []})
+                           "link": f"/admin/auftrag?id={b['id']}", "auftrag_id": b["id"], "ueberfaellig": False, "kennzeichen": ["mehrere Abholtage"] if len(tage) > 1 else []})
             if typ in ("", "rueckgabe"):
                 gesehen = set()
                 if con.execute("SELECT name FROM sqlite_master WHERE name='shop_reservierungen'").fetchone():
@@ -816,8 +830,8 @@ def kennzahlen():
             "ueberfaellig": eins("SELECT COUNT(*) FROM prod_aufgaben WHERE unternehmen_id=? AND status IN ('offen','in_arbeit') AND faellig<?", h.isoformat()),
             "dekoration_heute": eins("SELECT COUNT(*) FROM prod_aufgaben WHERE unternehmen_id=? AND status IN ('offen','in_arbeit') AND typ='dekoration' AND faellig=?", h.isoformat()),
             "konflikte": eins("SELECT COUNT(*) FROM prod_aufgaben WHERE unternehmen_id=? AND konflikt!='' AND status!='storniert'"),
-            "abholungen_heute": eins("SELECT COUNT(*) FROM kb_bestellungen WHERE unternehmen_id=? AND storniert=0 AND status='offen' AND abholstatus!='abgeholt' AND abholdatum=?", h.isoformat()),
-            "abholungen_woche": eins("SELECT COUNT(*) FROM kb_bestellungen WHERE unternehmen_id=? AND storniert=0 AND status='offen' AND abholstatus!='abgeholt' AND abholdatum>=? AND abholdatum<=?", h.isoformat(), (h + timedelta(days=7)).isoformat()),
+            "abholungen_heute": eins("SELECT COUNT(*) FROM kb_bestellungen WHERE unternehmen_id=? AND storniert=0 AND status='offen' AND abholstatus!='abgeholt' AND " + kb.an_tag("=?"), *[h.isoformat()] * 2),
+            "abholungen_woche": eins("SELECT COUNT(*) FROM kb_bestellungen WHERE unternehmen_id=? AND storniert=0 AND status='offen' AND abholstatus!='abgeholt' AND " + kb.an_tag("BETWEEN ? AND ?"), *[h.isoformat(), (h + timedelta(days=7)).isoformat()] * 2),
             "fehler": con.execute("SELECT COUNT(*) FROM auf_aktualisierung WHERE unternehmen_id=? AND status='offen' AND letzter_fehler IS NOT NULL", (u,)).fetchone()[0],
         }
     finally:
@@ -835,10 +849,10 @@ def unklare_posten():
     con = _con()
     try:
         erg = []
-        for b in con.execute("SELECT * FROM kb_bestellungen WHERE unternehmen_id=? AND storniert=0 AND status!='erledigt' AND abholdatum>=? ORDER BY abholdatum, id", (u, h.isoformat())).fetchall():
+        for b in con.execute("SELECT * FROM kb_bestellungen WHERE unternehmen_id=? AND storniert=0 AND status!='erledigt' AND " + kb.an_tag(">=?") + " ORDER BY abholdatum, id", (u, *[h.isoformat()] * 2)).fetchall():
             for p in _posten_laden(con, b["id"]):
                 if erkenne_art(p, b["quelle"])[1] == "unklar":
-                    erg.append({"bestell_id": b["id"], "bestellnummer": b["bestellnummer"], "kunde": b["kunde_name"], "abholdatum": b["abholdatum"],
+                    erg.append({"bestell_id": b["id"], "bestellnummer": b["bestellnummer"], "kunde": b["kunde_name"], "abholdatum": _tag(p, b),
                                 "posten_id": p["id"], "produkt": p["produkt"]})
         return erg
     finally:
@@ -1088,7 +1102,7 @@ def produktionsansicht(bestell_id):
         posten = []
         for p in _posten_laden(con, b["id"]):
             art, sicher = erkenne_art(p, b["quelle"])
-            posten.append({"produkt": p["produkt"], "menge": p["menge"], "art": art, "art_name": ART_MANUELL_NAMEN.get(art) or term.ART_NAMEN.get(art, "") if art else "",
+            posten.append({"produkt": p["produkt"], "menge": p["menge"], "abholdatum": p["abholdatum"] or "", "art": art, "art_name": ART_MANUELL_NAMEN.get(art) or term.ART_NAMEN.get(art, "") if art else "",
                            "gruppen": [(g, w) for g, w in _gruppen(p["variante"]) if _ohne_preise(w)], "sonderwunsch": _ohne_preise(p["hinweis"])})
         aufgaben = [{k: t[k] for k in ("id", "faellig", "status", "status_name", "typ", "typ_name", "art", "art_name", "ueberfaellig")}      # bewusst ohne Details (enthalten den Kundennamen)
                     for t in (_fertig_machen(z, h) for z in con.execute("SELECT * FROM prod_aufgaben WHERE unternehmen_id=? AND bestellung_id=? ORDER BY faellig, id", (u, b["id"])).fetchall())]

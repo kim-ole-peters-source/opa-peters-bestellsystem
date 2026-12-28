@@ -14,6 +14,16 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 29.12.2026 – Abholtag je Artikel (Zweig `dev/phase4-abholtage-2026-12-29`)
+
+**Datenbank:** neue Spalte `kb_posten.abholdatum` und ein Index, additiv und wiederholbar; bestehende Aufträge bleiben unverändert. **Rückrollen:** alter Programmstand läuft mit der zusätzlichen Spalte weiter und zeigt dann nur den Abholtag des Auftrags.
+
+- **Neu:** Ein Artikel kann an einem anderen Tag abgeholt werden als der Rest des Auftrags. Produktion, Kalender, Auftragslisten, Tagesmengen, Druck, Standortansicht und Bestelllink verwenden den Tag des Artikels.
+- **Neu:** Abweichender Abholtag im Auftrag änderbar (Posten bearbeiten).
+- **Neu:** Bestellübertragung 1.1.1 schickt den Abholtag je Artikel mit, Bestelllink 0.1.1 zeigt ihn.
+- **Geändert:** Ein Auftrag gilt erst nach dem letzten Abholtag als überfällig.
+- **Grenze:** „Abgeholt“ gilt weiter für den ganzen Auftrag. Standorte sehen deshalb den Hinweis, erst nach der letzten Abholung zu bestätigen.
+
 ### 29.12.2026 – Verkaufsaktionen auf der Webseite (Zweig `dev/phase3-aktionen-2026-12-29`)
 
 **Datenbank:** keine Änderung. **Nirgends installiert.** Einzelheiten: `docs/KATALOG.md`, `docs/WARENKORB.md`.

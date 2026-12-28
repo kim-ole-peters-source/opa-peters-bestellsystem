@@ -40,6 +40,6 @@ def stand(con, uid, daten, jetzt_ms):
         antwort.update(
             status="storniert" if z["storniert"] else "abgeholt" if z["abholstatus"] == "abgeholt" else "erledigt" if z["status"] == "erledigt" else "offen",
             abholdatum=z["abholdatum"] or "", abholzeit=z["abholzeit"] or "", standort=z["standort"] or "", summe_cent=round(100 * float(z["summe"] or 0)),
-            posten=[{"produkt": p["produkt"], "variante": p["variante"] or "", "menge": p["menge"]}
-                    for p in con.execute("SELECT produkt, variante, menge FROM kb_posten WHERE bestellung_id=? ORDER BY id", (z["id"],))])
+            posten=[{"produkt": p["produkt"], "variante": p["variante"] or "", "menge": p["menge"], "abholdatum": p["abholdatum"] or ""}
+                    for p in con.execute("SELECT produkt, variante, menge, abholdatum FROM kb_posten WHERE bestellung_id=? ORDER BY id", (z["id"],))])
     return antwort

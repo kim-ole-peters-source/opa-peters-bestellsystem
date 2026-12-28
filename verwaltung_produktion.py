@@ -310,7 +310,7 @@ def seite_auftrag(h, query):
     for p in a["posten"]:
         gr = "; ".join((f"{esc(g)}: {esc(w)}" if g else esc(w)) for g, w in p["gruppen"])
         pz += (f'<tr><td>{esc(int(p["menge"]) if float(p["menge"]) == int(p["menge"]) else p["menge"])}×</td><td><b>{esc(p["produkt"])}</b>'
-               f'{"<br>" + gr if gr else ""}{"<br><b>Wunsch:</b> " + esc(p["sonderwunsch"]) if p["sonderwunsch"] else ""}</td><td>{esc(p["art_name"] or "keine Produktionsware")}</td></tr>')
+               f'{"<br>" + gr if gr else ""}{"<br><b>Wunsch:</b> " + esc(p["sonderwunsch"]) if p["sonderwunsch"] else ""}{"<br><b>Abholung " + esc(_kurz(p["abholdatum"])) + "</b>" if p["abholdatum"] else ""}</td><td>{esc(p["art_name"] or "keine Produktionsware")}</td></tr>')
     af = "".join(f'<tr><td>{esc(_kurz(t["faellig"]))}</td><td>{esc(t["typ_name"])} {esc(t["art_name"])}</td><td>{_status_marke(t)}</td>'
                  f'<td><a class="button" href="/admin/produktion/aufgabe?id={t["id"]}">Öffnen</a></td></tr>' for t in a["aufgaben"])
     ge = "".join(f'<li>{esc(g["geraet"])} ({esc(g["groesse"])} Plätze): Abholung {esc(g["abholung"])}, Rückgabe {esc(g["rueckgabe"])}</li>' for g in a["geraete"])

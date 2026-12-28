@@ -239,7 +239,7 @@ class TestPosition {
 class TestBestellung { public $p, $nr; function __construct($nr, $p) { $this->nr = $nr; $this->p = $p; } function get_items() { if ($this->p === null) { throw new Exception('kaputt'); } return $this->p; } function get_order_number() { return $this->nr; } }
 if (!function_exists('wc_get_order')) { function wc_get_order($id) { return isset($GLOBALS['bestellungen'][$id]) ? $GLOBALS['bestellungen'][$id] : false; } }
 $GLOBALS['bestellungen'] = array(
-    9001 => new TestBestellung('9001', array(11 => new TestPosition(500, 5001, 2), 12 => new TestPosition(600, 0, 1, array('_op_produkt_id' => '3', '_op_stueck_je' => '24')))),
+    9001 => new TestBestellung('9001', array(11 => new TestPosition(500, 5001, 2), 12 => new TestPosition(600, 0, 1, array('_op_produkt_id' => '3', '_op_stueck_je' => '24', '_opw_tag' => '2027-01-09')))),
     9002 => new TestBestellung('9002', array(new TestPosition(500, 0, 1))), 9003 => new TestBestellung('9003', array(new TestPosition(500, 0, 5), new TestPosition(600, 0, 1))),
     9004 => new TestBestellung('4711', array(new TestPosition(500, 0, 2), new TestPosition(600, 0, 1))), 9005 => new TestBestellung('9005', null), 9006 => new TestBestellung('9006', array(new TestPosition(600, 0, 2), new TestPosition(500, 0, 1))));
 function zwei($nr, $quelle = 'webshop') { return json_encode(array('quelle' => $quelle, 'fremd_id' => (string) $nr, 'bestellnummer' => (string) $nr, 'leer' => new stdClass(), 'notiz' => 'Größe „L“ / 1', 'summe' => 39.5,
@@ -248,10 +248,10 @@ function letzte() { return end($GLOBALS['gesendet'])[1]; }
 $GLOBALS['zentrale'] = 'ok';
 senden(zwei(9001));
 $d = json_decode(letzte()['body'], true);
-test('Produktnummer, Variante und Stückzahl je Position ergänzt', $d['posten'] === array(array('produkt' => 'Torte & Eis', 'menge' => 2, 'wp_produkt_id' => 500, 'wp_variante_id' => 5001), array('produkt' => 'Box', 'menge' => 1, 'wp_produkt_id' => 600, 'shop_produkt_id' => 3, 'stueck_je' => 24)));
+test('Produktnummer, Variante, Stückzahl und Abholtag je Position ergänzt', $d['posten'] === array(array('produkt' => 'Torte & Eis', 'menge' => 2, 'wp_produkt_id' => 500, 'wp_variante_id' => 5001), array('produkt' => 'Box', 'menge' => 1, 'wp_produkt_id' => 600, 'shop_produkt_id' => 3, 'stueck_je' => 24, 'abholdatum' => '2027-01-09')));
 test('ergänzte Sendung gültig unterschrieben', letzte()['headers']['X-OP-Signatur'] === hash_hmac('sha256', letzte()['body'], $GLOBALS['geheim']));
 test('mitgeschrieben und bestätigt ist genau die ergänzte Fassung', zeile('9001')['rumpf'] === letzte()['body'] && zeile('9001')['status'] === 'bestaetigt');
-$ohne = json_decode(letzte()['body']); foreach ($ohne->posten as $p) { foreach (array('wp_produkt_id', 'wp_variante_id', 'shop_produkt_id', 'stueck_je') as $f) { unset($p->$f); } }
+$ohne = json_decode(letzte()['body']); foreach ($ohne->posten as $p) { foreach (array('wp_produkt_id', 'wp_variante_id', 'shop_produkt_id', 'stueck_je', 'abholdatum') as $f) { unset($p->$f); } }
 test('alles andere bleibt gleich, auch leere Felder und Sonderzeichen', $ohne == json_decode(zwei(9001)));
 foreach (array(9002 => 'andere Anzahl Positionen', 9003 => 'andere Menge', 9006 => 'andere Reihenfolge', 9004 => 'andere Bestellnummer', 9005 => 'Fehler beim Lesen der Bestellung', 9099 => 'Bestellung unbekannt') as $nr => $text) {
     senden(zwei($nr)); test("$text: Sendung geht unverändert raus", letzte()['body'] === zwei($nr) && zeile((string) $nr)['status'] === 'bestaetigt');

@@ -15130,7 +15130,8 @@ def erzeuge_kunden_produktionsauftrag(eintrag):
     for posten in eintrag["posten"]:
         menge = posten["menge"]
         menge_text = str(int(menge)) if float(menge).is_integer() else str(menge)
-        zeilen.append([posten["produkt"], posten.get("variante") or "–", menge_text])
+        eigener_tag = kb.eigener_tag_text(posten, " – Abholung ")
+        zeilen.append([posten["produkt"] + eigener_tag, posten.get("variante") or "–", menge_text])
 
     posten_tabelle = Table(
         [pdf_table_row(z, normal) for z in zeilen], colWidths=[85 * mm, 55 * mm, 30 * mm], repeatRows=1

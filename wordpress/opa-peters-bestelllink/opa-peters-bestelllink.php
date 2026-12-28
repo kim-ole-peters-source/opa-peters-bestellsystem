@@ -2,7 +2,7 @@
 /**
  * Plugin Name: OPA PETERS – Bestelllink
  * Description: Persönlicher Link in der Bestellmail: Stand der eigenen Bestellung ansehen und Produkte erneut in den Warenkorb legen. Ohne Kundenkonto. Ab Werk ausgeschaltet. Verschickt selbst keine Mails.
- * Version: 0.1.0
+ * Version: 0.1.1
  * Requires PHP: 7.4
  * Author: OPA PETERS
  */
@@ -15,7 +15,7 @@ if (!defined('ABSPATH')) { exit; }
  * Den aktuellen Stand holt der Webserver signiert aus der Zentrale; antwortet sie nicht, steht das auf der Seite.
  */
 final class OPB_Bestelllink {
-    const VERSION = '0.1.0';
+    const VERSION = '0.1.1';
     const MODUS = 'opb_modus';                 // aus | ein
     const FASSUNG = '_opb_fassung';            // zählt beim Erneuern hoch; 'gesperrt' = kein Link
     const FELD = 'opa-bestellung';
@@ -229,7 +229,7 @@ final class OPB_Bestelllink {
             if ($m['schlecht']) { $h .= '<p class="hinweis" role="alert">Zurzeit nicht bestellbar: ' . esc_html(implode(', ', $m['schlecht'])) . '.</p>'; }
         }
         $h .= '<section class="kasten"><h2>' . ($tag ? 'Abholung am ' . $tag : 'Abholung') . ($zeit !== '' ? ', ' . esc_html($zeit) : '') . '</h2>' . ($ort !== '' ? '<p class="leise">' . esc_html($ort) . '</p>' : '') . '<ul>';
-        if ($z) { foreach ($z['posten'] as $p) { $h .= '<li>' . esc_html(self::menge($p['menge']) . ' × ' . $p['produkt'] . ($p['variante'] !== '' && strpos($p['produkt'], $p['variante']) === false ? ', ' . $p['variante'] : '')) . '</li>'; } }
+        if ($z) { foreach ($z['posten'] as $p) { $h .= '<li>' . esc_html(self::menge($p['menge']) . ' × ' . $p['produkt'] . ($p['variante'] !== '' && strpos($p['produkt'], $p['variante']) === false ? ', ' . $p['variante'] : '')) . (!empty($p['abholdatum']) && self::datum($p['abholdatum']) ? ' <span class="leise">Abholung ' . self::datum($p['abholdatum']) . '</span>' : '') . '</li>'; } }
         else { foreach ($b->get_items() as $p) { $h .= '<li>' . esc_html($p->get_quantity() . ' × ' . wp_strip_all_tags($p->get_name())) . (self::datum($p->get_meta('_opw_tag')) ? ' <span class="leise">Abholung ' . self::datum($p->get_meta('_opw_tag')) . '</span>' : '') . '</li>'; } }
         $h .= '</ul></section><section class="kasten summe"><span>Zahlung bei Abholung</span><strong>' . esc_html(number_format($summe, 2, ',', '.')) . ' €</strong></section>' . self::kontakt($b);
         $liste = '';
