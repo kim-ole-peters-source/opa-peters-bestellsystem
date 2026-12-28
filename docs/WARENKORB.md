@@ -1,12 +1,14 @@
 # Warenkorb mit Abholtermin (Phase 4)
 
-WordPress-Plugin `wordpress/opa-peters-warenkorb`, Version 0.1.0. **Nirgends installiert, ab Werk ausgeschaltet.** Braucht „Shop-Abgleich“ ab 0.1.2 mit geholten Regeln und das vorhandene Reservierungssystem 2.0.0. Fehlt etwas davon, gilt unverändert die bisherige Kasse.
+WordPress-Plugin `wordpress/opa-peters-warenkorb`, Version 0.1.1. **Nirgends installiert, ab Werk ausgeschaltet.** Braucht „Shop-Abgleich“ ab 0.1.2 mit geholten Regeln und das vorhandene Reservierungssystem 2.0.0. Fehlt etwas davon, gilt unverändert die bisherige Kasse.
 
 ## Was es tut
 - Seitlicher Warenkorb (am Telefon ganze Breite): Menge, Größe, Entfernen, Abholtag mit Monatskalender, Rabatt, Gesamtsumme. Ohne JavaScript bleibt die normale Warenkorbseite.
 - Einlegen belegt nichts. Beim Absenden prüft der Server Sperrtage, Vorlauf, Bestellschluss und Tagesmenge neu und merkt dann alles vor oder nichts. Erst danach entsteht die Bestellung.
 - Fehlt beim Bestätigen eine Vormerkung, gibt es keine Zusage und keine Bestätigungsmail; der Auftrag bekommt eine Notiz.
 - Doppelt abgeschickt ergibt eine Bestellung.
+- Bricht die Datenbank bei gleichzeitigen Käufern eine Belegung ab, wird bis zu sechsmal neu versucht. Ein voller Tag wird nicht wiederholt.
+- Aus einer Aktion eingelegte Produkte folgen deren Bestellende und Abholzeitraum. Ist die Aktion beim Absenden vorbei, wird die Position mit Grund abgelehnt.
 - Stornieren gibt die Plätze über die vorhandene Kopplung frei.
 
 ## Schalter (WooCommerce › Warenkorb-Termine)

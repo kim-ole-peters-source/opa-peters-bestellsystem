@@ -26,6 +26,9 @@ als Nächstes kommt.
 | **Programmcode verändert** | ja, in den Entwicklungszweigen |
 | **Veröffentlicht** | nur was der Betreiber selbst mit `opa-update` eingespielt hat (siehe Produktivstand) |
 
+## Shop-Weiterentwicklung, Phase 3: Aktionen (29.12.2026)
+Zweig `dev/phase3-aktionen-2026-12-29` (enthält alles davor), nicht installiert. **Offen:** Probe auf der Testkopie; Kurzbefehle auf Startseite und Shopseite setzen; Texte und Bilder der ersten Aktion.
+
 ## Shop-Weiterentwicklung, Phase 5: Bestelllink (29.12.2026)
 Zweig `dev/phase5-bestelllink-2026-12-29` (enthält alles davor), nicht installiert. **Offen:** Probe auf der Testkopie, Entscheidung über den Absender der Erinnerungsmails, gemeinsame Kasse mit Vitrinen. Siehe `docs/BESTELLLINK.md`.
 

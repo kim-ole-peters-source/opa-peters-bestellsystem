@@ -14,6 +14,14 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 29.12.2026 – Verkaufsaktionen auf der Webseite (Zweig `dev/phase3-aktionen-2026-12-29`)
+
+**Datenbank:** keine Änderung. **Nirgends installiert.** Einzelheiten: `docs/KATALOG.md`, `docs/WARENKORB.md`.
+
+- **Neu:** Produktübersicht 0.2.0 zeigt freigegebene Aktionen der Zentrale als Startseitenbanner, im Shop und auf einer eigenen Seite `/aktion/NAME/`, jeweils nur im eingestellten Zeitraum.
+- **Neu:** Warenkorb 0.1.1 beachtet Bestellende und Abholzeitraum der Aktion.
+- **Behoben:** Bei vielen gleichzeitigen Käufern konnte die Datenbank eine Belegung abbrechen; der Kunde las dann zu Unrecht, der letzte Platz sei vergeben. Jetzt wird bis zu sechsmal neu versucht. Zu viel verkauft wurde dabei nie.
+
 ### 29.12.2026 – Bestelllink und erneut bestellen (Zweig `dev/phase5-bestelllink-2026-12-29`)
 
 **Datenbank:** keine Änderung. **Rückrollen:** Schalter aus. **Nirgends installiert.** Einzelheiten: `docs/BESTELLLINK.md`.

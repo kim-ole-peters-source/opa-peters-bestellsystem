@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name: OPA PETERS – Produktübersicht mit Schnellauswahl
- * Description: Stellt den Kurzbefehl [opa_katalog kategorie="eistorten"] bereit: alle Produkte einer Kategorie, Größe und Menge ohne Seitenwechsel wählen, freiwilliger Filter nach Personenzahl. Ohne den Kurzbefehl auf einer Seite ändert sich nichts.
- * Version: 0.1.0
+ * Description: Stellt den Kurzbefehl [opa_katalog kategorie="eistorten"] bereit: alle Produkte einer Kategorie, Größe und Menge ohne Seitenwechsel wählen, freiwilliger Filter nach Personenzahl. Zeigt außerdem Verkaufsaktionen der Zentrale: [opa_aktionen platz="start"] und Seiten unter /aktion/NAME/. Ohne Kurzbefehl und ohne freigegebene Aktion ändert sich nichts.
+ * Version: 0.2.0
  * Requires PHP: 7.4
  * Author: OPA PETERS
  */
@@ -12,17 +12,21 @@ if (!defined('ABSPATH')) { exit; }
  * Kurzbefehl: [opa_katalog kategorie="eistorten" titel="Unsere Eistorten" schnell="1" ausser="123"]
  *   kategorie  Kurzname der Shopkategorie    schnell  "0" = Kacheln führen zur Produktseite (Pralinen mit Sortenwahl)
  *   ausser     Produktnummern, die nicht erscheinen (z. B. Hochzeitstorte: nur auf Anfrage)
+ * Aktionen: [opa_aktionen platz="start"] zeigt den Hinweis auf der Startseite, platz="kategorie" die Aktionsprodukte im Shop, /aktion/NAME/ die eigene Seite.
+ *   Jeder Platz erscheint nur, wenn er in der Zentrale für diese Aktion angehakt ist und die Aktion gerade läuft.
  * Preise, Kaufbarkeit und Prüfungen kommen immer aus WooCommerce. Personenzahlen kommen aus der Zentrale (Plugin „Shop-Abgleich“);
  * fehlen sie, wird nichts angezeigt und der Filter entfällt. Ohne JavaScript führen alle Knöpfe zur Produktseite.
  * Nach dem Hinzufügen meldet die Seite die WooCommerce-Ereignisse „added_to_cart“; ein seitlicher Warenkorb kann sich daran öffnen.
  */
 final class OPK_Katalog {
-    const VERSION = '0.1.0';
+    const VERSION = '0.2.0';
     const WEGE = array('eistorten' => array('Eistorten', '/eistorten/'), 'eispralinen' => array('Eispralinen', '/eispralinen/'), 'eisvitrinen' => array('Eisvitrinen', '/eisvitrinen/'), 'eistonnen' => array('Eistonnen', '/eistonne/'));
     const MAX_MENGE = 999;
 
     public static function start() {
         add_shortcode('opa_katalog', array(__CLASS__, 'kurzbefehl'));
+        add_shortcode('opa_aktionen', array(__CLASS__, 'aktionen_kurzbefehl'));
+        add_action('template_redirect', array(__CLASS__, 'aktionsseite'), 1);
         add_action('wc_ajax_opk_hinzufuegen', array(__CLASS__, 'hinzufuegen'));
     }
 
@@ -39,15 +43,105 @@ final class OPK_Katalog {
         return $p;
     }
 
-    /** Alle sichtbaren, kaufbaren Produkte einer Kategorie; ohne Obergrenze und ohne Dubletten. */
-    public static function produkte($kategorie, $ausser, $schnell) {
+    // ------------------------------------------------------------------ Aktionen der Zentrale
+
+    private static function regeldaten() { $r = class_exists('OPSA_Abgleich') ? OPSA_Abgleich::regeln() : null; return $r ? $r['daten'] : null; }
+
+    /** 'kommt' | 'läuft' | 'vorbei' nach der Uhr in Schwarzenbek */
+    public static function aktion_lage($a, $zeit = null) {
+        $jetzt = ($zeit ?: new DateTimeImmutable('now', new DateTimeZone('Europe/Berlin')))->format('Y-m-d\TH:i');
+        return $jetzt < $a['von'] ? 'kommt' : ($jetzt < $a['bis'] ? 'läuft' : 'vorbei');
+    }
+
+    /** Laufende Aktionen für einen Platz. */
+    public static function aktionen($platz) {
+        $d = self::regeldaten();
+        return array_values(array_filter($d && isset($d['aktionen']) ? $d['aktionen'] : array(), function ($a) use ($platz) { return in_array($platz, $a['plaetze'], true) && self::aktion_lage($a) === 'läuft'; }));
+    }
+
+    private static function aktion_wp_ids($a) {
+        $ids = array();
+        foreach (self::regeldaten()['produkte'] as $p) { $i = array_search($p['id'], $a['produkte'], true); if ($i !== false) { $ids[$i] = (int) $p['wp_id']; } }
+        ksort($ids);
+        return array_values($ids);
+    }
+
+    private static function aktion_ende($a) { return (new DateTimeImmutable($a['bis'], new DateTimeZone('Europe/Berlin')))->getTimestamp(); }
+
+    private static function aktion_frist($a) { $e = new DateTimeImmutable($a['bis']); return 'Bestellbar bis ' . $e->format('d.m.Y') . ', ' . $e->format('H:i') . ' Uhr'; }
+
+    private static function aktion_kopf($a, $stufe) {
+        $t = '<div class="opk-aktion-kopf">' . ($a['bild_url'] !== '' ? '<img src="' . esc_url($a['bild_url']) . '" alt="' . esc_attr($a['bild_alt']) . '" loading="lazy">' : '') . '<div><' . $stufe . '>' . esc_html($a['name']) . '</' . $stufe . '>';
+        foreach (preg_split('/\R+/', trim((string) $a['beschreibung'])) as $z) { if ($z !== '') { $t .= '<p>' . esc_html($z) . '</p>'; } }
+        $abhol = ($a['abhol_von'] !== '' ? ' ab ' . (new DateTimeImmutable($a['abhol_von']))->format('d.m.Y') : '') . ($a['abhol_bis'] !== '' ? ' bis ' . (new DateTimeImmutable($a['abhol_bis']))->format('d.m.Y') : '');
+        return $t . '<p class="opk-frist">' . esc_html(self::aktion_frist($a) . ($abhol !== '' ? ' · Abholung' . $abhol : '')) . '</p></div></div>';
+    }
+
+    public static function aktionen_kurzbefehl($werte) {
+        $w = shortcode_atts(array('platz' => 'start'), $werte, 'opa_aktionen');
+        $platz = $w['platz'] === 'kategorie' ? 'kategorie' : 'start';
+        $aus = '';
+        foreach (self::aktionen($platz) as $a) {
+            $liste = self::produkte('', array(), true, self::aktion_wp_ids($a));
+            if (!$liste) { continue; }                                                                                // Saison vorbei oder nichts kaufbar: keine Werbung
+            if ($platz === 'kategorie') { $aus .= self::ausgeben($liste, '', '', $a); continue; }
+            self::dateien();
+            $ziel = in_array('seite', $a['plaetze'], true) ? '/aktion/' . $a['slug'] . '/' : self::WEGE[self::aktion_art($a) === 'praline' ? 'eispralinen' : 'eistorten'][1];
+            $aus .= '<aside class="opk opk-banner" data-opk-ende="' . self::aktion_ende($a) . '" aria-label="Aktion">' . self::aktion_kopf($a, 'h2') . '<a class="opk-knopf" href="' . esc_url(home_url($ziel)) . '">Zur Aktion</a></aside>';
+        }
+        return $aus;
+    }
+
+    private static function aktion_art($a) { foreach (self::regeldaten()['produkte'] as $p) { if (in_array($p['id'], $a['produkte'], true)) { return $p['art']; } } return 'torte'; }
+
+    /** Inhalt der eigenen Aktionsseite; null = diese Adresse gibt es nicht. -> array(Titel, HTML, läuft) */
+    public static function aktionsseite_inhalt($slug) {
+        $d = self::regeldaten();
+        foreach ($d && isset($d['aktionen']) ? $d['aktionen'] : array() as $a) {
+            if ($a['slug'] !== $slug || !in_array('seite', $a['plaetze'], true)) { continue; }
+            $lage = self::aktion_lage($a);
+            if ($lage === 'kommt') { return null; }
+            $liste = $lage === 'läuft' ? self::produkte('', array(), true, self::aktion_wp_ids($a)) : array();
+            if ($liste) { return array($a['name'], self::ausgeben($liste, '', '', $a, 'h1'), true); }
+            self::dateien();
+            return array($a['name'], '<section class="opk"><h1>' . esc_html($a['name']) . '</h1><p>Diese Aktion ist beendet. Unser reguläres Sortiment findest du hier:</p>' . self::wege('') . '</section>', false);
+        }
+        return null;
+    }
+
+    /** /aktion/NAME/ ohne angelegte WordPress-Seite. Gibt es dort eine echte Seite, hat sie Vorrang. */
+    public static function aktionsseite() {
+        if (!is_404() || !preg_match('~/aktion/([a-z0-9-]{1,80})/?$~', (string) parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH), $m)) { return; }
+        $s = self::aktionsseite_inhalt($m[1]);
+        if (!$s) { return; }
+        global $wp_query;
+        $wp_query->is_404 = false;
+        status_header(200);
+        if (!defined('DONOTCACHEPAGE')) { define('DONOTCACHEPAGE', true); }                                           // Beginn und Ende gelten auf die Minute
+        nocache_headers();
+        add_filter('pre_get_document_title', function () use ($s) { return $s[0] . ' – OPA PETERS'; }, 99);
+        if (!$s[2]) { add_filter('wp_robots', function ($r) { $r['noindex'] = true; return $r; }, 99); }
+        get_header();
+        echo '<main class="opk-seite">' . $s[1] . '</main>';
+        get_footer();
+        exit;
+    }
+
+    // ------------------------------------------------------------------ Produkte
+
+    /** Alle sichtbaren, kaufbaren Produkte einer Kategorie oder einer Nummernliste; ohne Obergrenze und ohne Dubletten. */
+    public static function produkte($kategorie, $ausser, $schnell, $nummern = null) {
         $personen = self::personen();
         $liste = array();
-        foreach (wc_get_products(array('limit' => -1, 'status' => 'publish', 'category' => array($kategorie), 'orderby' => array('menu_order' => 'ASC', 'title' => 'ASC'))) as $p) {
+        $pralinen = array();                                                                                          // in Aktionen: Sortenwahl nur auf der Produktseite
+        if ($nummern !== null) { foreach (self::regeldaten()['produkte'] as $e) { if ($e['art'] === 'praline') { $pralinen[] = (int) $e['wp_id']; } } }
+        $alle = $nummern === null ? wc_get_products(array('limit' => -1, 'status' => 'publish', 'category' => array($kategorie), 'orderby' => array('menu_order' => 'ASC', 'title' => 'ASC')))
+            : array_filter(array_map('wc_get_product', $nummern), function ($p) { return $p && $p->get_status() === 'publish'; });
+        foreach ($alle as $p) {
             $id = (int) $p->get_id();
             if (isset($liste[$id]) || in_array($id, $ausser, true) || !$p->is_visible() || !$p->is_purchasable()) { continue; }
             $groessen = array();
-            $direkt = $schnell;
+            $direkt = $schnell && !in_array($id, $pralinen, true);
             if ($p->is_type('variable')) {
                 foreach ($p->get_children() as $vid) {
                     $v = wc_get_product($vid);
@@ -88,16 +182,28 @@ final class OPK_Katalog {
         if (!function_exists('wc_get_products')) { return ''; }
         $kategorie = sanitize_title($a['kategorie']);
         $liste = self::produkte($kategorie, array_map('intval', array_filter(explode(',', $a['ausser']))), $a['schnell'] === '1');
+        return self::ausgeben($liste, $kategorie, $a['titel']);
+    }
+
+    private static function dateien() {
         wp_enqueue_style('opa-katalog', plugins_url('katalog.css', __FILE__), array(), self::VERSION);
         wp_enqueue_script('opa-katalog', plugins_url('katalog.js', __FILE__), array('jquery', 'wc-add-to-cart'), self::VERSION, true);
+    }
+
+    private static function wege($kategorie) {
+        $h = '<nav class="opk-wege" aria-label="Bestellen und Mieten">';
+        foreach (self::WEGE as $k => $w) { $h .= '<a href="' . esc_url(home_url($w[1])) . '"' . ($k === $kategorie ? ' aria-current="page"' : '') . '>' . esc_html($w[0]) . '</a>'; }
+        return $h . '</nav>';
+    }
+
+    private static function ausgeben($liste, $kategorie, $titel, $aktion = null, $stufe = 'h2') {
+        self::dateien();
         $filter = false;
         foreach ($liste as $p) { foreach ($p['groessen'] as $g) { $filter = $filter || $g['von']; } }
         ob_start();
-        echo '<section class="opk" data-opk data-ziel="' . esc_url(WC_AJAX::get_endpoint('opk_hinzufuegen')) . '" data-korb="' . esc_url(wc_get_cart_url()) . '">';
-        echo '<nav class="opk-wege" aria-label="Bestellen und Mieten">';
-        foreach (self::WEGE as $k => $w) { echo '<a href="' . esc_url(home_url($w[1])) . '"' . ($k === $kategorie ? ' aria-current="page"' : '') . '>' . esc_html($w[0]) . '</a>'; }
-        echo '</nav>';
-        if ($a['titel'] !== '') { echo '<h2 class="opk-titel">' . esc_html($a['titel']) . '</h2>'; }
+        echo '<section class="opk" data-opk data-ziel="' . esc_url(WC_AJAX::get_endpoint('opk_hinzufuegen')) . '" data-korb="' . esc_url(wc_get_cart_url()) . '"' . ($aktion ? ' data-aktion="' . (int) $aktion['id'] . '" data-opk-ende="' . self::aktion_ende($aktion) . '"' : '') . '>';
+        if (!$aktion || $stufe === 'h1') { echo self::wege($kategorie); }
+        if ($aktion) { echo self::aktion_kopf($aktion, $stufe); } elseif ($titel !== '') { echo '<h2 class="opk-titel">' . esc_html($titel) . '</h2>'; }
         if ($filter) {
             echo '<div class="opk-filter" hidden><label>Für wie viele Personen? <span>(optional)</span><input type="number" inputmode="numeric" min="1" max="500" data-opk-personen></label>'
                 . '<button type="button" class="opk-neben" data-opk-zurueck hidden>Filter zurücksetzen</button></div>';
@@ -130,12 +236,14 @@ final class OPK_Katalog {
     }
 
     private static function dialog() {
-        echo '<dialog class="opk-dialog" aria-labelledby="opk-dialog-titel"><form method="dialog" data-opk-formular>'
+        static $n = 0;
+        $n++;
+        echo '<dialog class="opk-dialog" aria-labelledby="opk-dialog-titel' . $n . '"><form method="dialog" data-opk-formular>'
             . '<button type="button" class="opk-zu" data-opk-zu aria-label="Schließen">×</button><div class="opk-dialog-bild" data-opk-bild></div>'
-            . '<div class="opk-dialog-text"><h3 id="opk-dialog-titel" tabindex="-1" data-opk-name></h3><fieldset data-opk-groessen><legend>Größe</legend><div></div></fieldset>'
+            . '<div class="opk-dialog-text"><h3 id="opk-dialog-titel' . $n . '" tabindex="-1" data-opk-name></h3><fieldset data-opk-groessen><legend>Größe</legend><div></div></fieldset>'
             . '<p class="opk-klein" data-opk-hinweis hidden>Personenzahlen sind ungefähre Empfehlungen.</p>'
-            . '<div class="opk-menge"><label for="opk-menge">Menge</label><button type="button" data-opk-schritt="-1" aria-label="Menge verringern">−</button>'
-            . '<input id="opk-menge" type="number" inputmode="numeric" required data-opk-menge><button type="button" data-opk-schritt="1" aria-label="Menge erhöhen">+</button></div>'
+            . '<div class="opk-menge"><label for="opk-menge' . $n . '">Menge</label><button type="button" data-opk-schritt="-1" aria-label="Menge verringern">−</button>'
+            . '<input id="opk-menge' . $n . '" type="number" inputmode="numeric" required data-opk-menge><button type="button" data-opk-schritt="1" aria-label="Menge erhöhen">+</button></div>'
             . '<p class="opk-klein">Den Abholtermin wählst du an der Kasse. Mögliche Mengenrabatte zeigt der Warenkorb.</p>'
             . '<p class="opk-fehler" role="alert" data-opk-fehler></p><button type="submit" class="opk-knopf" data-opk-kaufen></button>'
             . '<a class="opk-details" data-opk-details>Details und Allergene</a></div></form></dialog>';
@@ -154,10 +262,19 @@ final class OPK_Katalog {
         if (!$eltern || $eltern->get_status() !== 'publish' || !$eltern->is_purchasable()) { self::ablehnen(array('Dieses Produkt ist zurzeit nicht bestellbar.')); }     // Saison gilt für das ganze Produkt
         $merkmale = $variante ? $o->get_variation_attributes() : array();
         if (in_array('', array_map('strval', $merkmale), true)) { self::ablehnen(array('Bitte die Auswahl auf der Produktseite treffen.')); }
+        $zusatz = array();
+        $aktion = isset($_POST['aktion']) ? absint($_POST['aktion']) : 0;
+        if ($aktion) {
+            $gueltig = false;
+            $d = self::regeldaten();
+            foreach ($d && isset($d['aktionen']) ? $d['aktionen'] : array() as $a) { $gueltig = $gueltig || ((int) $a['id'] === $aktion && self::aktion_lage($a) === 'läuft' && in_array($produkt, self::aktion_wp_ids($a), true)); }
+            if (!$gueltig) { self::ablehnen(array('Diese Aktion ist nicht mehr gültig. Das Produkt findest du im normalen Sortiment.')); }
+            $zusatz = array('opw_aktion' => $aktion);                                                                 // Fristen der Aktion prüft der Warenkorb
+        }
         $vorher = wc_get_notices();
         wc_clear_notices();
         $ok = apply_filters('woocommerce_add_to_cart_validation', true, $produkt, (int) $menge, $variante ? $id : 0, $merkmale)
-            && WC()->cart->add_to_cart($produkt, (int) $menge, $variante ? $id : 0, $merkmale);
+            && WC()->cart->add_to_cart($produkt, (int) $menge, $variante ? $id : 0, $merkmale, $zusatz);
         $fehler = array_map(function ($n) { return wp_strip_all_tags(is_array($n) ? $n['notice'] : $n); }, wc_get_notices('error'));
         wc_set_notices($vorher);
         if (!$ok) { self::ablehnen($fehler ? $fehler : array('Das Produkt konnte nicht in den Warenkorb gelegt werden.')); }

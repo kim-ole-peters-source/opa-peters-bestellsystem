@@ -64,3 +64,15 @@ html.opk-offen { overflow: hidden; }
     .opk-dialog fieldset > div { grid-template-columns: repeat(auto-fit, minmax(88px, 1fr)); }
 }
 @media (prefers-reduced-motion: no-preference) { .opk-dialog[open] { animation: opk-auf .16s ease-out; } @keyframes opk-auf { from { opacity: 0; } } }
+.opk[hidden] { display: none; }
+.opk-aktion-kopf { display: flex; gap: 24px; align-items: center; margin: 0 0 20px; padding: 20px; border-radius: 12px; background: var(--opk-flaeche); }
+.opk-aktion-kopf img { width: 200px; aspect-ratio: 4 / 3; border-radius: 8px; object-fit: cover; }
+.opk-aktion-kopf :is(h1, h2) { margin: 0 0 6px; overflow-wrap: anywhere; }
+.opk-aktion-kopf p { margin: 0 0 6px; }
+.opk-aktion-kopf .opk-frist { color: var(--opk-gruen); font-weight: 600; }
+.opk-banner { display: flex; gap: 20px; align-items: center; justify-content: space-between; padding-right: 20px; border-radius: 12px; background: var(--opk-flaeche); }
+.opk-banner .opk-aktion-kopf { margin: 0; }
+.opk-banner { margin-bottom: 24px; }
+.opk-banner .opk-knopf { flex: none; width: auto; margin: 0; }
+.opk-seite { max-width: 1180px; margin: 0 auto; padding: 24px 20px; }
+@media (max-width: 640px) { .opk-banner, .opk-aktion-kopf { flex-direction: column; align-items: stretch; } .opk-banner { padding: 0 20px 20px; gap: 0; } .opk-banner .opk-aktion-kopf { padding: 20px 0 14px; } .opk-aktion-kopf img { width: 100%; } }

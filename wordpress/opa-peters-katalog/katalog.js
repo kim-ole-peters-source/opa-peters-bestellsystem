@@ -76,6 +76,7 @@
             anzeigen();
             if (laeuft || kaufen.disabled) { return; }
             var gekauft = groesse, name = produkt.name, daten = new URLSearchParams({ produkt: groesse.id, menge: menge.value });
+            if (wurzel.dataset.aktion) { daten.set('aktion', wurzel.dataset.aktion); }
             laeuft = true; fehler.textContent = ''; anzeigen();
             fetch(wurzel.dataset.ziel, { method: 'POST', body: daten, credentials: 'same-origin' }).then(function (a) {
                 if (!a.ok) { throw new Error(); }
@@ -122,6 +123,9 @@
         }
     }
 
-    function start() { document.querySelectorAll('[data-opk]').forEach(einrichten); }
+    // Seiten können im Zwischenspeicher liegen: abgelaufene Aktionen trotzdem ausblenden
+    function abgelaufen() { document.querySelectorAll('[data-opk-ende]').forEach(function (e) { if (Date.now() / 1000 >= +e.dataset.opkEnde) { e.hidden = true; } }); }
+
+    function start() { abgelaufen(); setInterval(abgelaufen, 30000); document.querySelectorAll('[data-opk]').forEach(einrichten); }
     if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', start); } else { start(); }
 })();

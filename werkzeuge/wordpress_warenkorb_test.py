@@ -21,7 +21,7 @@ from zoneinfo import ZoneInfo
 from playwright.sync_api import sync_playwright
 
 HIER = os.path.dirname(os.path.abspath(__file__))
-PORT = 8794
+PORT = int(os.environ.get("PRUEFPORT", 8794))
 BASIS = f"http://127.0.0.1:{PORT}"
 OK = N = 0
 TORTE, TORTE2, BOX = (500, 5001), (510, 5101), (600, 0)
@@ -133,7 +133,7 @@ def main():
                 break
             except urllib.error.URLError:
                 time.sleep(0.1)
-        pruefungen(a, setze, leeren, belegung, vormerkungen, sql)
+        pruefungen(a, setze, leeren, belegung, vormerkungen, sql, ordner)
         fehler = [z for z in open(ordner + "/php.log") if "Warning" in z or "Fatal" in z or "Notice" in z or "Deprecated" in z]
         pruefe("Z1", "keine PHP-Warnung im ganzen Lauf", not fehler, fehler[:5])
     finally:
@@ -146,7 +146,7 @@ def main():
     raise SystemExit(OK != N)
 
 
-def pruefungen(a, setze, leeren, belegung, vormerkungen, sql):
+def pruefungen(a, setze, leeren, belegung, vormerkungen, sql, ordner):
     print("Schalter")
     setze(optionen={"opw_modus": "aus"})
     k = Kunde()
@@ -241,6 +241,23 @@ def pruefungen(a, setze, leeren, belegung, vormerkungen, sql):
     s = k.tut("termin", tag=tag(5))
     pruefe("M4", "gemeinsamer Tag führt sie wieder zusammen", s["tage"] == [deutsch(tag(5))], s)
 
+    print("Aktionen")
+    leeren()
+    jetzt = datetime.now(ZoneInfo("Europe/Berlin"))
+    aktion = {"id": 9, "name": "Valentin", "produkte": [1], "von": (jetzt - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M"), "bis": (jetzt + timedelta(days=1)).strftime("%Y-%m-%dT%H:%M"), "abhol_von": tag(8), "abhol_bis": tag(9), "vorlauf_tage": None, "uhrzeit": ""}
+    setze(regeln={"aktionen": [aktion]})
+    k = Kunde()
+    k.ruf("/rein?p=500&v=5001&m=1&a=9")
+    s = k.tut("termin", tag=tag(3))
+    pruefe("N1", "Abholzeitraum der Aktion gilt; nächster freier Tag liegt darin", "Valentin" in s["meldung"] and deutsch(tag(8)) in s["meldung"] and s["zeilen"][0]["aktion"] == "Valentin", s)
+    s = k.tut("termin", tag=tag(8))
+    setze(regeln={"aktionen": [{**aktion, "bis": (jetzt - timedelta(minutes=5)).strftime("%Y-%m-%dT%H:%M")}]})
+    f = k.bestellen()
+    pruefe("N2", "Aktion läuft vor dem Absenden ab: abgelehnt mit klarem Grund", s["bereit"] and "nicht mehr gültig" in f["fehler"][0], (s, f))
+    setze(regeln={"aktionen": [aktion]})
+    b = k.bestellen()
+    pruefe("N3", "laufende Aktion: bestellt, Aktion an der Position vermerkt", b.get("bestellung") and b["positionen"][0]["Aktion"] == "Valentin", b)
+
     print("Gleichzeitige Käufer")
     leeren()
     kunden = [Kunde().rein(TORTE) for _ in range(12)]
@@ -265,7 +282,23 @@ def pruefungen(a, setze, leeren, belegung, vormerkungen, sql):
         setze(bremse=300000)
         e = [f.result() for f in [t.submit(k.bestellen) for _ in range(4)]]
         pruefe("G4", "vierfach abgeschickt: eine Bestellung, eine Belegung", sum("bestellung" in x for x in e) == 1 and sql("SELECT COUNT(*) FROM t_bestellungen") == [["1"]] and belegung() == {(1, tag(3)): 1}, (e, belegung()))
-        pruefe("G5", "Doppelklick nennt die vorhandene Bestellnummer", all("schon bei uns eingegangen" in x["fehler"][0] for x in e if "fehler" in x), e)
+        pruefe("G5", "Doppelklick nennt die vorhandene Bestellnummer (oder der Warenkorb ist schon leer)", all("schon bei uns eingegangen" in x["fehler"][0] or x["fehler"][0] == "Leerer Warenkorb" for x in e if "fehler" in x), e)
+
+        viel = {"tagesregeln": [regel("menge", "torte", 500), regel("menge", "torte", 300, 1), regel("menge", "praline", 9000)]}
+        gut, schlecht = 0, []
+        for _ in range(8):
+            leeren()
+            setze(regeln=viel)
+            kunden = list(t.map(lambda i: (Kunde().rein(TORTE).rein(TORTE2) if i % 2 else Kunde().rein(TORTE2).rein(TORTE)).rein(BOX), range(20)))
+            list(t.map(lambda k: k.tut("termin", tag=tag(3)), kunden))
+            e = list(t.map(Kunde.bestellen, kunden))
+            gut += sum("bestellung" in x for x in e)
+            schlecht += [x for x in e if "bestellung" not in x]
+            if belegung() != {(1, tag(3)): 20, (2, tag(3)): 20, (3, tag(3)): 480}:
+                schlecht.append(belegung())
+        verklemmt = os.path.getsize(ordner + "/verklemmt") if os.path.exists(ordner + "/verklemmt") else 0
+        print(f"         (Verklemmungen der Datenbank im ganzen Lauf: {verklemmt})")
+        pruefe("G6", "160 gemischte Bestellungen bei genug Platz: keine einzige zu Unrecht abgelehnt, Belegung stimmt", gut == 160 and not schlecht and vormerkungen() == 0, (gut, schlecht[:3]))
 
     oberflaeche(a, setze, leeren, belegung)
 

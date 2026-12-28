@@ -19,15 +19,16 @@ function wp_generate_uuid4() { return bin2hex(random_bytes(16)); } function curr
 function wp_send_json($d, $s = 200) { WC()->session->sichern(); http_response_code($s); header('Content-Type: application/json'); echo json_encode($d); exit; }
 function current_user_can($r) { return isset($_COOKIE['verwalter']); } function plugins_url($f, $x) { return '/' . $f; } function wp_enqueue_style(...$a) {} function wp_enqueue_script(...$a) {}
 function wc_get_checkout_url() { return '/kasse/'; } function wc_get_cart_url() { return '/warenkorb/'; } function is_checkout() { global $weg; return $weg === '/kasse/'; } function wp_get_attachment_image_url($id, $g) { return '/bild.svg'; }
-class WP_Error { public $e = array(); function __construct($c = '', $m = '', $d = null) { if ($c) { $this->add($c, $m); } } function add($c, $m) { $this->e[] = array($c, $m); } function has_errors() { return (bool) $this->e; } function get_error_message() { return $this->e[0][1]; } }
+class WP_Error { public $e = array(); function __construct($c = '', $m = '', $d = null) { if ($c) { $this->add($c, $m); } } function add($c, $m) { $this->e[] = array($c, $m); } function has_errors() { return (bool) $this->e; } function get_error_code() { return $this->e ? $this->e[0][0] : ''; } function get_error_message() { return $this->e[0][1]; } }
 function is_wp_error($x) { return $x instanceof WP_Error; }
 class DB {
     public $prefix = 't_', $c;
     function __construct() { mysqli_report(MYSQLI_REPORT_OFF); $this->c = new mysqli('localhost', 'root', '', 'opw', 0, getenv('SOCKET')); $this->c->set_charset('utf8mb4'); }
     function prepare($s, ...$a) { $i = 0; return preg_replace_callback('/%[sd]/', function ($m) use (&$i, $a) { $v = $a[$i++]; return $m[0] === '%d' ? (string) (int) $v : "'" . $this->c->real_escape_string((string) $v) . "'"; }, $s); }
-    function query($s) { return $this->c->query($s) ? $this->c->affected_rows : false; }
-    function get_results($s, $a = null) { return $this->c->query($s)->fetch_all(MYSQLI_ASSOC); } function get_col($s) { return array_column($this->c->query($s)->fetch_all(), 0); }
-    function get_var($s) { $r = $this->c->query($s)->fetch_row(); return $r ? $r[0] : null; }
+    private function q($s) { $r = $this->c->query($s); if ($r === false && $this->c->errno === 1213) { file_put_contents(getenv('ORDNER') . '/verklemmt', 'x', FILE_APPEND); } return $r; }                     // wie WordPress: Fehler ergeben leere Ergebnisse, keinen Abbruch
+    function query($s) { return $this->q($s) ? $this->c->affected_rows : false; }
+    function get_results($s, $a = null) { $r = $this->q($s); return $r ? $r->fetch_all(MYSQLI_ASSOC) : array(); } function get_col($s) { $r = $this->q($s); return $r ? array_column($r->fetch_all(), 0) : array(); }
+    function get_var($s) { $r = $this->q($s); $r = $r ? $r->fetch_row() : null; return $r ? $r[0] : null; }
     private function w($v) { return $v === null ? 'NULL' : "'" . $this->c->real_escape_string((string) $v) . "'"; }
     function insert($t, $w, $f = null) { return $this->query("INSERT INTO $t (" . implode(',', array_keys($w)) . ') VALUES (' . implode(',', array_map(array($this, 'w'), $w)) . ')') > 0; }
     private function wo($w) { $r = array(); foreach ($w as $k => $v) { $r[] = "$k=" . $this->w($v); } return $r; }
@@ -92,13 +93,13 @@ function wc_get_cart_item_data_hash($p) { return md5($p->id); } function wc_clea
 class Sitzung {
     public $d, $f; function __construct() { global $ORDNER; $id = isset($_COOKIE['s']) ? preg_replace('/\W/', '', $_COOKIE['s']) : bin2hex(random_bytes(8)); setcookie('s', $id, 0, '/'); $this->f = "$ORDNER/s_$id"; $this->d = is_file($this->f) ? json_decode(file_get_contents($this->f), true) : array('korb' => array()); }
     function get($k) { return isset($this->d[$k]) ? $this->d[$k] : null; } function set($k, $v) { $this->d[$k] = $v; }
-    function sichern() { $this->d['korb'] = array_map(function ($p) { unset($p['data']); return $p; }, WC()->cart->cart_contents); file_put_contents($this->f, json_encode($this->d)); }
+    function sichern() { $this->d['korb'] = array_map(function ($p) { unset($p['data']); return $p; }, WC()->cart->cart_contents); $n = $this->f . '.' . getmypid(); file_put_contents($n, json_encode($this->d)); rename($n, $this->f); }
 }
 class Korb {
     public $cart_contents = array(), $fees = array();
     function get_cart() { return $this->cart_contents; } function get_fees() { return $this->fees; }
     function generate_cart_id($p, $v, $a, $z) { ksort($z); return md5(json_encode(array($p, $v, $a, $z))); }
-    function add_to_cart($p, $m, $v = 0, $a = array(), $z = array()) { $z = apply_filters('woocommerce_add_cart_item_data', $z, $p, $v, $m); $k = $this->generate_cart_id($p, $v, $a, $z); if (isset($this->cart_contents[$k])) { $this->cart_contents[$k]['quantity'] += $m; } else { $this->cart_contents[$k] = $z + array('key' => $k, 'product_id' => $p, 'variation_id' => $v, 'variation' => $a, 'quantity' => $m, 'data' => wc_get_product($v ?: $p)); } $this->calculate_totals(); return $k; }
+    function add_to_cart($p, $m, $v = 0, $a = array(), $z = array()) { if (isset($_GET['a'])) { $z['opw_aktion'] = (int) $_GET['a']; } $z = apply_filters('woocommerce_add_cart_item_data', $z, $p, $v, $m); $k = $this->generate_cart_id($p, $v, $a, $z); if (isset($this->cart_contents[$k])) { $this->cart_contents[$k]['quantity'] += $m; } else { $this->cart_contents[$k] = $z + array('key' => $k, 'product_id' => $p, 'variation_id' => $v, 'variation' => $a, 'quantity' => $m, 'data' => wc_get_product($v ?: $p)); } $this->calculate_totals(); return $k; }
     function remove_cart_item($k) { unset($this->cart_contents[$k]); }
     function add_fee($n, $b, $s) { $this->fees[] = (object) array('name' => $n, 'amount' => $b, 'total' => 0, 'tax' => 0); }
     function calculate_totals() { $this->fees = array(); foreach ($this->cart_contents as &$p) { $b = $p['data']->d['preis'] * $p['quantity']; $p['line_subtotal'] = $b / 1.07; $p['line_subtotal_tax'] = $b - $b / 1.07; } unset($p); do_action('woocommerce_cart_calculate_fees', $this); foreach ($this->fees as $f) { $f->total = round($f->amount, 4); $f->tax = round($f->total * .07, 4); } }
@@ -115,6 +116,7 @@ if ($weg === '/rein') { WC()->cart->add_to_cart((int) $_GET['p'], (int) $_GET['m
 if ($weg === '/api') { $a = new class { function get_method() { return 'POST'; } function get_route() { return '/wc/store/v1/checkout'; } }; wp_send_json(array('gesperrt' => is_wp_error(apply_filters('rest_pre_dispatch', null, null, $a)))); }
 if ($weg === '/storno') { wp_send_json(array('frei' => OPR2_Capacity::cancel_order($_GET['id']))); }
 if ($weg === '/bestellen') {                                                                                      // Ablauf wie WC_Checkout::process_checkout
+    if (!WC()->cart->get_cart()) { wp_send_json(array('fehler' => array('Leerer Warenkorb'))); }                   // prüft WooCommerce selbst als Erstes
     $fehler = new WP_Error(); do_action('woocommerce_checkout_process'); do_action('woocommerce_after_checkout_validation', array(), $fehler);
     if ($fehler->has_errors()) { wp_send_json(array('fehler' => array_column($fehler->e, 1))); }
     usleep((int) (isset($TEST['bremse']) ? $TEST['bremse'] : 0));

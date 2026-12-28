@@ -65,7 +65,7 @@
         return el('article', { class: 'opw-zeile' + (z.fehler ? ' opw-problem' : '') }, [
             z.bild ? el('img', { src: z.bild, alt: '', width: 80, height: 80 }) : el('span', { class: 'opw-ohnebild' }),
             el('div', { class: 'opw-mitte' }, [
-                el('h3', {}, [el('a', { href: z.link, text: z.name })]), groesse,
+                el('h3', {}, [el('a', { href: z.link, text: z.name })]), groesse, z.aktion ? el('p', { class: 'opw-klein opw-gruen', text: 'Aktion: ' + z.aktion }) : null,
                 z.tag_text && (stand.mehrere || z.fehler) ? el('p', { class: 'opw-klein', text: 'Abholung ' + z.tag_text }) : null,
                 z.fehler ? el('p', { class: 'opw-grund', text: z.fehler }) : null,
                 z.naechster ? el('button', { type: 'button', class: 'opw-neben', text: 'Auf ' + z.naechster_text + ' verschieben', klick: function () { aendern('termin', { key: z.key, tag: z.naechster }); } }) : null,

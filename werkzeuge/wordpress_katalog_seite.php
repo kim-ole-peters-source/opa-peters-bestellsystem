@@ -46,17 +46,29 @@ class OPSA_Abgleich {
         global $W, $PERSONEN;
         if (isset($_GET['ohne'])) { return null; }
         $l = array();
-        foreach ($W as $p) { if ($p->typ === 'variable') { $v = array(); foreach ($p->kinder as $k) { $g = $W[$k]->d['attr']['attribute_pa_groesse']; if (isset($PERSONEN[$g]) && $p->id !== 503) { $v[] = array('wp_id' => $k, 'personen_von' => $PERSONEN[$g][0], 'personen_bis' => $PERSONEN[$g][1]); } } $l[] = array('wp_id' => $p->id, 'uebernehmen' => true, 'personen_von' => null, 'personen_bis' => null, 'varianten' => $v); } }
-        return array('daten' => array('produkte' => $l));
+        foreach ($W as $p) { if ($p->typ === 'variable') { $v = array(); foreach ($p->kinder as $k) { $g = $W[$k]->d['attr']['attribute_pa_groesse']; if (isset($PERSONEN[$g]) && $p->id !== 503) { $v[] = array('wp_id' => $k, 'personen_von' => $PERSONEN[$g][0], 'personen_bis' => $PERSONEN[$g][1]); } } $l[] = array('id' => $p->id - 499, 'art' => 'torte', 'wp_id' => $p->id, 'uebernehmen' => true, 'personen_von' => null, 'personen_bis' => null, 'varianten' => $v); } }
+        $l[] = array('id' => 101, 'art' => 'praline', 'wp_id' => 600, 'uebernehmen' => true, 'personen_von' => null, 'personen_bis' => null, 'varianten' => array());
+        $z = function ($n) { return (new DateTimeImmutable($n, new DateTimeZone('Europe/Berlin')))->format('Y-m-d\TH:i'); };
+        $a = function ($id, $slug, $von, $bis, $plaetze, $produkte) use ($z) { return array('id' => $id, 'slug' => $slug, 'name' => 'Valentin <3 ' . $id, 'beschreibung' => "Für zwei.\nNur kurze Zeit.", 'bild_url' => '/bild.svg', 'bild_alt' => 'Herz', 'von' => $z($von), 'bis' => $z($bis),
+            'abhol_von' => '2027-02-12', 'abhol_bis' => '2027-02-14', 'vorlauf_tage' => null, 'uhrzeit' => '', 'plaetze' => $plaetze, 'produkte' => $produkte); };
+        $p = isset($_COOKIE['plaetze']) ? explode('-', $_COOKIE['plaetze']) : array('kategorie', 'start', 'seite');
+        return array('daten' => array('produkte' => $l, 'aktionen' => array($a(1, 'valentin', '-1 day', '+1 day', $p, array(3, 1, 21, 101)), $a(2, 'vorbei', '-2 days', '-1 minute', $p, array(1)), $a(3, 'kommt', '+1 hour', '+2 days', $p, array(1)), $a(4, 'saison', '-1 day', '+1 day', $p, array(21)))));
     }
 }
 class WC_AJAX { static function get_endpoint($n) { return '/?wc-ajax=' . $n; } static function get_refreshed_fragments() { wp_send_json(array('fragments' => array('a' => 'b'), 'cart_hash' => 'x')); } }
-class Korb { function add_to_cart($p, $m, $v, $a) { file_put_contents(SPEICHER, json_encode(array($p, $m, $v, $a)) . "\n", FILE_APPEND); return 'k'; } }
+class Korb { function add_to_cart($p, $m, $v, $a, $z = array()) { file_put_contents(SPEICHER, json_encode($z ? array($p, $m, $v, $a, $z) : array($p, $m, $v, $a)) . "\n", FILE_APPEND); return 'k'; } }
 function WC() { return (object) array('cart' => new Korb()); }
 require $D . 'opa-peters-katalog.php';
 if (preg_match('~^/foto/(\d)~', $weg, $m)) { $f = array('baklava.png', 'himbeer.png', 'waldbeere.webp'); header('Content-Type: image/' . pathinfo($f[$m[1]], PATHINFO_EXTENSION)); readfile(getenv('BILDER') . '/' . $f[$m[1]]); exit; }
 if (isset($_GET['wc-ajax'])) { if (isset($_COOKIE['langsam'])) { usleep(400000); } OPK_Katalog::hinzufuegen(); }
+if (preg_match('~^/aktion/~', $weg)) {
+    function is_404() { return true; } function status_header($s) { http_response_code($s); } function nocache_headers() { header('Cache-Control: no-store'); } $wp_query = new stdClass();
+    function add_filter($h, $f, $p) { if ($h === 'wp_robots') { header('X-Robots: ' . json_encode($f(array()))); } }
+    function get_header() { echo '<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/katalog.css"><style>body{margin:0;font-family:sans-serif}</style>'; } function get_footer() { echo '<script src="/katalog.js"></script>'; }
+    OPK_Katalog::aktionsseite(); http_response_code(404); echo 'NICHT GEFUNDEN'; exit;
+}
 $k = isset($_GET['kategorie']) ? $_GET['kategorie'] : 'eistorten';
 echo '<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Prüfseite</title><link rel="stylesheet" href="/katalog.css"><style>body{margin:0;padding:20px;background:#faf9f7;font-family:sans-serif}</style><body><main style="max-width:1180px;margin:auto"><h1>Bestellen &amp; Mieten</h1>';
-echo OPK_Katalog::kurzbefehl(array('kategorie' => $k, 'titel' => $k === 'eistorten' ? 'Unsere Eistorten' : 'Unsere Eispralinen', 'schnell' => $k === 'eistorten' ? '1' : '0', 'ausser' => '522'));
+if (isset($_GET['platz'])) { echo OPK_Katalog::aktionen_kurzbefehl(array('platz' => $_GET['platz'])); }
+if (!isset($_GET['nur'])) echo OPK_Katalog::kurzbefehl(array('kategorie' => $k, 'titel' => $k === 'eistorten' ? 'Unsere Eistorten' : 'Unsere Eispralinen', 'schnell' => $k === 'eistorten' ? '1' : '0', 'ausser' => '522'));
 echo '</main><script src="/katalog.js"></script>';

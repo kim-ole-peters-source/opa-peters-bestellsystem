@@ -2,7 +2,7 @@
 /**
  * Plugin Name: OPA PETERS – Warenkorb mit Abholtermin
  * Description: Seitlicher Warenkorb mit Abholtermin, Tagesmengen, Bestellschluss und Mengenrabatt nach den Regeln der Zentrale. Ab Werk ausgeschaltet. Vitrinen und Eistonnen bleiben unverändert bei der vorhandenen Reservierung.
- * Version: 0.1.0
+ * Version: 0.1.1
  * Requires PHP: 7.4
  * Author: OPA PETERS
  */
@@ -20,10 +20,12 @@ if (!defined('ABSPATH')) { exit; }
  * Solange eingeschaltet, ersetzt das Plugin im Kassenvorgang für Produkte das Terminfeld des Reservierungssystems und dessen Prüfung.
  */
 final class OPW_Warenkorb {
-    const VERSION = '0.1.0';
+    const VERSION = '0.1.1';
     const MODUS = 'opw_modus';                    // aus | verwalter | alle
     const MEHRERE = 'opw_mehrere_tage';           // '1' = verschiedene Abholtage in einer Bestellung
     const GRUPPEN = array('torte' => 1, 'praline' => 2);
+    const VERSUCHE = 6;
+    const VOLL = array('opr2_sold_out', 'opr2_capacity');
     const MAX_ALTER = 259200;                     // Sekunden: älter darf der Regelstand beim Abschluss nicht sein (3 Tage)
     const EIGENE = array('key', 'product_id', 'variation_id', 'variation', 'quantity', 'data', 'data_hash', 'line_tax_data', 'line_subtotal', 'line_subtotal_tax', 'line_total', 'line_tax', 'opw_eigen');
 
@@ -94,8 +96,13 @@ final class OPW_Warenkorb {
     /** Eine Warenkorbzeile in der Form der Regelprüfung; null, wenn die Zentrale das Produkt nicht kennt. */
     private static function zeile($p) {
         $brutto = (isset($p['line_subtotal']) ? $p['line_subtotal'] : 0) + (isset($p['line_subtotal_tax']) ? $p['line_subtotal_tax'] : 0);
-        $z = OPSA_Regeln::zeilen(self::daten(), array(array('wp_id' => $p['product_id'], 'variante' => $p['variation_id'], 'menge' => $p['quantity'], 'brutto_cent' => (int) round(100 * $brutto))), self::jetzt());
+        $z = OPSA_Regeln::zeilen(self::daten(), array(array('wp_id' => $p['product_id'], 'variante' => $p['variation_id'], 'menge' => $p['quantity'], 'brutto_cent' => (int) round(100 * $brutto), 'aktion' => empty($p['opw_aktion']) ? 0 : (int) $p['opw_aktion'])), self::jetzt());
         return $z ? $z[0] : null;
+    }
+
+    private static function unbekannt($p) {
+        if (!empty($p['opw_aktion'])) { unset($p['opw_aktion']); if (self::zeile($p)) { return 'Diese Aktion ist nicht mehr gültig. Das Produkt findest du im normalen Sortiment.'; } }
+        return 'Dieses Produkt kann zurzeit nicht online bestellt werden.';
     }
 
     private static function token() {
@@ -126,7 +133,7 @@ final class OPW_Warenkorb {
             $dabei = in_array($k, $keys, true);
             if (!$dabei && (!isset($p['opw_tag']) || $p['opw_tag'] !== $tag)) { continue; }
             $z = self::zeile($p);
-            if (!$z) { if ($dabei) { return 'Dieses Produkt kann zurzeit nicht online bestellt werden.'; } continue; }
+            if (!$z) { if ($dabei) { return self::unbekannt($p); } continue; }
             $alle[] = $z;
             if ($dabei) { $gewaehlt[] = $z; }
         }
@@ -214,7 +221,7 @@ final class OPW_Warenkorb {
         if (!self::sperren('opw:' . md5($token))) { $fehler->add('opw_laeuft', 'Deine Bestellung wird gerade verarbeitet. Bitte warte einen Moment.'); return; }
         $fertig = self::fertige_bestellung($token);
         if ($fertig) { $fehler->add('opw_fertig', 'Diese Bestellung ist schon bei uns eingegangen (Nummer ' . $fertig . ').'); return; }
-        OPR2_Capacity::release_token($token);                                                                       // auch Vormerkungen eines vorher gewählten Tages
+        self::freigeben($token);                                                                       // auch Vormerkungen eines vorher gewählten Tages
         $r = OPSA_Abgleich::regeln();
         if (time() - $r['geholt'] > self::MAX_ALTER) { $fehler->add('opw_regeln', 'Die Abholtage können gerade nicht sicher geprüft werden. Bitte versuche es später noch einmal oder ruf uns an. Dein Warenkorb bleibt erhalten.'); return; }
         $korb = self::korb();
@@ -237,16 +244,30 @@ final class OPW_Warenkorb {
         ksort($bedarf);
         foreach ($bedarf as $b) {
             if (!self::hat_mengenregel($b[5])) { continue; }                                                        // ohne jede Tagesmenge nichts zu belegen
-            $ok = OPR2_Capacity::allocate($b[0], $b[1], $b[2], $b[3], $b[4] === null ? 1000000 : $b[4], $token, 'pending');
+            $ok = self::wiederholen(function () use ($b, $token) { return OPR2_Capacity::allocate($b[0], $b[1], $b[2], $b[3], $b[4] === null ? 1000000 : $b[4], $token, 'pending'); });
             if (is_wp_error($ok)) {
-                OPR2_Capacity::release_token($token);
+                $voll = in_array($ok->get_error_code(), self::VOLL, true);
+                self::freigeben($token);
                 self::$erwartet = 0;
-                $fehler->add('opw_menge', 'Für den ' . self::datum($b[2]) . ' wurde gerade der letzte Platz vergeben. Bitte wähle einen anderen Abholtag. Dein Warenkorb bleibt erhalten.');
+                $fehler->add('opw_menge', !$voll ? 'Der Abholtag konnte gerade nicht reserviert werden, weil viele Bestellungen gleichzeitig eingehen. Bitte sende die Bestellung noch einmal ab. Dein Warenkorb bleibt erhalten.'
+                    : 'Für den ' . self::datum($b[2]) . ' wurde gerade der letzte Platz vergeben. Bitte wähle einen anderen Abholtag. Dein Warenkorb bleibt erhalten.');
                 return;
             }
             self::$erwartet += $b[3];
         }
     }
+
+    /** Bei gleichzeitigen Käufern bricht die Datenbank gelegentlich eine Anweisung ab (Verklemmung). Das ist kein voller Tag: noch einmal versuchen. */
+    private static function wiederholen($tun) {
+        for ($i = 1; ; $i++) {
+            $r = $tun();
+            $gestoert = $r === false || (is_wp_error($r) && !in_array($r->get_error_code(), self::VOLL, true));
+            if (!$gestoert || $i >= self::VERSUCHE) { return $r; }
+            usleep(random_int(20000, 80000) * $i);
+        }
+    }
+
+    private static function freigeben($token) { self::wiederholen(function () use ($token) { return OPR2_Capacity::release_token($token); }); }
 
     private static function hat_mengenregel($art) {
         foreach (self::daten()['tagesregeln'] as $r) { if ($r['typ'] === 'menge' && $r['art'] === $art) { return true; } }
@@ -268,6 +289,7 @@ final class OPW_Warenkorb {
         if (!$z || empty($p['opw_tag'])) { return; }
         $position->add_meta_data('Abholung', self::datum($p['opw_tag']), true);
         $position->add_meta_data('_opw_tag', $p['opw_tag'], true);
+        if ($z['aktion']) { $position->add_meta_data('Aktion', $z['aktion']['name'], true); }
         $position->add_meta_data('_op_produkt_id', $z['id'], true);
         $position->add_meta_data('_op_stueck_je', $z['stueck_je'], true);
     }
@@ -275,10 +297,10 @@ final class OPW_Warenkorb {
     /** Vor Zahlung und Bestätigungsmail. Fehlt eine Vormerkung, gibt es keine Zusage. */
     public static function bestaetigen($id, $eingaben = null, $bestellung = null) {
         $token = self::token();
-        $n = self::$erwartet ? (int) OPR2_Capacity::confirm_token($token, $id) : 0;
+        $n = self::$erwartet ? (int) self::wiederholen(function () use ($token, $id) { return OPR2_Capacity::confirm_token($token, $id); }) : 0;
         if ($n !== self::$erwartet) {
-            OPR2_Capacity::cancel_order($id);
-            OPR2_Capacity::release_token($token);
+            self::wiederholen(function () use ($id) { return OPR2_Capacity::cancel_order($id); });
+            self::freigeben($token);
             if ($bestellung) { $bestellung->add_order_note('Nicht bestätigt: Die Tagesmenge konnte nicht vollständig belegt werden (' . $n . ' von ' . self::$erwartet . ').'); }
             throw new Exception('Deine Bestellung konnte nicht bestätigt werden, weil sich die freien Abholtage gerade geändert haben. Bitte versuche es noch einmal.');
         }
@@ -321,12 +343,12 @@ final class OPW_Warenkorb {
             $z = self::zeile($p);
             if ($z) { $regel[] = $z; }
             $tag = empty($p['opw_tag']) ? '' : $p['opw_tag'];
-            $grund = !$z ? 'Dieses Produkt kann zurzeit nicht online bestellt werden.' : ($tag !== '' ? self::grund($korb, array($k), $tag, $belegt) : '');
+            $grund = !$z ? self::unbekannt($p) : ($tag !== '' ? self::grund($korb, array($k), $tag, $belegt) : '');
             $n = $grund !== '' && $z ? self::naechster($korb, array($k)) : '';
             $max = (int) $o->get_max_purchase_quantity();
             $zeilen[] = array('key' => $k, 'name' => self::text($eltern ? $eltern->get_name() : $o->get_name()), 'link' => $o->get_permalink(), 'bild' => $o->get_image_id() ? (string) wp_get_attachment_image_url($o->get_image_id(), 'woocommerce_thumbnail') : '',
                 'menge' => (int) $p['quantity'], 'max' => $max > 0 ? $max : 999, 'variante' => (int) $p['variation_id'], 'varianten' => $varianten, 'preis' => self::euro($p['line_subtotal'] + $p['line_subtotal_tax']),
-                'tag' => $tag, 'tag_text' => self::datum($tag), 'fehler' => $grund, 'naechster' => $n, 'naechster_text' => self::datum($n));
+                'tag' => $tag, 'tag_text' => self::datum($tag), 'aktion' => $z && $z['aktion'] ? $z['aktion']['name'] : '', 'fehler' => $grund, 'naechster' => $n, 'naechster_text' => self::datum($n));
         }
         foreach (WC()->cart->get_fees() as $f) { if ($f->total < 0) { $rabatt += $f->total + $f->tax; } }
         $tage = array_values(array_unique(array_filter(array_column($zeilen, 'tag'))));

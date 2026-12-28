@@ -9,6 +9,10 @@ seine Tests hier stehen.
 **Syntaxprüfungen sind kein Beleg für funktionierende Geschäftsprozesse.**
 Darum gibt es vier Stufen.
 
+## Verkaufsaktionen und gleichzeitige Käufer (29.12.2026, Zweig `dev/phase3-aktionen-2026-12-29`)
+
+`wordpress_katalog_test.py` **34/34** (9 neu; 1280 und 360 Pixel, Ansichten angesehen). `wordpress_warenkorb_test.py` **72/72** (4 neu), viermal in Folge. In einem früheren Lauf 68/71: Verklemmung in der Datenbank bei gleichzeitigen Käufern. Neue Prüfung G6 mit 160 gemischten Bestellungen in acht Wellen: mit Wiederholung 160 von 160 angenommen, Gegenprobe ohne Wiederholung nur 100. Der Prüfstand verhält sich bei Datenbankfehlern jetzt wie WordPress (leeres Ergebnis statt Abbruch). **Nicht getestet:** Aktionsseite mit echtem WordPress, Theme und Seiten-Cache.
+
 ## Bestelllink und erneut bestellen (29.12.2026, Zweig `dev/phase5-bestelllink-2026-12-29`)
 
 `wordpress_bestelllink_test.py` **28/28** im echten Browser gegen eine echte Wegwerf-Zentrale (1100 und 360 Pixel, Ansichten angesehen), WooCommerce nachgebaut. Wegen der geänderten Schnittstellendatei erneut: `wordpress_shopabgleich_test.py` **18/18**, `shopregeln_web.py` **14/14**, `shoptest_web.py` **71/71**. Deckt T38 ab, soweit ohne echtes WooCommerce möglich. **Nicht getestet:** echte Mails und Mailprogramme, echtes WordPress, Zwischenspeicher der Webseite.

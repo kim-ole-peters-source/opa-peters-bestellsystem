@@ -153,6 +153,51 @@ def main():
             o.goto(BASIS)
             pruefe("K23", "ohne JavaScript: Knopf führt zur Produktseite, kein toter Filter", o.locator(".opk-knopf").first.get_attribute("href") == "/produkt/500/" and not o.locator(".opk-filter").is_visible())
             pruefe("K24", "keine JavaScript-Fehler", not meldungen, meldungen)
+            print("Aktionen")
+            c = br.new_context(viewport={"width": 1280, "height": 900}, device_scale_factor=2)
+            t = c.new_page()
+            t.on("pageerror", lambda e: meldungen.append(str(e)))
+            platz = lambda w: c.add_cookies([{"name": "plaetze", "value": w, "url": BASIS}])  # noqa: E731
+            t.goto(BASIS + "/?platz=start")
+            pruefe("A1", "Startseite: nur die laufende Aktion, mit Link zur Aktionsseite; Aktion ohne kaufbares Produkt wirbt nicht", t.locator(".opk-banner").count() == 1 and t.locator(".opk-banner a").get_attribute("href") == "/aktion/valentin/" and "Valentin <3 1" in t.inner_text(".opk-banner"), t.locator(".opk-banner").all_inner_texts())
+            if a.fotos:
+                t.screenshot(path=a.fotos + "/aktion-startseite.png")
+            t.goto(BASIS + "/?platz=kategorie&nur=1")
+            pruefe("A2", "Shopkategorie: Produkte in der Reihenfolge der Aktion, Saisonprodukt fehlt, Pralinen zur Sortenwahl", t.locator(".opk-kachel h3").all_inner_texts() == ["Himbeere – Weiße Schokolade", "Waldbeere – Nougat", "Mix-Box 24"] and t.locator("[data-opk-waehlen]").count() == 2, t.locator(".opk-kachel h3").all_inner_texts())
+            sicht = []
+            for w in ("start", "kategorie", "seite", "kategorie-seite"):
+                platz(w)
+                sicht.append([bool(t.goto(BASIS + "/?nur=1&platz=start") and t.locator(".opk-banner").count()), bool(t.goto(BASIS + "/?nur=1&platz=kategorie") and t.locator(".opk-kachel").count()), t.goto(BASIS + "/aktion/valentin/").status == 200])
+            pruefe("A3", "jeder Platz einzeln schaltbar", sicht == [[True, False, False], [False, True, False], [False, False, True], [False, True, True]], sicht)
+            c.clear_cookies()
+            t.goto(BASIS + "/aktion/valentin/")
+            if a.fotos:
+                t.screenshot(path=a.fotos + "/aktion-seite.png")
+            t.locator("[data-opk-waehlen]").first.click()
+            t.locator("dialog").get_by_text("20 cm").click()
+            t.locator("[data-opk-kaufen]").click()
+            t.locator("[data-opk-status] a").wait_for()
+            pruefe("A4", "Kauf von der Aktionsseite merkt sich die Aktion", inhalt()[-1] == [502, 1, 5022, {"attribute_pa_groesse": "20-cm"}, {"opw_aktion": 1}], inhalt()[-1])
+            v = t.goto(BASIS + "/aktion/vorbei/")
+            pruefe("A5", "abgelaufene Aktion: verständlich, kein Kauf, Wege ins Sortiment, nicht für Suchmaschinen", v.status == 200 and "beendet" in t.inner_text("main") and t.locator(".opk-kachel").count() == 0 and t.locator(".opk-wege a").count() == 4 and "noindex" in v.headers["x-robots"])
+            pruefe("A6", "künftige oder unbekannte Aktion verrät nichts", [t.goto(BASIS + "/aktion/" + x).status for x in ("kommt/", "gibtsnicht/")] == [404, 404])
+            vorher = len(inhalt())
+            antworten = [senden(produkt=x, menge=1, aktion=n) for x, n in ((5001, 2), (5001, 3), (5031, 1), (5001, 77))]
+            pruefe("A7", "abgelaufene, künftige, fremde Aktion: direkte Anfrage abgelehnt", all("nicht mehr gültig" in x["fehler"][0] for x in antworten) and len(inhalt()) == vorher, antworten)
+            t.goto(BASIS + "/?platz=start")
+            t.evaluate("document.querySelector('.opk-banner').dataset.opkEnde = Date.now()/1000 - 1; document.querySelector('.opk-banner').id='x'")
+            html = t.content()
+            t.route("**/alt", lambda r: r.fulfill(body=html, content_type="text/html"))
+            t.goto(BASIS + "/alt")
+            pruefe("A8", "alte Seite aus dem Zwischenspeicher: abgelaufener Banner wird ausgeblendet", t.locator("#x").count() == 1 and not t.locator("#x").is_visible())
+            m = br.new_page(viewport={"width": 360, "height": 760}, device_scale_factor=2)
+            quer = []
+            for w in ("/?platz=start", "/aktion/valentin/"):
+                m.goto(BASIS + w)
+                quer.append(m.evaluate("document.documentElement.scrollWidth"))
+                if a.fotos:
+                    m.screenshot(path=a.fotos + "/aktion-telefon" + ("-seite" if "aktion" in w else "") + ".png")
+            pruefe("A9", "360 Pixel: kein Querscrollen; keine JavaScript-Fehler", quer == [360, 360] and not meldungen, (quer, meldungen))
             br.close()
         vorher = len(inhalt())
         antworten = [senden(produkt=x, menge=m) for x, m in ((5201, 1), (520, 1), (5231, 1), (500, 1), (99999, 1), (5001, 0), (5001, -1), (5001, "1.5"), (5001, 1000), ("abc", 1))]
