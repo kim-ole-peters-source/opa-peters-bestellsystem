@@ -26,6 +26,7 @@ final class OPK_Katalog {
     public static function start() {
         add_shortcode('opa_katalog', array(__CLASS__, 'kurzbefehl'));
         add_shortcode('opa_aktionen', array(__CLASS__, 'aktionen_kurzbefehl'));
+        add_shortcode('opa_produktinfo', array(__CLASS__, 'produktinfo'));
         add_action('template_redirect', array(__CLASS__, 'aktionsseite'), 1);
         add_action('wc_ajax_opk_hinzufuegen', array(__CLASS__, 'hinzufuegen'));
     }
@@ -146,13 +147,8 @@ final class OPK_Katalog {
                 foreach ($p->get_children() as $vid) {
                     $v = wc_get_product($vid);
                     if (!$v || $v->get_status() !== 'publish' || !$v->is_purchasable()) { continue; }
-                    $werte = array();
-                    foreach ($v->get_variation_attributes() as $k => $wert) {
-                        if ((string) $wert === '') { $direkt = false; }                                              // „beliebig“: nur auf der Produktseite wählbar
-                        $t = strpos($k, 'attribute_pa_') === 0 ? get_term_by('slug', $wert, substr($k, 10)) : null;
-                        $werte[] = $t ? $t->name : $wert;
-                    }
-                    $groessen[] = self::groesse($v, implode(', ', $werte), $personen);
+                    if (in_array('', array_map('strval', $v->get_variation_attributes()), true)) { $direkt = false; }       // „beliebig“: nur auf der Produktseite wählbar
+                    $groessen[] = self::groesse($v, self::groessenname($v), $personen);
                 }
                 if (!$groessen) { continue; }
             } elseif ($p->is_type('simple')) {
@@ -185,6 +181,50 @@ final class OPK_Katalog {
         return self::ausgeben($liste, $kategorie, $a['titel']);
     }
 
+    /** Für die Produktseite: frühester Abholtag, Personenzahlen, Zutaten und Allergene (nur geprüfte Angaben der Zentrale), eigene Texte zum Aufklappen. */
+    public static function produktinfo($werte) {
+        $a = shortcode_atts(array('produkt' => '', 'transport' => '', 'aufbewahrung' => '', 'abholung' => 'Abholung in Schwarzenbek, Zahlung bei Abholung.'), $werte, 'opa_produktinfo');
+        $id = (int) $a['produkt'] ?: (int) get_the_ID();
+        $p = $id && function_exists('wc_get_product') ? wc_get_product($id) : null;
+        if (!$p || $p->is_type('variation') || $p->get_status() !== 'publish') { return ''; }
+        self::dateien();
+        $e = null;
+        $d = self::regeldaten();
+        foreach ($d ? $d['produkte'] : array() as $x) { if ((int) $x['wp_id'] === $id && !empty($x['uebernehmen'])) { $e = $x; break; } }
+        $termin = self::termin_adresse();
+        $h = '<section class="opk opk-info" aria-label="Informationen zum Produkt"' . ($termin !== '' ? ' data-opk-info="' . $id . '" data-termin="' . esc_url($termin) . '"' : '') . '><p class="opk-frueh" data-opk-info-tag role="status"></p>';
+        $personen = self::personen();
+        $groessen = '';
+        foreach ($p->is_type('variable') ? $p->get_children() : array() as $vid) {
+            $v = isset($personen[(int) $vid]) ? wc_get_product($vid) : null;
+            if ($v && $v->get_status() === 'publish' && $v->is_purchasable()) { $groessen .= '<li>' . esc_html(self::groessenname($v) . ': ' . self::personentext($personen[(int) $vid][0], $personen[(int) $vid][1])) . '</li>'; }
+        }
+        if ($groessen !== '') { $h .= self::aufklappen('Für wie viele Personen?', '<ul>' . $groessen . '</ul><p class="opk-klein">Ungefähre Empfehlungen.</p>'); }
+        $l = $e && !empty($e['lebensmittel']['geprueft']) ? $e['lebensmittel'] : null;
+        if ($l) {
+            $t = $l['zutaten'] !== '' ? self::absaetze($l['zutaten']) : '';
+            $t .= '<p><strong>Allergene:</strong> ' . ($l['allergene'] ? esc_html(implode(', ', $l['allergene'])) : 'keine kennzeichnungspflichtigen Allergene als Zutat') . '</p>';
+            if ($l['spuren']) { $t .= '<p><strong>Kann Spuren enthalten von:</strong> ' . esc_html(implode(', ', $l['spuren'])) . '</p>'; }
+        } else {
+            $t = '<p>Hier liegen noch keine geprüften Angaben vor. Bitte frage uns vor der Bestellung.</p>';
+        }
+        $h .= self::aufklappen('Zutaten und Allergene', $t);
+        foreach (array('transport' => 'Transport', 'aufbewahrung' => 'Aufbewahrung', 'abholung' => 'Abholung und Bezahlung') as $k => $titel) { if (trim($a[$k]) !== '') { $h .= self::aufklappen($titel, self::absaetze($a[$k])); } }
+        return $h . '</section>';
+    }
+
+    private static function absaetze($text) { return '<p>' . implode('</p><p>', array_map('esc_html', array_filter(preg_split('/\R+/', trim($text)), 'strlen'))) . '</p>'; }
+
+    private static function aufklappen($titel, $html) { return '<details><summary>' . esc_html($titel) . '</summary><div>' . $html . '</div></details>'; }
+
+    private static function termin_adresse() { return class_exists('OPW_Warenkorb') && method_exists('OPW_Warenkorb', 'eingeschaltet') && OPW_Warenkorb::eingeschaltet() ? WC_AJAX::get_endpoint('opw_uebersicht') : ''; }
+
+    private static function groessenname($v) {
+        $werte = array();
+        foreach ($v->get_variation_attributes() as $k => $wert) { $t = strpos($k, 'attribute_pa_') === 0 ? get_term_by('slug', $wert, substr($k, 10)) : null; $werte[] = $t ? $t->name : $wert; }
+        return implode(', ', $werte);
+    }
+
     private static function dateien() {
         wp_enqueue_style('opa-katalog', plugins_url('katalog.css', __FILE__), array(), self::VERSION);
         wp_enqueue_script('opa-katalog', plugins_url('katalog.js', __FILE__), array('jquery', 'wc-add-to-cart'), self::VERSION, true);
@@ -199,13 +239,13 @@ final class OPK_Katalog {
     private static function ausgeben($liste, $kategorie, $titel, $aktion = null, $stufe = 'h2') {
         self::dateien();
         $filter = false;
-        $termin = class_exists('OPW_Warenkorb') && method_exists('OPW_Warenkorb', 'eingeschaltet') && OPW_Warenkorb::eingeschaltet();
+        $termin = self::termin_adresse();
         foreach ($liste as $p) { foreach ($p['groessen'] as $g) { $filter = $filter || $g['von']; } }
         ob_start();
-        echo '<section class="opk" data-opk data-ziel="' . esc_url(WC_AJAX::get_endpoint('opk_hinzufuegen')) . '" data-korb="' . esc_url(wc_get_cart_url()) . '"' . ($termin ? ' data-termin="' . esc_url(WC_AJAX::get_endpoint('opw_uebersicht')) . '"' : '') . ($aktion ? ' data-aktion="' . (int) $aktion['id'] . '" data-opk-ende="' . self::aktion_ende($aktion) . '"' : '') . '>';
+        echo '<section class="opk" data-opk data-ziel="' . esc_url(WC_AJAX::get_endpoint('opk_hinzufuegen')) . '" data-korb="' . esc_url(wc_get_cart_url()) . '"' . ($termin !== '' ? ' data-termin="' . esc_url($termin) . '"' : '') . ($aktion ? ' data-aktion="' . (int) $aktion['id'] . '" data-opk-ende="' . self::aktion_ende($aktion) . '"' : '') . '>';
         if (!$aktion || $stufe === 'h1') { echo self::wege($kategorie); }
         if ($aktion) { echo self::aktion_kopf($aktion, $stufe); } elseif ($titel !== '') { echo '<h2 class="opk-titel">' . esc_html($titel) . '</h2>'; }
-        $mit_feld = $termin && (!$aktion || $stufe === 'h1');
+        $mit_feld = $termin !== '' && (!$aktion || $stufe === 'h1');
         if ($filter || $mit_feld) { echo '<div class="opk-filter">'; }
         if ($mit_feld) {
             echo '<div class="opk-feld" data-opk-termin hidden><label>Wunschtermin <span>(optional)</span><input type="date" data-opk-tag></label>'

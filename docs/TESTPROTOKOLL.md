@@ -11,7 +11,7 @@ Darum gibt es vier Stufen.
 
 ## Wunschtermin und frühester Abholtag (29.12.2026, Zweig `dev/phase3-wunschtermin-2026-12-29`)
 
-`wordpress_warenkorb_test.py` in zwei gleichzeitigen Teilen: `--teil kern` **62/62** (14 neu, U1–U14), `--teil browser` **57/57** (32 neu, echte Produktübersicht und echter Warenkorb zusammen, 1280 und 390 Pixel, Ansichten angesehen). `wordpress_katalog_test.py` **34/34**. Deckt T07 und T08 ab, soweit ohne echtes WooCommerce möglich. **Nicht getestet:** echtes WordPress, Seiten-Cache, Safari und echte Telefone.
+`wordpress_warenkorb_test.py` in zwei gleichzeitigen Teilen: `--teil kern` **62/62** (14 neu, U1–U14), `--teil browser` **63/63** (38 neu, auch Angaben auf der Produktseite; echte Produktübersicht und echter Warenkorb zusammen, 1280 und 390 Pixel, Ansichten angesehen). `wordpress_katalog_test.py` **34/34**. Deckt T07 und T08 ab, soweit ohne echtes WooCommerce möglich. **Nicht getestet:** echtes WordPress, Seiten-Cache, Safari und echte Telefone.
 
 ## Abholtag je Artikel (29.12.2026, Zweig `dev/phase4-abholtage-2026-12-29`)
 

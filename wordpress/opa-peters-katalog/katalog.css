@@ -78,3 +78,12 @@ html.opk-offen { overflow: hidden; }
 .opk-banner .opk-knopf { flex: none; width: auto; margin: 0; }
 .opk-seite { max-width: 1180px; margin: 0 auto; padding: 24px 20px; }
 @media (max-width: 640px) { .opk-banner, .opk-aktion-kopf { flex-direction: column; align-items: stretch; } .opk-banner { padding: 0 20px 20px; gap: 0; } .opk-banner .opk-aktion-kopf { padding: 20px 0 14px; } .opk-aktion-kopf img { width: 100%; } }
+.opk-info { margin: 20px 0; }
+.opk-info .opk-frueh:not(:empty) { margin: 0 0 14px; color: var(--opk-gruen); font-weight: 600; }
+.opk-info .opk-frueh:empty { margin: 0; }
+.opk-info details { border-top: 1px solid var(--opk-linie); }
+.opk-info details:last-child { border-bottom: 1px solid var(--opk-linie); }
+.opk-info summary { min-height: 48px; padding: 12px 4px; font-weight: 600; cursor: pointer; }
+.opk-info summary:focus-visible { outline: 3px solid #1f5fa8; outline-offset: 2px; }
+.opk-info details > div { padding: 0 4px 14px; overflow-wrap: anywhere; }
+.opk-info details p, .opk-info details ul { margin: 0 0 8px; }

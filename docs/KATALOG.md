@@ -17,6 +17,13 @@ Erscheint nur, wenn der Warenkorb mit Abholtermin (ab 0.1.2) eingeschaltet ist. 
 - Es ist derselbe Tag wie im Warenkorb: Neue Artikel übernehmen ihn, und eine Änderung gilt auch für den Warenkorb, was angezeigt wird. Geht der Warenkorb an dem Tag nicht, ändert sich nichts und der Grund steht da. Eigene Tage einzelner Artikel bleiben immer erhalten.
 - Die Angaben werden je Besucher einzeln geholt, der Seiten-Cache stört also nicht. Reines Ansehen setzt kein Cookie; erst ein gewählter Termin legt die normale WooCommerce-Sitzung an.
 
+## Angaben auf der Produktseite
+Kurzbefehl `[opa_produktinfo transport="…" aufbewahrung="…"]` in die Produktseite setzen (sonst mit `produkt="NUMMER"`). Ohne ihn ändert sich dort nichts.
+
+- Frühester Abholtag oder Lage am Wunschtermin (nur mit eingeschaltetem Warenkorb), Personenzahl je Größe, Zutaten und Allergene, Transport, Aufbewahrung, Abholung und Bezahlung zum Aufklappen.
+- Zutaten und Allergene kommen aus der Zentrale und erscheinen erst, wenn sie dort als geprüft bestätigt sind. Vorher steht nur, dass man vor der Bestellung fragen soll.
+- Transport und Aufbewahrung fehlen, solange kein Text angegeben ist. Es wird nichts erfunden.
+
 ## Verkaufsaktionen
 Angelegt, freigegeben und befristet wird nur in der Zentrale. Jeder Platz erscheint nur, wenn er dort angehakt ist und die Aktion läuft.
 
@@ -33,6 +40,6 @@ Angelegt, freigegeben und befristet wird nur in der Zentrale. Jeder Platz ersche
 
 **Vor dem Einsatz zu klären:** Kurznamen der echten Kategorien; ob die Snippets für Termin und Menge `woocommerce_add_to_cart_validation` nutzen; Zusammenspiel mit Astra, Elementor und dem Seiten-Cache (Saisonwechsel erfordert Leeren des Caches; der Kauf ist unabhängig davon gesperrt).
 
-**Noch offen in Phase 3:** Menü und Startseite (T01), Weiterleitungen und Suchmaschinen (T31, braucht Search-Console-Daten), Produktseite. Für den Wunschtermin fehlen noch die Werte des Betreibers in der Zentrale.
+**Noch offen in Phase 3:** Menü und Startseite (T01), Weiterleitungen und Suchmaschinen (T31, braucht Search-Console-Daten), Einbau der Angaben in die echte Produktseite. Für den Wunschtermin fehlen noch die Werte des Betreibers in der Zentrale.
 
 **Rückweg:** Kurzbefehl entfernen, Plugin abschalten. Es speichert keine Daten.

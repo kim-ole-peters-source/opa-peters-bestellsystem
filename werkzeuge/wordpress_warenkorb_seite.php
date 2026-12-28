@@ -121,6 +121,8 @@ if (strpos($weg, '/uebersicht') === 0) {                                        
     function wc_get_products($a) { global $W; return array($W[500], $W[510], $W[600], $W[700]); }
     require $P . 'opa-peters-katalog/opa-peters-katalog.php';
     echo '<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Prüfseite</title><link rel="stylesheet" href="/katalog.css"><link rel="stylesheet" href="/korb.css"><style>body{margin:0;padding:20px;font-family:sans-serif;background:#faf9f7}</style><a href="/warenkorb/">Warenkorb (<span data-opw-anzahl>0</span>)</a>';
+    function get_the_ID() { return isset($_GET['p']) ? (int) $_GET['p'] : 0; }
+    if ($weg === '/uebersicht-produkt') { echo '<h1>Produkt</h1>' . OPK_Katalog::produktinfo(array('transport' => 'In der Kühltasche <b>transportieren</b>.')) . '<i>' . strlen(OPK_Katalog::produktinfo(array('produkt' => '999'))) . '</i>'; do_action('wp_footer'); echo '<script src="/katalog.js"></script><script src="/korb.js"></script>'; WC()->session->sichern(); exit; }
     if ($weg === '/uebersicht-aktion') { echo OPK_Katalog::aktionen_kurzbefehl(array('platz' => 'kategorie')); }
     echo OPK_Katalog::kurzbefehl(array('titel' => 'Unser Eis')); do_action('wp_footer'); echo '<script src="/katalog.js"></script><script src="/korb.js"></script>'; WC()->session->sichern(); exit;
 }

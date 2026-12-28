@@ -20,6 +20,7 @@ Nirgends installiert, keine Änderung an Zentrale oder Datenbank. **Rückrollen:
 
 - **Neu:** Produktübersicht 0.3.0 zeigt je Produkt den frühesten Abholtag und bietet einen freiwilligen Wunschtermin, der die Liste filtert.
 - **Neu:** Warenkorb 0.1.2 liefert diese Angaben und hält Übersicht und Warenkorb auf demselben Tag.
+- **Neu:** Kurzbefehl `[opa_produktinfo]` für die Produktseite: Abholtag, Personenzahlen, geprüfte Zutaten und Allergene, Transport, Aufbewahrung, Abholung.
 - **Behoben:** Produktnamen mit „&“ konnten in der Schnellauswahl als „&amp;“ erscheinen.
 
 ### 29.12.2026 – Abholtag je Artikel (Zweig `dev/phase4-abholtage-2026-12-29`)

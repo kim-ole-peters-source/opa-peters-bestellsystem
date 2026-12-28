@@ -191,9 +191,28 @@
         }
     }
 
+    // Produktseite: nur der Satz zum Abholtag kommt je Besucher vom Server
+    function info(wurzel) {
+        var id = wurzel.dataset.opkInfo, zeile = wurzel.querySelector('[data-opk-info-tag]');
+        var holen = function () {
+            fetch(wurzel.dataset.termin, { method: 'POST', credentials: 'same-origin', headers: { 'X-OPW': '1' } }).then(function (a) {
+                if (!a.ok) { throw new Error(); }
+                return a.json();
+            }).then(function (a) {
+                var tag = a.frueh[id];
+                if (tag === undefined) { zeile.textContent = ''; return; }
+                zeile.textContent = !tag ? 'Zurzeit kein freier Abholtag' : a.wunsch && a.frei.indexOf(+id) >= 0 ? 'An deinem Wunschtermin ' + kurz(a.wunsch) + ' abholbar'
+                    : (a.wunsch ? 'An deinem Wunschtermin ' + kurz(a.wunsch) + ' nicht abholbar. ' : '') + 'Frühestens abholbar: ' + kurz(tag);
+            }).catch(function () { zeile.textContent = ''; });
+        };
+        holen();
+        document.addEventListener('opw:geaendert', holen);
+        window.addEventListener('pageshow', function (e) { if (e.persisted) { holen(); } });
+    }
+
     // Seiten können im Zwischenspeicher liegen: abgelaufene Aktionen trotzdem ausblenden
     function abgelaufen() { document.querySelectorAll('[data-opk-ende]').forEach(function (e) { if (Date.now() / 1000 >= +e.dataset.opkEnde) { e.hidden = true; } }); }
 
-    function start() { abgelaufen(); setInterval(abgelaufen, 30000); document.querySelectorAll('[data-opk]').forEach(einrichten); }
+    function start() { abgelaufen(); setInterval(abgelaufen, 30000); document.querySelectorAll('[data-opk]').forEach(einrichten); document.querySelectorAll('[data-opk-info]').forEach(info); }
     if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', start); } else { start(); }
 })();
