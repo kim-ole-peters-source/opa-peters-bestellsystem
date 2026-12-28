@@ -9,6 +9,10 @@ seine Tests hier stehen.
 **Syntaxprüfungen sind kein Beleg für funktionierende Geschäftsprozesse.**
 Darum gibt es vier Stufen.
 
+## Produktübersicht mit Schnellauswahl (29.12.2026, Zweig `dev/phase3-katalog-2026-12-29`)
+
+`wordpress_katalog_test.py` **25/25** im echten Browser (Chromium; Breiten 320, 390, 768, 1280), WooCommerce nachgebaut, Ansichten angesehen. Deckt Teile von T02, T03, T04, T13, T28 und T35 ab. **Nicht getestet:** echtes WordPress, Astra/Elementor, seitlicher Warenkorb, Safari und echte Telefone, Vorleseprogramme.
+
 ## Shopregeln und Abgleich (28.12.2026, Zweig `dev/phase2-zentrale-2026-12-28`)
 
 Entwicklungsrechner, nur künstliche Daten, tatsächlich ausgeführt:

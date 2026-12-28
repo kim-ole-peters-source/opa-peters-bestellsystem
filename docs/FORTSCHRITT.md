@@ -26,6 +26,9 @@ als Nächstes kommt.
 | **Programmcode verändert** | ja, in den Entwicklungszweigen |
 | **Veröffentlicht** | nur was der Betreiber selbst mit `opa-update` eingespielt hat (siehe Produktivstand) |
 
+## Shop-Weiterentwicklung, Phase 3: Katalog, erster Teil (29.12.2026)
+Zweig `dev/phase3-katalog-2026-12-29` (aufbauend auf Phase 2). Produktübersicht mit Schnellauswahl und Personenfilter als eigenes Plugin 0.1.0, nur mit nachgebautem WooCommerce geprüft. **Nicht freigegeben, nirgends installiert.** Offene Punkte: `docs/KATALOG.md`.
+
 ## Shop-Weiterentwicklung, Phase 2: Zentrale und Abgleich (28.12.2026)
 Zweig `dev/phase2-zentrale-2026-12-28` (aufbauend auf dem Zweig der Phase 1). Shopregeln, Verwaltungsseiten, Abgleich und Plugin 0.1.0 fertig und auf dem Entwicklungsrechner geprüft (`docs/SHOPREGELN.md`, `docs/TESTPROTOKOLL.md`). **Nicht freigegeben, nicht eingespielt, Plugin nirgends installiert.** **Offen:** 1. Probe des Plugins in echtem WordPress auf der Testkopie (braucht Freigabe). 2. Werte des Betreibers: Vorlauf, Bestellschluss, Tagesmengen, Personenzahlen, Zutaten und Allergene. 3. Bestellungen der Webseite tragen noch keine Produktnummer und zählen deshalb als „unklar“. **Beobachtung (nicht geändert):** Derselbe Fehler unsichtbarer Kontrollkästchen steckt in `verwaltung_bestellungen.py`, `verwaltung_produktion.py` und `verwaltung_stammdaten.py`.
 

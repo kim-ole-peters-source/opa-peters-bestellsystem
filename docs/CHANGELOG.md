@@ -14,6 +14,12 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 29.12.2026 – Produktübersicht mit Schnellauswahl (Zweig `dev/phase3-katalog-2026-12-29`)
+
+**Datenbank:** keine Änderung. **Rückrollen:** Plugin abschalten. **Nirgends installiert.** Einzelheiten: `docs/KATALOG.md`.
+
+- **Neu:** WordPress-Plugin mit Kurzbefehl für alle Produkte einer Kategorie, Größen- und Mengenwahl ohne Seitenwechsel und freiwilligem Personenfilter.
+
 ### 28.12.2026 – Shopregeln in der Zentrale und Abgleich mit WordPress (Zweig `dev/phase2-zentrale-2026-12-28`)
 
 **Datenbank:** neue Tabellen `shop_tagesregeln`, `shop_aktionen`, `shop_aktion_produkte`, `shop_regelstand`, `shop_wp_abgleich`, `shop_wp_katalog`; neue Spalten in `shop_produkte`, `shop_optionen`, `shop_rabatte`, `kb_posten` (nur ergänzend). **Rückrollen:** nur Programm. **Nichts eingespielt, Plugin nicht installiert.** Einzelheiten: `docs/SHOPREGELN.md`.
