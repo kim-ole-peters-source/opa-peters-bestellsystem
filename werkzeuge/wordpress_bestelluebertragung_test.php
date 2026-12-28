@@ -206,6 +206,22 @@ feld_setzen(7001, '_opr2_status', 'cancelled');
 test('„Stornieren“ merkt die Übergabe vor (bisher ging sie nie raus)', isset($GLOBALS['vorgemerkt'][7001]));
 test('nie gesendete, schon stornierte Reservierung wird nicht nachgebaut', OPBU_Uebertragung::beitrag_nachbauen('opr2_reservation', 7001) === null);
 
+if (!defined('OP_UEBERGABE_ZIEL')) { define('OP_UEBERGABE_ZIEL', 'https://bestellung.example.invalid/api/webshop-bestellung'); }
+function anfrage_ende() { foreach ($GLOBALS['hooks']['shutdown'] as $c) { call_user_func($c); } }
+$GLOBALS['beitraege'][7001]->post_status = 'publish';
+$vorherige = count($GLOBALS['gesendet']);
+anfrage_ende();
+$z = zeile('7001');
+test('Statuswechsel steht am Ende der Anfrage als offene Sendung fest, ohne etwas zu senden', $z && $z['status'] === 'offen' && strpos($z['rumpf'], 'cancelled') !== false && count($GLOBALS['gesendet']) === $vorherige);
+$GLOBALS['zentrale'] = 'ok';
+faellig_machen(); OPBU_Uebertragung::wiederholen();
+test('Vormerkung der normalen Übergabe verloren: das Plugin schickt die Stornierung selbst', zeile('7001')['status'] === 'bestaetigt' && zeile('7001')['ergebnis'] === 'wiederholung');
+feld_setzen(7001, '_opr2_status', 'cancelled'); anfrage_ende();
+test('derselbe Stand noch einmal: bleibt bestätigt', zeile('7001')['status'] === 'bestaetigt');
+feld_setzen(7001, '_opr2_status', 'confirmed'); anfrage_ende();
+senden(json_encode(op_res_daten(7001), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+test('kommt die normale Übergabe, bestätigt sie die festgehaltene Sendung', zeile('7001')['status'] === 'bestaetigt' && zeile('7001')['ergebnis'] === 'direkt');
+
 $GLOBALS['zentrale'] = 'ok';
 senden(bestellung(8001));
 $bestaetigt = zeile('8001')['bestaetigt'];

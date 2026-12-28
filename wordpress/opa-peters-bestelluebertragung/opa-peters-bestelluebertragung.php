@@ -2,7 +2,7 @@
 /**
  * Plugin Name: OPA PETERS – Bestellübertragung (dauerhaft)
  * Description: Hält jede an die OPA PETERS Zentrale geschickte Bestellung fest, bis die Zentrale den Empfang bestätigt. Wiederholt mit wachsenden Abständen ohne zeitliche Grenze und beantwortet unterschriebene Abgleichsanfragen der Zentrale. Ändert keine Bestellungen, verschickt keine Kundenmails, bucht keine Reservierungen.
- * Version: 1.0.2
+ * Version: 1.0.3
  * Requires PHP: 7.4
  * Author: OPA PETERS
  */
@@ -17,7 +17,8 @@ if (!defined('ABSPATH')) { exit; }
  * 3. Wiederholen: Offene Sendungen werden erneut geschickt – nach 20 Minuten, dann 40, dann stündlich, ohne Ende,
  *    bis die Zentrale bestätigt (direkt oder über ihren eigenen Abgleich). Höchstens 10 Sendungen je Durchgang.
  * 4. Stornierungen: „Stornieren“ und „Wieder aktivieren“ ändern nur ein Zusatzfeld der Vitrinenreservierung; die bestehende
- *    Übergabe bemerkt das nicht. Das Plugin merkt dann eine normale Übergabe vor (über das vorhandene Snippet).
+ *    Übergabe bemerkt das nicht. Das Plugin merkt dann eine normale Übergabe vor (über das vorhandene Snippet) und hält den
+ *    Vorgang zusätzlich sofort als offene Sendung fest, ebenso neue Reservierungen und Eistonnen-Anfragen.
  * 5. Abgleich: Die Zentrale fragt unter /wp-json/opa-peters/v1/abgleich/… nach Bestellungen. Jede Anfrage muss mit
  *    dem gemeinsamen Schlüssel unterschrieben sein (HMAC-SHA256, Zeitstempel ±5 Minuten, Einmal-Kennung);
  *    jede Antwort ist ebenfalls unterschrieben. Ohne gültige Unterschrift gibt es keine Daten.
@@ -26,7 +27,7 @@ if (!defined('ABSPATH')) { exit; }
  * in der die Bestellung ohnehin liegt.
  */
 final class OPBU_Uebertragung {
-    const VERSION = '1.0.2';
+    const VERSION = '1.0.3';
     const DB_VERSION = '1';
     const ZIEL_PFAD = '/api/webshop-bestellung';
     const CRON = 'opbu_wiederholen';
@@ -38,12 +39,14 @@ final class OPBU_Uebertragung {
     const ABSTAENDE = array(20, 40, 60);          // Minuten; danach stündlich, ohne Ende
     const ABSTAND_ABGELEHNT = 360;                // eine von der Zentrale abgelehnte Sendung: alle 6 Stunden
     const NACHBAU_WARTEN = 900;                   // Sekunden: so lange hat die normale Übergabe Vorrang vor dem Nachbauen
+    const SICHERN_WARTEN = 3;                     // Minuten: danach schickt das Plugin selbst, falls die normale Übergabe ausblieb
     const ZEITFENSTER = 300;                      // Sekunden Abweichung der Uhren
     const WC_STATUS = array('wc-processing', 'wc-on-hold', 'wc-completed');
     const STORNIERT = array('cancelled', 'storniert');
     const BEITRAGSARTEN = array('opr2_reservation' => array('reservierung', 'OPV-'), 'opkw_eistonne' => array('eistonne', 'OPE-'));
 
     private static $antwort_rumpf = null;
+    private static $zu_sichern = array();
 
     // ------------------------------------------------------------------ Einrichtung
 
@@ -105,6 +108,8 @@ final class OPBU_Uebertragung {
         add_action(self::CRON_TAEGLICH, array(__CLASS__, 'aufraeumen'));
         add_action('rest_api_init', array(__CLASS__, 'routen'));
         add_filter('rest_pre_serve_request', array(__CLASS__, 'roh_ausliefern'), 10, 4);
+        foreach (array_keys(self::BEITRAGSARTEN) as $typ) { add_action('save_post_' . $typ, array(__CLASS__, 'beitrag_vormerken'), 30, 1); }
+        add_action('shutdown', array(__CLASS__, 'vorgemerkte_sichern'), 5);
         add_action('added_post_meta', array(__CLASS__, 'status_geaendert'), 10, 3);
         add_action('updated_post_meta', array(__CLASS__, 'status_geaendert'), 10, 3);
         add_action('admin_menu', array(__CLASS__, 'menue'));
@@ -166,8 +171,38 @@ final class OPBU_Uebertragung {
 
     /** Statuswechsel einer Vitrinenreservierung: normale Übergabe vormerken (läuft 45 Sekunden später, nie doppelt vorgemerkt). */
     public static function status_geaendert($meta_id, $post_id, $schluessel) {
-        if ($schluessel !== '_opr2_status' || !function_exists('op_res_vormerken')) { return; }
-        op_res_vormerken((int) $post_id);      // prüft selbst Beitragsart und ob schon etwas vorgemerkt ist
+        if ($schluessel !== '_opr2_status') { return; }
+        self::beitrag_vormerken($post_id);
+        if (function_exists('op_res_vormerken')) { op_res_vormerken((int) $post_id); }   // prüft selbst Beitragsart und ob schon etwas vorgemerkt ist
+    }
+
+    public static function beitrag_vormerken($post_id) {
+        self::$zu_sichern[(int) $post_id] = true;
+    }
+
+    /**
+     * Am Ende der Anfrage (alle Zusatzfelder sind gespeichert) den Vorgang als offene Sendung festhalten. Die normale Übergabe hängt
+     * an einem WP-Cron-Eintrag, und der kann verloren gehen, wenn gleichzeitig ein anderer Zeitplan läuft. Kommt sie, bestätigt sie
+     * diese Sendung; kommt sie nicht, schickt das Plugin sie nach SICHERN_WARTEN Minuten selbst.
+     */
+    public static function vorgemerkte_sichern() {
+        global $wpdb;
+        $ids = array_keys(self::$zu_sichern);
+        self::$zu_sichern = array();
+        if (!$ids || !function_exists('op_res_daten')) { return; }
+        $ziel = defined('OP_UEBERGABE_ZIEL') ? OP_UEBERGABE_ZIEL : '';
+        $geheim = self::geheimnis();
+        if ($ziel === '' || $geheim === '') { return; }
+        foreach ($ids as $id) {
+            $post = get_post($id);
+            if (!$post || !isset(self::BEITRAGSARTEN[$post->post_type]) || $post->post_status === 'auto-draft') { continue; }
+            $daten = op_res_daten($id);
+            if (!is_array($daten) || empty($daten['fremd_id'])) { continue; }
+            $rumpf = wp_json_encode($daten, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);   // genau wie die normale Übergabe
+            if (!self::erfassen($rumpf, hash_hmac('sha256', $rumpf, $geheim), $ziel)) { continue; }
+            $wpdb->update(self::tabelle(), array('naechster_versuch' => self::jetzt(self::SICHERN_WARTEN)),
+                          array('quelle' => $daten['quelle'], 'fremd_id' => (string) $daten['fremd_id'], 'status' => 'offen'));
+        }
     }
 
     public static function kennung_aus($daten) {

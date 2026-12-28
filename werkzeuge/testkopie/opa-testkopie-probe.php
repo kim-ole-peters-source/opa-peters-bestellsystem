@@ -114,6 +114,8 @@ add_action('wp_ajax_tkp', function () {
         delete_option('tkp_empfangen'); delete_option('tkp_gesperrt');
     } elseif ($was === 'cron') {
         $aus = array('gelaufen' => tkp_cron(sanitize_key($p['haken'])));
+    } elseif ($was === 'verlieren') {       // Vormerkung geht verloren, wie bei gleichzeitigem WP-Cron
+        $aus = array('entfernt' => wp_clear_scheduled_hook('op_res_uebergabe', array((int) $p['id'])));
     } elseif ($was === 'faellig') {
         $t = OPBU_Uebertragung::tabelle();
         $wpdb->query("UPDATE $t SET naechster_versuch='2000-01-01 00:00:00' WHERE status IN ('offen','abgelehnt')");

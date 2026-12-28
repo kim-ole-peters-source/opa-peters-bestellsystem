@@ -99,7 +99,7 @@ function wp_clear_scheduled_hook($h) { return true; }
 function register_rest_route($ns, $r, $a) { $GLOBALS['routen']['/' . $ns . $r] = $a; }
 function sanitize_text_field($x) { return trim(strip_tags((string) $x)); }
 function sanitize_key($x) { return preg_replace('/[^a-z0-9_\-]/', '', strtolower((string) $x)); }
-function wp_json_encode($x) { return json_encode($x); }
+function wp_json_encode($x, $o = 0) { return json_encode($x, $o); }
 function wp_timezone() { return new DateTimeZone('Europe/Berlin'); }
 function is_wp_error($x) { return $x instanceof WP_Error; }
 function wp_list_pluck($l, $k) { return array_map(function ($e) use ($k) { return $e[$k]; }, $l); }
