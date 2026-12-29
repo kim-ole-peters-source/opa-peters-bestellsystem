@@ -208,7 +208,7 @@ und gilt **nicht** als bestanden. „K“ = nur mit künstlichen Daten geprüft;
 | AP11-3 | AP11 – Mitarbeiterverwaltung | Vergütungsänderungen mit Gültigkeitsdatum und Historie. | umgesetzt + Test | ap11test, ap11test_web, ap13_ende_zu_ende (E6, E7) |
 | AP11-4 | AP11 – Mitarbeiterverwaltung | Kein gemeinsamer Mitarbeiterstamm über Unternehmen hinweg. | umgesetzt + Test | ap11test, ap11test_web, ap13_ende_zu_ende (E6, E7) |
 | AP11-5 | AP11 – Mitarbeiterverwaltung | Gemeinsam genutztes Standortgerät, Identifizierung per PIN. | umgesetzt + Test | ap11test, ap11test_web, ap13_ende_zu_ende (E6, E7) |
-| AP11-6 | AP11 – Mitarbeiterverwaltung | Arbeitsbeginn/-ende, Pausenbeginn/-ende und Bemerkung erfassen. | umgesetzt + Test | ap11test, ap11test_web, ap13_ende_zu_ende (E6, E7) |
+| AP11-6 | AP11 – Mitarbeiterverwaltung | Arbeitsbeginn/-ende, Pausenbeginn/-ende und Bemerkung erfassen. | umgesetzt + Test; Pausen seit 29.12.2026 nicht mehr am Gerät (Betreiber) | ap11test, ap11test_web, ap13_ende_zu_ende (E6, E7) |
 | AP11-7 | AP11 – Mitarbeiterverwaltung | Unvollständige Buchungen und fehlendes Arbeitsende markieren. | umgesetzt + Test | ap11test, ap11test_web, ap13_ende_zu_ende (E6, E7) |
 | AP11-8 | AP11 – Mitarbeiterverwaltung | Keine privaten Mitarbeiterportale. | umgesetzt + Test | ap11test, ap11test_web, ap13_ende_zu_ende (E6, E7) |
 | AP11-9 | AP11 – Mitarbeiterverwaltung | Admin-Dashboard: offene Arbeitszeitfreigaben gruppiert nach Datum und Standort. | umgesetzt + Test | ap11test, ap11test_web, ap13_ende_zu_ende (E6, E7) |

@@ -310,7 +310,7 @@ def seite_auftrag(h, query):
     for p in a["posten"]:
         gr = "; ".join((f"{esc(g)}: {esc(w)}" if g else esc(w)) for g, w in p["gruppen"])
         pz += (f'<tr><td>{esc(int(p["menge"]) if float(p["menge"]) == int(p["menge"]) else p["menge"])}×</td><td><b>{esc(p["produkt"])}</b>'
-               f'{"<br>" + gr if gr else ""}{"<br><b>Wunsch:</b> " + esc(p["sonderwunsch"]) if p["sonderwunsch"] else ""}</td><td>{esc(p["art_name"] or "keine Produktionsware")}</td></tr>')
+               f'{"<br>" + gr if gr else ""}{"<br><b>Wunsch:</b> " + esc(p["sonderwunsch"]) if p["sonderwunsch"] else ""}{"<br><b>Abholung " + esc(_kurz(p["abholdatum"])) + "</b>" if p["abholdatum"] else ""}</td><td>{esc(p["art_name"] or "keine Produktionsware")}</td></tr>')
     af = "".join(f'<tr><td>{esc(_kurz(t["faellig"]))}</td><td>{esc(t["typ_name"])} {esc(t["art_name"])}</td><td>{_status_marke(t)}</td>'
                  f'<td><a class="button" href="/admin/produktion/aufgabe?id={t["id"]}">Öffnen</a></td></tr>' for t in a["aufgaben"])
     ge = "".join(f'<li>{esc(g["geraet"])} ({esc(g["groesse"])} Plätze): Abholung {esc(g["abholung"])}, Rückgabe {esc(g["rueckgabe"])}</li>' for g in a["geraete"])
@@ -413,6 +413,8 @@ def seite_regeln(h, query):
               f'<p class="vw-klein">Standard: Montag, Dienstag, Donnerstag, Freitag. Fällt der berechnete Tag auf einen produktionsfreien Tag, wird der vorherige Produktionstag genommen.</p>'
               f'<div class="vw-knopfreihe">{boxen}</div><div class="vw-raster">{vlf}</div><button class="button primary">Änderung prüfen (Vorschau)</button></form>'
             + '<h3>Feiertage, produktionsfreie und zusätzliche Tage</h3>'
+            + '<p class="vw-klein">Gesetzliche Feiertage in Schleswig-Holstein sind automatisch produktionsfrei. Soll an einem Feiertag doch hergestellt werden, den Tag als zusätzlichen Produktionstag eintragen. Nächste Feiertage: '
+            + esc(_naechste_feiertage()) + '</p>'
             + f'<div class="vw-tabelle-hülle"><table class="vw-tabelle"><thead><tr><th>Tag</th><th>Art</th><th>gilt für</th><th>Grund</th><th></th></tr></thead><tbody>{zl or "<tr><td colspan=5>Keine Ausnahmen eingetragen.</td></tr>"}</tbody></table></div>'
             + f'<form method="post" action="/admin/produktion/aktion" class="vw-formular"><input type="hidden" name="aktion" value="ausnahme_neu"><div class="vw-raster">'
               f'<label>Tag<input type="date" name="datum" required></label><label>Art<select name="typ"><option value="frei">produktionsfrei (Feiertag, Betriebsruhe)</option><option value="zusatz">zusätzlicher Produktionstag</option></select></label>'
@@ -663,6 +665,12 @@ def aktion(h, path, form, wer):
     except ValueError:
         return (ziel, "", "Ungültige Eingabe.")
     return ("/admin/produktion", "", "Unbekannte Aktion.")
+
+
+def _naechste_feiertage(anzahl=4):
+    heute = op.jetzt().date()
+    alle = sorted({**term.feiertage(heute.year), **term.feiertage(heute.year + 1)}.items())
+    return ", ".join([f"{t:%d.%m.%Y} {n}" for t, n in alle if t >= heute][:anzahl]) + "."
 
 
 def _regel_aktion(art, form, wer, uid):

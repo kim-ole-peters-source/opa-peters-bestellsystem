@@ -20,17 +20,55 @@ als Nächstes kommt.
 | **Status** | **in Arbeit / zur Abnahme.** AP01 abgenommen; AP02–AP10 bedingt abgenommen; AP11 und AP12 zur Abnahme |
 | **Entscheidung des Betreibers (14.12.2026)** | kein Testserver, keine dauerhafte Testinstanz, keine weiteren Arbeitspakete. Aktualisiert wird das bestehende System, nur nach ausdrücklicher Freigabe, über `opa-update` |
 | **Branch** | `design-manufaktur-premium` (aufbauend auf `ap13-abschluss`) |
-| **Nächster Schritt** | Betreiber entscheidet, ob der Zweig `dev/phase3-wunschtermin-2026-12-29` (Bestellabgleich `4871dd7`, neuer Onlineshop `ee6425a`, letzter Stand `76545a1`) mit dem laufenden Stand zusammengeführt wird. **Er fehlt in `75a9ce8`**, obwohl die Shop-Plugins auf opapeters.de seine Schnittstelle `/api/shop/wordpress-abgleich` brauchen. Nicht direkt einspielen: Er beruht auf `f356911`, damit kämen Buchhaltung und alter Aufbau zurück |
+| **Nächster Schritt** | Betreiber entscheidet über das Einspielen des Zweigs `dev/heute-zuerst-mit-shop-2026-12-29`: laufender Stand + Shop-Zweig `dev/phase3-wunschtermin-2026-12-29` (`76545a1`) + Bereich „Pause“ am Standort entfernt. **Der Shop-Teil fehlt in `75a9ce8`**, obwohl die Shop-Plugins auf opapeters.de seine Schnittstelle `/api/shop/wordpress-abgleich` brauchen. Den Shop-Zweig nicht direkt einspielen: Er beruht auf `f356911`, damit kämen Buchhaltung und alter Aufbau zurück |
 | **Produktivdaten verändert** | durch die Entwicklung nein; Einspielungen nimmt nur der Betreiber vor |
 | **Geschäftsabläufe verändert** | in den Entwicklungszweigen ja (siehe Pakete), live nur soweit eingespielt |
 | **Programmcode verändert** | ja, in den Entwicklungszweigen |
 | **Veröffentlicht** | nur was der Betreiber selbst mit `opa-update` eingespielt hat (siehe Produktivstand) |
+
+## Zusammengeführt: „Heute zuerst“ + Onlineshop, ohne „Pause“ am Standort (29.12.2026)
+Zweig `dev/heute-zuerst-mit-shop-2026-12-29`, fertig geprüft, **nicht eingespielt**. Umfang im `CHANGELOG.md`, Tests im `TESTPROTOKOLL.md`. **Offen:** Freigabe des Betreibers; danach Verbindung mit der echten Webseite unter *Mehr → WordPress-Abgleich* prüfen; wer Pausen künftig nachträgt.
 
 ## Neuer Aufbau „Heute zuerst“ (29.12.2026, Auswahl des Betreibers)
 Zweig `dev/heute-zuerst-2026-12-29`, auf dem Zweig `dev/buchhaltung-entfernen-2026-12-29` (`e6573bf`): Beides wird zusammen eingespielt. **Live seit 29.12.2026 (`75a9ce8`).** Umfang im `CHANGELOG.md`, Regeln in `UX_KONZEPT.md` Abschnitt 0, Tests im `TESTPROTOKOLL.md`. Keine Datenbankänderung. Offen: Rückmeldung des Betreibers von seinen echten Geräten.
 
 ## Bereich Buchhaltung entfernt (29.12.2026, Auftrag des Betreibers)
 Zweig `dev/buchhaltung-entfernen-2026-12-29`, direkt auf dem Produktivstand `f356911` (am 28.12.2026 mit `opa-update status` abgelesen). **Live seit 29.12.2026 (`75a9ce8`).** Entfernt: alle Seiten, Menüpunkte, Aktionen, Downloads, „Beleg fotografieren“ am Standort, Monatserinnerung, nächtlicher Abruf von Belegpostfächern und Lieferantenportal. Erhalten: sämtliche gespeicherten Belege, Kontoauszüge und Exportpakete (Ordner `buchhaltung/`, Ablage), Sicherung, Lieferantenrechnungen, Lohnvorbereitung. **Vor dem Einspielen:** noch benötigte Monatspakete für den Steuerberater herunterladen. **Widerspruch:** Masterauftrag AP10 sieht die Buchhaltung weiter vor; die Entscheidung vom 29.12.2026 geht vor, der Wortlaut des Masterauftrags blieb unverändert. **Offen:** Der Zweig `dev/phase3-wunschtermin-2026-12-29` (Shop) enthält die Buchhaltung noch und muss diese Änderung übernehmen, bevor er eingespielt wird (kleine Konflikte in `app.py` und `mailbasis.py`), sonst kommt sie zurück.
+
+## Shop-Weiterentwicklung, Probe auf der Testkopie (29.12.2026, Freigabe des Betreibers)
+
+Shop-Abgleich 0.1.3, Produktübersicht 0.3.2, Warenkorb 0.1.4, Bestelllink 0.1.1 und Bestellübertragung 1.1.2 laufen auf `testkopie3` mit nachgestellter Zentrale. Live und echte Zentrale unverändert. Einzelheiten im `TESTPROTOKOLL.md`. **Offen:** Werte des Betreibers, Freigabe für Live, echte Gäste (die Kopie ist nur für Verwalter erreichbar), echte Zahlungsarten.
+
+## Shop-Weiterentwicklung, Phase 3: Wunschtermin (29.12.2026)
+
+Zweig `dev/phase3-wunschtermin-2026-12-29`, enthält alles davor. T07 und T08 mit nachgebautem WooCommerce geprüft. Offen: Werte des Betreibers.
+
+## Shop-Weiterentwicklung, Phase 4: Abholtag je Artikel (29.12.2026)
+Zweig `dev/phase4-abholtage-2026-12-29` (enthält alles davor), nicht eingespielt. Entschieden am 29.12.2026: Kunden wählen einen gemeinsamen Tag oder verschiedene Tage je Artikel. **Offen:** Probe auf der Testkopie; Teilabholung wird nicht einzeln abgehakt.
+
+## Shop-Weiterentwicklung, Phase 3: Aktionen (29.12.2026)
+Zweig `dev/phase3-aktionen-2026-12-29` (enthält alles davor), nicht installiert. Seit 0.4.0 gibt es Schalter für Shopseite, Direktkacheln, Produktseiten und Telefonleiste (docs/KATALOG.md). **Offen:** Probe auf der Testkopie; Kurzbefehle auf Startseite und Shopseite setzen; Texte und Bilder der ersten Aktion.
+
+## Shop-Weiterentwicklung, Phase 5: Bestelllink (29.12.2026)
+Zweig `dev/phase5-bestelllink-2026-12-29` (enthält alles davor), nicht installiert. **Offen:** Rückgabeerinnerung für Mietgeräte. Abholerinnerung in der Zentrale fertig, ausgeschaltet. Vitrinen bleiben getrennt. Siehe `docs/BESTELLLINK.md`.
+
+## Shop-Weiterentwicklung, Phase 4: Produktnummern in der Übertragung (29.12.2026)
+Zweig `dev/phase4-produktnummern-2026-12-29` (enthält alles davor). Plugin „Bestellübertragung“ 1.1.0, nicht installiert. Die Zentrale nimmt die Nummern seit Phase 2 entgegen. **Offen:** Probe auf der Testkopie; ein Abholtag je Position wird in der Zentrale noch nicht gespeichert, deshalb bleibt „Verschiedene Abholtage“ im Warenkorb aus.
+
+## Shop-Weiterentwicklung, Phase 4: Warenkorb mit Abholtermin (29.12.2026)
+Zweig `dev/phase4-warenkorb-2026-12-29` (aufbauend auf der Vorarbeit). Plugin fertig und mit nachgebautem WooCommerce geprüft, nicht installiert. **Offen:** Probe auf der Testkopie (Freigabe), Werte des Betreibers, Abholtag je Position in der Übertragung, Vitrinen im gemeinsamen Warenkorb (Entscheidung des Betreibers). Siehe `docs/WARENKORB.md`.
+
+## Shop-Weiterentwicklung, Phase 4: nur Vorarbeit (29.12.2026)
+Zweig `dev/phase4-regelpruefung-2026-12-29` (aufbauend auf Phase 3). Rechenregeln in PHP fertig und gegen die Zentrale verglichen. **Offen:** Warenkorb mit Termin je Position, feste Belegung ohne Überbuchung über `OPR2_Capacity`, Vitrinen-Anbindung, Übergabe der Produktnummern. Das braucht die Testkopie und die Werte des Betreibers. Sperrtage, die nur in WordPress stehen, sind in den Regeldaten nicht enthalten und müssen dort zusätzlich geprüft werden. Einzelrabatte je Produkt (nicht je Gruppe) werden nicht übertragen.
+
+## Shop-Weiterentwicklung, Phase 3: Katalog, erster Teil (29.12.2026)
+Zweig `dev/phase3-katalog-2026-12-29` (aufbauend auf Phase 2). Produktübersicht mit Schnellauswahl und Personenfilter als eigenes Plugin 0.1.0, nur mit nachgebautem WooCommerce geprüft. **Nicht freigegeben, nirgends installiert.** Offene Punkte: `docs/KATALOG.md`.
+
+## Shop-Weiterentwicklung, Phase 2: Zentrale und Abgleich (28.12.2026)
+Zweig `dev/phase2-zentrale-2026-12-28` (aufbauend auf dem Zweig der Phase 1). Shopregeln, Verwaltungsseiten, Abgleich und Plugin 0.1.0 fertig und auf dem Entwicklungsrechner geprüft (`docs/SHOPREGELN.md`, `docs/TESTPROTOKOLL.md`). **Nicht freigegeben, nicht eingespielt, Plugin nirgends installiert.** **Offen:** 1. Probe des Plugins in echtem WordPress auf der Testkopie (braucht Freigabe). 2. Werte des Betreibers: Vorlauf, Bestellschluss, Tagesmengen, Personenzahlen, Zutaten und Allergene. 3. Bestellungen der Webseite tragen noch keine Produktnummer und zählen deshalb als „unklar“. **Beobachtung (nicht geändert):** Derselbe Fehler unsichtbarer Kontrollkästchen steckt in `verwaltung_bestellungen.py`, `verwaltung_produktion.py` und `verwaltung_stammdaten.py`.
+
+## Shop-Weiterentwicklung, Phase 1: sichere Bestellübertragung (28.12.2026, Freigabe des Betreibers für den Entwicklungszweig)
+Zweig `dev/phase1-bestelluebertragung-2026-12-28` (aufbauend auf `fix/bestellabgleich-serverstabilitaet-2026-12-21`, `f356911`). Vier Schwachstellen im Bestellabgleich behoben (`docs/CHANGELOG.md`). Mailflut-Korrektur geprüft und bewusst nicht übernommen. **Nicht freigegeben, nicht eingespielt, Plugin nicht installiert.** **Offen:** 1. Erledigt: Produktivstand ist `f356911`, also genau die Grundlage dieses Zweigs. 2. Erledigt: Feldnamen und Status im Code der Webseite gelesen, Stornierungen und Nachbauen angepasst, doppelte Übertragung geklärt (`docs/BESTELLABGLEICH.md`). 3. Erledigt: Snippets, Reservierungsmodul und Plugin 1.0.3 in echtem WordPress auf der Testkopie geprüft (`docs/TESTPROTOKOLL.md`). 4. Wiederherstellung und Rückweg vor dem Einspielen proben.
 
 ## Bestellabgleich und Serverstabilität (21.12.2026, Auftrag des Betreibers)
 Zweig `fix/bestellabgleich-serverstabilitaet-2026-12-21` (aufbauend auf `test/sperrkalender-2026-12-18`, enthält die Speicherkorrektur der Sicherung `0b644e9`). Fehlende Bestellungen: Ursache 3-Stunden-Fenster der Webseite, Sperre während der Sicherung, 512-KB-Grenze – behoben durch Abgleich, Plugin, Puffer (`docs/BESTELLABGLEICH.md`). Serverausfälle: Speicherfresser im Code behoben und gemessen, Wächter und Diagnose ergänzt; **die tatsächliche Ursache ist ohne Serverprotokolle nicht nachgewiesen** (`docs/SERVERSTABILITAET_2026-12-21.md`). **Offen:** 1. Betreiber führt den Diagnosebefehl aus. 2. Mailflut-Korrektur `97c35cc` ist in diesem Zweig nicht enthalten (Konflikte beim Zusammenführen). 3. Plugin nur im Prüfstand getestet. 4. Vorbestehende Testfehler (siehe Testprotokoll) sind nicht Teil dieses Auftrags. **Nicht freigegeben, nicht eingespielt.**

@@ -37,19 +37,28 @@ def ort_name(wert, standorte):
 
 
 def termine(ort=None):
-    """Offene, nicht abgeholte und nicht stornierte Aufträge ab heute, nach Termin sortiert. ``ort`` = Standort oder None (alle)."""
+    """Offene, nicht abgeholte und nicht stornierte Aufträge ab heute, nach Termin sortiert. ``ort`` = Standort oder None (alle).
+    Ein Auftrag mit mehreren Abholtagen steht an jedem dieser Tage; ``letzter`` sagt, ob danach nichts mehr aussteht."""
     bed, arg = "", []
     if ort:
         bed = " AND lower(standort) IN (?,?)"
         arg = [str(ort["id"]).lower(), str(ort["name"]).lower()]
+    heute = _jetzt().date().isoformat()
     con = kb._db()
     try:
-        zeilen = [dict(z) for z in con.execute(
+        auftraege = [dict(z) for z in con.execute(
             "SELECT id, bestellnummer, kunde_name, abholdatum, abholzeit, standort, quelle FROM kb_bestellungen "
-            "WHERE unternehmen_id=? AND status='offen' AND storniert=0 AND abholstatus!='abgeholt' AND abholdatum>=?" + bed
-            + " ORDER BY abholdatum, id LIMIT ?", [kb._u(), _jetzt().date().isoformat()] + arg + [HOECHSTENS]).fetchall()]
-        for z in zeilen:
-            z["minuten"] = _minuten(z["abholzeit"])
+            "WHERE unternehmen_id=? AND status='offen' AND storniert=0 AND abholstatus!='abgeholt' AND " + kb.an_tag(">=?") + bed
+            + " ORDER BY abholdatum, id LIMIT ?", [kb._u(), heute, heute] + arg + [HOECHSTENS]).fetchall()]
+        posten = _posten([z["id"] for z in auftraege])
+        zeilen = []
+        for z in auftraege:
+            alle = posten.get(z["id"], [])
+            tage = kb.abholtage(z, alle)
+            for tag in (x for x in tage if x >= heute):
+                teil = [p for p in alle if kb.posten_tag(p, z) == tag] if len(tage) > 1 else alle
+                if teil or len(tage) == 1:
+                    zeilen.append(dict(z, abholdatum=tag, posten=teil, minuten=_minuten(z["abholzeit"]), letzter=tag == tage[-1]))
         zeilen.sort(key=lambda z: (z["abholdatum"], z["minuten"] is None, z["minuten"] or 0, z["id"]))
         return zeilen
     finally:
@@ -62,7 +71,7 @@ def _posten(ids):
     con = kb._db()
     try:
         erg = {}
-        for p in con.execute(f"SELECT bestellung_id, produkt, variante, menge FROM kb_posten WHERE bestellung_id IN ({','.join('?' * len(ids))}) ORDER BY id", ids).fetchall():
+        for p in con.execute(f"SELECT bestellung_id, produkt, variante, menge, abholdatum FROM kb_posten WHERE bestellung_id IN ({','.join('?' * len(ids))}) ORDER BY id", ids).fetchall():
             erg.setdefault(p["bestellung_id"], []).append(dict(p))
         return erg
     finally:
@@ -121,9 +130,9 @@ def _uhr(t):
     return f"{m // 60:02d}:{m % 60:02d}" if m is not None else ""
 
 
-def _beschreibung(t, posten, orte):
+def _beschreibung(t, orte):
     ort = ort_name(t["standort"], orte)
-    return kb._posten_kurz(posten.get(t["id"], []), 2) + (f", {esc(ort)}" if ort else "")
+    return kb._posten_kurz(t["posten"], 2) + (f", {esc(ort)}" if ort else "")
 
 
 def _link(t):
@@ -138,17 +147,17 @@ def _art(t):
     return "Nächster Termin" if t["quelle"] in ("reservierung", "eistonne") else "Nächste Abholung"
 
 
-def _zeile(t, posten, orte):
+def _zeile(t, orte):
     return (f'<a class="heute-zeile" href="{_link(t)}"><span class="heute-zeit"><b>{_uhr(t) or "–"}</b><small>{_tag(t["abholdatum"])}</small></span>'
-            f'<span class="heute-text"><b>{_name(t)}</b><small>{_beschreibung(t, posten, orte)}</small></span>'
+            f'<span class="heute-text"><b>{_name(t)}</b><small>{_beschreibung(t, orte)}</small></span>'
             '<span class="vw-pfeil" aria-hidden="true">›</span></a>')
 
 
-def _karte(naechste, posten, orte, darf_auftraege, prod_k):
+def _karte(naechste, orte, darf_auftraege, prod_k):
     if naechste:
         return (f'<section class="heute-karte" aria-label="{_art(naechste)}"><p class="heute-karte-tag">{_art(naechste)}: {_tag(naechste["abholdatum"])}</p>'
                 f'<p class="heute-karte-zeit">{_uhr(naechste) or "Ohne Uhrzeit"}</p><p class="heute-karte-name">{_name(naechste)}</p>'
-                f'<p class="heute-karte-was">{_beschreibung(naechste, posten, orte)}</p><a class="heute-karte-knopf" href="{_link(naechste)}">Auftrag öffnen</a></section>')
+                f'<p class="heute-karte-was">{_beschreibung(naechste, orte)}</p><a class="heute-karte-knopf" href="{_link(naechste)}">Auftrag öffnen</a></section>')
     if darf_auftraege:
         return ('<section class="heute-karte"><p class="heute-karte-tag">Nächste Abholung</p><p class="heute-karte-name">Keine weitere Abholung geplant</p>'
                 '<a class="heute-karte-knopf" href="/admin/kundenbestellungen">Aufträge ansehen</a></section>')
@@ -174,10 +183,9 @@ def seite(heute, liste, zu_tun, ort, darf_auftraege, prod_k, filter_hinweis="", 
     orte = au.H["get_locations"]() if au.H.get("get_locations") else ([ort] if ort else [])
     naechste, von_heute, spaeter = _aufteilen(liste)
     danach = von_heute or spaeter[:3]
-    posten = _posten([t["id"] for t in ([naechste] if naechste else []) + danach])
     jetzt = _jetzt()
     grenze = jetzt.hour * 60 + jetzt.minute - NACHLAUF_MINUTEN
-    vorbei = sum(1 for t in von_heute if t["minuten"] is not None and t["minuten"] < grenze)
+    vorbei = sum(1 for t in von_heute if t["letzter"] and t["minuten"] is not None and t["minuten"] < grenze)
     zu_tun = [(vorbei, ("Abholung von heute abhaken", "Abholungen von heute abhaken"), "/admin/kundenbestellungen?sicht=heute", True)] + zu_tun
     zeilen = []
     for zahl, (einzahl, mehrzahl), ziel, gefiltert in zu_tun:
@@ -185,11 +193,11 @@ def seite(heute, liste, zu_tun, ort, darf_auftraege, prod_k, filter_hinweis="", 
             alle = '<small class="kz-alle">alle Standorte</small>' if ort and not gefiltert else ""
             zeilen.append(f'<a class="heute-punkt" href="{esc(ziel)}"><b>{int(zahl)}</b><span>{esc(einzahl if zahl == 1 else mehrzahl)}{alle}</span><span class="vw-pfeil" aria-hidden="true">›</span></a>')
     punkte = "".join(zeilen) or '<p class="heute-fertig">Alles erledigt.</p>'
-    karte = _karte(naechste, posten, orte, darf_auftraege, prod_k)
+    karte = _karte(naechste, orte, darf_auftraege, prod_k)
     danach_html = ""
     if danach:
         danach_html = (f'<section class="heute-danach"><h3>{"Heute noch offen" if vorbei else "Danach heute" if von_heute else "Demnächst"}</h3>'
-                       + "".join(_zeile(t, posten, orte) for t in danach) + "</section>")
+                       + "".join(_zeile(t, orte) for t in danach) + "</section>")
     weitere_html = f'<details class="heute-klapp"><summary>Weitere Kennzahlen</summary><div class="vw-raster-3">{weitere}</div></details>' if weitere else ""
     datum = f"{kb.WOCHENTAGE_LANG[heute.weekday()]}, {heute.day}. {MONATE[heute.month - 1]}"
     return f"""<header class="heute-kopf"><h2>Heute</h2><p>{datum}</p></header>{filter_hinweis}{fehler_html}

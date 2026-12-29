@@ -98,8 +98,9 @@ function wp_schedule_event($t, $r, $h) { return true; }
 function wp_clear_scheduled_hook($h) { return true; }
 function register_rest_route($ns, $r, $a) { $GLOBALS['routen']['/' . $ns . $r] = $a; }
 function sanitize_text_field($x) { return trim(strip_tags((string) $x)); }
+function wp_strip_all_tags($t) { return trim(strip_tags((string) $t)); }
 function sanitize_key($x) { return preg_replace('/[^a-z0-9_\-]/', '', strtolower((string) $x)); }
-function wp_json_encode($x) { return json_encode($x); }
+function wp_json_encode($x, $o = 0) { return json_encode($x, $o); }
 function wp_timezone() { return new DateTimeZone('Europe/Berlin'); }
 function is_wp_error($x) { return $x instanceof WP_Error; }
 function wp_list_pluck($l, $k) { return array_map(function ($e) use ($k) { return $e[$k]; }, $l); }
@@ -116,6 +117,7 @@ function zentrale_antwort() {
 }
 /** Nachgebautes wp_remote_post: ruft pre_http_request und http_api_debug wie WordPress auf. */
 function wp_remote_post($url, $args) {
+    foreach (isset($GLOBALS['hooks']['http_request_args']) ? $GLOBALS['hooks']['http_request_args'] : array() as $c) { $args = call_user_func($c, $args, $url); }
     foreach (isset($GLOBALS['hooks']['pre_http_request']) ? $GLOBALS['hooks']['pre_http_request'] : array() as $c) {
         $r = call_user_func($c, false, $args, $url); if ($r !== false) { return $r; }
     }

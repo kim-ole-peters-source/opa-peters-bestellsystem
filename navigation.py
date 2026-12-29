@@ -227,7 +227,6 @@ def standort_kacheln_html(kann_zeit, kann_bestellen, ungelesen, inventur_offen, 
     if kann_zeit:
         k.append(("/standort/zeit?wunsch=beginn", "Einstempeln", "/time", "primaer", 0))
         k.append(("/standort/zeit?wunsch=ende", "Ausstempeln", "/time", "", 0))
-        k.append(("/standort/zeit?wunsch=pause", "Pause", "/time", "", 0))
     if kann_bestellen:
         k.append(("/", "Bestellung aufgeben", "/", "", 0))
     k.append(("/standort/auftraege", "Kundenauftrag suchen", "/meine-bestellungen", "", 0))

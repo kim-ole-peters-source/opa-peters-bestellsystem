@@ -845,6 +845,7 @@ EINGANG = (
 # Ausgehend: jede Mail, die das Programm verschickt – (Zweck, Titel, wann sie kommt, Empfänger fest oder None = einstellbar)
 AUSGANG = (
     ("kunden_senden", "Kundenkommunikation", "Antworten aus der Auftragsakte", "Kundin / Kunde des Auftrags"),
+    ("abholerinnerung", "Abholerinnerung", "am Tag vor der Abholung, einzuschalten unter Onlineshop → Abholerinnerung", "Kundin / Kunde der Bestellung"),
     ("tagesmail", "Tageszusammenfassung Bestellungen", "täglich 6 Uhr, Bestellungen vom Vortag (auch die Test-Mail)", None),
     ("zeiten_export", "Zeiterfassung Monats-Export", "am Monatsanfang", None),
 )
@@ -854,7 +855,7 @@ INAKTIVE_KUNDENZWECKE = ("kunden_abruf", "kunden_senden")
 ABRUF_ZWECKE = ("rechnungen_abruf",)
 # Nur diese drei benutzten früher das erste Konto der Datei; alle übrigen Mails gingen über den Server-Versand (mail.env)
 ALTE_ZWECKE = ("kunden_abruf", "kunden_senden", "rechnungen_abruf")
-SERVER_VERSAND = ("tagesmail", "zeiten_export")
+SERVER_VERSAND = ("abholerinnerung", "tagesmail", "zeiten_export")
 
 
 def konten_uebersicht():
@@ -1017,7 +1018,7 @@ def _automatik_lauf_innen(postfach_fabrik=None, unternehmen_setzen=None, voll=Fa
                     unternehmen_setzen(uid)
                 pf, konto, _ = fabrik(zweck)
                 neu, dop = abrufen(pf, konto, "buchhaltung", seit, grenze=MAX_JE_LAUF)
-                erkannt = rechnungen_nachlauf(H["unternehmen"]()) if (rechnungen_nachlauf and neu) else 0
+                erkannt = rechnungen_nachlauf(H["unternehmen"]()) if rechnungen_nachlauf else 0          # auch ohne neue Mail: Rückstand abbauen
                 teile.append(f"{konto}: {neu} neue Mails für Rechnungen" + (f", {erkannt} Rechnung(en) erkannt" if erkannt else ""))
             except Exception as fehler:
                 fehlerhaft = True

@@ -94,7 +94,7 @@ gilt der Masterauftrag.
 | AP02-5 | Bestehende Daten erst nach bestätigter Zuordnung dem richtigen Mandanten zuweisen. Keine automatischen Kopien in andere Unternehmen. |
 | AP02-6 | Persönliche Admin-Konten mit den Rollen Geschäftsführung, Verwaltung/Büro, Standortleitung, Standortmitarbeiter/Service, Produktion und Buchhaltung, jeweils mit individuellen Berechtigungsabweichungen. |
 | AP02-7 | Standardmäßig minimal notwendige Rechte. Serverseitige Prüfung bei jeder Abfrage, Datei, API, Suche und jedem Export. |
-| AP02-8 | Standortanmeldung gemeinsam auf freigegebenem Tablet/Computer; personenbezogene Aktionen mit persönlicher Mitarbeiter-PIN (Arbeitsbeginn/-ende, Pausen, Warenbestellungen, Aufgaben, Abholung, Änderungswünsche). |
+| AP02-8 | Standortanmeldung gemeinsam auf freigegebenem Tablet/Computer; personenbezogene Aktionen mit persönlicher Mitarbeiter-PIN (Arbeitsbeginn/-ende, Pausen, Warenbestellungen, Aufgaben, Abholung, Änderungswünsche). Pausen seit 29.12.2026 nicht mehr am Gerät, siehe AP11-6. |
 | AP02-9 | Kein privates Mitarbeiterportal. |
 | AP02-10 | PINs als Prüfwert gespeichert, begrenzte Fehlversuche; seit 16.12.2026 auf Wunsch des Betreibers zusätzlich verschlüsselt einsehbar (protokolliert), nie im Klartext abgelegt. |
 | AP02-11 | Standortgeräte zentral registrieren, verwalten und sperren können. |
@@ -299,7 +299,7 @@ gilt der Masterauftrag.
 | AP11-3 | Vergütungsänderungen mit Gültigkeitsdatum und Historie. |
 | AP11-4 | Kein gemeinsamer Mitarbeiterstamm über Unternehmen hinweg. |
 | AP11-5 | Gemeinsam genutztes Standortgerät, Identifizierung per PIN. |
-| AP11-6 | Arbeitsbeginn/-ende, Pausenbeginn/-ende und Bemerkung erfassen. |
+| AP11-6 | Arbeitsbeginn/-ende, Pausenbeginn/-ende und Bemerkung erfassen. **Geändert durch den Betreiber am 29.12.2026** („entferne den bereich pausen im cockpit der standorte“): Pausen werden am Standortgerät nicht mehr gebucht, nur noch von der Verwaltung nachgetragen. Widerspruch zum Masterauftrag (Wortlaut dort unverändert). |
 | AP11-7 | Unvollständige Buchungen und fehlendes Arbeitsende markieren. |
 | AP11-8 | Keine privaten Mitarbeiterportale. |
 | AP11-9 | Admin-Dashboard: offene Arbeitszeitfreigaben gruppiert nach Datum und Standort. |

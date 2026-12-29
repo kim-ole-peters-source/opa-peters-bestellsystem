@@ -138,6 +138,9 @@ iPad und Standort-Tablets.
 | `onlineshop.py` | AP06: Shop-Produkte, Preise, Rabatte, Mietgeräte, Bestellannahme, Bot-Schutz |
 | `verwaltung_onlineshop.py` | AP06: Verwaltungsseiten `/admin/shop*` |
 | `shop_oeffentlich.py` | AP06: öffentlicher Shop `/shop*` und `/api/shop/*` |
+| `shopregeln.py`, `verwaltung_shopregeln.py` | Tagesmengen, Bestellschluss, Aktionen und WordPress-Abgleich samt Seiten |
+| `erinnerungen.py` | Abholerinnerung per Mail (ab Werk aus) |
+| `bestellstand.py` | Bestellstand für die Webseite |
 | `auftraege.py` | AP07: Auftragsübersicht, Abholung/Zahlung/Rechnung mit PIN, Änderungswünsche, Aufgaben |
 | `mailbasis.py` | AP07: gemeinsame Mailgrundlage (auch AP09/AP10) |
 | `verwaltung_auftraege.py` | AP07: Seiten `/admin/auftraege*`, `/standort/auftraege`; die Auftragsakte (Bearbeiten, Mailverlauf, Druck) unter `/admin/kundenbestellung` |
@@ -228,6 +231,7 @@ python -m py_compile app.py kundenbestellungen.py \
   datenbank.py sicherheit.py sicherung.py mandanten.py verwaltung_sicherheit.py geheimnisse.py \
   stammdaten.py verwaltung_stammdaten.py bestellwesen.py verwaltung_bestellungen.py mitarbeiter.py \
   termine.py onlineshop.py verwaltung_onlineshop.py shop_oeffentlich.py \
+  shopregeln.py verwaltung_shopregeln.py erinnerungen.py bestellstand.py \
   auftraege.py mailbasis.py verwaltung_auftraege.py produktion.py verwaltung_produktion.py \
   kalkulation.py rechnungen.py inventur.py verwaltung_ap09.py \
   personal.py zeiterfassung.py lohnvorbereitung.py verwaltung_ap11.py \

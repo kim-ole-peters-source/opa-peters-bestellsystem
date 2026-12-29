@@ -111,6 +111,17 @@ def main():
     con.execute("DELETE FROM shop_produktionsausnahmen WHERE datum='2026-12-18'"); con.commit()
     pruefe("P1k", "Der Shop wendet dieselben Ausnahmen an (Montag 21.12. erst erlaubt, dann nicht mehr, weil 18.12. frei ist)", ok_shop and not nicht_shop, grund)
 
+    import termine as term
+    pruefe("P1l", "Feiertage Schleswig-Holstein 2027 richtig berechnet", sorted(t.isoformat()[5:] for t in term.feiertage(2027)) == ["01-01", "03-26", "03-29", "05-01", "05-06", "05-17", "10-03", "10-31", "12-25", "12-26"]
+           and date(2026, 4, 3) in term.feiertage(2026) and date(2028, 4, 17) in term.feiertage(2028))
+    bf = auftrag("T-1006", "2027-01-04", [posten("Eistorte", "torte")])
+    pr.abgleichen(bf)
+    pruefe("P1m", "Montag 04.01.: Neujahr ist ohne Eintrag frei -> Donnerstag 31.12.", faellig(con, bf, "herstellung") == "2026-12-31", faellig(con, bf, "herstellung"))
+    op.ausnahme_setzen(con, 1, "2027-01-01", "zusatz", "", "Sonderschicht")
+    pr.abgleichen(bf)
+    pruefe("P1n", "Feiertag als Zusatztag eingetragen: Herstellung an Neujahr möglich", faellig(con, bf, "herstellung") == "2027-01-01", faellig(con, bf, "herstellung"))
+    con.execute("DELETE FROM shop_produktionsausnahmen WHERE datum='2027-01-01'"); con.commit()
+
     print("\nP2 Produktarten und gemischte Bestellungen")
     bm = auftrag("T-2001", "2026-12-22", [posten("Eistorte Schoko", "torte"), posten("Eisschale Vanille 500ml", "sonstiges", menge=3), posten("Pralinen", "praline")])
     arten = sorted((t["art"], t["typ"]) for t in tasks(con, bm))
@@ -210,7 +221,7 @@ def main():
     au.aenderung_erfassen(b6, SB, "4711", "später", {"abholdatum": "2026-12-28"})
     au.aenderung_entscheiden(au.wuensche("offen", b6)[-1]["id"], "genehmigt", "Chef")
     a = pr.aufgabe(t6)
-    pruefe("P5h", "Auftragsänderung überschreibt den manuellen Termin nicht, sondern meldet einen Konflikt", a["faellig"] == "2026-12-17" and a["auto_faellig"] == "2026-12-25" and a["konflikt"] != "")
+    pruefe("P5h", "Auftragsänderung überschreibt den manuellen Termin nicht, sondern meldet einen Konflikt", a["faellig"] == "2026-12-17" and a["auto_faellig"] == "2026-12-23" and a["konflikt"] != "")          # 25.12. Feiertag, 24.12. frei eingetragen
     pr.automatisch_zuruecksetzen(t6, "Chef")
     pruefe("P5i", "auf Wunsch wieder der berechnete Termin ", pr.aufgabe(t6)["faellig"] == pr.aufgabe(t6)["auto_faellig"] and not pr.aufgabe(t6)["manuell_verschoben"])
 

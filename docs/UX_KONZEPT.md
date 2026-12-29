@@ -40,12 +40,12 @@ Alle bisherigen Adressen bleiben unverändert erreichbar (keine Umleitungen nöt
 | Computer / MacBook (ab 1100 px) | einklappbare Bordeaux-Seitenleiste mit den sieben Bereichen; der aktive Bereich klappt seine Unterpunkte auf |
 | iPad (bis 960 px) | untere Leiste mit vier Bereichen + „Mehr“, Reiterleiste mit den Unterpunkten des Bereichs, Menüknopf öffnet die Seitenleiste von links; Berührungsflächen mindestens 44 px |
 | iPhone | wie iPad; Tabellen werden zu Karten (nur wo es die Seite zulässt, siehe 5) |
-| Standortgerät Handy/iPad | große Aktionsflächen (Einstempeln, Ausstempeln, Pause, Bestellung aufgeben, Kundenauftrag suchen, Nachrichten), untere Leiste Heute · Bestellen · Aufträge · Zeiten · Mehr |
+| Standortgerät Handy/iPad | große Aktionsflächen (Einstempeln, Ausstempeln, Bestellung aufgeben, Kundenauftrag suchen, Nachrichten), untere Leiste Heute · Bestellen · Aufträge · Zeiten · Mehr |
 
 ## 3. Wichtige Neuerungen im Ablauf
 
 - **Übersicht der Verwaltung:** oben „Jetzt zu erledigen“ (neue Kundenaufträge, offene Änderungswünsche, Rechnungsanforderungen, zu bestätigende Arbeitszeiten, offene interne Bestellungen, überfällige Produktionsaufträge), jede Kachel führt direkt zur Bearbeitung. Danach „Heute und demnächst“. Aufgabenlisten und Kennzahlen aus Produktion/Kalkulation/Personal stehen eingeklappt darunter (Hinweise auf Fehler und Konflikte bleiben sichtbar). Doppelte Karten entfernt. Mit gewähltem Standort wird ehrlich gekennzeichnet, welche Zahlen **alle Standorte** betreffen.
-- **Standort-Startseite:** Aktionsflächen, Fortschrittsbalken der Tagesaufgaben, „Heutige Abholungen“ mit Uhrzeit, Kunde, Produkten und Zahlungsstatus (bezahlt / bereits bezahlt / Rechnung gewünscht). Einstempeln/Ausstempeln/Pause führen mit der Absicht („Wunsch“) zur PIN-Seite und danach zur passenden Schaltfläche (Arbeitsende steht zuerst usw.). PIN, Standortanmeldung und Protokollierung unverändert; keine neuen Konten.
+- **Standort-Startseite:** Aktionsflächen, Fortschrittsbalken der Tagesaufgaben, „Heutige Abholungen“ mit Uhrzeit, Kunde, Produkten und Zahlungsstatus (bezahlt / bereits bezahlt / Rechnung gewünscht). Einstempeln/Ausstempeln führen mit der Absicht („Wunsch“) zur PIN-Seite und danach zur passenden Schaltfläche (Arbeitsende steht zuerst usw.). PIN, Standortanmeldung und Protokollierung unverändert; keine neuen Konten.
 - **Kundenaufträge:** Filter Heute · Kommende (7 Tage) · Offen · Erledigt · Archiv; aus dem Auftrag zurück bleiben Filter und Suche erhalten.
 - **Formulare (`static/bedienung.js`):** Doppelklick-Schutz (ein Absenden pro Eingabe), Warnung bei ungespeicherten Änderungen, Wiederherstellung der Eingaben nach Fehlermeldung (nie Passwörter/PINs), passende Tastatur (Ziffern/Dezimal) für Mengen, Preise, Stunden, PIN; Tabellen als Karten am Handy mit Beschriftung je Zelle.
 

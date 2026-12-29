@@ -210,10 +210,11 @@ def akte_teile(h, bid, query):
     # ---- Bearbeiten
     felder_form = "".join(f'<label>{esc(n)}<input name="f_{k}" value="{esc(e.get(k) or "")}"{" type=date" if k == "abholdatum" else ""}></label>' for k, n in au.AENDERBARE_FELDER)
     posten_zeilen = "".join(
-        f'<tr><td><input name="p_{p["id"]}_produkt" value="{esc(p["produkt"])}" aria-label="Produkt"></td>'
+        f'<tr><td><input name="p_{p["id"]}_produkt" value="{esc(p["produkt"])}" aria-label="Produkt" style="min-width:11rem"></td>'
         f'<td><input name="p_{p["id"]}_variante" value="{esc(p["variante"] or "")}" placeholder="z. B. Größe" aria-label="Größe oder Variante"></td>'
         f'<td><input name="p_{p["id"]}_menge" value="{esc(f"{p["menge"]:g}")}" inputmode="decimal" size="4" aria-label="Menge"></td>'
         f'<td><input name="p_{p["id"]}_hinweis" value="{esc(p["hinweis"] or "")}" placeholder="Dekowunsch, Hinweis" aria-label="Dekowunsch oder Hinweis"></td>'
+        f'<td><input type="date" name="p_{p["id"]}_abholdatum" value="{esc(p["abholdatum"] or "")}" aria-label="Abweichender Abholtag"></td>'
         f'<td class="vw-klein">{esc(_geld(p["gesamtpreis"]))}</td>'
         f'<td><label class="vw-haken-zeile"><input type="checkbox" name="p_{p["id"]}_weg" value="1"> entfernen</label></td></tr>' for p in e["posten"])
     bearbeiten = ""
@@ -223,7 +224,7 @@ def akte_teile(h, bid, query):
             f'<form method="post" action="/admin/auftraege/aktion"><input type="hidden" name="aktion" value="direkt"><input type="hidden" name="id" value="{bid}">'
             f'<h4>Termin und Kontakt</h4>{felder_form}<button class="button primary">Änderung speichern</button></form>'
             f'<form method="post" action="/admin/auftraege/aktion"><input type="hidden" name="aktion" value="posten"><input type="hidden" name="id" value="{bid}">'
-            '<h4>Posten: Größe, Menge, Dekowunsch</h4><div class="vw-tabelle-wrap"><table class="vw-tabelle"><thead><tr><th>Produkt</th><th>Größe / Variante</th><th>Menge</th><th>Dekowunsch / Hinweis</th><th>Preis</th><th></th></tr></thead>'
+            '<h4>Posten: Größe, Menge, Dekowunsch</h4><div class="vw-tabelle-wrap"><table class="vw-tabelle"><thead><tr><th>Produkt</th><th>Größe / Variante</th><th>Menge</th><th>Dekowunsch / Hinweis</th><th>Abholtag, falls abweichend</th><th>Preis</th><th></th></tr></thead>'
             f'<tbody>{posten_zeilen}</tbody></table></div>'
             '<h4>Posten hinzufügen</h4><label>Produkt<input name="neu_produkt"></label><label>Größe / Variante<input name="neu_variante"></label>'
             '<label>Menge<input name="neu_menge" value="1" inputmode="decimal"></label><label>Preis gesamt (€)<input name="neu_preis" value="0" inputmode="decimal"></label>'
@@ -270,7 +271,7 @@ def druck_html(h, bid):
     e = au.laden(bid)
     if not e:
         return None
-    posten = "".join(f'<tr><td>{esc(p["produkt"])}</td><td>{esc(p["variante"] or "")}</td><td class="r">{esc(f"{p["menge"]:g}")}</td><td class="r">{esc(_geld(p["einzelpreis"]))}</td>'
+    posten = "".join(f'<tr><td>{esc(p["produkt"])}{_eigener_tag(p)}</td><td>{esc(p["variante"] or "")}</td><td class="r">{esc(f"{p["menge"]:g}")}</td><td class="r">{esc(_geld(p["einzelpreis"]))}</td>'
                      f'<td class="r">{esc(_geld(p["gesamtpreis"]))}</td><td>{esc(p["hinweis"] or "")}</td></tr>' for p in e["posten"])
     zeile = lambda n, w: f'<tr><th>{esc(n)}</th><td>{esc(w)}</td></tr>' if str(w or "").strip() else ""
     stamm = "".join([zeile("Kundschaft", e["kunde_name"]), zeile("Telefon", e["kunde_telefon"]), zeile("E-Mail", e["kunde_email"]), zeile("Adresse", e.get("kunde_adresse")),
@@ -357,7 +358,7 @@ def aktion(h, path, form, wer):
         if art == "posten":
             zeilen, weg = {}, set()
             for k in form:
-                m = re.fullmatch(r"p_(\d+)_(produkt|variante|menge|hinweis|weg)", str(k))
+                m = re.fullmatch(r"p_(\d+)_(produkt|variante|menge|hinweis|abholdatum|weg)", str(k))
                 if not m:
                     continue
                 pid, feld = int(m.group(1)), m.group(2)
@@ -404,10 +405,15 @@ def standort_start(standort, query):
     return f'<section class="box"><h2>Kundenaufträge – {esc(standort[1])}</h2>{msg}{err}{form}{heute}{ergebnis}</section>'
 
 
+def _eigener_tag(p):
+    text = au.KB.eigener_tag_text(p)
+    return f'<br><b>{text}</b>' if text else ""
+
+
 def _standort_zeile(e):
     st = au.status_von(e)
     return (f'<tr><td><b>{esc(e["abholzeit"] or "–")}</b></td><td><a href="/standort/auftrag?id={e["id"]}">{esc(e["kunde_name"])}</a><br><span class="vw-klein">{esc(e["bestellnummer"])} · {esc(_datum(e["abholdatum"]))}</span></td>'
-            f'<td>{esc("; ".join(str(int(p["menge"])) + "× " + p["produkt"] for p in e["posten"][:3]))}</td><td>{_marke(au.STATUS_NAMEN[st], st)}<br><span class="vw-klein">{esc(au.ZAHL_NAMEN.get(e["zahl_bestaetigt"], ""))}</span></td></tr>')
+            f'<td>{esc("; ".join(str(int(p["menge"])) + "× " + p["produkt"] + au.KB.eigener_tag_text(p, " am ") for p in e["posten"][:3]))}</td><td>{_marke(au.STATUS_NAMEN[st], st)}<br><span class="vw-klein">{esc(au.ZAHL_NAMEN.get(e["zahl_bestaetigt"], ""))}</span></td></tr>')
 
 
 def standort_detail(standort, query):
@@ -421,16 +427,18 @@ def standort_detail(standort, query):
     # Telefonnummer darf der Standort für die Abholung sehen (Rückfragen); E-Mail, Adresse, interne Notizen nicht
     voll = au.laden(bid, standort=standort, mit_kontakt=True)
     st = au.status_von(e)
-    posten = "".join(f'<tr><td>{esc(p["menge"])}×</td><td>{esc(p["produkt"])} {esc(p["variante"])}<br><span class="vw-klein">{esc(p["hinweis"])}</span></td></tr>' for e_ in [e] for p in e_["posten"])
+    posten = "".join(f'<tr><td>{esc(p["menge"])}×</td><td>{esc(p["produkt"])} {esc(p["variante"])}<br><span class="vw-klein">{esc(p["hinweis"])}</span>{_eigener_tag(p)}</td></tr>' for e_ in [e] for p in e_["posten"])
     msg = f'<p class="success">{esc(_p(query, "msg"))}</p>' if _p(query, "msg") else ""
     err = f'<p class="error">{esc(_p(query, "error"))}</p>' if _p(query, "error") else ""
     offene = [w for w in au.wuensche("offen", bid)]
     wunsch = "".join(f'<li>{esc(w["wunsch_text"])} <span class="vw-klein">({esc(w["mitarbeiter"])}, wartet auf Verwaltung)</span></li>' for w in offene)
     felder = "".join(f'<label>{esc(n)} (neu)<input name="f_{k}" placeholder="{esc(voll.get(k) or "") if k != "kunde_email" else "neue Adresse"}"></label>' for k, n in au.AENDERBARE_FELDER if k != "kundennotiz")
     aktionen = ""
+    tage = au.KB.abholtage(e, e["posten"])
+    mehrere = (f'<p><b>Dieser Auftrag hat mehrere Abholtage ({", ".join(esc(_datum(t)) for t in tage)}).</b> Bitte erst bestätigen, wenn alles abgeholt ist.</p>' if len(tage) > 1 else "")
     if not e["storniert"]:
         if e["abholstatus"] != "abgeholt":
-            aktionen += f"""<form method="post" action="/standort/auftrag/abholung" class="box"><h3>Abholung bestätigen</h3><input type="hidden" name="id" value="{bid}">
+            aktionen += f"""<form method="post" action="/standort/auftrag/abholung" class="box"><h3>Abholung bestätigen</h3>{mehrere}<input type="hidden" name="id" value="{bid}">
               <label><input type="checkbox" name="abgeholt" value="1" checked> abgeholt</label>
               <label>Zahlung<select name="zahlung"><option value="bezahlt">bei Abholung bezahlt</option><option value="bereits_bezahlt">bereits bezahlt</option><option value="offen">noch offen</option></select></label>
               <label><input type="checkbox" name="rechnung" value="1"> Kundschaft möchte eine Rechnung</label>

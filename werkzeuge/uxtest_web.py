@@ -151,6 +151,19 @@ def main():
             alle_texte = s.locator(".heute-punkt span:not(.vw-pfeil)").all_text_contents()
             doppelt = [t for t in alle_texte if alle_texte.count(t) > 1]
             melde("U7", "Nichts steht doppelt unter „Zu erledigen“", not doppelt, doppelt)
+            # Auftrag mit zwei Abholtagen: steht an beiden Tagen, jeweils nur mit den Artikeln dieses Tages
+            morgen = time.strftime("%Y-%m-%d", time.localtime(time.time() + 86400))
+            sql_w("INSERT INTO kb_posten (bestellung_id, produkt, variante, menge, einzelpreis, gesamtpreis, unternehmen_id, abholdatum) VALUES (2,'Morgentorte','',1,10,10,1,?)", morgen)
+            s.goto(lt.BASIS + "/admin", wait_until="load")
+            teile = s.locator(".heute-karte, .heute-zeile").all_inner_texts()
+            am_heutigen = [x for x in teile if "Frau Schneider" in x and "Heute" in x]
+            melde("U5b", "Auftrag mit mehreren Abholtagen: heute erscheint nur der Artikel für heute", len(am_heutigen) == 1 and "Eispralinen" in am_heutigen[0] and "Morgentorte" not in am_heutigen[0], teile)
+            sql_w("UPDATE kb_bestellungen SET abholdatum='2026-01-02' WHERE id=2")
+            s.goto(lt.BASIS + "/admin", wait_until="load")
+            t2 = s.locator("main").inner_text()
+            melde("U5c", "Erster Abholtag vorbei, zweiter steht aus: nicht als überfällig gezählt", "vergangenem Termin" not in t2, t2[:300])
+            sql_w("UPDATE kb_bestellungen SET abholdatum=? WHERE id=2", heute)
+            sql_w("DELETE FROM kb_posten WHERE produkt='Morgentorte'")
             # Vollständigkeit: jede Funktion des früheren Menüs ist weiter mit höchstens zwei Klicks erreichbar
             s.goto(lt.BASIS + "/admin/mehr", wait_until="load")
             menue = set(s.locator(".seite-nav a, .mehr-karte a").evaluate_all("els => els.map(e => e.getAttribute('href'))"))
@@ -291,7 +304,7 @@ def main():
             s.goto(lt.BASIS + "/cockpit", wait_until="load")
             foto(s, "iphone_standort_start.png")
             kacheln = [x.strip() for x in s.locator(".aktion-flaeche").all_inner_texts()]
-            melde("U20", "Standort: große Flächen Einstempeln, Ausstempeln, Pause, Bestellung aufgeben, Kundenauftrag suchen, Nachrichten", all(any(e in k for k in kacheln) for e in ("Einstempeln", "Ausstempeln", "Pause", "Bestellung aufgeben", "Kundenauftrag suchen", "Nachrichten")), kacheln)
+            melde("U20", "Standort: große Flächen Einstempeln, Ausstempeln, Bestellung aufgeben, Kundenauftrag suchen, Nachrichten; keine Pause", all(any(e in k for k in kacheln) for e in ("Einstempeln", "Ausstempeln", "Bestellung aufgeben", "Kundenauftrag suchen", "Nachrichten")) and not any("Pause" in k for k in kacheln), kacheln)
             kleinste = s.locator(".aktion-flaeche").evaluate_all("els => Math.min(...els.map(e => e.getBoundingClientRect().height))")
             melde("U21", "Standort: Aktionsflächen mindestens 88 px hoch (Touch)", kleinste >= 88, kleinste)
             ab = s.locator(".abholung-zeile")

@@ -27,6 +27,7 @@ UNTERNEHMEN = lambda: 1    # AP07: wird von auftraege.init auf das Unternehmen d
 NACH_COMMIT = None     # AP08: Funktion(bestell_id), NACH dem Speichern/Löschen (Abgleich sofort versuchen)
 NACH_LOESCHEN = None   # AP08: Funktion(cur, bestell_id), im selben Schreibvorgang; merkt Folgearbeiten vor
 SCHUTZ_PRUEFEN = None      # (cursor, bestell_id) -> True, wenn der Auftrag in der Verwaltung geändert wurde und nicht überschrieben werden darf
+WEBSEITENSTATUS = None     # (cursor, bestell_id, daten) -> True, wenn eine Stornierung oder Reaktivierung der Webseite übernommen wurde
 NACH_SPEICHERN = None      # (cursor, bestell_id, daten, neu) – ergänzt Standort, Rückgabe usw. in derselben Transaktion
 
 # Eine Bestellung ist entweder offen oder erledigt. Mehr braucht es nicht.
@@ -151,6 +152,8 @@ def init(db_pfad):
         """
     )
     cur.execute("CREATE INDEX IF NOT EXISTS kb_abholdatum ON kb_bestellungen(abholdatum)")
+    dbk.spalte_ergaenzen(con, "kb_posten", "abholdatum", "TEXT")          # nur gefüllt, wenn der Artikel an einem anderen Tag abgeholt wird als der Auftrag
+    cur.execute("CREATE INDEX IF NOT EXISTS kb_posten_bestellung ON kb_posten(bestellung_id)")
     cur.execute("CREATE INDEX IF NOT EXISTS kb_status ON kb_bestellungen(status)")
 
     # Frueher gab es mehr Zwischenstaende. Vorhandene Eintraege nachziehen.
@@ -211,6 +214,33 @@ def _iso_datum(wert):
     return ""
 
 
+def an_tag(bedingung):
+    """SQL: Der Auftrag oder einer seiner Artikel wird an so einem Tag abgeholt. Die Werte der Bedingung werden zweimal gebraucht.
+    Die Artikel hängen am Auftrag der äußeren Abfrage; diese muss wie immer auf unternehmen_id filtern."""
+    return (f"(kb_bestellungen.abholdatum {bedingung} OR EXISTS (SELECT 1 FROM kb_posten pt WHERE pt.bestellung_id=kb_bestellungen.id "
+            f"AND pt.abholdatum!='' AND pt.abholdatum {bedingung}))")
+
+
+# SQL: letzter Abholtag des Auftrags. Erst danach ist er überfällig.
+LETZTER_TAG = ("MAX(COALESCE(kb_bestellungen.abholdatum,''), COALESCE((SELECT MAX(pt.abholdatum) FROM kb_posten pt "
+               "WHERE pt.bestellung_id=kb_bestellungen.id), ''))")      # unternehmen_id: äußere Abfrage
+
+
+def posten_tag(posten, auftrag):
+    """Abholtag eines Artikels: der eigene, sonst der des Auftrags."""
+    return posten["abholdatum"] or auftrag["abholdatum"] or ""
+
+
+def abholtage(auftrag, posten):
+    """Alle Abholtage eines Auftrags, aufsteigend; ohne Datum leer."""
+    return sorted({t for t in [auftrag["abholdatum"] or ""] + [posten_tag(p, auftrag) for p in posten] if t})
+
+
+def eigener_tag_text(posten, davor="Abholung "):
+    """Hinweis am Artikel, wenn er an einem anderen Tag abgeholt wird als der Auftrag; sonst leer."""
+    return f"{davor}{_datum_lesbar(posten['abholdatum'])}" if posten.get("abholdatum") else ""
+
+
 def aufnehmen(daten):
     """Speichert eine Bestellung. Eine bereits bekannte wird aktualisiert.
 
@@ -259,12 +289,24 @@ def aufnehmen(daten):
     con = _db()
     cur = con.cursor()
     vorhanden = cur.execute(
-        "SELECT id FROM kb_bestellungen WHERE quelle=? AND fremd_id=? AND unternehmen_id=?", (quelle, fremd_id, _u())
+        "SELECT id, rohdaten FROM kb_bestellungen WHERE quelle=? AND fremd_id=? AND unternehmen_id=?", (quelle, fremd_id, _u())
     ).fetchone()
 
-    if vorhanden and SCHUTZ_PRUEFEN and SCHUTZ_PRUEFEN(cur, vorhanden["id"]):
+    geschuetzt = bool(vorhanden and SCHUTZ_PRUEFEN and SCHUTZ_PRUEFEN(cur, vorhanden["id"]))
+    if geschuetzt or (vorhanden and vorhanden["rohdaten"] == werte["rohdaten"]):
+        # In der Verwaltung geändert, oder die Webseite schickt genau denselben Inhalt noch einmal (stündliches Nachfassen):
+        # Inhalt und Folgearbeiten bleiben unberührt. Nur eine Stornierung der Webseite muss immer ankommen.
+        bestell_id = vorhanden["id"]
+        if not geschuetzt:
+            cur.execute("UPDATE kb_bestellungen SET geaendert_am=? WHERE id=?", (jetzt, bestell_id))
+        status_neu = bool(WEBSEITENSTATUS and WEBSEITENSTATUS(cur, bestell_id, daten))
+        con.commit()
         con.close()
-        return True, "Auftrag wurde in der Verwaltung geändert und bleibt unverändert.", vorhanden["id"]
+        if status_neu and NACH_COMMIT:
+            NACH_COMMIT(bestell_id)
+        if geschuetzt:
+            return True, "Auftrag wurde in der Verwaltung geändert und bleibt unverändert.", bestell_id
+        return True, "Bestellung unverändert.", bestell_id
 
     if vorhanden:
         bestell_id = vorhanden["id"]
@@ -337,12 +379,9 @@ def liste(status=None, von=None, bis=None, suche=None, grenze=300, quelle=None):
     elif status and status != "alle":
         bedingungen.append("status=?")
         argumente.append(status)
-    if von:
-        bedingungen.append("abholdatum >= ?")
-        argumente.append(von)
-    if bis:
-        bedingungen.append("abholdatum <= ?")
-        argumente.append(bis)
+    if von or bis:
+        bedingungen.append(an_tag("BETWEEN ? AND ?"))
+        argumente += [von or "0000", bis or "9999-12-31"] * 2
     if suche:
         bedingungen.append("op_passt(COALESCE(kunde_name,'')||' '||COALESCE(bestellnummer,'')||' '||COALESCE(kunde_email,'')||' '||COALESCE(kunde_telefon,'')||' '||"
                            "COALESCE(standort,'')||' '||COALESCE(abholdatum,'')||' '||substr(COALESCE(abholdatum,''),9,2)||'.'||substr(COALESCE(abholdatum,''),6,2)||'.'||substr(COALESCE(abholdatum,''),1,4)||' '||COALESCE((SELECT group_concat(COALESCE(p.produkt,'')||' '||COALESCE(p.variante,''), ' ') "
@@ -533,20 +572,20 @@ def kennzahlen():
     werte = {
         "offen": eins("SELECT COUNT(*) FROM kb_bestellungen WHERE unternehmen_id=? AND status='offen'", (u,)),
         "heute": eins(
-            "SELECT COUNT(*) FROM kb_bestellungen WHERE unternehmen_id=? AND abholdatum=? AND status='offen'",
-            (u, heute.isoformat()),
+            f"SELECT COUNT(*) FROM kb_bestellungen WHERE unternehmen_id=? AND {an_tag('=?')} AND status='offen'",
+            (u, *[heute.isoformat()] * 2),
         ),
         "morgen": eins(
-            "SELECT COUNT(*) FROM kb_bestellungen WHERE unternehmen_id=? AND abholdatum=? AND status='offen'",
-            (u, (heute + timedelta(days=1)).isoformat()),
+            f"SELECT COUNT(*) FROM kb_bestellungen WHERE unternehmen_id=? AND {an_tag('=?')} AND status='offen'",
+            (u, *[(heute + timedelta(days=1)).isoformat()] * 2),
         ),
         "woche": eins(
-            "SELECT COUNT(*) FROM kb_bestellungen WHERE unternehmen_id=? AND abholdatum >= ? AND abholdatum <= ? AND status='offen'",
-            (u, heute.isoformat(), wochenende),
+            f"SELECT COUNT(*) FROM kb_bestellungen WHERE unternehmen_id=? AND {an_tag('BETWEEN ? AND ?')} AND status='offen'",
+            (u, *[heute.isoformat(), wochenende] * 2),
         ),
         "wert_offen": eins("SELECT SUM(summe) FROM kb_bestellungen WHERE unternehmen_id=? AND status='offen'", (u,)),
         "ueberfaellig": eins(
-            "SELECT COUNT(*) FROM kb_bestellungen WHERE unternehmen_id=? AND abholdatum != '' AND abholdatum < ? AND status='offen'",
+            f"SELECT COUNT(*) FROM kb_bestellungen WHERE unternehmen_id=? AND abholdatum != '' AND {LETZTER_TAG} < ? AND status='offen'",
             (u, heute.isoformat()),
         ),
         "ohne_termin": eins(
@@ -791,17 +830,26 @@ def _gefilterte_auftraege(filter_, von=None, bis=None):
                  quelle=filter_["quelle"], grenze=-1)
 
 
-def _abholtag(eintrag):
+def _als_tag(iso):
     try:
-        return date.fromisoformat(eintrag.get("abholdatum") or "")
+        return date.fromisoformat(iso or "")
     except (ValueError, TypeError):
         return None
 
 
-def _gruppieren(eintraege, absteigend=False):
+def _gruppieren(eintraege, absteigend=False, von=None, bis=None):
+    """Nach Abholtag. Ein Auftrag mit mehreren Abholtagen steht an jedem davon, mit den Artikeln dieses Tages."""
     gruppen = {}
+    heute = date.today().isoformat()
     for e in eintraege:
-        gruppen.setdefault(_abholtag(e), []).append(e)
+        tage = abholtage(e, e.get("posten") or [])
+        if len(tage) < 2:
+            gruppen.setdefault(_als_tag(e.get("abholdatum")), []).append(e)
+            continue
+        if e["status"] == "offen" and tage[-1] >= heute:
+            tage = [t for t in tage if t >= heute]            # solange noch etwas aussteht, ist der Auftrag nicht überfällig
+        for t in [t for t in tage if (not von or t >= von) and (not bis or t <= bis)]:
+            gruppen.setdefault(_als_tag(t), []).append(dict(e, posten=[p for p in e["posten"] if posten_tag(p, e) == t] or e["posten"], teil=True))
     tags = sorted((t for t in gruppen if t is not None), reverse=absteigend)
     if None in gruppen:
         tags.append(None)
@@ -826,6 +874,8 @@ def _auftragszeile(e, filter_, **zusatz):
     zeit = ("<span class='kb-zeit'>" + esc(e["abholzeit"]) + " Uhr</span>") if e.get("abholzeit") else ""
     ort_name = HELFER.get("ort_name") or str
     ort = f'<span class="kb-ort">{esc(ort_name(e["standort"]))}</span>' if e.get("standort") else ""
+    if e.get("teil"):
+        ort += '<span class="kb-ort">mehrere Abholtage</span>'
     # Telefonnummern bleiben in der Einzelansicht verfügbar.
     return (
         f'<a class="kb-auftrag" data-auftrag-id="{int(e["id"])}" href="{ziel}">'
@@ -891,7 +941,7 @@ def seite_liste(query_text, hinweise="", werkzeuge="", aktionen=""):
     filter_ = _filter(query_text)
     werte = kennzahlen()
     eintraege = _gefilterte_auftraege(filter_)
-    gruppen = _gruppieren(eintraege, absteigend=filter_["sicht"] == "erledigt")
+    gruppen = _gruppieren(eintraege, filter_["sicht"] == "erledigt", *_zeitraum(filter_["sicht"]))
     inhalt = "".join(_tagesgruppe(tag, es, filter_) for tag, es in gruppen)
     if not inhalt:
         inhalt = '<p class="vw-leer kb-keine-auftraege">Keine Aufträge für diese Auswahl.</p>'
@@ -930,6 +980,8 @@ def seite_detail(bestell_id, query_text, akte=None):
     for p in eintrag["posten"]:
         variante = p.get("variante")
         variante_html = f'<small class="vw-klein-block">{esc(variante)}</small>' if variante else ""
+        if p.get("abholdatum"):
+            variante_html += f'<small class="vw-klein-block"><b>{eigener_tag_text(p)}</b></small>'
         menge = int(p["menge"]) if float(p["menge"]).is_integer() else p["menge"]
         posten_teile.append(
             f'<tr><td><b>{esc(p["produkt"])}</b>{variante_html}</td>'

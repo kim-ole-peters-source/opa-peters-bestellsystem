@@ -21,9 +21,11 @@ Grundsätze
 import hashlib
 import json
 import os
+import pickle
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import zlib
 import base64
@@ -721,10 +723,8 @@ def lieferant_erkennen(con, uid, kopf, text, bekannt_id=None):
     return None, (kopf.get("lieferant") or "").strip()
 
 
-def erfassen(con, uid, daten, dateiname, benutzer="", quelle="upload", lieferant_id=None, mail_id=None, werkzeuge=True):
-    """Liest eine Rechnungsdatei, legt sie einmalig ab und erzeugt die Positionen. -> (rechnung_id, neu, meldung)
-
-    Wirft RgFehler, wenn die Datei nicht gelesen werden kann (dann wird auch nichts abgelegt)."""
+def vorlesen(daten, dateiname, werkzeuge=True):
+    """Der langsame Teil ohne Datenbank: Datei lesen und zerlegen. -> (gelesen, kopf, positionen, text). Wirft RgFehler."""
     gelesen = lesen(daten, dateiname, werkzeuge)
     if gelesen["xml"] is not None:
         kopf, positionen = xml_lesen(gelesen["xml"])
@@ -734,6 +734,34 @@ def erfassen(con, uid, daten, dateiname, benutzer="", quelle="upload", lieferant
         text = gelesen["text"]
     if not positionen and not kopf["rechnungsnummer"]:
         raise RgFehler("In dieser Datei wurde keine Rechnung erkannt (keine Rechnungsnummer, keine Positionen).")
+    return gelesen, kopf, positionen, text
+
+
+LESEN_HOECHSTENS = 240      # Sekunden je Datei
+
+
+def vorlesen_nebenher(pfad, dateiname):
+    """Wie ``vorlesen``, aber in einem eigenen Prozess mit niedrigem Vorrang: Große Scans bremsen dann weder die Datenbank
+    noch die Seiten der Zentrale. Wirft RgFehler auch, wenn eine Datei nicht in der Höchstzeit lesbar ist."""
+    vorrang = ["nice", "-n", "15"] if shutil.which("nice") else []
+    try:
+        erg = subprocess.run(vorrang + [sys.executable, os.path.abspath(__file__), "--vorlesen", pfad, dateiname or ""], capture_output=True,
+                             timeout=LESEN_HOECHSTENS, cwd=os.path.dirname(os.path.abspath(__file__)))
+    except subprocess.TimeoutExpired:
+        raise RgFehler("Die Datei ließ sich nicht in angemessener Zeit lesen. Bitte von Hand bearbeiten.")
+    if erg.returncode:
+        raise RuntimeError("Lesen im Nebenprozess fehlgeschlagen: " + erg.stderr.decode("utf-8", "replace").strip()[-200:])
+    art, wert = pickle.loads(erg.stdout)      # Ausgabe des eigenen Programms, keine fremden Daten
+    if art == "fehler":
+        raise RgFehler(wert)
+    return wert
+
+
+def erfassen(con, uid, daten, dateiname, benutzer="", quelle="upload", lieferant_id=None, mail_id=None, werkzeuge=True, vorab=None):
+    """Liest eine Rechnungsdatei, legt sie einmalig ab und erzeugt die Positionen. -> (rechnung_id, neu, meldung)
+
+    Wirft RgFehler, wenn die Datei nicht gelesen werden kann (dann wird auch nichts abgelegt)."""
+    gelesen, kopf, positionen, text = vorab or vorlesen(daten, dateiname, werkzeuge)
     typ = "application/pdf" if daten[:5] == b"%PDF-" else "application/xml"
     dok_id, _ = mab.dokument_ablegen("buchhaltung", daten, dateiname, typ, con=con)
     vorhanden = con.execute("SELECT id FROM rg_rechnungen WHERE unternehmen_id=? AND dokument_id=?", (uid, dok_id)).fetchone()
@@ -1199,6 +1227,9 @@ class _Savepoint:
 
 # ================================================================ Postfach
 
+_FEHLVERSUCHE = {}       # (Unternehmen, Dokument) -> gescheiterte Versuche seit dem Programmstart; der Knopf „aus Mails“ versucht es immer
+
+
 def aus_mails(con, uid, benutzer="Postfach", grenze=None, einzeln=False):
     """Prüft die im Bereich Buchhaltung abgelegten Mailanhänge (PDF, XML) einmalig auf Rechnungen. -> (neu, schon_da, keine_rechnung, fehler)
 
@@ -1214,24 +1245,39 @@ def aus_mails(con, uid, benutzer="Postfach", grenze=None, einzeln=False):
                JOIN mail_nachrichten n ON n.id=a.nachricht_id JOIN doc_ablage d ON d.id=a.dokument_id
                WHERE n.unternehmen_id=? AND n.bereich='buchhaltung' AND d.bereich='buchhaltung'
                  AND (lower(a.dateiname) GLOB '*.pdf' OR lower(a.dateiname) GLOB '*.xml')
-               ORDER BY a.id""", (uid,)).fetchall():
+               ORDER BY a.id DESC""", (uid,)).fetchall():          # neue Rechnungen zuerst, danach der Rückstand
         if con.execute("SELECT 1 FROM rg_gesehen WHERE unternehmen_id=? AND dokument_id=?", (uid, a["dokument_id"])).fetchone() or \
                 con.execute("SELECT 1 FROM rg_rechnungen WHERE unternehmen_id=? AND dokument_id=?", (uid, a["dokument_id"])).fetchone():
             schon += 1
             continue
         if not os.path.realpath(a["pfad"]).startswith(os.path.realpath(mab.ABLAGE) + os.sep):
             continue
+        if grenze and _FEHLVERSUCHE.get((uid, a["dokument_id"]), 0) >= 3:      # sonst belegten Dateien, die immer scheitern, jeden Abruf
+            continue
         if grenze and geprueft >= grenze:
             break
         geprueft += 1
         with open(a["pfad"], "rb") as f:
             daten = f.read()
+        vorab = unlesbar = None
+        if einzeln:                   # erst lesen (Sekunden bis Minuten), dann die Datenbank kurz sperren
+            try:
+                vorab = vorlesen_nebenher(a["pfad"], a["dateiname"])
+            except RgFehler as f:
+                unlesbar = f
+            except Exception as f:
+                fehler += 1
+                _FEHLVERSUCHE[(uid, a["dokument_id"])] = _FEHLVERSUCHE.get((uid, a["dokument_id"]), 0) + 1
+                print("Rechnungserkennung:", type(f).__name__, str(f)[:200], flush=True)
+                continue
         rahmen = _dbk.transaktion(con) if einzeln else _Savepoint(con)
         try:
             with rahmen:
                 try:
+                    if unlesbar:
+                        raise unlesbar
                     with _Savepoint(con):
-                        rid, ist_neu, _ = erfassen(con, uid, daten, a["dateiname"], benutzer, quelle="mail", mail_id=a["mail_id"])
+                        rid, ist_neu, _ = erfassen(con, uid, daten, a["dateiname"], benutzer, quelle="mail", mail_id=a["mail_id"], vorab=vorab)
                     if ist_neu:
                         neu += 1
                     else:
@@ -1244,6 +1290,16 @@ def aus_mails(con, uid, benutzer="Postfach", grenze=None, einzeln=False):
                                 (uid, a["dokument_id"], "keine_rechnung: " + str(f)[:150], jetzt()))
         except Exception:
             fehler += 1
+            _FEHLVERSUCHE[(uid, a["dokument_id"])] = _FEHLVERSUCHE.get((uid, a["dokument_id"]), 0) + 1
         if einzeln:
             _zeit.sleep(0.2)          # Seitenaufrufe und Bestellungen kommen zwischendurch dran
     return neu, schon, keine, fehler
+
+
+if __name__ == "__main__" and sys.argv[1:2] == ["--vorlesen"]:
+    try:
+        with open(sys.argv[2], "rb") as _f:
+            _erg = ("ok", vorlesen(_f.read(), sys.argv[3]))
+    except RgFehler as _fehler:
+        _erg = ("fehler", str(_fehler))
+    sys.stdout.buffer.write(pickle.dumps(_erg))

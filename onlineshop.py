@@ -271,6 +271,9 @@ def struktur():
             if spalte not in vorhanden:
                 with dbk.transaktion(con):
                     con.execute(f"ALTER TABLE {tabelle} ADD COLUMN {spalte} {definition}")
+        with dbk.transaktion(con):
+            sr.struktur(con)
+            eri.struktur(con)
     finally:
         con.close()
 
@@ -326,13 +329,16 @@ def zusatztag_cent(cfg):
 
 def produktionsausnahmen(con, uid, art=None):
     """(frei, zusatz): Mengen von Tagen. ``frei`` = produktionsfrei (Feiertag, Betriebsruhe), ``zusatz`` = zusätzlicher Produktionstag.
-    Eintrag ohne Art gilt für alle Produktarten, mit Art nur für diese. Diese Regeln gelten für Shop UND Produktionsplanung."""
+    Eintrag ohne Art gilt für alle Produktarten, mit Art nur für diese. Diese Regeln gelten für Shop UND Produktionsplanung.
+    Gesetzliche Feiertage sind ohne Eintrag produktionsfrei; ein eingetragener Zusatztag hebt das auf."""
     if art is None:
         zeilen = con.execute("SELECT datum, typ FROM shop_produktionsausnahmen WHERE unternehmen_id=?", (uid,)).fetchall()
     else:
         zeilen = con.execute("SELECT datum, typ FROM shop_produktionsausnahmen WHERE unternehmen_id=? AND (art='' OR art=?)", (uid, art)).fetchall()
     frei = {term.als_tag(z["datum"]) for z in zeilen if z["typ"] == "frei" and term.als_tag(z["datum"])}
     zusatz = {term.als_tag(z["datum"]) for z in zeilen if z["typ"] == "zusatz" and term.als_tag(z["datum"])}
+    jahr = jetzt().year
+    frei |= {tag for j in range(jahr - 1, jahr + 3) for tag in term.feiertage(j)} - zusatz
     return frei, zusatz
 
 
@@ -460,7 +466,7 @@ def _produkt_zeile(con, z):
     gruppen = []
     for g in con.execute("SELECT * FROM shop_gruppen WHERE produkt_id=? ORDER BY reihenfolge, id", (p["id"],)):
         optionen = [dict(o) for o in con.execute(
-            "SELECT id, name, aufpreis_cent FROM shop_optionen WHERE gruppe_id=? ORDER BY reihenfolge, id", (g["id"],))]
+            "SELECT id, name, aufpreis_cent, personen_von, personen_bis, stueck, wp_id FROM shop_optionen WHERE gruppe_id=? ORDER BY reihenfolge, id", (g["id"],))]
         gruppen.append({"id": g["id"], "titel": g["titel"], "typ": g["typ"], "pflicht": bool(g["pflicht"]), "optionen": optionen})
     p["gruppen"] = gruppen
     return p
@@ -556,7 +562,10 @@ def produkt_speichern(con, uid, daten, produkt_id=None):
     }
     artikel = str(daten.get("artikel_id", "")).strip()
     werte["artikel_id"] = int(artikel) if artikel.isdigit() else None
+    werte.update(sr.produktfelder(daten, jetzt().date(), produkt_laden(con, uid, produkt_id=produkt_id) if produkt_id else None))
     with dbk.transaktion(con):
+        if werte.get("wp_id") and con.execute("SELECT 1 FROM shop_produkte WHERE unternehmen_id=? AND wp_id=? AND id!=?", (uid, werte["wp_id"], produkt_id or 0)).fetchone():
+            raise Fehler("Diese WordPress-Produktnummer ist schon mit einem anderen Produkt verknüpft.")
         if produkt_id is None:
             basis = slug_aus(daten.get("slug") or name)
             slug, n = basis, 2
@@ -581,7 +590,7 @@ def optionen_parsen(text):
     """Text -> Gruppen. Format:  [Größe] wahl pflicht   /   Klein 16 cm | 0   (Zeile je Option).
 
     Gruppenzeile: ``[Titel]`` danach ``wahl`` oder ``mehrfach`` und ``pflicht`` oder ``optional``.
-    Optionszeile: ``Name | Aufpreis`` (Aufpreis in Euro, leer = 0).
+    Optionszeile: ``Name | Aufpreis`` (Aufpreis in Euro, leer = 0), danach freiwillig ``| 8-12 Personen``, ``| 24 Stück``, ``| Woo 123``.
     """
     gruppen = []
     for zeile in str(text or "").splitlines():
@@ -596,11 +605,11 @@ def optionen_parsen(text):
             continue
         if not gruppen:
             raise Fehler("Die erste Zeile muss eine Gruppe in eckigen Klammern sein, zum Beispiel [Größe] wahl pflicht.")
-        name, _, preis = zeile.partition("|")
+        name, preis, *zusatz = zeile.split("|") if "|" in zeile else (zeile, "")
         aufpreis = cent_aus_text(preis) if preis.strip() else 0
         if aufpreis is None:
             raise Fehler(f"Aufpreis in der Zeile „{zeile}“ ist keine gültige Zahl.")
-        gruppen[-1]["optionen"].append({"name": name.strip()[:80], "aufpreis_cent": aufpreis})
+        gruppen[-1]["optionen"].append({"name": name.strip()[:80], "aufpreis_cent": aufpreis, **sr.optionszusatz_lesen(zusatz, zeile)})
     for g in gruppen:
         if not g["optionen"]:
             raise Fehler(f"Die Gruppe „{g['titel']}“ hat keine Optionen.")
@@ -612,7 +621,7 @@ def optionen_als_text(p):
     for g in p["gruppen"]:
         zeilen.append(f"[{g['titel']}] {g['typ']} {'pflicht' if g['pflicht'] else 'optional'}")
         for o in g["optionen"]:
-            zeilen.append(f"{o['name']} | {o['aufpreis_cent'] / 100:.2f}".replace(".", ","))
+            zeilen.append(f"{o['name']} | {o['aufpreis_cent'] / 100:.2f}".replace(".", ",") + sr.optionszusatz_text(o))
     return "\n".join(zeilen)
 
 
@@ -625,8 +634,8 @@ def optionen_ersetzen(con, produkt_id, gruppen):
         gid = con.execute("INSERT INTO shop_gruppen (produkt_id, titel, typ, pflicht, reihenfolge) VALUES (?,?,?,?,?)",
                           (produkt_id, g["titel"], g["typ"], 1 if g["pflicht"] else 0, i)).lastrowid
         for j, o in enumerate(g["optionen"]):
-            con.execute("INSERT INTO shop_optionen (gruppe_id, name, aufpreis_cent, reihenfolge) VALUES (?,?,?,?)",
-                        (gid, o["name"], o["aufpreis_cent"], j))
+            con.execute("INSERT INTO shop_optionen (gruppe_id, name, aufpreis_cent, reihenfolge, personen_von, personen_bis, stueck, wp_id) VALUES (?,?,?,?,?,?,?,?)",
+                        (gid, o["name"], o["aufpreis_cent"], j, o.get("personen_von"), o.get("personen_bis"), o.get("stueck"), o.get("wp_id")))
 
 
 def produkt_loeschen(con, uid, produkt_id):
@@ -636,6 +645,8 @@ def produkt_loeschen(con, uid, produkt_id):
             raise Fehler("Dieses Produkt gibt es nicht.")
         optionen_ersetzen(con, produkt_id, [])
         con.execute("DELETE FROM shop_rabatte WHERE produkt_id=? AND unternehmen_id=?", (produkt_id, uid))
+        con.execute("DELETE FROM shop_tagesregeln WHERE produkt_id=? AND unternehmen_id=?", (produkt_id, uid))
+        con.execute("DELETE FROM shop_aktion_produkte WHERE produkt_id=?", (produkt_id,))
         con.execute("DELETE FROM shop_produkte WHERE id=? AND unternehmen_id=?", (produkt_id, uid))
     cache_leeren()
 
@@ -816,16 +827,17 @@ def _position_lesen(roh):
         menge = int(roh.get("m"))
         miettage = int(roh.get("t") or 0)
         optionen = sorted({int(o) for o in (roh.get("o") or [])})
+        aktion_id = int(roh.get("a") or 0)
     except (TypeError, ValueError):
         raise Fehler("Eine Position im Warenkorb ist ungültig.")
-    return pid, menge, optionen, miettage
+    return pid, menge, optionen, miettage, aktion_id
 
 
 def _beste_ermaessigung(rabatte, p, menge, brutto, heute):
     """Der günstigste für die Kundschaft passende Rabatt (kein Stapeln). -> (cent, Bezeichnung)."""
     bester = (0, "")
     for r in rabatte:
-        if not r["aktiv"] or (r["produkt_id"] not in (None, p["id"])) or menge < r["ab_menge"]:
+        if not r["aktiv"] or r["zaehlweise"] == "gruppe" or (r["produkt_id"] not in (None, p["id"])) or menge < r["ab_menge"]:
             continue
         von, bis = term.als_tag(r["von"]), term.als_tag(r["bis"])
         if (von and heute < von) or (bis and heute > bis):
@@ -842,7 +854,7 @@ def _anreiz(rabatte, p, menge, einzel_cent, heute):
     aktuell = 0
     kandidaten = []
     for r in rabatte:
-        if not r["aktiv"] or r["art"] != "staffel" or r["produkt_id"] not in (None, p["id"]):
+        if not r["aktiv"] or r["zaehlweise"] == "gruppe" or r["art"] != "staffel" or r["produkt_id"] not in (None, p["id"]):
             continue
         von, bis = term.als_tag(r["von"]), term.als_tag(r["bis"])
         if (von and heute < von) or (bis and heute > bis):
@@ -862,7 +874,15 @@ def _anreiz(rabatte, p, menge, einzel_cent, heute):
     return ""
 
 
-def preis_berechnen(con, uid, positionen, heute=None):
+def zeitpunkt(heute, zeit=None):
+    """Der genaue Zeitpunkt zu einem Rechentag: jetzt, wenn es um heute geht, sonst (Vorschau, Tests) der Tagesbeginn."""
+    if zeit is not None:
+        return zeit
+    jetzt_ = jetzt()
+    return jetzt_ if heute == jetzt_.date() else datetime(heute.year, heute.month, heute.day)
+
+
+def preis_berechnen(con, uid, positionen, heute=None, zeit=None):
     """Prüft den Warenkorb und rechnet verbindlich. Wirft ``Fehler`` mit lesbarem Text.
 
     -> {"zeilen": [...], "brutto_cent", "rabatt_cent", "summe_cent", "vitrinen": [...], "arten": set}
@@ -876,9 +896,8 @@ def preis_berechnen(con, uid, positionen, heute=None):
     zusatz = zusatztag_cent(cfg)
     rabatte = rabatte_laden(con, uid)
     zeilen, arten, vitrinen = [], set(), []
-    brutto_summe = rabatt_summe = 0
     for roh in positionen:
-        pid, menge, optionen, miettage = _position_lesen(roh)
+        pid, menge, optionen, miettage, aktion_id = _position_lesen(roh)
         p = produkt_laden(con, uid, produkt_id=pid)
         if not p or not ist_sichtbar(p, heute):
             raise Fehler("Ein Produkt im Warenkorb ist nicht mehr verfügbar.", "produkt")
@@ -896,7 +915,7 @@ def preis_berechnen(con, uid, positionen, heute=None):
             if g["pflicht"] and not treffer:
                 raise Fehler(f"„{p['name']}“: Bitte „{g['titel']}“ auswählen.", "pflicht")
             for o in treffer:
-                gewaehlt.append({"gruppe": g["titel"], "name": o["name"], "aufpreis_cent": o["aufpreis_cent"]})
+                gewaehlt.append({"gruppe": g["titel"], "name": o["name"], "aufpreis_cent": o["aufpreis_cent"], "stueck": o["stueck"]})
                 aufpreis += o["aufpreis_cent"]
         grund = p["preis_cent"] + aufpreis
         if p["art"] == term.ART_VITRINE:
@@ -914,13 +933,17 @@ def preis_berechnen(con, uid, positionen, heute=None):
             "rabatt_cent": rabatt, "rabatt_text": rabatt_text, "summe_cent": brutto - rabatt,
             "anreiz": _anreiz(rabatte, p, menge, einzel, heute), "vorlauf_tage": term.vorlauf_tage(p["art"], p["vorlauf_tage"], vorlauf_je_art(cfg)),
             "standorte": p["standorte"], "geraet_groesse": p["geraet_groesse"], "slug": p["slug"],
+            "vorlauf_eigen": p["vorlauf_tage"], "stueck_je": sr.stueck_je_einheit(p, gewaehlt),
+            "aktion": sr.aktion_fuer_position(con, uid, aktion_id, p["id"], zeitpunkt(heute, zeit)) if aktion_id else None,
         }
+        for o in gewaehlt:
+            del o["stueck"]
         zeilen.append(zeile)
         arten.add(p["art"])
-        brutto_summe += brutto
-        rabatt_summe += rabatt
         if p["art"] == term.ART_VITRINE:
             vitrinen.append(zeile)
+    sr.gruppenrabatte(rabatte, zeilen, heute)
+    brutto_summe, rabatt_summe = sum(z["brutto_cent"] for z in zeilen), sum(z["rabatt_cent"] for z in zeilen)
     return {"zeilen": zeilen, "brutto_cent": brutto_summe, "rabatt_cent": rabatt_summe,
             "summe_cent": brutto_summe - rabatt_summe, "vitrinen": vitrinen, "arten": arten}
 
@@ -1047,18 +1070,25 @@ def standorte_gemeinsam(zeilen, alle_standorte):
     return [n for n in namen if n in erlaubt]
 
 
-def tag_pruefen(con, uid, berechnung, tag, heute, cfg=None, sperren=None, alle_geraete=True, ausnahmen=None):
-    """-> (frei, Grund, Alternativen). Prüft Vorlauf, Produktionstage, Sperrtage und Geräte für einen Abholtag."""
+def tag_pruefen(con, uid, berechnung, tag, heute, cfg=None, sperren=None, alle_geraete=True, ausnahmen=None, zeit=None, tagesregeln=None, belegt=None):
+    """-> (frei, Grund, Alternativen). Prüft Vorlauf, Annahmeschluss, Produktionstage, Sperrtage, Tagesmengen und Geräte für einen Abholtag."""
     cfg = cfg or einstellungen(con, uid)
     prod = produktionstage(cfg)
     tag = term.als_tag(tag)
     maximal = heute + timedelta(days=int(cfg.get("max_tage_voraus") or 180))
     if tag > maximal:
         return False, "Dieser Tag liegt zu weit in der Zukunft.", []
+    zeit = zeitpunkt(heute, zeit)
+    regeln = sr.regeln_laden(con, uid) if tagesregeln is None else tagesregeln
+    vorlauf = vorlauf_je_art(cfg)
     for z in berechnung["zeilen"]:
         gesperrt = sperren[z["art"]] if sperren is not None else sperrtage(con, uid, z["art"])
         frei, zusatz = ausnahmen[z["art"]] if ausnahmen is not None else produktionsausnahmen(con, uid, z["art"])
-        ok, grund = term.abholtag_erlaubt(tag, heute, z["vorlauf_tage"], prod, gesperrt, frei, zusatz)
+        ok, grund = sr.tag_erlaubt(regeln, z, tag, zeit, prod, gesperrt, frei, zusatz, vorlauf.get(z["art"]))
+        if not ok:
+            return False, grund, []
+    if any(r["typ"] == "menge" for r in regeln):
+        ok, grund = sr.menge_frei(regeln, berechnung["zeilen"], tag, sr.online_belegung(con, uid, tag, tag) if belegt is None else belegt)
         if not ok:
             return False, grund, []
     if berechnung["vitrinen"]:
@@ -1088,6 +1118,7 @@ def abholtage_liste(con, uid, positionen, heute, monat_erster, alle_standorte=No
     sperren = {art: sperrtage(con, uid, art) for art, _ in term.ARTEN}
     ausnahmen = {art: produktionsausnahmen(con, uid, art) for art, _ in term.ARTEN}
     regeln = zeitregeln(con, uid)
+    tagesregeln = sr.regeln_laden(con, uid)
     gemeinsame = standorte_gemeinsam(berechnung["zeilen"], alle_standorte or [])
     zeiten_je_standort = {st: {str(w): abholzeiten_fuer(regeln, berechnung, st, w) for w in range(7)} for st in gemeinsame}
 
@@ -1097,12 +1128,14 @@ def abholtage_liste(con, uid, positionen, heute, monat_erster, alle_standorte=No
         return any(zeiten_je_standort[st][str(datum.weekday())] != [] for st in gemeinsame)
     tag = term.als_tag(monat_erster).replace(day=1)
     folgemonat = (tag.replace(day=28) + timedelta(days=4)).replace(day=1)
+    ende = max(folgemonat, heute + timedelta(days=int(cfg.get("max_tage_voraus") or 180) + 1))
+    belegt = sr.online_belegung(con, uid, heute, ende) if any(r["typ"] == "menge" for r in tagesregeln) else {}
     tage, aktuell = [], tag
     while aktuell < folgemonat:
         if aktuell <= heute:
             frei, grund, alt = False, "", []
         else:
-            frei, grund, alt = tag_pruefen(con, uid, berechnung, aktuell, heute, cfg, sperren, ausnahmen=ausnahmen)
+            frei, grund, alt = tag_pruefen(con, uid, berechnung, aktuell, heute, cfg, sperren, ausnahmen=ausnahmen, tagesregeln=tagesregeln, belegt=belegt)
             if frei and not _zeit_ok(aktuell):
                 frei, grund = False, "Für diese Auswahl gibt es an diesem Wochentag keine gemeinsame Abholzeit."
         tage.append({"datum": aktuell.isoformat(), "frei": frei, "grund": grund, "alternativen": alt})
@@ -1110,7 +1143,7 @@ def abholtage_liste(con, uid, positionen, heute, monat_erster, alle_standorte=No
     fruehester = None
     suche = heute + timedelta(days=1)
     for _ in range(int(cfg.get("max_tage_voraus") or 180)):
-        if tag_pruefen(con, uid, berechnung, suche, heute, cfg, sperren, ausnahmen=ausnahmen)[0] and _zeit_ok(suche):
+        if tag_pruefen(con, uid, berechnung, suche, heute, cfg, sperren, ausnahmen=ausnahmen, tagesregeln=tagesregeln, belegt=belegt)[0] and _zeit_ok(suche):
             fruehester = suche.isoformat()
             break
         suche += timedelta(days=1)
@@ -1260,11 +1293,11 @@ def bestellen(uid, daten, alle_standorte, ip, heute_zeit=None):
                 antwort = _bestellung_antwort(vorhanden, True)
                 bestell_id = None
             else:
-                berechnung = preis_berechnen(con, uid, daten.get("positionen"), heute)
+                berechnung = preis_berechnen(con, uid, daten.get("positionen"), heute, zeit)
                 abholtag = term.als_tag(daten.get("abholdatum"))
                 if not abholtag:
                     raise Fehler("Bitte einen Abholtag wählen.", "datum")
-                frei, grund, alternativen = tag_pruefen(con, uid, berechnung, abholtag, heute, cfg)
+                frei, grund, alternativen = tag_pruefen(con, uid, berechnung, abholtag, heute, cfg, zeit=zeit)
                 if not frei:
                     raise Fehler(grund or "Dieser Abholtag ist nicht möglich.", "datum", alternativen)
                 erlaubte = standorte_gemeinsam(berechnung["zeilen"], alle_standorte)
@@ -1299,7 +1332,7 @@ def bestellen(uid, daten, alle_standorte, ip, heute_zeit=None):
                 geraete_text = []
                 snapshot = {
                     "zeilen": [{k: z[k] for k in ("produkt_id", "name", "art", "menge", "optionen", "miettage", "einzel_cent", "brutto_cent",
-                                                  "rabatt_cent", "rabatt_text", "summe_cent")} for z in berechnung["zeilen"]],
+                                                  "rabatt_cent", "rabatt_text", "summe_cent", "stueck_je")} for z in berechnung["zeilen"]],
                     "brutto_cent": berechnung["brutto_cent"], "rabatt_cent": berechnung["rabatt_cent"],
                     "anmerkung": anmerkung, "rueckgabe": rueckgabe, "geraete": geraete_text,
                 }
@@ -1347,7 +1380,7 @@ def _kb_daten(z):
         hinweis = []
         if zeile.get("rabatt_cent"):
             hinweis.append(f"{zeile.get('rabatt_text') or 'Rabatt'}: −{euro(zeile['rabatt_cent'])}")
-        posten.append({"produkt": zeile["name"], "produktart": zeile.get("art", ""), "variante": " · ".join(teile), "menge": zeile["menge"],
+        posten.append({"produkt": zeile["name"], "produktart": zeile.get("art", ""), "shop_produkt_id": zeile.get("produkt_id"), "stueck_je": zeile.get("stueck_je"), "variante": " · ".join(teile), "menge": zeile["menge"],
                        "einzelpreis": zeile["einzel_cent"] / 100, "gesamtpreis": zeile["summe_cent"] / 100,
                        "hinweis": "; ".join(hinweis)})
     notiz = [d.get("anmerkung", "")] if d.get("anmerkung") else []
@@ -1593,7 +1626,8 @@ def oeffentlich(p, heute, cfg):
         "min_menge": p["min_menge"], "max_menge": p["max_menge"], "standorte": p["standorte"],
         "vorlauf_tage": term.vorlauf_tage(p["art"], p["vorlauf_tage"], vorlauf_je_art(cfg)),
         "zusatztag_cent": zusatztag_cent(cfg) if p["art"] == term.ART_VITRINE else 0,
-        "gruppen": p["gruppen"],
+        "gruppen": [{**g, "optionen": [{k: o[k] for k in ("id", "name", "aufpreis_cent", "personen_von", "personen_bis")} for o in g["optionen"]]} for g in p["gruppen"]],
+        "personen_von": p["personen_von"], "personen_bis": p["personen_bis"], "bild_alt": p["bild_alt"], "lebensmittel": sr.allergenangaben(p),
     }
 
 
@@ -1609,7 +1643,7 @@ def katalog(uid, heute=None):
         ergebnis = {
             "produkte": [oeffentlich(p, heute, cfg) for p in produkte_liste(con, uid, nur_sichtbar=True, heute=heute)],
             "rabatte": [{"produkt_id": r["produkt_id"], "ab_menge": r["ab_menge"], "prozent": r["prozent"], "cent_je_stueck": r["cent_je_stueck"],
-                         "bezeichnung": r["bezeichnung"]} for r in rabatte_laden(con, uid) if r["aktiv"] and r["art"] == "staffel"],
+                         "bezeichnung": r["bezeichnung"]} for r in rabatte_laden(con, uid) if r["aktiv"] and r["art"] == "staffel" and r["zaehlweise"] != "gruppe"],
             "datenschutz_text": cfg["datenschutz_text"], "datenschutz_link": cfg["datenschutz_link"],
             "hinweis_zahlung": cfg["hinweis_zahlung"], "shop_aktiv": cfg["shop_aktiv"] == "1",
         }
@@ -1617,3 +1651,7 @@ def katalog(uid, heute=None):
         con.close()
     _cache[schluessel] = ergebnis
     return ergebnis
+
+
+import shopregeln as sr  # noqa: E402  (am Ende: shopregeln nutzt dieses Modul)
+import erinnerungen as eri  # noqa: E402  (ebenso)

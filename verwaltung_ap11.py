@@ -835,8 +835,7 @@ def _sitzung_pruefen(text, ort):
         return None
 
 
-WUNSCH_TEXT = {"beginn": "Zum Einstempeln bitte die persönliche PIN eingeben.", "ende": "Zum Ausstempeln bitte die persönliche PIN eingeben.",
-               "pause": "Für die Pause bitte die persönliche PIN eingeben."}
+WUNSCH_TEXT = {"beginn": "Zum Einstempeln bitte die persönliche PIN eingeben.", "ende": "Zum Ausstempeln bitte die persönliche PIN eingeben."}
 
 
 def _wunsch(w):
@@ -850,7 +849,7 @@ def _pin_seite(ort, meldung="", fehler="", wunsch=""):
     f = f'<p class="error">{esc(fehler)}</p>' if fehler else ""
     return (f'<section class="box"><h2>Zeiterfassung – {esc(ort[1])}</h2>{m}{f}<form method="post" action="/standort/zeit/aktion" class="zeit-pin">'
             f'{lead}<input type="hidden" name="aktion" value="anmelden"><input type="hidden" name="wunsch" value="{esc(wunsch)}"><label>Persönliche PIN<input class="pin-eingabe" name="pin" type="password" inputmode="numeric" autocomplete="off" autofocus required></label>'
-            '<button class="button primary">Weiter</button></form><p class="muted">Nach der PIN sehen Sie Ihren aktuellen Stand und können Arbeitsbeginn, Pause und Arbeitsende buchen.</p></section>')
+            '<button class="button primary">Weiter</button></form><p class="muted">Nach der PIN sehen Sie Ihren aktuellen Stand und können Arbeitsbeginn und Arbeitsende buchen.</p></section>')
 
 
 def standort_seite(ort, query):
@@ -874,18 +873,14 @@ def _status_seite(ort, mid, meldung="", fehler="", orte=None, wunsch=""):
     aktionen, hinweis = "", ""
     if s["zustand"] == "aus":
         aktionen = knopf("beginn", "Arbeitsbeginn", True)
-        if wunsch in ("ende", "pause"):
+        if wunsch == "ende":
             hinweis = "Sie sind noch nicht eingestempelt."
     elif s["zustand"] == "arbeit":
-        if wunsch == "ende":
-            aktionen = knopf("ende", "Arbeitsende", True) + knopf("pause_beginn", "Pause beginnen")
-        elif wunsch == "pause":
-            aktionen = knopf("pause_beginn", "Pause beginnen", True) + knopf("ende", "Arbeitsende")
-        else:
-            aktionen = knopf("pause_beginn", "Pause beginnen") + knopf("ende", "Arbeitsende", True)
+        # Pausen werden am Standortgerät nicht mehr gebucht (Betreiber, 29.12.2026); nachtragen kann sie die Verwaltung.
+        aktionen = knopf("ende", "Arbeitsende", True)
         if wunsch == "beginn":
             hinweis = "Sie sind bereits eingestempelt."
-    else:
+    else:       # nur noch für eine Pause, die vor der Umstellung begonnen wurde: sonst ließe sich die Schicht nicht beenden
         aktionen = knopf("pause_ende", "Pause beenden", True)
         if wunsch in ("beginn", "ende"):
             hinweis = "Sie sind gerade in der Pause."
@@ -895,7 +890,8 @@ def _status_seite(ort, mid, meldung="", fehler="", orte=None, wunsch=""):
     f = f'<p class="error">{esc(fehler)}</p>' if fehler else ""
     extra = ""
     if s["zustand"] != "aus":
-        extra = f'<p>Bisher netto: <b>{esc(_st(s["netto_bisher_min"]))}</b> · Pausen: {s["pausen"]} ({s["pause_min"]} Min.)</p>'
+        pausen = f' · Pausen: {s["pausen"]} ({s["pause_min"]} Min.)' if s["pausen"] else ""
+        extra = f'<p>Bisher netto: <b>{esc(_st(s["netto_bisher_min"]))}</b>{pausen}</p>'
     else:
         extra = f'<p>Heute bereits gearbeitet: <b>{esc(_st(s["heute_netto_min"]))}</b></p>'
     return (f'<meta http-equiv="refresh" content="{SITZUNG_SEKUNDEN};url=/standort/zeit"><section class="box"><h2>Hallo {esc(p["name"])}</h2>{m}{f}<p style="font-size:1.3rem"><b>{esc(s["text"])}</b></p>{f'<p class="zeit-lead">{esc(hinweis)}</p>' if hinweis else ''}{extra}'

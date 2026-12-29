@@ -3,6 +3,10 @@
 # Start: python app.py, dann http://localhost:8000 öffnen
 
 import os
+import time
+if hasattr(time, "tzset"):          # der Server läuft in Weltzeit; alle Uhrzeiten der Zentrale sind deutsche Zeit
+    os.environ["TZ"] = "Europe/Berlin"
+    time.tzset()
 import re
 import csv
 import io
@@ -241,7 +245,7 @@ DEFAULT_SETTINGS = {
 APP_NAME = "Opa Peters Bestellung"
 APP_SHORT_NAME = "OP Bestellung"
 THEME_COLOR = "#344B60"
-ASSET_VERSION = "2026-12-29-heute-zuerst"
+ASSET_VERSION = "2026-12-29-heute-zuerst-shop"
 BACKGROUND_COLOR = "#EDF2F5"
 MAX_FORM_BYTES = 12 * 1024 * 1024
 MAX_CART_DRAFT_BYTES = 220 * 1024
@@ -2742,6 +2746,16 @@ def mail_verschicken(art, msg):
         smtp.send_message(msg)
 
 
+def abholerinnerung_senden(an, betreff, text, seite):
+    """Eine Abholerinnerung verschicken. Wirft bei jedem Fehler."""
+    msg = EmailMessage()
+    msg["Subject"] = betreff
+    msg["To"] = an
+    msg.set_content(text)
+    msg.add_alternative(seite, subtype="html")
+    mail_verschicken("abholerinnerung", msg)
+
+
 def send_time_export_email(month, filename, data, content_type):
     settings = load_settings()
     recipient = (settings.get("time_export_email") or "info@opapeters.de").strip()
@@ -3131,7 +3145,7 @@ ADMIN_NAV = [
     ("/admin/kundenbestellungen", "Kundenaufträge", "🛒", ["/admin/kundenbestellungen", "/admin/kundenbestellung", "/admin/kundenbestellungen/kalender", "/admin/auftraege", "/admin/auftrag", "/admin/offene-punkte", "/admin/auftraege/mails", "/admin/auftraege/vorlagen"], False),
     ("/admin/produktion", "Produktion", "🍨", ["/admin/produktion", "/admin/produktion/aufgabe", "/admin/produktion/neu", "/admin/produktion/auftrag", "/admin/produktion/rueckgaben", "/admin/produktion/regeln", "/admin/produktion/uebernahme"], False),
     ("/admin/kalender", "Kalender", "📅", ["/admin/kalender"], False),
-    ("/admin/shop", "Onlineshop", "🛍️", ["/admin/shop", "/admin/shop/produkt", "/admin/shop/regeln", "/admin/shop/geraete", "/admin/shop/bestellungen"], False),
+    ("/admin/shop", "Onlineshop", "🛍️", ["/admin/shop", "/admin/shop/produkt", "/admin/shop/regeln", "/admin/shop/geraete", "/admin/shop/bestellungen", "/admin/shop/mengen", "/admin/shop/aktionen", "/admin/shop/verkaufsaktion", "/admin/shop/abgleich", "/admin/shop/erinnerung"], False),
     ("/admin/messages", "Nachrichten", "✉️", ["/admin/messages"], False),
     ("/admin/products", "Sortiment", "📦", ["/admin/products", "/admin/edit-product", "/admin/categories", "/admin/import", "/admin/preisliste", "/admin/artikel", "/admin/artikel/detail", "/admin/lieferanten", "/admin/lieferanten/detail", "/admin/stammdaten/pruefliste"], True),
     ("/admin/personal", "Personal", "👥", ["/admin/personal", "/admin/personal/person", "/admin/personal/uebernahme", "/admin/personal/freigaben", "/admin/personal/zeit", "/admin/personal/zeiten", "/admin/personal/urlaub", "/admin/personal/konto", "/admin/personal/lohn", "/admin/personal/export", "/admin/personal/statistik", "/admin/time", "/admin/employees", "/admin/task-report"], False),
@@ -11038,7 +11052,7 @@ class App(BaseHTTPRequestHandler):
     # Diese Adressen schützen sich selbst: die Webshop-Schnittstelle über
     # eine Signatur, der Produktionsauftrag über ein Token. Sie kommen von
     # einem Server, nicht aus einem Formular, und haben kein Merkmal.
-    CSRF_AUSNAHMEN = ("/api/webshop-bestellung", "/api/production-job", "/api/shop/wordpress-sperrtage")
+    CSRF_AUSNAHMEN = ("/api/webshop-bestellung", "/api/production-job", "/api/shop/wordpress-sperrtage", "/api/shop/wordpress-abgleich", "/api/shop/wordpress-bestellstand")
 
     def do_POST(self):
         # AP13: ein eingeschränktes Konto, das auf einen fremden Standort schreiben will, bekommt eine klare Absage statt eines Verbindungsabbruchs
@@ -13027,7 +13041,7 @@ def webshop_verarbeiten(daten, wie="direkt"):
     """Ein Weg für alle Bestellungen der Webseite: direkte Übergabe, Eingangspuffer und Bestellabgleich.
 
     ``wie``: "direkt" (die Webseite schickt), "puffer", "automatisch"/"neustart"/"manuell" (Bestellabgleich).
-    Der Bestellabgleich ruft dies nur für FEHLENDE Vorgänge auf; vorhandene werden dort nie überschrieben.
+    Der Bestellabgleich ruft dies für fehlende Vorgänge auf und für Änderungen, die die Webseite noch nicht bestätigt bekommen hat.
     -> (ok, meldung, id, neu)"""
     erfolg, meldung, bestell_id = kb.aufnehmen(daten)
     if not erfolg:
@@ -13108,7 +13122,8 @@ def erzeuge_kunden_produktionsauftrag(eintrag):
     for posten in eintrag["posten"]:
         menge = posten["menge"]
         menge_text = str(int(menge)) if float(menge).is_integer() else str(menge)
-        zeilen.append([posten["produkt"], posten.get("variante") or "–", menge_text])
+        eigener_tag = kb.eigener_tag_text(posten, " – Abholung ")
+        zeilen.append([posten["produkt"] + eigener_tag, posten.get("variante") or "–", menge_text])
 
     posten_tabelle = Table(
         [pdf_table_row(z, normal) for z in zeilen], colWidths=[85 * mm, 55 * mm, 30 * mm], repeatRows=1
@@ -13296,6 +13311,7 @@ def main():
     abg.init(DB_PATH, DATA_DIR, kb, {"verarbeiten": webshop_verarbeiten, "unternehmen_kontext": unternehmen_setzen_kontext,
                                      "stamm": lambda: mand.STAMM_UNTERNEHMEN, "melden": bestellabgleich_melden})
     abg.automatik_starten()
+    ops.eri.automatik_starten(ops._db, unternehmen_setzen_kontext, abholerinnerung_senden, lambda: not TEST_MODUS and versand_bereit("abholerinnerung"))
     ress.init(DATA_DIR, {"melden": lambda titel, text: threading.Thread(
         target=send_push_notification, args=({"title": titel, "body": text, "url": "/admin/system"},), daemon=True).start()})
     ress.waechter_starten()                             # Serverwächter: RAM, Swap, Platte, Last, Programmspeicher – jede Minute, Protokoll ohne Kundendaten                             # Bestellabgleich: nach Neustart und alle 15 Minuten fehlende Bestellungen von der Webseite holen

@@ -6,3 +6,6 @@ __pycache__/
 .DS_Store
 settings.json
 bestellsystem.db
+
+# Laufzeitgeheimnis, entsteht bei einem Start ohne DATA_DIR im Programmordner
+/app_secret

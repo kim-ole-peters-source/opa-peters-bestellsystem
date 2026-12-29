@@ -14,6 +14,15 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 29.12.2026 – „Heute zuerst“ und neuer Onlineshop zusammengeführt, Bereich „Pause“ am Standort entfernt (Zweig `dev/heute-zuerst-mit-shop-2026-12-29`)
+
+**Datenbank:** nur neue Tabellen und Spalten aus dem Shop-Zweig, kein Datensatz gelöscht. **Rückrollen:** `opa-update zurueck`. **Kosten:** keine. **Nicht eingespielt.** Vereint den Livestand `75a9ce8` (samt entfernter Buchhaltung) mit `dev/phase3-wunschtermin-2026-12-29` (`76545a1`).
+
+- **Entfernt:** Kachel „Pause“ und Knopf „Pause beginnen“ auf den Standortgeräten (Auftrag des Betreibers). Gespeicherte Pausen bleiben; die Verwaltung kann Pausen weiter unter *Personal* ansehen und nachtragen. Eine beim Einspielen laufende Pause lässt sich noch beenden.
+- **Folge:** Pausen werden wie bisher nie pauschal abgezogen. Ohne nachgetragene Pause zählt die ganze Zeit zwischen Arbeitsbeginn und Arbeitsende als Nettozeit, auch in der Lohnvorbereitung. Bei Schichten über 6 bzw. 9 Stunden erscheint der Hinweis „Pause unter 30/45 Min.“ dann regelmäßig in den Freigaben.
+- **Geändert:** Startseite „Heute“ zeigt einen Auftrag mit mehreren Abholtagen an jedem Tag mit den Artikeln dieses Tages; zum Abhaken zählt der letzte Tag.
+- **Sicherheit:** Die Datei `app_secret` war im Shop-Zweig versehentlich eingecheckt. Sie ist aus dem Stand entfernt und wird künftig ignoriert; im Verlauf des alten Zweigs steht sie weiter.
+
 ### 29.12.2026 – Neuer Aufbau „Heute zuerst“ (Zweig `dev/heute-zuerst-2026-12-29`, baut auf „Buchhaltung entfernt“ auf)
 
 **Datenbank:** keine Migration, kein Datensatz geändert. **Rückrollen:** nur Programm (`opa-update zurueck`). **Kosten:** keine. **Live seit 29.12.2026 (`75a9ce8`).** Aufbau vom Betreiber am 29.12.2026 aus vier Vorschlägen ausgewählt.
@@ -35,6 +44,128 @@ Versionsverlauf des Repositorys zusammengestellt.
 - **Geändert:** *Lieferantenrechnungen* stehen jetzt unter *Artikel & Rezepturen*. Die Rolle „Buchhaltung“ heißt „Rechnungsprüfung“; bestehende Konten und Rechte bleiben gültig. Im Profilmenü stehen Rollen jetzt mit ihrem richtigen Namen (z. B. „Geschäftsführung“ statt „Geschaeftsfuehrung“).
 - **Erhalten:** Ordner `buchhaltung/` samt Datenbank, Belegen und Exportpaketen; er bleibt in jeder Datensicherung.
 - **Sicherheit:** Die Sperre für ein zweites Unternehmen hing auch an den ungefilterten Buchhaltungsabfragen. Sie bleibt über eine ausdrückliche Liste bekannter Lücken (`mandanten.OFFENE_LUECKEN`) bestehen.
+
+- **Neu:** Produktübersicht 0.4.2: Bestellübersicht auf `/shop/`, vier Direktkacheln für die Startseite, Angaben automatisch auf den Produktseiten, Leiste auf Telefonen. Einzeln schaltbar unter WooCommerce > Produktübersicht, ab Werk aus. Nicht freigegeben, live nicht installiert.
+
+### 29.12.2026 – Abholerinnerung (Zweig `dev/phase3-wunschtermin-2026-12-29`)
+
+**Datenbank:** zwei neue Tabellen (`shop_erinnerung`, `shop_erinnerung_versand`), vorhandene bleiben unverändert. Nicht eingespielt. **Rückrollen:** Schalter aus oder vorigen Stand einspielen, die Tabellen stören nicht.
+
+- **Neu:** *Onlineshop → Abholerinnerung*: eine Mail am Tag vor der Abholung mit Schalter, Uhrzeit, Betreff, Text und Vorschau. **Ab Werk ausgeschaltet.**
+- **Neu:** Je Auftrag und Abholtag höchstens eine Mail; bei verschiedenen Abholtagen je Tag eine mit den passenden Artikeln. Verschobene, stornierte und abgeholte Bestellungen werden beachtet. Eine Terminänderung löst selbst keine Mail aus.
+- **Neu:** Der Absender ist unter *Mailkonten* wählbar. Die Erinnerung an die Rückgabe von Mietgeräten ist nicht enthalten.
+
+### 29.12.2026 – Artikelpreise brutto (Zweig `dev/phase3-wunschtermin-2026-12-29`)
+
+**Datenbank:** keine Änderung. Nicht live. **Rückrollen:** Bestellübertragung 1.1.2.
+
+- **Geändert:** Bestellübertragung 1.1.3 schickt die Artikelpreise mit Mehrwertsteuer an die Zentrale, passend zur Bestellsumme. Bereits übertragene Bestellungen ändern sich dadurch nicht von selbst.
+
+### 29.12.2026 – Wunschtermin und frühester Abholtag (Zweig `dev/phase3-wunschtermin-2026-12-29`)
+
+Nirgends installiert, keine Änderung an Zentrale oder Datenbank. **Rückrollen:** vorige Fassung der beiden Plugins.
+
+- **Neu:** Produktübersicht 0.3.0 zeigt je Produkt den frühesten Abholtag und bietet einen freiwilligen Wunschtermin, der die Liste filtert.
+- **Neu:** Warenkorb 0.1.2 liefert diese Angaben und hält Übersicht und Warenkorb auf demselben Tag.
+- **Neu:** Kurzbefehl `[opa_produktinfo]` für die Produktseite: Abholtag, Personenzahlen, geprüfte Zutaten und Allergene, Transport, Aufbewahrung, Abholung.
+- **Behoben:** Produktnamen mit „&“ konnten in der Schnellauswahl als „&amp;“ erscheinen.
+
+### 29.12.2026 – Probe auf der Testkopie, Korrekturen (Zweig `dev/phase3-wunschtermin-2026-12-29`)
+
+**Datenbank:** keine Änderung. **Nur auf der Testkopie installiert, nicht im Live-Shop.**
+
+- **Behoben:** Bestellübertragung 1.1.2 nennt den Abholtag nicht mehr zusätzlich in der Größe des Artikels.
+- **Geändert:** Zentrale: Bestellschluss 0 Uhr gilt als Tageswechsel, der letzte Bestelltag zählt bis Mitternacht.
+- **Geändert:** Zentrale: Tagesmengen lassen sich ausdrücklich auf „unbegrenzt“ stellen (bisher „ohne Grenze“). Zahl und „unbegrenzt“ zugleich wird abgelehnt.
+- **Behoben:** Zentrale: Die Produktionsplanung findet den eigenen Vorlauf eines Produkts über die Produktnummer. Vorher galt er nur bei genau gleichem Namen.
+- **Behoben:** Zentrale: Webshop-Bestellungen übernehmen die Produktart vom verknüpften Produkt. Vorher landeten Torten ohne „Torte“ im Namen (z. B. Baklava) unter „Sonstiges“. Betrifft nur neu übertragene Bestellungen.
+- **Behoben:** Shop-Abgleich 0.1.3: Ein ausgeblendetes Produkt bietet auch über einen alten Link keine Größen mehr an.
+- **Geändert:** Produktübersicht 0.3.2 zeigt den Personenfilter bei Aktionen erst ab vier Produkten.
+- **Behoben:** Warenkorb 0.1.4: Ein in der Übersicht geänderter Wunschtermin kam trotz Meldung nicht im Warenkorb an. Der Nachbau von WooCommerce hatte das verdeckt und verhält sich jetzt wie das Original.
+- **Behoben:** Warenkorb 0.1.4 öffnet den Kalender beim gewählten oder nächsten freien Tag. Auswahlfeld und Knöpfe bleiben im Theme erkennbar, ebenso in der Produktübersicht.
+
+### 29.12.2026 – Abholtag je Artikel (Zweig `dev/phase4-abholtage-2026-12-29`)
+
+**Datenbank:** neue Spalte `kb_posten.abholdatum` und ein Index, additiv und wiederholbar; bestehende Aufträge bleiben unverändert. **Rückrollen:** alter Programmstand läuft mit der zusätzlichen Spalte weiter und zeigt dann nur den Abholtag des Auftrags.
+
+- **Neu:** Ein Artikel kann an einem anderen Tag abgeholt werden als der Rest des Auftrags. Produktion, Kalender, Auftragslisten, Tagesmengen, Druck, Standortansicht und Bestelllink verwenden den Tag des Artikels.
+- **Neu:** Abweichender Abholtag im Auftrag änderbar (Posten bearbeiten).
+- **Neu:** Bestellübertragung 1.1.1 schickt den Abholtag je Artikel mit, Bestelllink 0.1.1 zeigt ihn.
+- **Geändert:** Ein Auftrag gilt erst nach dem letzten Abholtag als überfällig.
+- **Grenze:** „Abgeholt“ gilt weiter für den ganzen Auftrag. Standorte sehen deshalb den Hinweis, erst nach der letzten Abholung zu bestätigen.
+
+### 29.12.2026 – Verkaufsaktionen auf der Webseite (Zweig `dev/phase3-aktionen-2026-12-29`)
+
+**Datenbank:** keine Änderung. **Nirgends installiert.** Einzelheiten: `docs/KATALOG.md`, `docs/WARENKORB.md`.
+
+- **Neu:** Produktübersicht 0.2.0 zeigt freigegebene Aktionen der Zentrale als Startseitenbanner, im Shop und auf einer eigenen Seite `/aktion/NAME/`, jeweils nur im eingestellten Zeitraum.
+- **Neu:** Warenkorb 0.1.1 beachtet Bestellende und Abholzeitraum der Aktion.
+- **Behoben:** Bei vielen gleichzeitigen Käufern konnte die Datenbank eine Belegung abbrechen; der Kunde las dann zu Unrecht, der letzte Platz sei vergeben. Jetzt wird bis zu sechsmal neu versucht. Zu viel verkauft wurde dabei nie.
+
+### 29.12.2026 – Bestelllink und erneut bestellen (Zweig `dev/phase5-bestelllink-2026-12-29`)
+
+**Datenbank:** keine Änderung. **Rückrollen:** Schalter aus. **Nirgends installiert.** Einzelheiten: `docs/BESTELLLINK.md`.
+
+- **Neu:** WordPress-Plugin mit geschütztem Bestelllink ohne Kundenkonto und erneutem Bestellen von Torten und Pralinen.
+- **Neu:** Die Zentrale nennt der Webseite auf signierte Anfrage den Stand einer Bestellung, ohne Angaben zur Person.
+
+### 29.12.2026 – Produktnummern in der Bestellübertragung (Zweig `dev/phase4-produktnummern-2026-12-29`)
+
+**Datenbank:** keine Änderung. **Nirgends installiert.** Version 1.0.3 bleibt die geprobte Fassung zum Einspielen; 1.1.0 braucht eine eigene Probe.
+
+- **Neu:** Plugin „Bestellübertragung“ 1.1.0 gibt je Position Produktnummer, Variante und Stückzahl mit. Damit kann die Zentrale Tagesmengen für Bestellungen der Webseite zählen. Snippet 144 bleibt unverändert. Ist die Zuordnung nicht eindeutig, geht die Sendung unverändert raus.
+
+### 29.12.2026 – Warenkorb mit Abholtermin (Zweig `dev/phase4-warenkorb-2026-12-29`)
+
+**Datenbank:** keine neue Tabelle. **Rückrollen:** Schalter auf „Aus“. **Nirgends installiert.** Einzelheiten: `docs/WARENKORB.md`.
+
+- **Neu:** WordPress-Plugin mit seitlichem Warenkorb, Abholtag, Tagesmengen, Mengenrabatt und fester Belegung beim Absenden.
+- **Geändert:** Shop-Abgleich 0.1.2 nennt die nächste Rabattstufe und bemängelt bei überschrittener Tagesmenge nur die betroffenen Positionen.
+
+### 29.12.2026 – Verkaufsregeln in WordPress rechnen (Zweig `dev/phase4-regelpruefung-2026-12-29`)
+
+**Datenbank:** keine Änderung. **Nirgends installiert.**
+
+- **Neu:** `regeln.php` im Plugin „Shop-Abgleich“ (0.1.1) berechnet Abholtag, Bestellschluss, Tagesmenge, nächsten freien Tag und Mengenrabatt wie die Zentrale. Noch nicht an Warenkorb oder Kasse angeschlossen.
+
+### 29.12.2026 – Produktübersicht mit Schnellauswahl (Zweig `dev/phase3-katalog-2026-12-29`)
+
+**Datenbank:** keine Änderung. **Rückrollen:** Plugin abschalten. **Nirgends installiert.** Einzelheiten: `docs/KATALOG.md`.
+
+- **Neu:** WordPress-Plugin mit Kurzbefehl für alle Produkte einer Kategorie, Größen- und Mengenwahl ohne Seitenwechsel und freiwilligem Personenfilter.
+
+### 28.12.2026 – Shopregeln in der Zentrale und Abgleich mit WordPress (Zweig `dev/phase2-zentrale-2026-12-28`)
+
+**Datenbank:** neue Tabellen `shop_tagesregeln`, `shop_aktionen`, `shop_aktion_produkte`, `shop_regelstand`, `shop_wp_abgleich`, `shop_wp_katalog`; neue Spalten in `shop_produkte`, `shop_optionen`, `shop_rabatte`, `kb_posten` (nur ergänzend). **Rückrollen:** nur Programm. **Nichts eingespielt, Plugin nicht installiert.** Einzelheiten: `docs/SHOPREGELN.md`.
+
+- **Neu:** Tagesmengen, Bestellschluss, Mengenrabatt über mehrere Sorten und zeitlich begrenzte Verkaufsaktionen für Eistorten und Eispralinen.
+- **Neu:** Zutaten, Allergene mit Prüfdatum, Bildbeschreibung, Personenzahl und Stückzahl je Größe, Zuordnung zum Produkt der Webseite.
+- **Neu:** Unterschriebener Abgleich mit WordPress, Vergleichsseite in der Verwaltung und das passende Plugin 0.1.0 (vergleicht zunächst nur).
+- **Behoben:** Kontrollkästchen auf den Verwaltungsseiten des Shops waren unsichtbar.
+
+### 28.12.2026 – Doppelte Übertragung geklärt, Stornierungen der Webseite kommen an (Zweig `dev/phase1-bestelluebertragung-2026-12-28`)
+
+**Datenbank:** keine Änderung. **Rückrollen:** nur Programm. **Nichts eingespielt, Plugin nicht installiert, auf der Webseite nur gelesen.**
+
+- **Behoben (Zentrale):** Eine Stornierung auf der Webseite änderte einen schon vorhandenen Auftrag nicht, er blieb „offen“. Jetzt wird er als storniert geführt (Verlauf: „Webseite“), offene Produktionsaufgaben entfallen. „Wieder aktivieren“ nimmt das zurück. Gilt auch für in der Verwaltung bearbeitete Aufträge, deren Inhalt bleibt. Abgeholte und erledigte Aufträge bleiben unverändert; Entscheidungen der Verwaltung (storniert, wiederhergestellt) haben Vorrang.
+- **Behoben (Plugin):** „Stornieren“ und „Wieder aktivieren“ einer Vitrinenreservierung ändern nur das Feld `_opr2_status`; die vorhandene Übergabe bemerkte das nie. Das Plugin merkt jetzt eine normale Übergabe vor.
+- **Behoben (Zentrale):** Schickt die Webseite denselben Inhalt noch einmal (stündliches Nachfassen), schreibt die Zentrale die Positionen nicht mehr neu und stößt keine Folgearbeiten an.
+- **Behoben (Plugin):** Eine unveränderte Wiederholung setzt eine bereits bestätigte Sendung nicht mehr auf „offen“.
+- **Behoben (Plugin):** Nachgebaute Vorgänge verwenden dieselben Funktionen wie die normale Übergabe (`op_res_daten`, `op_uebergabe_daten`) statt geratener Feldnamen. Nie gesendete, schon stornierte Reservierungen werden nicht nachgebaut.
+- **Behoben (Plugin, bei der Probe auf der Testkopie gefunden):** Die normale Übergabe einer Reservierung hängt an einem WP-Cron-Eintrag. Der ging in der Probe einmal verloren (Ursache nicht sicher geklärt, vermutlich gleichzeitiges Schreiben der Zeitplanliste); der Statuswechsel wäre nie angekommen. Neue Reservierungen, Eistonnen-Anfragen und Statuswechsel stehen jetzt sofort als offene Sendung in der Ausgangstabelle und werden nach 3 Minuten vom Plugin selbst geschickt, falls die normale Übergabe ausbleibt.
+- **Neu:** Prüfstand für echtes WordPress auf der Testkopie (`werkzeuge/testkopie/`).
+- Plugin „Bestellübertragung“ Version 1.0.3, Paket neu gepackt.
+
+### 28.12.2026 – Bestellabgleich: geänderte Bestellungen gehen nicht mehr verloren (Zweig `dev/phase1-bestelluebertragung-2026-12-28`)
+
+**Datenbank:** keine Änderung. **Rückrollen:** nur Programm; das Plugin ist mit älteren Ständen der Zentrale verträglich und umgekehrt. **Kosten:** keine. **Nichts eingespielt, Plugin nicht installiert.**
+
+- **Behoben:** Änderte sich eine schon vorhandene Bestellung auf der Webseite, während die Zentrale aus war (z. B. neuer Abholtag), hakte der Abgleich sie als „vorhanden“ ab, ohne die Änderung zu übernehmen. Jetzt wird die noch unbestätigte Änderung übernommen. In der Verwaltung bearbeitete Aufträge bleiben weiter unverändert, gelöschte bleiben gelöscht.
+- **Behoben:** Kam eine neuere Fassung, während die Zentrale die ältere gerade verarbeitete, konnte die neuere fälschlich als bestätigt gelten. Jede Fassung trägt jetzt eine Prüfsumme (`stand`), abgehakt wird nur die wirklich angekommene.
+- **Behoben:** Eine zwischengespeicherte ältere Sendung (Eingangspuffer) konnte eine inzwischen direkt eingegangene neuere überschreiben.
+- **Behoben:** Der Abgleich konnte eine Bestellung schon in den ersten Sekunden aus WordPress nachbauen, bevor die normale Übergabe (45 Sekunden) die vollständigen Daten schickte. Nachgebaut wird jetzt erst nach 15 Minuten.
+- Plugin „Bestellübertragung“ Version 1.0.1, Paket neu gepackt.
+- **Bewusst nicht übernommen:** die Mailflut-Korrektur `97c35cc` (Zweig `mail-automatik`). Sie betrifft den Abruf und die Aufgabenliste für Kundenmails. Beides ist seit `21b3a8a` (18.12.2026) auf Wunsch des Betreibers abgeschaltet; ein Zusammenführen hätte abgeschaltete Seiten zurückgebracht.
 
 ### 21.12.2026 (nachmittags) – Zentrale nach dem Update blockiert: Rechnungserkennung und Mailabruf entschärft
 

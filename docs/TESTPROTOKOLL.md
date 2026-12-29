@@ -9,6 +9,24 @@ seine Tests hier stehen.
 **Syntaxprüfungen sind kein Beleg für funktionierende Geschäftsprozesse.**
 Darum gibt es vier Stufen.
 
+## Zusammenführung „Heute zuerst“ + Onlineshop, „Pause“ am Standort entfernt (29.12.2026, Zweig `dev/heute-zuerst-mit-shop-2026-12-29`)
+
+Entwicklungsrechner, künstliche Daten, Chromium, Zeitzone Europe/Berlin. Angepasst: `uxtest_web` U20 und `ap11test_web` W11/W17 (keine Pause mehr am Gerät, alte laufende Pause beendbar); neu U5b/U5c (mehrere Abholtage auf der Startseite).
+
+| Test | Ergebnis |
+|---|---|
+| Nach allen Änderungen: `uxtest_web` / `ap11test` / `ap11test_web` / `bestellabgleich_test` | 61/61 · 161/161 · 58/58 · 44/44 |
+| Vor der Pausen-Änderung: `auftragstest_web` / `auftragsansicht_test` / `bestelltest --ohne-volumen` / `shoptest_web` | 91/91 · bestanden · 118/118 · 71/71 |
+| ebenso: `shopregeln_test` / `shopregeln_web` / `regelvergleich_test` / `abholtage_test` / `erinnerungen_test` | 73/73 · 17/17 · 5/5 · 20/20 · 21/21 |
+| ebenso: `produktionstest` / `produktionstest_web` / `ap09test_web` / `rechnungslesen_sperre_test` / `oberflaechentest` | 93/93 · 112/112 · 119/119 · 9/9 · 16/16 |
+| ebenso: `buchhaltung_entfernt_test` / `ap13_zugangspruefung` / `ap13_standortfilter_web` / `ap13_schreibrechte_web` / `sicherheitstest` | 15/15 · bestanden · 18/18 · 7/7 · 31/31 |
+| Sichtprüfung Standort-Cockpit, Zeiterfassung, neue Shop-Seiten (Handy, Tablet, Computer) | kein Überlauf, keine Skriptfehler |
+| Mandantenbericht | 0 offene Abfragen |
+
+**Schlägt fehl (schon vorher bekannt):** `ap12test_web` 105/106 (Suchtempo), `ap13test_web` 56/58 (A10, A16), `mailkonten_web` 11/16, `auftragstest` 66/68 (M1f, M1g).
+
+**Nicht ausgeführt:** `ap13_ende_zu_ende`, `mailabruf_test`, `sicherungstest`, `stammdatentest`, `update_test`, `design_pruefung`; keine Verbindung zur echten Webseite, keine echten Geräte, kein Safari, keine echten Daten, nichts auf dem Server.
+
 ## Neuer Aufbau „Heute zuerst“ (29.12.2026, Zweig `dev/heute-zuerst-2026-12-29`)
 
 Entwicklungsrechner, nur künstliche Daten, Chromium. Erwartungen an Menü, Startseite und Auftrag in `uxtest_web`, `oberflaechentest` (O3e), `auftragstest_web` (V1f, V9a), `ap12test_web` (P40) und `buchhaltung_entfernt_test` (B6) wurden an den neuen Aufbau angepasst.
@@ -44,6 +62,148 @@ Entwicklungsrechner, nur künstliche Daten. „Vorher“ = Produktivstand `f3569
 **Schlägt fehl, aber genauso im Produktivstand (nicht durch diese Änderung):** `ap12test_web` 105/106 (Suchtempo; vorher 104/106), `ap13test_web` 56/58, `mailkonten_web` 11/16, `mailabruf_test` 30/42, `auftragstest` 66/68, `ap13_ende_zu_ende` bricht bei E1d ab (mit übersprungenem Abbruch dieselben 8 Fehlschläge wie vorher), `produktionstest_web` bricht ab, `uxtest_web` U5/U6/U8 und Zeitüberschreitung (ab U9 nicht gelaufen). Diese Testprogramme sind seit den Änderungen vom Dezember nicht nachgeführt oder zeigen echte Mängel – **noch nicht untersucht**.
 
 **Nicht ausgeführt:** `sicherungstest` (bricht schon im Produktivstand ab), `stammdatentest`, `update_skript_test`, `oberflaechentest`, `design_pruefung`; nichts mit echten Daten, nichts auf dem Server, keine echten Geräte. `ap10test*` sind mit dem Bereich entfallen.
+
+## 29. Dezember 2026: Größenknöpfe auf den Kacheln (Warenkorb 0.1.9)
+
+Bei der Prüfung als Kunde gefunden: Die Größenknöpfe (`op-kachelwahl-knopf`) sind Links, ein vorhandener Baustein leitet danach zur vorigen Seite zurück, dort stand weiter die Meldung. Kauflinks legen jetzt ebenfalls ohne Neuladen ein; steht nach einer Weiterleitung doch eine Erfolgsmeldung da, öffnet sich stattdessen der Warenkorb.
+`wordpress_warenkorb_test.py --teil browser` **79/79** (F8, F9 neu, F5 jetzt mit Weiterleitung, je bei 1280 und 390 Pixeln).
+
+## 29. Dezember 2026: seitlicher Warenkorb nach jedem Einlegen (Warenkorb 0.1.8)
+
+`wordpress_warenkorb_test.py --teil browser` **75/75** (14 neu, F1–F7 bei 1280 und 390 Pixeln: ohne Neuladen, genau einmal eingelegt, Fehlergrund bleibt sichtbar, Verbindungsabbruch sendet nicht doppelt).
+
+## 29. Dezember 2026: Personenfilter entfernt (Produktübersicht 0.4.8)
+
+Auf Wunsch des Betreibers fehlt auf der Shopseite das Feld „Für wie viele Personen?“. Die Personenzahlen je Größe bleiben. `wordpress_katalog_test.py` **42/42** (vier Filterprüfungen durch eine ersetzt), `wordpress_warenkorb_test.py --teil browser` **61/61**.
+
+## Vorschau im Live-Shop: zwei Funde (29.12.2026)
+
+Produktübersicht 0.4.4, Warenkorb 0.1.6. `wordpress_katalog_test.py` **45/45**, `wordpress_warenkorb_test.py --teil browser` **63/63**.
+Die Webseite hat einen älteren seitlichen Warenkorb (`#opk-wurzel`, Klassen `opk…`), der auf der Testkopie fehlte. Folgen: Die Shopseite war wegen gleicher Klassennamen unbrauchbar, und es wären zwei Warenkörbe aufgegangen. Behoben: eigene Klassen `opkat…`; der ältere Warenkorb wird entfernt, solange der neue für den Besucher eingeschaltet ist.
+Dritter Fund: Die zentrale Buchungsverwaltung (Snippet 165) setzt an der Kasse ein eigenes Terminfeld samt Prüfung ein; beides entfällt jetzt bei eingeschaltetem Warenkorb (im Prüfstand nachgestellt, `--teil kern` 63/63). Einmal scheiterte G6 (160 gleichzeitige Bestellungen, rund 300 Verklemmungen): eine Bestellung wurde sicher abgelehnt statt angenommen, nicht wiederholbar.
+
+## Produktübersicht 0.4.0: Shopseite, Startseite, Produktseiten (29.12.2026)
+
+`wordpress_katalog_test.py` **45/45** (11 neu, N1–N11: ab Werk unverändert, Vorschau nur für Verwalter, Kauf von der Bestellübersicht, Kacheln, Produktangaben, 320 und 390 Pixel). 
+
+Auf `testkopie3` (0.4.2, Vorschau für Verwalter, künstliche Texte): `/shop/` mit Kopf und Fuß der Webseite, unveränderter Adresse und Canonical, 14 Torten und 2 Pralinenprodukte, Hochzeitstorte ausgenommen; Suche unverändert; Angaben auf Torten- und Pralinenseiten, nicht bei der Hochzeitstorte; Kacheln auf der Testseite `tkp-start`, alle Ziele erreichbar; Telefonleiste bei 390 Pixel ohne Querscrollen, kein weiteres festes Element an der Stelle. Bestellübertragung 1.1.3: künstliche Bestellung 2050, Artikelpreis 35,00 gleich Summe 35,00 (brutto). Befund: Einstellungsseite hatte dieselbe Adresse wie eine Seite des Testkopie-Schutzes, behoben in 0.4.1.
+**Nicht getestet:** Leiste an der Kasse mit gefülltem Warenkorb im echten WordPress, Produktbilder (fehlen auf der Kopie), Seiten-Cache für Gäste, echte Telefone.
+
+## Probe der fünf Plugins auf der Testkopie (29.12.2026, Zweig `dev/phase3-wunschtermin-2026-12-29`)
+
+Echtes WordPress 7.2, WooCommerce 11.4.1, Astra und Elementor auf `testkopie3`; Zentrale nachgestellt, Mails und Zahlungen gesperrt, künstliche Werte und Bestellungen (2033, 2034, 2035, 2044).
+
+| Bereich | Ergebnis |
+|---|---|
+| Übersicht, Schnellauswahl, Aktion, Wunschtermin, Warenkorb, Kalender | bestanden, 375 Pixel und Breitbild angesehen |
+| Kasse | Rabatt und Steuer richtig; zwei gleichzeitige Absendungen ergeben eine Bestellung; Tag zwischen Auswahl und Absenden ausgebucht: abgelehnt mit nächstem freien Tag; Storno gibt Plätze frei |
+| Übertragung | Produktnummern und Abholtag je Artikel kommen an; Zentrale aus: Bestellung geht durch, Nachsendung bestätigt. Der Inhalt einer Sendung, von Hand in eine echte lokale Zentrale gegeben, wird aufgenommen und nicht verdoppelt |
+| Bestelllink | ansehen, erneut bestellen, erneuern (alter Link 404), sperren (404), Block in der Bestellmail (nur gerendert) |
+| Shop-Abgleich | nur Vergleich ändert nichts; Anwenden ändert Name und Preis, blendet aus; Rückweg stellt beides wieder her |
+| Warenkorb aus | altes Terminfeld der Kasse ist wieder da |
+
+**Gefunden und behoben:** Wunschtermin aus der Übersicht kam nicht im Warenkorb an; Abholtag stand doppelt in der Größe; „Baklava“ wurde in der Zentrale nicht als Torte erkannt; ausgeblendetes Produkt bot über alten Link Größen an; Kalender öffnete im falschen Monat; Theme verdeckte Auswahlpfeil.
+
+**Nicht geprüft:** echte Gäste, echte Zahlungsarten, echter Mailversand, Safari und echtes Handy, Bilder (fehlen auf der Kopie), Käufe verschiedener Kunden gleichzeitig (nur lokal mit MariaDB), Übertragung an die echte Zentrale.
+
+Danach lokal: Warenkorb 63/63 und 63/63, Katalog 34/34, Shop-Abgleich 19/19, Übertragung 66/66, `shopregeln_test` 71/71, `abholtage_test` 19/19, `produktionstest` 90/90, `bestelltest` 128/128, `bestellabgleich_test` 44/44, `auftragstest` 66/68 (bekannte Altfehler M1f, M1g).
+
+## Wunschtermin und frühester Abholtag (29.12.2026, Zweig `dev/phase3-wunschtermin-2026-12-29`)
+
+`wordpress_warenkorb_test.py` in zwei gleichzeitigen Teilen: `--teil kern` **62/62** (14 neu, U1–U14), `--teil browser` **63/63** (38 neu, auch Angaben auf der Produktseite; echte Produktübersicht und echter Warenkorb zusammen, 1280 und 390 Pixel, Ansichten angesehen). `wordpress_katalog_test.py` **34/34**. Deckt T07 und T08 ab, soweit ohne echtes WooCommerce möglich. **Nicht getestet:** echtes WordPress, Seiten-Cache, Safari und echte Telefone.
+
+## Abholtag je Artikel (29.12.2026, Zweig `dev/phase4-abholtage-2026-12-29`)
+
+Neu: `abholtage_test.py` **19/19** (alte Datenbank, Produktion, Kalender, Listen, Tagesmengen, Bestelllink, Bearbeiten; deckt T20 ohne Vitrinen und Mails ab). `wordpress_bestelluebertragung_test.php` **65/65**, `wordpress_bestelluebertragung_gegentest.py` **7/7**, `wordpress_bestelllink_test.py` **29/29**.
+
+Erneut gelaufen: `produktionstest.py` 90/90, `produktionstest_web.py` 112/112, `auftragstest_web.py` 91/91, `shoptest.py` 122/122, `shoptest_web.py` 71/71, `shopregeln_test.py` 70/70, `shopregeln_web.py` 14/14, `bestellabgleich_test.py` 44/44, `ap13_standortfilter_web.py` 18/18, `suchtest_web.py` 82/82, `auftragsansicht_test.py`, `sperrkalender_test.py`, `wordpress_shopabgleich_test.py` 18/18. **Ältere Fehler, unverändert:** `auftragstest.py` 66/68 (M1f, M1g), `ap13_ende_zu_ende.py` 64/70 (E1m, E3c bis E3g; dieselben sechs ohne diese Änderung). Ansichten bei 1280 und 390 Pixeln angesehen.
+
+## Verkaufsaktionen und gleichzeitige Käufer (29.12.2026, Zweig `dev/phase3-aktionen-2026-12-29`)
+
+`wordpress_katalog_test.py` **34/34** (9 neu; 1280 und 360 Pixel, Ansichten angesehen). `wordpress_warenkorb_test.py` **72/72** (4 neu), viermal in Folge. In einem früheren Lauf 68/71: Verklemmung in der Datenbank bei gleichzeitigen Käufern. Neue Prüfung G6 mit 160 gemischten Bestellungen in acht Wellen: mit Wiederholung 160 von 160 angenommen, Gegenprobe ohne Wiederholung nur 100. Der Prüfstand verhält sich bei Datenbankfehlern jetzt wie WordPress (leeres Ergebnis statt Abbruch). **Nicht getestet:** Aktionsseite mit echtem WordPress, Theme und Seiten-Cache.
+
+## Bestelllink und erneut bestellen (29.12.2026, Zweig `dev/phase5-bestelllink-2026-12-29`)
+
+`wordpress_bestelllink_test.py` **28/28** im echten Browser gegen eine echte Wegwerf-Zentrale (1100 und 360 Pixel, Ansichten angesehen), WooCommerce nachgebaut. Wegen der geänderten Schnittstellendatei erneut: `wordpress_shopabgleich_test.py` **18/18**, `shopregeln_web.py` **14/14**, `shoptest_web.py` **71/71**. Deckt T38 ab, soweit ohne echtes WooCommerce möglich. **Nicht getestet:** echte Mails und Mailprogramme, echtes WordPress, Zwischenspeicher der Webseite.
+
+## Produktnummern in der Bestellübertragung (29.12.2026, Zweig `dev/phase4-produktnummern-2026-12-29`)
+
+`wordpress_bestelluebertragung_test.php` **65/65** (12 neu), `wordpress_bestelluebertragung_gegentest.py` **7/7** gegen die echte Zentrale. Dass die Zentrale mitgegebene Produktnummern zählt, prüft `shopregeln_test.py` (T39, aus Phase 2, nicht erneut gelaufen). **Nicht getestet:** echte Sendung aus Snippet 144 mit den neuen Feldern.
+
+## Warenkorb mit Abholtermin (29.12.2026, Zweig `dev/phase4-warenkorb-2026-12-29`)
+
+`wordpress_warenkorb_test.py` **68/68** mit echter MariaDB und echtem Browser (1280 und 390 Pixel, Ansichten angesehen); WooCommerce und `OPR2_Capacity` nachgebaut. Darunter 12 gleichzeitige Käufer für 5 Plätze (genau 5 Zusagen), gemischte Körbe, vierfach abgeschickte Bestellung. Im ersten Lauf gefunden und behoben: Eine überschrittene Tagesmenge wurde auch an unbeteiligten Positionen angezeigt; Sonderzeichen in Namen wären als Code erschienen. `regelvergleich_test.py` **5/5**, `wordpress_shopabgleich_test.py` **18/18** mit Plugin 0.1.2. **Nicht getestet:** echtes WordPress und WooCommerce, echte Belegungsklasse, Steuer auf den Abzug, Snippets 66/168/169, Theme, Safari, echte Telefone.
+
+## Vergleich der Rechenregeln Zentrale und WordPress (29.12.2026, Zweig `dev/phase4-regelpruefung-2026-12-29`)
+
+`regelvergleich_test.py`: 3000 Zufallsfälle mit je 17 Tagen ohne Abweichung (Abholtag, Begründung, Tagesmenge, nächster freier Tag, Rabatt). Danach **5/5** mit 300 Fällen und echten Regeldaten einer Wegwerf-Datenbank. `wordpress_shopabgleich_test.py` mit Plugin 0.1.1 erneut **18/18**. **Nicht getestet:** gleichzeitige Käufer, Kasse, echtes WordPress.
+
+## Produktübersicht mit Schnellauswahl (29.12.2026, Zweig `dev/phase3-katalog-2026-12-29`)
+
+`wordpress_katalog_test.py` **25/25** im echten Browser (Chromium; Breiten 320, 390, 768, 1280), WooCommerce nachgebaut, Ansichten angesehen. Deckt Teile von T02, T03, T04, T13, T28 und T35 ab. **Nicht getestet:** echtes WordPress, Astra/Elementor, seitlicher Warenkorb, Safari und echte Telefone, Vorleseprogramme.
+
+## Shopregeln und Abgleich (28.12.2026, Zweig `dev/phase2-zentrale-2026-12-28`)
+
+Entwicklungsrechner, nur künstliche Daten, tatsächlich ausgeführt:
+
+| Test | Ergebnis |
+|---|---|
+| `shopregeln_test.py` (neu) | **70/70** |
+| `shopregeln_web.py` (neu, Browser, Ansichten an Rechner und Telefon angesehen) | **22/22** |
+| `wordpress_shopabgleich_test.py` (neu, Plugin gegen laufende Zentrale über HTTP) | **18/18** |
+| `shoptest.py` 122/122, `shoptest_web.py` 71/71, `auftragstest_web.py` 91/91, `bestellabgleich_test.py` 44/44, `ap09test.py` 85/85, `sperrkalender_test.py` 27/27 | bestanden |
+| `produktionstest.py` 90/90, `produktionstest_web.py` 112/112 | bestanden mit `TZ=Europe/Berlin` und Uhr auf dem 14.12.2026 (Webtest) |
+| `auftragstest.py` | 66/68; M1f und M1g wie bisher |
+
+**Nicht getestet:** echtes WordPress und WooCommerce (nachgebaut), Verwaltungsseite des Plugins, Produktlisten und Zwischenspeicher der Webseite, Datenbank mit echten Daten.
+
+## Probe in echtem WordPress auf der Testkopie (28.12.2026 abends, Freigabe des Betreibers für die Testkopie)
+
+`opapeters.de/testkopie3`, WordPress 7.2, WooCommerce 11.4.1, echtes Reservierungsmodul 2.0.0, Plugin 1.0.2 und dann 1.0.3, unveränderter Code der Snippets 144 und 152 (nur Ziel und Schlüssel ausgetauscht), nur künstliche Daten. Die Zentrale war in der Kopie nachgestellt; die echte Zentrale war doppelt gesperrt und wurde nicht angesprochen.
+
+| Geprüft | Ergebnis |
+|---|---|
+| Reservierung über das echte Formular, Übergabe, stündliche Wiederholung | bestanden |
+| „Stornieren“ und „Wieder aktivieren“ über die echte Verwaltungsseite | mit 1.0.2 fehlte in einem von sechs Wechseln die Vormerkung (**Fehler, in 1.0.3 behoben**) |
+| Vormerkung absichtlich entfernt, Zentrale aus | 1.0.3 hält den Wechsel sofort fest und schickt ihn nach |
+| Shop-Bestellung: Eingang, Wartestellung, Stornierung, Reaktivierung bei Ausfall | bestanden |
+| Unterschriebener Abgleich über echtes HTTP, falsche Fassung wird nicht abgehakt | bestanden |
+| Nachbauen von Reservierung und Bestellung, frische Vorgänge erst nach der Wartezeit | bestanden, Daten gleich der normalen Übergabe |
+| Die aufgezeichneten Nutzdaten in die echte Programmlogik der Zentrale (Entwicklungsrechner) | Stornierung und Rücknahme richtig, Produktionsaufgabe entfällt und kommt wieder |
+
+`php wordpress_bestelluebertragung_test.php` danach **53/53**, `wordpress_bestelluebertragung_gegentest.py` **7/7**.
+
+**Nicht getestet:** echte Kasse mit Zahlungsart (auf der Kopie gesperrt), Eistonnen-Formular, selbstständig laufender WP-Cron, Verbindung zwischen echter Webseite und echter Zentrale.
+
+**Beobachtung (nicht geändert):** Snippet 144 überträgt Positionspreise netto (32,71 €), die Bestellsumme brutto (35,00 €).
+
+## Stornierungen und doppelte Übertragung (28.12.2026, Zweig `dev/phase1-bestelluebertragung-2026-12-28`)
+
+Entwicklungsrechner, nur künstliche Daten, tatsächlich ausgeführt:
+
+| Test | Ergebnis |
+|---|---|
+| `bestellabgleich_test.py --menge 200` (neu: B1c bis B1i) | **44/44**. Gegenprobe mit dem Stand davor (`1a9cde6`, `--menge 5`): 40/44, es scheitern B1c, B1d, B1f, B1i |
+| `php wordpress_bestelluebertragung_test.php` (neu: 43 bis 49) | **49/49**. Im Stand davor bricht der Test bei den neuen Prüfungen ab |
+| `wordpress_bestelluebertragung_gegentest.py` 7/7, `auftragstest_web.py` 91/91, `shoptest.py` 122/122, `shoptest_web.py` 71/71 | bestanden |
+| `produktionstest.py` 90/90, `produktionstest_web.py` 112/112 | bestanden mit `TZ=Europe/Berlin`; der Webtest zusätzlich mit auf den 14.12.2026 gestellter Uhr (feste Testdaten im Dezember). Ohne das scheitern beide auch im Stand davor |
+| `auftragstest.py` | 66/68; M1f und M1g wie bisher (Kundenmail abgeschaltet) |
+
+**Nicht getestet:** echtes WordPress (die Snippets 144/152 und das Reservierungsmodul wurden nur gelesen und verkürzt nachgebildet), echter Server.
+
+## Bestellabgleich, geänderte Fassungen (28.12.2026, Zweig `dev/phase1-bestelluebertragung-2026-12-28`)
+
+Entwicklungsrechner, nur künstliche Daten, tatsächlich ausgeführt:
+
+| Test | Ergebnis |
+|---|---|
+| `bestellabgleich_test.py --menge 200` (neu: B3d2 geänderte Bestellung nach Ausfall, B6d ältere Pufferfassung) | **37/37**. Gegenprobe mit dem Ausgangsstand `f356911` (`--menge 20`): 35/37, genau die beiden neuen Prüfungen scheitern |
+| `php wordpress_bestelluebertragung_test.php` (neu: Fassungen, Wartezeit beim Nachbauen) | **42/42**. Im Ausgangsstand bricht der Test bei der ersten neuen Prüfung ab |
+| `wordpress_bestelluebertragung_gegentest.py` | **7/7** |
+| `ressourcen_test.py` 17/17, `shoptest.py` 122/122, `sperrkalender_test.py` 27/27, `auftragstest_web.py` 91/91, `mailabruf_schonend_test.py` | bestanden |
+| `auftragstest.py` | 66/68; M1f und M1g prüfen die seit 18.12. abgeschaltete Kundenmail-Aufgabe und scheitern im Ausgangsstand genauso |
+
+**Nicht getestet:** echtes WordPress/WooCommerce, das vorhandene Übertragungs-Snippet zusammen mit dem Plugin, Feldnamen echter Reservierungen beim Nachbauen, stornierte Reservierungen beim Nachbauen, Lauf mit 2.000 Bestellungen (zuletzt 21.12.), echter Server.
 
 ## Bestellabgleich und Serverstabilität (21.12.2026, Zweig `fix/bestellabgleich-serverstabilitaet-2026-12-21`)
 
@@ -1127,3 +1287,26 @@ Außerdem geprüft: Probelauf des Update-Hilfsskripts mit Platzhaltern (siehe `T
 - `werkzeuge/update_skript_test.py c40bd1c`: **42/42** (Phase B mit echtem Systembenutzer `opa-peters-app`, root-eigenem Programmordner, `.git` 710, `origin` auf sich selbst wie auf dem echten Server; neu: Aufruf ohne Angaben, fehlende Freigabe, Freigabe-Markierung, nur eine Bestätigung, Quelle statt Programmordner als `origin`, zweites Update ohne Kennwortabfrage, „bereits aktuell“, tmux-Sitzung (Attrappe), Pfeiltasten-Bereinigung, Rückweg).
 - `werkzeuge/update_test.py` 16/16.
 - Nicht geprüft: echtes systemd/journalctl, echtes tmux mit Terminal (nur Attrappe), GitHub-Zugang des Servers, Python-Version des Servers, echte Netzabschottung (`ip` fehlt hier).
+
+## 29.12.2026 – Artikelpreise brutto
+
+- `php werkzeuge/wordpress_bestelluebertragung_test.php`: 71/71 (neu 67–71: brutto, Summe passt zur Bestellsumme, Unterschrift, kein doppelter Aufschlag, ohne Mehrwertsteuer unverändert).
+- Nicht geprüft: Bestellübertragung 1.1.3 auf der Testkopie (dort läuft 1.1.2).
+
+## 29.12.2026 – Abholerinnerung und Probelauf für den Livegang der Bestellübertragung
+
+- `werkzeuge/erinnerungen_test.py` (neu): 21/21. `shopregeln_web.py` 17/17, `shopregeln_test.py` 73/73, `abholtage_test.py` 20/20, `shoptest.py` 122/122, `mailversand_test.py` 8/8.
+- Nicht geprüft: echter Mailversand, Ansicht in echten Mailprogrammen, echter Server.
+- `werkzeuge/update_skript_test.py f356911` im Stand `4871dd7`: alle Prüfungen bestanden bis auf B2a. Diese setzt voraus, dass es keine Markierung `freigabe` gibt; das Repository hat eine (`4f27d79` vom 16.12., älter als der Produktivstand). **Vor dem Livegang die Markierung versetzen, vorher kein `opa-update` ohne Angaben.**
+
+## Rechnungserkennung sperrt die Datenbank nicht mehr (29.12.2026)
+Beim Wiedereinschalten des Mailabrufs scheiterte ein Bestellabgleich an einer Datenbanksperre, der Abruf wurde wieder ausgeschaltet.
+Ursache: Jede Datei wurde zwar einzeln, aber innerhalb der Schreibsperre gelesen. Eine PDF, die länger als 15 Sekunden brauchte, hielt alle anderen auf.
+Jetzt wird zuerst gelesen, in einem eigenen Prozess mit niedrigem Vorrang und höchstens 240 Sekunden je Datei, und danach kurz gespeichert.
+`werkzeuge/rechnungslesen_sperre_test.py`: 7/7; mit dem alten Stand scheitern S2 und S3 („database is locked“). `ap09test` 85/85, `ap09nachbesserungstest` 42/42. `mailabruf_test` 30/42 vorher wie nachher (Kundenmail-Abruf seit 21b3a8a abgeschaltet).
+
+## Feiertage, Uhrzeit, Rechnungsrückstand (29.12.2026)
+- Gesetzliche Feiertage in Schleswig-Holstein sind ohne Eintrag produktionsfrei (`termine.feiertage`), für Shop und Produktionsplanung. Ein eingetragener Zusatztag hebt das auf.
+- Der Server läuft in Weltzeit; `app.py` stellt den Prozess beim Start auf Europe/Berlin. Vorher gespeicherte Eingangszeiten bleiben eine bzw. zwei Stunden zu früh.
+- Rechnungserkennung: neueste Anhänge zuerst, Rückstand auch ohne neue Mail (höchstens 25 je Abruf), eine immer scheiternde Datei wird nach drei Versuchen bis zum nächsten Start übersprungen.
+- `produktionstest` 93/93, `produktionstest_web` 112/112, `shopregeln_test` 73/73, `shopregeln_web` 17/17, `regelvergleich_test` 5/5, `abholtage_test` 20/20, `rechnungslesen_sperre_test` 9/9, `ap09test` 85/85, `bestellabgleich_test` 44/44, `shoptest_web` 71/71, `sicherheitstest` 31/31, `kundenmail_aus_test` 15/15, `mailversand_test` 8/8. Unverändert offen wie vorher: `auftragstest` M1f/M1g, `mailabruf_test` 30/42, `sicherungstest` (veralteter Aufruf `download_bytes`).
