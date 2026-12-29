@@ -1138,8 +1138,13 @@ def standort_setzen(bestell_id, standort_name, wer):
 # ------------------------------------------------------------------ Aufgaben (Dashboard)
 
 def aufgaben_offen():
-    """Offene fachliche Punkte und zeitlich begrenzte Hinweise auf neue Bestellungen. Keine Kundenmail-Aufgaben."""
+    """Offene fachliche Punkte und zeitlich begrenzte Hinweise auf neue Bestellungen. Keine Kundenmail-Aufgaben.
+    Ein auf Standorte beschränktes Konto bekommt nur Punkte zu Aufträgen, die es sehen darf (Titel enthalten Kundennamen)."""
+    import zugriffsstandorte as zst
     con = _con()
+
+    def fremd(bestell_id):      # kb_bestellungen ist für beschränkte Konten bereits auf ihre Standorte gefiltert
+        return zst.eingeschraenkt() and not con.execute("SELECT 1 FROM kb_bestellungen WHERE id=? AND unternehmen_id=?", (bestell_id, uid())).fetchone()
     try:
         liste = []
         info_ab = (datetime.now() - timedelta(days=7)).strftime("%Y-%m-%d %H:%M:%S")
@@ -1150,12 +1155,20 @@ def aufgaben_offen():
             if z["art"] == "aenderung":
                 w = con.execute("SELECT bestellung_id FROM kb_aenderungswuensche WHERE id=?", (z["bezug_id"],)).fetchone()
                 ziel = f"/admin/auftrag?id={w['bestellung_id']}#aenderungen" if w else "/admin/auftraege"
+                if fremd(w["bestellung_id"] if w else 0):
+                    continue
+            elif fremd(z["bezug_id"]):
+                continue
             liste.append({"art": z["art"], "name": AUFGABEN_ARTEN.get(z["art"], z["art"]), "titel": z["titel"] or "", "seit": z["erstellt_am"], "ziel": ziel or "/admin/auftraege"})
         for z in con.execute("SELECT id, bestell_id, bestellnummer, art, letzter_fehler, erstellt_am FROM auf_nacharbeit WHERE unternehmen_id=? AND erledigt_am IS NULL", (uid(),)).fetchall():
+            if fremd(z["bestell_id"]):
+                continue
             liste.append({"art": "nacharbeit", "name": AUFGABEN_ARTEN["nacharbeit"], "titel": f"{z['bestellnummer']}: {z['letzter_fehler'] or 'wartet auf Wiederholung'}", "seit": z["erstellt_am"],
                           "ziel": f"/admin/auftrag?id={z['bestell_id']}" if z["bestell_id"] else "/admin/offene-punkte"})
         for z in con.execute("SELECT a.bestell_id, a.letzter_fehler, a.angefordert_am, k.bestellnummer FROM auf_aktualisierung a LEFT JOIN kb_bestellungen k ON k.id=a.bestell_id "
                              "WHERE a.status='offen' AND a.letzter_fehler IS NOT NULL AND a.unternehmen_id=?", (uid(),)).fetchall():
+            if fremd(z["bestell_id"]):
+                continue
             liste.append({"art": "abgleich_fehler", "name": AUFGABEN_ARTEN["abgleich_fehler"], "titel": f"{z['bestellnummer'] or 'gelöschter Auftrag'}: {z['letzter_fehler']}", "seit": z["angefordert_am"],
                           "ziel": "/admin/produktion?fehler=1"})
         grenze = (datetime.now() - timedelta(minutes=10)).strftime("%Y-%m-%d %H:%M:%S")

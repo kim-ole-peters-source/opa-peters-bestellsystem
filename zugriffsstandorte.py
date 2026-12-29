@@ -181,6 +181,11 @@ def kontext_loeschen():
     _kontext.erlaubt = None
 
 
+def eingeschraenkt():
+    """Arbeitet gerade ein Konto, das nur bestimmte Standorte sehen darf?"""
+    return getattr(_kontext, "erlaubt", None) is not None
+
+
 @contextlib.contextmanager
 def ohne_filter():
     """Für Systemabgleiche innerhalb einer Anfrage (z. B. „Meldungen jetzt aktualisieren“): sie müssen alles sehen, sonst würden

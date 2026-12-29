@@ -97,6 +97,19 @@ def main():
                 sichtbar += 1
         melde("F1", f"{len(SEITEN)} Verwaltungsseiten: kein Wort/Kennzeichen des fremden Standorts, kein Serverfehler", not lecks and not fehler, (lecks, fehler))
         melde("F2", "… die eigenen Daten bleiben in den Listen sichtbar (nicht alles leer gefiltert)", sichtbar >= 4, sichtbar)
+        # ---- Hinweise auf der Seite Aufträge und „Zu erledigen“ (Titel enthalten Kundennamen)
+        for ort, name in (("schwarzenbek", "Hinweis-Eigen"), ("buechen", "Hinweis-Fremd")):
+            b = sql("SELECT id FROM kb_bestellungen WHERE unternehmen_id=1 AND lower(standort)=? LIMIT 1", ort)[0]["id"]
+            sql_w("INSERT INTO kb_aenderungswuensche (bestellung_id, original, wunsch, status, wunsch_text, erfasst_am) VALUES (?,'{}','{}','offen','x','2026-12-29 10:00:00')", b)
+            w = sql("SELECT MAX(id) AS id FROM kb_aenderungswuensche")[0]["id"]
+            for art, bezug in (("rechnung", b), ("aenderung", w)):
+                sql_w("INSERT OR REPLACE INTO auf_aufgaben (unternehmen_id, art, bezug_id, titel, erstellt_am) VALUES (1,?,?,?,'2026-12-29 10:00:00')", art, bezug, f"{name}-{art}")
+            sql_w("INSERT INTO auf_nacharbeit (unternehmen_id, art, bestell_id, bestellnummer, daten, letzter_fehler, erstellt_am, naechster_versuch) VALUES (1,'x',?,?,'{}','x','2026-12-29 10:00:00','2099-01-01 00:00:00')", b, f"{name}-nacharbeit")
+        alle = [f"{n}-{a}" for n in ("Hinweis-Eigen", "Hinweis-Fremd") for a in ("rechnung", "aenderung", "nacharbeit")]
+        t_chef, t_sl = lt.ruf("/admin/kundenbestellungen", cookie=chef)[1], lt.ruf("/admin/kundenbestellungen", cookie=sl)[1]
+        melde("F2b", "Auftragshinweise: Geschäftsführung sieht alle sechs", all(x in t_chef for x in alle), [x for x in alle if x not in t_chef])
+        melde("F2c", "Auftragshinweise: Standortleitung sieht ihre drei und keinen fremden Namen, auch nicht auf „Heute“",
+              all(x in t_sl for x in alle[:3]) and "Hinweis-Fremd" not in t_sl + lt.ruf("/admin", cookie=sl)[1], [x for x in alle if x in t_sl])
         # ---- Schnittstellen und Suche
         lecks = [a for a in APIS if any(m in lt.ruf(a, cookie=sl)[1] for m in FREMD)]
         melde("F3", "Schnittstellen /api (Suche, Meldungen): keine Fremddaten", not lecks, lecks)

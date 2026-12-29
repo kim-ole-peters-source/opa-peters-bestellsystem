@@ -18,10 +18,10 @@ Entwicklungsrechner, künstliche Daten, Chromium. Neu: Abschnitt W10 in `produkt
 | `produktionstest_web`: Wochenplan, Überfälliges, Fertig/zurück, Wochenwechsel, Rechte, Unternehmen, Standort, PIN, Computer/Tablet/Handy | 169/169 |
 | `sammelbearbeitung_web` / `uxtest_web` / `standortgeraet_web` / `oberflaechentest` / `suchtest_web` | 91/91 · 61/61 · 48/48 · 15/15 · 82/82 |
 | `rezepte_lieferanten_test` / `ap09test_web` / `auftragstest_web` / `ap11test_web` / `push_haken_web` | 77/77 · 114/114 · 91/91 · 58/58 · 34/34 |
-| `ap13_schreibrechte_web` / `ap13_standortfilter_web` / `ap13_zugangspruefung` | 7/7 · 18/18 · 448 Aufrufe, 0 Befunde |
+| `ap13_schreibrechte_web` / `ap13_standortfilter_web` / `ap13_zugangspruefung` | 7/7 · 20/20 (neu F2b, F2c; F2c schlägt ohne die Korrektur fehl) · 448 Aufrufe, 0 Befunde |
 | `design_pruefung` (Produktionsseiten) | kein Überlauf, Kontrast in Ordnung, 1 kleine Bedienfläche gemeldet |
 | `update_skript_test 75a9ce8` (Einspielen vom Produktivstand aus, Sicherung, Rückweg; nachgebauter Dienst) | 42/43, nur B2a wie bisher (die Markierung `freigabe` zeigt auf einen alten Stand) |
-| `ap13_rueckrollen` gegen `75a9ce8` | 27/29; R4b wie bisher; R18b ist ein **echter Befund**, siehe `FORTSCHRITT.md` |
+| `ap13_rueckrollen` gegen `75a9ce8` | 28/29; nur R4b wie bisher. R18b deckte einen echten Fehler auf (Auftragshinweise ungefiltert), behoben |
 
 **Schlägt fehl, am Ausgangsstand `ea5a860` genauso (nachgeprüft):** `produktionstest` (feste Dezemberdaten liegen inzwischen in der Vergangenheit), `ap13test_web` 54/58 (A10, A16, B3, B4), `ap13_ende_zu_ende` 56/62 (E1m, E3c–E3g). `ap12test_web` bricht nach N1 ab, wie im Eintrag darunter.
 

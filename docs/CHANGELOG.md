@@ -23,6 +23,7 @@ Versionsverlauf des Repositorys zusammengestellt.
 - **Geändert:** Neue Aufgabe, alle Aufgaben (Filter, Kennzahlen, Sammelbearbeitung), erledigte Aufgaben, Kalender, Rückgaben, Regeln und Übernahme liegen hinter einem Knopf unter dem Plan. Alte Verweise mit Filterangaben führen weiter in die Liste.
 - **Geändert:** Standortgeräte zeigen denselben Wochenplan mit ihren eigenen Aufgaben. Aufgabe antippen, dann mit persönlicher PIN fertig melden.
 - **Sicherheit:** Die Liste zeigte Konten ohne Auftragsrecht (Rolle Produktion) Kundennamen, entgegen AP08-21. Sie sehen jetzt in Plan und Liste nur die Auftragsnummer.
+- **Sicherheit, behoben:** Die Hinweise auf *Aufträge* und *Heute* („Rechnung erstellen“, Änderungswünsche, Störungen) nannten auf Standorte beschränkten Konten auch Aufträge und Kundennamen anderer Standorte. Sie sehen jetzt nur ihre eigenen.
 
 ### 29.12.2026 – „Rezepte“ mit Kosten in einem Bereich, Lieferantenpreise nur von vorgegebenen Lieferanten (Zweig `dev/rezepte-lieferanten-2026-12-29`, enthält `dev/standort-abholung-2026-12-29`)
 
