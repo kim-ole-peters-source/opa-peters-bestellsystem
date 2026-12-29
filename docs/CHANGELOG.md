@@ -28,6 +28,7 @@ Nirgends installiert, keine Änderung an Zentrale oder Datenbank. **Rückrollen:
 **Datenbank:** keine Änderung. **Nur auf der Testkopie installiert, nicht im Live-Shop.**
 
 - **Behoben:** Bestellübertragung 1.1.2 nennt den Abholtag nicht mehr zusätzlich in der Größe des Artikels.
+- **Behoben:** Zentrale: Die Produktionsplanung findet den eigenen Vorlauf eines Produkts über die Produktnummer. Vorher galt er nur bei genau gleichem Namen.
 - **Behoben:** Zentrale: Webshop-Bestellungen übernehmen die Produktart vom verknüpften Produkt. Vorher landeten Torten ohne „Torte“ im Namen (z. B. Baklava) unter „Sonstiges“. Betrifft nur neu übertragene Bestellungen.
 - **Behoben:** Shop-Abgleich 0.1.3: Ein ausgeblendetes Produkt bietet auch über einen alten Link keine Größen mehr an.
 - **Geändert:** Produktübersicht 0.3.2 zeigt den Personenfilter bei Aktionen erst ab vier Produkten.

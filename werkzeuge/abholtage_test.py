@@ -70,6 +70,13 @@ def main():
     pruefe("B1", "jeder Artikel wird für seinen eigenen Abholtag geplant", faellig(con, beide, "herstellung") and
            {t["art"]: t["faellig"] for t in tasks(con, beide) if t["typ"] == "herstellung"} == {"torte": faellig(con, nur1, "herstellung"), "praline": faellig(con, nur2, "herstellung")}, tasks(con, beide))
     pruefe("B2", "die Aufgabe nennt den Abholtag des Artikels", {t["art"]: json.loads(t["details"])["abholdatum"] for t in tasks(con, beide)} == {"torte": t1, "praline": t2})
+    lang = op.produkt_speichern(con, 1, {"name": "Baklava", "art": "torte", "preis": "35", "sichtbar": "1", "wp_id": "700", "vorlauf_tage": "6"})
+    con.commit()
+    zeile = lambda **k: {"produkt": "Name der Webseite", "shop_produkt_id": None, "wp_produkt_id": None, **k}  # noqa: E731
+    regel = pr.regeln(con, 1)
+    pruefe("B5", "Vorlauf je Produkt gilt auch in der Produktion: nach Shopnummer, Webseitennummer und Name, sonst Standard der Art",
+           [pr._vorlauf(con, 1, regel, "torte", z) for z in (zeile(shop_produkt_id=lang), zeile(wp_produkt_id=700), zeile(produkt="Baklava"), zeile(), zeile(wp_produkt_id=500, produkt="Baklava"))]
+           == [6, 6, 6, regel["vorlauf"]["torte"], regel["vorlauf"]["torte"]])
     ev = [x for x in pr.ereignisse(date.today(), date.today() + timedelta(days=30), {"typ": "abholung"}) if x["typ"] == "abholung"]
     pruefe("B3", "Kalender: zwei Abholungen mit den richtigen Waren", [(x["datum"], x["art"]) for x in ev if x.get("auftrag_id") == beide] == [(t1, "torte"), (t2, "praline")], ev)
     pruefe("B4", "Kalender: ein Auftrag mit einem Tag bleibt ein Eintrag", len([x for x in ev if x.get("auftrag_id") == nur1]) == 1)

@@ -131,13 +131,19 @@ def regeln(con, u, vorschlag=None):
     return r
 
 
-def _vorlauf(con, u, regel, art, produktname):
+def _vorlauf(con, u, regel, art, posten):
+    """Vorlauf des Produkts, sonst der Standard der Art. Gesucht wird nach den Produktnummern der Bestellung, erst ohne diese nach dem Namen."""
     ops = H.get("onlineshop")
     abweichung = None
-    if ops is not None and produktname:
+    if ops is not None:
         try:
-            z = con.execute("SELECT vorlauf_tage FROM shop_produkte WHERE unternehmen_id=? AND name=? AND art=? LIMIT 1", (u, produktname, art)).fetchone()
-            abweichung = z["vorlauf_tage"] if z else None
+            felder = posten.keys()
+            for feld, spalte in (("shop_produkt_id", "id"), ("wp_produkt_id", "wp_id"), ("produkt", "name")):
+                if feld in felder and posten[feld]:
+                    z = con.execute(f"SELECT vorlauf_tage FROM shop_produkte WHERE unternehmen_id=? AND {spalte}=? AND art=? LIMIT 1", (u, posten[feld], art)).fetchone()
+                    if z:
+                        abweichung = z["vorlauf_tage"]
+                        break
         except Exception:
             abweichung = None
     return term.vorlauf_tage(art, abweichung, regel["vorlauf"])
@@ -240,7 +246,7 @@ def gewuenscht(con, u, b, posten, regel):
         if not abhol:
             probleme.append("Es fehlt ein Abholdatum – Termine können nicht berechnet werden.")
             continue
-        vorlauf = _vorlauf(con, u, regel, art, p["produkt"])
+        vorlauf = _vorlauf(con, u, regel, art, p)
         d = _details(con, u, b, p, art, sicher, n)
         auto = herstellungstag(abhol, art, vorlauf, regel)
         aufgaben.append({"schluessel": f"{art}:herstellung:{n}", "art": art, "typ": "herstellung", "faellig": auto.isoformat(), "details": d, "vorlauf": vorlauf})
