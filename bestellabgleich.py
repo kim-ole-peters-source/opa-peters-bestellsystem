@@ -34,6 +34,7 @@ import hmac
 import json
 import os
 import secrets
+import sqlite3
 import threading
 import time
 import urllib.error
@@ -649,7 +650,7 @@ def automatik_starten():
                     with H["unternehmen_kontext"](H["stamm"]()):
                         automatisch_einmal(neustart=erster)
             except Exception as f:      # der Hilfsfaden darf nie sterben
-                print("Bestellabgleich: automatischer Lauf:", type(f).__name__, flush=True)
+                print("Bestellabgleich: automatischer Lauf:", type(f).__name__, str(f)[:200] if isinstance(f, sqlite3.Error) else "", flush=True)
             erster = False
             takt = os.environ.get("OP_ABGLEICH_TAKT_SEKUNDEN")          # nur für Tests (Zeitraffer)
             time.sleep(_sek("OP_ABGLEICH_TAKT_SEKUNDEN", 60) if takt else (60 * max(minuten, 5) if minuten > 0 else 300))

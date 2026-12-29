@@ -1231,3 +1231,9 @@ Außerdem geprüft: Probelauf des Update-Hilfsskripts mit Platzhaltern (siehe `T
 - `werkzeuge/erinnerungen_test.py` (neu): 21/21. `shopregeln_web.py` 17/17, `shopregeln_test.py` 73/73, `abholtage_test.py` 20/20, `shoptest.py` 122/122, `mailversand_test.py` 8/8.
 - Nicht geprüft: echter Mailversand, Ansicht in echten Mailprogrammen, echter Server.
 - `werkzeuge/update_skript_test.py f356911` im Stand `4871dd7`: alle Prüfungen bestanden bis auf B2a. Diese setzt voraus, dass es keine Markierung `freigabe` gibt; das Repository hat eine (`4f27d79` vom 16.12., älter als der Produktivstand). **Vor dem Livegang die Markierung versetzen, vorher kein `opa-update` ohne Angaben.**
+
+## Rechnungserkennung sperrt die Datenbank nicht mehr (29.12.2026)
+Beim Wiedereinschalten des Mailabrufs scheiterte ein Bestellabgleich an einer Datenbanksperre, der Abruf wurde wieder ausgeschaltet.
+Ursache: Jede Datei wurde zwar einzeln, aber innerhalb der Schreibsperre gelesen. Eine PDF, die länger als 15 Sekunden brauchte, hielt alle anderen auf.
+Jetzt wird zuerst gelesen, in einem eigenen Prozess mit niedrigem Vorrang und höchstens 240 Sekunden je Datei, und danach kurz gespeichert.
+`werkzeuge/rechnungslesen_sperre_test.py`: 7/7; mit dem alten Stand scheitern S2 und S3 („database is locked“). `ap09test` 85/85, `ap09nachbesserungstest` 42/42. `mailabruf_test` 30/42 vorher wie nachher (Kundenmail-Abruf seit 21b3a8a abgeschaltet).
