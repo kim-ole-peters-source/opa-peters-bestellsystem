@@ -103,7 +103,7 @@ def main():
         melde("B3", "Frühere Aktionen tun nichts mehr (404)", set(antworten.values()) == {404}, antworten)
         melde("B4", "„Beleg fotografieren“ am Standort ist weg", lt.ruf("/beleg", cookie=chef)[0] == 404, lt.ruf("/beleg", cookie=chef)[0])
         st, t, _ = lt.ruf("/admin/rechnungen", cookie=chef)
-        melde("B5", "Lieferantenrechnungen laufen weiter und stehen unter Artikel & Rezepturen", st == 200 and "/admin/rechnungen" in lt.ruf("/admin/bereich?b=artikel", cookie=chef)[1], st)
+        melde("B5", "Lieferantenrechnungen laufen weiter und stehen unter Artikel und Rezepte", st == 200 and "/admin/rechnungen" in lt.ruf("/admin/bereich?b=artikel", cookie=chef)[1], st)
         rp, _ = T.anmelden("rechnung@example.invalid")
         _, t, _ = lt.ruf("/admin/mehr", cookie=rp)
         melde("B6", "Konto mit der früheren Rolle Buchhaltung kann sich anmelden und die Lieferantenrechnungen öffnen", rp and lt.ruf("/admin/rechnungen", cookie=rp)[0] == 200 and "Artikel und Rezepte" in t)

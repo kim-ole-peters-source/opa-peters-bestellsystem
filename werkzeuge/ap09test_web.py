@@ -159,7 +159,7 @@ def main():
         seiten = {
             "/admin/rechnungen": {"geschaeftsfuehrung", "buchhaltung"},
             "/admin/kalkulation/auswirkungen": {"geschaeftsfuehrung", "verwaltung"},
-            "/admin/kalkulation": {"geschaeftsfuehrung", "verwaltung"},
+            "/admin/rezepte": {"geschaeftsfuehrung", "verwaltung"},
             f"/admin/kalkulation/rezept?id={r1}": {"geschaeftsfuehrung", "verwaltung"},
             "/admin/rezepte": {"geschaeftsfuehrung", "verwaltung"},
             "/admin/inventur": {"geschaeftsfuehrung", "verwaltung", "produktion", "standortleitung"},
@@ -191,7 +191,7 @@ def main():
         melde("W2a", "Upload legt genau eine Rechnung an und führt zur Prüfansicht", rid and f"/admin/rechnungen/ansicht?id={rid}" in ort, ort)
         _, t, _ = lt.ruf(f"/admin/rechnungen/ansicht?id={rid}", cookie=chef)
         melde("W2b", "Prüfansicht: Lieferant, Rechnungsnummer, Artikel, Packung, alter und neuer Preis, Abweichung, Sicherheit",
-              all(w in t for w in ("RE-2026-0815", "Eisrohstoffe Nord GmbH", "SA-100", "10 l", "40,00 €", "45,00 €", "12,5", "Sicherheit", "Preis je Gebinde")), re.sub("<[^>]+>", " ", t)[:300])
+              all(w in t for w in ("RE-2026-0815", "Eisrohstoffe Nord GmbH", "SA-100", "10 l", "40,00 €", "45,00 €", "12,5", "95 %", "Preis je Gebinde")), re.sub("<[^>]+>", " ", t)[:300])
         melde("W2c", "Pfand und Fracht stehen als „kein Artikelpreis“ da", t.count("kein Artikelpreis") >= 2 or t.count("ignoriert") >= 2)
         melde("W2d", "kein Preis hat sich durch den Upload geändert", sql("SELECT einkaufspreis FROM produkt_haendler WHERE artikelnummer='SA-100'")[0][0] == 40.0)
         st, ort, _ = hochladen(chef, "/admin/rechnungen/aktion", {"aktion": "hochladen"}, [("andere.pdf", pdf)], "/admin/rechnungen")
@@ -221,7 +221,7 @@ def main():
         sql_schreiben("UPDATE rg_positionen SET beschreibung='<script>alert(1)</script>' WHERE rechnung_id=? AND artikelnr='KA-010'", rid)
         _, t, _ = lt.ruf(f"/admin/rechnungen/ansicht?id={rid}", cookie=chef)
         melde("W2n", "XSS: Texte aus Rechnungen erscheinen maskiert", "<script>alert(1)" not in t and "&lt;script&gt;alert(1)" in t)
-        t_in = re.sub(r"<[^>]+>", " ", lt.ruf("/admin/rechnungen", cookie=chef)[1])
+        t_in = re.sub(r"<[^>]+>", " ", lt.ruf("/admin/rechnungen?ansicht=alle", cookie=chef)[1])
         melde("W2o", "Liste zeigt die Rechnung", "RE-2026-0815" in t_in)
 
         print("\nW3 Preisänderung → Auswirkungen auf Rezepte")
@@ -233,7 +233,7 @@ def main():
         melde("W3b", "Warnung bei Unterschreiten des Wunschfaktors", "Unter dem gewünschten Faktor" in t)
         melde("W3c", "Verkaufspreis unverändert", sql("SELECT verkaufspreis FROM rezepte WHERE id=?", r1)[0][0] == 3.0)
         _, t, _ = lt.ruf("/admin", cookie=chef)
-        melde("W3d", "Startseite: Karte mit offenen Prüfungen und Rezepten unter dem Wunschfaktor", all(w in t for w in ("Rezepte unter dem Wunschfaktor", "Offene Preisänderungen", "Rechnungspositionen zu prüfen")))
+        melde("W3d", "Startseite: Karte mit offenen Prüfungen und Rezepten unter dem Wunschfaktor", all(w in t for w in ("Rezepte unter dem Wunschfaktor", "Rezepte mit neuen Kosten", "Neue Lieferantenpreise")))
         _, t, _ = lt.ruf("/admin", cookie=ck["produktion"])
         melde("W3e", "Startseite für Produktion: keine Kalkulationskarte", "Rezepte unter dem Wunschfaktor" not in t)
         aid = sql("SELECT id, neu_empfohlen FROM kalk_auswirkungen WHERE status='offen'")[0]
@@ -257,9 +257,9 @@ def main():
         melde("W4b", "Artikel eines anderen Unternehmens wird nicht als Zutat angenommen", "error=" in ort and not sql("SELECT 1 FROM rezept_zutaten WHERE product_id=?", fremd), ort)
         st, ort, _ = senden(chef, "/admin/kalkulation/zutat/speichern", {"rezept_id": r1, "menge": "1", "einheit": "kg"}, f"/admin/kalkulation/rezept?id={r1}")
         melde("W4c", "Zutat ohne zentralen Artikel wird abgelehnt", "error=" in ort)
-        st, ort, _ = senden(chef, "/admin/kalkulation/zutat/speichern", {"rezept_id": r_fremd, "product_id": sahne, "menge": "1", "einheit": "kg"}, "/admin/kalkulation")
+        st, ort, _ = senden(chef, "/admin/kalkulation/zutat/speichern", {"rezept_id": r_fremd, "product_id": sahne, "menge": "1", "einheit": "kg"}, "/admin/rezepte")
         melde("W4d", "in ein Rezept eines anderen Unternehmens lässt sich nichts schreiben", not sql("SELECT 1 FROM rezept_zutaten WHERE rezept_id=?", r_fremd))
-        senden(chef, "/admin/kalkulation/rezept/loeschen", {"rezept_id": r_fremd}, "/admin/kalkulation")
+        senden(chef, "/admin/kalkulation/rezept/loeschen", {"rezept_id": r_fremd}, "/admin/rezepte")
         melde("W4e", "fremdes Rezept lässt sich nicht löschen", sql("SELECT COUNT(*) FROM rezepte WHERE id=?", r_fremd)[0][0] == 1)
         st, ort, _ = senden(chef, "/admin/kalkulation/zutat/speichern", {"rezept_id": r1, "product_id": ohne_preis, "menge": "10", "einheit": "st"}, f"/admin/kalkulation/rezept?id={r1}")
         _, t, _ = lt.ruf(f"/admin/kalkulation/rezept?id={r1}", cookie=chef)
@@ -394,7 +394,7 @@ def main():
         melde("W6f", "Export einer fremden Inventur liefert nichts", st in (302, 303) or "Fremde" not in t)
         st, ort, _ = senden(chef, "/admin/rechnungen/aktion", {"aktion": "uebernehmen", "rechnung": 9999, "position": 9999}, "/admin/rechnungen")
         melde("W6g", "unbekannte Rechnungsposition: saubere Meldung statt Fehler", st in (302, 303) and "error=" in ort)
-        for pf in ("/admin/rechnungen", f"/admin/rechnungen/ansicht?id={rid}", "/admin/kalkulation", "/admin/kalkulation/auswirkungen", f"/admin/kalkulation/rezept?id={r1}", "/admin/rezepte", "/admin/inventur", f"/admin/inventur/ansicht?id={iid}", "/admin"):
+        for pf in ("/admin/rechnungen", f"/admin/rechnungen/ansicht?id={rid}", "/admin/rechnungen?ansicht=alle", "/admin/kalkulation/rezept?id=neu", "/admin/kalkulation/auswirkungen", f"/admin/kalkulation/rezept?id={r1}", "/admin/rezepte", "/admin/inventur", f"/admin/inventur/ansicht?id={iid}", "/admin"):
             st, t, _ = lt.ruf(pf, cookie=chef)
             melde("W6h", f"lädt ohne Fehler: {pf}", st == 200 and "Traceback" not in t)
 
@@ -408,7 +408,7 @@ def main():
                     name, wert = chef.split("=", 1)
                     ctx.add_cookies([{"name": name, "value": wert, "url": lt.BASIS}])
                     seite = ctx.new_page()
-                    for datei, pf in (("rezeptverwaltung", f"/admin/kalkulation/rezept?id={r1}"), ("kalkulationsuebersicht", "/admin/kalkulation"), ("rechnungsanalyse", f"/admin/rechnungen/ansicht?id={rid}"),
+                    for datei, pf in (("rezeptverwaltung", f"/admin/kalkulation/rezept?id={r1}"), ("kalkulationsuebersicht", "/admin/rezepte"), ("rechnungsanalyse", f"/admin/rechnungen/ansicht?id={rid}"),
                                       ("preisfreigabe", "/admin/kalkulation/auswirkungen"), ("inventur_abschluss", f"/admin/inventur/ansicht?id={iid}"), ("inventur_pruefung", f"/admin/inventur/pruefung?id={iid}")):
                         seite.goto(lt.BASIS + pf)
                         seite.screenshot(path=os.path.join(FOTOS, datei + ".png"), full_page=True)

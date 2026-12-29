@@ -122,7 +122,7 @@ BEREICHE = {
                           frage="{n} mit den gespeicherten Vorschlägen bestätigen? Abweichungen bitte einzeln eintragen.")}},
     "hinweise": {"namen": ("Hinweis", "Hinweise"), "tabelle": ("stamm_vorschlaege", ""), "aktionen": {
         "ignorieren": _a("Ignorieren", "/admin/stammdaten/vorschlag", lambda t, p: {"vorschlag_id": t[0]}, "als geprüft vermerkt", haupt=True)}},
-    "rezepte": {"namen": ("Sorte", "Sorten"), "tabelle": ("rezepte", "name"), "aktionen": {
+    "rezepte": {"namen": ("Rezept", "Rezepte"), "tabelle": ("rezepte", "name"), "aktionen": {
         "loeschen": _loeschen("/admin/kalkulation/rezept/loeschen", lambda t, p: {"rezept_id": t[0]}, haupt=True, frage="{n} samt Zutatenliste löschen? Das lässt sich nicht zurücknehmen.")}},
     "auswirkungen": {"namen": ("Preisänderung", "Preisänderungen"), "tabelle": ("kalk_auswirkungen", "rezept_name"), "aktionen": {
         "gesehen": _a("Zur Kenntnis genommen", "/admin/kalkulation/auswirkungen/aktion", _nur("gesehen", "id"), "zur Kenntnis genommen", haupt=True),

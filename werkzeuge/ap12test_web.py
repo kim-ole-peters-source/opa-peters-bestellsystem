@@ -208,7 +208,13 @@ def seed():
     ins("time_entries", location_id="buechen", location_name="Büchen", employee_name="Bernd Ohneende", work_location="Büchen", work_date=gestern, start_time="08:00", end_time="",
         duration_minutes=0, created_at=h, unternehmen_id=1, mitarbeiter_id="m_bernd", freigabe="offen", schicht_status="laufend", beginn_utc=gestern + "T07:00")
     rid = ins("rg_rechnungen", unternehmen_id=1, dokument_id=1, erstellt=h, lieferant_name="Mühle Hartmann", rechnungsnummer="RE-2026-777", rechnungsdatum=h, summe_netto=999.99)
-    ins("rg_positionen", rechnung_id=rid, unternehmen_id=1, art="artikel", status="bereit", beschreibung="Mehl")
+    # Echte Preisfrage (seit 29.12.2026): vorgegebener Lieferant, zugeordneter Artikel, neuer Preis
+    lid = sql("SELECT id FROM stamm_lieferanten WHERE schluessel='baeckerei-grossmann'")[0]["id"]
+    aid = sql("SELECT id FROM products WHERE artikelnummer='4711'")[0]["id"]
+    sql("UPDATE stamm_lieferanten SET rechnung_abruf=1 WHERE id=?", (lid,))
+    sql("UPDATE rg_rechnungen SET lieferant_id=? WHERE id=?", (lid, rid))
+    bz = ins("produkt_haendler", product_id=aid, unternehmen_id=1, lieferant_id=lid, haendler="Bäckerei Großmann", einkaufspreis=20.0, aktiv=1)
+    ins("rg_positionen", rechnung_id=rid, unternehmen_id=1, art="artikel", status="bereit", beschreibung="Mehl", product_id=aid, bezug_id=bz, alter_preis=20.0, neuer_preis=22.0, blockiert=0)
     ins("mail_nachrichten", unternehmen_id=1, konto="auftrag", message_id="<m1@test>", richtung="ein", bereich="auftrag", absender="kunde@kunde.invalid", empfaenger="auftrag@opapeters.invalid", betreff="Frage zur Torte Hochzeit", text="Bitte Himbeer-Füllung geheimwort", bestellung_id=1, importiert_am=h + " 09:00:00", datum=h)
     ins("mail_nachrichten", unternehmen_id=1, konto="auftrag", message_id="<m2@test>", richtung="ein", bereich="auftrag", absender="x@kunde.invalid", empfaenger="auftrag@opapeters.invalid", betreff="Unklare Anfrage Eisbecher", text="?", importiert_am=h + " 09:30:00", datum=h, zuordnung_status="offen")
     ins("auf_aufgaben", unternehmen_id=1, art="neue_bestellung", bezug_id=1, titel="Neuer Auftrag", erstellt_am=h + " 07:00:00")

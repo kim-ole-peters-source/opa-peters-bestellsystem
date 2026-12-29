@@ -36,14 +36,13 @@ BEREICHE = [
       ("/admin/shop", "Onlineshop", "Produkte, Preise, Mietgeräte"),
       ("/admin/aufgaben", "Tagesaufgaben", "Aufgaben und Aufträge der Standorte")],
      ["/admin/bestellungen", "/admin/cockpit-content"]),
-    ("artikel", "Artikel und Rezepte", "Sortiment, Lieferanten, Kalkulation, Inventur", "/admin/products", "/admin/products",
+    ("artikel", "Artikel und Rezepte", "Sortiment, Rezepte, Lieferantenpreise, Inventur", "/admin/products", "/admin/products",
      [("/admin/products", "Sortiment", "Produkte, Warengruppen, Import"),
-      ("/admin/rezepte", "Rezepte", "Zutaten, Chargen, Rezeptblatt"),
-      ("/admin/kalkulation", "Kalkulation", "Einkaufspreise, Zielmarge, Mindestpreise"),
-      ("/admin/lieferanten", "Lieferanten", "Bezugsquellen und Artikelnummern"),
-      ("/admin/rechnungen", "Lieferantenrechnungen", "Rechnungen lesen, Einkaufspreise prüfen"),
+      ("/admin/rezepte", "Rezepte", "Zutaten, Kosten, Verkaufspreise"),
+      ("/admin/rechnungen", "Lieferantenpreise", "Neue Preise übernehmen, Rechnung hochladen"),
+      ("/admin/lieferanten", "Lieferanten", "Kontakte und Artikelnummern"),
       ("/admin/inventur", "Inventur", "Zählen je Standort, Inventurdokument")],
-     ["/admin/edit-product", "/admin/categories", "/admin/import", "/admin/preisliste", "/admin/artikel", "/admin/stammdaten"]),
+     ["/admin/kalkulation", "/admin/edit-product", "/admin/categories", "/admin/import", "/admin/preisliste", "/admin/artikel", "/admin/stammdaten"]),
     ("personal", "Personal", "Mitarbeiter, Arbeitszeiten, Urlaub, Lohnvorbereitung", "/admin/personal", "/admin/personal",
      [("/admin/personal", "Mitarbeiter", "Stammdaten und Konten"),
       ("/admin/personal/freigaben", "Zeiten und Freigaben", "Arbeitszeiten bestätigen"),
@@ -118,6 +117,8 @@ def _zahl(punkte, zaehler):
 def _aktiv_unterpunkt(pfad, punkte):
     """Der Unterpunkt, der die aktuelle Adresse am genauesten trifft."""
     pfad = (pfad or "").split("?")[0].rstrip("/") or "/"
+    if pfad == "/admin/kalkulation" or pfad.startswith("/admin/kalkulation/"):      # gehört seit 29.12.2026 zu „Rezepte“
+        pfad = "/admin/rezepte"
     beste, laenge = "", -1
     for h, _n, _b in punkte:
         if pfad == h or (h != "/admin" and pfad.startswith(h + "/")):

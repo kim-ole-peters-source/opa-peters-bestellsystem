@@ -31,7 +31,7 @@ ERG = []
 # Unterpunkte des Menüs bis 29.12.2026 (vor „Heute zuerst“): keiner darf verloren gehen
 FRUEHERES_MENUE = (
     "/admin", "/admin/aufgaben", "/admin/kundenbestellungen", "/admin/orders", "/admin/einkauf", "/admin/shop", "/admin/produktion", "/admin/kalender",
-    "/admin/produktion/rueckgaben", "/admin/products", "/admin/lieferanten", "/admin/rechnungen", "/admin/kalkulation", "/admin/rezepte", "/admin/inventur",
+    "/admin/produktion/rueckgaben", "/admin/products", "/admin/lieferanten", "/admin/rechnungen", "/admin/rezepte", "/admin/inventur",   # Kalkulation: seit 29.12.2026 Teil von „Rezepte“ (Betreiberauftrag)
     "/admin/personal", "/admin/personal/freigaben", "/admin/personal/urlaub", "/admin/personal/konto", "/admin/personal/lohn", "/admin/personal/statistik",
     "/admin/messages", "/admin/benachrichtigungen", "/admin/locations", "/admin/settings", "/admin/mailkonten", "/admin/benutzer", "/admin/sicherung",
     "/admin/geraete", "/admin/protokoll", "/admin/system",
