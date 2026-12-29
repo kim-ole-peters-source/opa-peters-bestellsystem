@@ -2,7 +2,7 @@
 /**
  * Plugin Name: OPA PETERS – Produktübersicht mit Schnellauswahl
  * Description: Stellt den Kurzbefehl [opa_katalog kategorie="eistorten"] bereit: alle Produkte einer Kategorie, Größe und Menge ohne Seitenwechsel wählen, freiwilliger Filter nach Personenzahl. Zeigt außerdem Verkaufsaktionen der Zentrale: [opa_aktionen platz="start"] und Seiten unter /aktion/NAME/. Unter WooCommerce > Produktübersicht lassen sich die Bestellübersicht auf der Shopseite, Direktkacheln, Angaben auf Produktseiten und die Leiste am Telefon einschalten. Ab Werk ist alles aus.
- * Version: 0.4.2
+ * Version: 0.4.3
  * Requires PHP: 7.4
  * Author: OPA PETERS
  */
@@ -21,7 +21,7 @@ if (!defined('ABSPATH')) { exit; }
  * Nach dem Hinzufügen meldet die Seite die WooCommerce-Ereignisse „added_to_cart“; ein seitlicher Warenkorb kann sich daran öffnen.
  */
 final class OPK_Katalog {
-    const VERSION = '0.4.2';
+    const VERSION = '0.4.3';
     const WEGE = array('eistorten' => array('Eistorten', '/eistorten/'), 'eispralinen' => array('Eispralinen', '/eispralinen/'), 'eisvitrinen' => array('Eisvitrinen', '/eisvitrinen/'), 'eistonnen' => array('Eistonnen', '/eistonne/'));
     const KACHELTEXT = array('eistorten' => 'Direkt zum Sortiment', 'eispralinen' => 'Boxen und Sorten', 'eisvitrinen' => 'Direkt zur Reservierung', 'eistonnen' => 'Individuell anfragen');
     const MAX_MENGE = 999;
@@ -85,10 +85,10 @@ final class OPK_Katalog {
     private static function aktion_frist($a) { $e = new DateTimeImmutable($a['bis']); return 'Bestellbar bis ' . $e->format('d.m.Y') . ', ' . $e->format('H:i') . ' Uhr'; }
 
     private static function aktion_kopf($a, $stufe) {
-        $t = '<div class="opk-aktion-kopf">' . ($a['bild_url'] !== '' ? '<img src="' . esc_url($a['bild_url']) . '" alt="' . esc_attr($a['bild_alt']) . '" loading="lazy">' : '') . '<div><' . $stufe . '>' . esc_html($a['name']) . '</' . $stufe . '>';
+        $t = '<div class="opkat-aktion-kopf">' . ($a['bild_url'] !== '' ? '<img src="' . esc_url($a['bild_url']) . '" alt="' . esc_attr($a['bild_alt']) . '" loading="lazy">' : '') . '<div><' . $stufe . '>' . esc_html($a['name']) . '</' . $stufe . '>';
         foreach (preg_split('/\R+/', trim((string) $a['beschreibung'])) as $z) { if ($z !== '') { $t .= '<p>' . esc_html($z) . '</p>'; } }
         $abhol = ($a['abhol_von'] !== '' ? ' ab ' . (new DateTimeImmutable($a['abhol_von']))->format('d.m.Y') : '') . ($a['abhol_bis'] !== '' ? ' bis ' . (new DateTimeImmutable($a['abhol_bis']))->format('d.m.Y') : '');
-        return $t . '<p class="opk-frist">' . esc_html(self::aktion_frist($a) . ($abhol !== '' ? ' · Abholung' . $abhol : '')) . '</p></div></div>';
+        return $t . '<p class="opkat-frist">' . esc_html(self::aktion_frist($a) . ($abhol !== '' ? ' · Abholung' . $abhol : '')) . '</p></div></div>';
     }
 
     public static function aktionen_kurzbefehl($werte) {
@@ -101,7 +101,7 @@ final class OPK_Katalog {
             if ($platz === 'kategorie') { $aus .= self::ausgeben($liste, '', '', $a); continue; }
             self::dateien();
             $ziel = in_array('seite', $a['plaetze'], true) ? '/aktion/' . $a['slug'] . '/' : self::WEGE[self::aktion_art($a) === 'praline' ? 'eispralinen' : 'eistorten'][1];
-            $aus .= '<aside class="opk opk-banner" data-opk-ende="' . self::aktion_ende($a) . '" aria-label="Aktion">' . self::aktion_kopf($a, 'h2') . '<a class="opk-knopf" href="' . esc_url(home_url($ziel)) . '">Zur Aktion</a></aside>';
+            $aus .= '<aside class="opkat opkat-banner" data-opkat-ende="' . self::aktion_ende($a) . '" aria-label="Aktion">' . self::aktion_kopf($a, 'h2') . '<a class="opkat-knopf" href="' . esc_url(home_url($ziel)) . '">Zur Aktion</a></aside>';
         }
         return $aus;
     }
@@ -118,7 +118,7 @@ final class OPK_Katalog {
             $liste = $lage === 'läuft' ? self::produkte('', array(), true, self::aktion_wp_ids($a)) : array();
             if ($liste) { return array($a['name'], self::ausgeben($liste, '', '', $a, 'h1'), true); }
             self::dateien();
-            return array($a['name'], '<section class="opk"><h1>' . esc_html($a['name']) . '</h1><p>Diese Aktion ist beendet. Unser reguläres Sortiment findest du hier:</p>' . self::wege('') . '</section>', false);
+            return array($a['name'], '<section class="opkat"><h1>' . esc_html($a['name']) . '</h1><p>Diese Aktion ist beendet. Unser reguläres Sortiment findest du hier:</p>' . self::wege('') . '</section>', false);
         }
         return null;
     }
@@ -136,7 +136,7 @@ final class OPK_Katalog {
         add_filter('pre_get_document_title', function () use ($s) { return $s[0] . ' – OPA PETERS'; }, 99);
         if (!$s[2]) { add_filter('wp_robots', function ($r) { $r['noindex'] = true; return $r; }, 99); }
         get_header();
-        echo '<main class="opk-seite">' . $s[1] . '</main>';
+        echo '<main class="opkat-seite">' . $s[1] . '</main>';
         get_footer();
         exit;
     }
@@ -205,14 +205,14 @@ final class OPK_Katalog {
         $d = self::regeldaten();
         foreach ($d ? $d['produkte'] : array() as $x) { if ((int) $x['wp_id'] === $id && !empty($x['uebernehmen'])) { $e = $x; break; } }
         $termin = self::termin_adresse();
-        $h = '<section class="opk opk-info" aria-label="Informationen zum Produkt"' . ($termin !== '' ? ' data-opk-info="' . $id . '" data-termin="' . esc_url($termin) . '"' : '') . '><p class="opk-frueh" data-opk-info-tag role="status"></p>';
+        $h = '<section class="opkat opkat-info" aria-label="Informationen zum Produkt"' . ($termin !== '' ? ' data-opkat-info="' . $id . '" data-termin="' . esc_url($termin) . '"' : '') . '><p class="opkat-frueh" data-opkat-info-tag role="status"></p>';
         $personen = self::personen();
         $groessen = '';
         foreach ($p->is_type('variable') ? $p->get_children() : array() as $vid) {
             $v = isset($personen[(int) $vid]) ? wc_get_product($vid) : null;
             if ($v && $v->get_status() === 'publish' && $v->is_purchasable()) { $groessen .= '<li>' . esc_html(self::groessenname($v) . ': ' . self::personentext($personen[(int) $vid][0], $personen[(int) $vid][1])) . '</li>'; }
         }
-        if ($groessen !== '') { $h .= self::aufklappen('Für wie viele Personen?', '<ul>' . $groessen . '</ul><p class="opk-klein">Ungefähre Empfehlungen.</p>'); }
+        if ($groessen !== '') { $h .= self::aufklappen('Für wie viele Personen?', '<ul>' . $groessen . '</ul><p class="opkat-klein">Ungefähre Empfehlungen.</p>'); }
         $l = $e && !empty($e['lebensmittel']['geprueft']) ? $e['lebensmittel'] : null;
         if ($l) {
             $t = $l['zutaten'] !== '' ? self::absaetze($l['zutaten']) : '';
@@ -244,7 +244,7 @@ final class OPK_Katalog {
     }
 
     private static function wege($kategorie) {
-        $h = '<nav class="opk-wege" aria-label="Bestellen und Mieten">';
+        $h = '<nav class="opkat-wege" aria-label="Bestellen und Mieten">';
         foreach (self::WEGE as $k => $w) { $h .= '<a href="' . esc_url(home_url($w[1])) . '"' . ($k === $kategorie ? ' aria-current="page"' : '') . '>' . esc_html($w[0]) . '</a>'; }
         return $h . '</nav>';
     }
@@ -256,23 +256,23 @@ final class OPK_Katalog {
         foreach ($liste as $p) { foreach ($p['groessen'] as $g) { $filter = $filter || $g['von']; } }
         $filter = $filter && (!$aktion || count($liste) > 3);                                // bei wenigen Aktionsartikeln hilft der Filter nicht
         ob_start();
-        echo '<section class="opk" data-opk data-ziel="' . esc_url(WC_AJAX::get_endpoint('opk_hinzufuegen')) . '" data-korb="' . esc_url(wc_get_cart_url()) . '"' . ($termin !== '' ? ' data-termin="' . esc_url($termin) . '"' : '') . ($aktion ? ' data-aktion="' . (int) $aktion['id'] . '" data-opk-ende="' . self::aktion_ende($aktion) . '"' : '') . '>';
+        echo '<section class="opkat" data-opk data-ziel="' . esc_url(WC_AJAX::get_endpoint('opk_hinzufuegen')) . '" data-korb="' . esc_url(wc_get_cart_url()) . '"' . ($termin !== '' ? ' data-termin="' . esc_url($termin) . '"' : '') . ($aktion ? ' data-aktion="' . (int) $aktion['id'] . '" data-opkat-ende="' . self::aktion_ende($aktion) . '"' : '') . '>';
         if ($wege && (!$aktion || $stufe === 'h1')) { echo self::wege($kategorie); }
-        if ($aktion) { echo self::aktion_kopf($aktion, $stufe); } elseif ($titel !== '') { echo '<h2 class="opk-titel">' . esc_html($titel) . '</h2>'; }
+        if ($aktion) { echo self::aktion_kopf($aktion, $stufe); } elseif ($titel !== '') { echo '<h2 class="opkat-titel">' . esc_html($titel) . '</h2>'; }
         $mit_feld = $termin !== '' && (!$aktion || $stufe === 'h1');
-        if ($filter || $mit_feld) { echo '<div class="opk-filter">'; }
+        if ($filter || $mit_feld) { echo '<div class="opkat-filter">'; }
         if ($mit_feld) {
-            echo '<div class="opk-feld" data-opk-termin hidden><label>Wunschtermin <span>(optional)</span><input type="date" data-opk-tag></label>'
-                . '<button type="button" class="opk-neben" data-opk-tag-weg hidden>Termin löschen</button></div>';
+            echo '<div class="opkat-feld" data-opkat-termin hidden><label>Wunschtermin <span>(optional)</span><input type="date" data-opkat-tag></label>'
+                . '<button type="button" class="opkat-neben" data-opkat-tag-weg hidden>Termin löschen</button></div>';
         }
         if ($filter) {
-            echo '<div class="opk-feld" data-opk-personenfeld hidden><label>Für wie viele Personen? <span>(optional)</span><input type="number" inputmode="numeric" min="1" max="500" data-opk-personen></label>'
-                . '<button type="button" class="opk-neben" data-opk-zurueck hidden>Filter zurücksetzen</button></div>';
+            echo '<div class="opkat-feld" data-opkat-personenfeld hidden><label>Für wie viele Personen? <span>(optional)</span><input type="number" inputmode="numeric" min="1" max="500" data-opkat-personen></label>'
+                . '<button type="button" class="opkat-neben" data-opkat-zurueck hidden>Filter zurücksetzen</button></div>';
         }
         if ($filter || $mit_feld) { echo '</div>'; }
-        echo '<p class="opk-status" role="status" data-opk-status></p>';
+        echo '<p class="opkat-status" role="status" data-opkat-status></p>';
         if (!$liste) { echo '<p>Zurzeit ist in dieser Kategorie nichts bestellbar.</p>'; }
-        echo '<ul class="opk-liste">';
+        echo '<ul class="opkat-liste">';
         foreach ($liste as $i => $p) { self::kachel($p, $i); }
         echo '</ul>';
         self::dialog();
@@ -286,29 +286,29 @@ final class OPK_Katalog {
         $da = !$g || in_array(true, array_column($g, 'da'), true);
         $namen = array_filter(array_column($g, 'name'), 'strlen');
         $daten = array('id' => $p['id'], 'name' => $p['name'], 'link' => $p['link'], 'groessen' => $g);
-        echo '<li class="opk-kachel" data-opk-produkt="' . esc_attr(wp_json_encode($daten)) . '">';
-        echo '<div class="opk-bild">' . $p['produkt']->get_image('woocommerce_thumbnail', array('loading' => $i < 4 ? 'eager' : 'lazy')) . '</div>';
-        echo '<div class="opk-text"><h3><a href="' . esc_url($p['link']) . '">' . esc_html($p['name']) . '</a></h3>';
-        if ($preise) { echo '<p class="opk-preis">' . (min($preise) < max($preise) ? 'ab ' : '') . esc_html(self::euro(min($preise))) . '</p>'; }
-        if ($namen) { echo '<p class="opk-groessen">' . esc_html(implode(' · ', $namen)) . '</p>'; }
-        echo '<p class="opk-passt" data-opk-passt hidden></p><p class="opk-frueh" data-opk-frueh hidden></p>';
-        if (!$da) { echo '<p class="opk-aus">Zurzeit nicht verfügbar</p><a class="opk-neben" href="' . esc_url($p['link']) . '">Details ansehen</a>'; }
-        else { echo '<a class="opk-knopf" href="' . esc_url($p['link']) . '"' . ($p['schnell'] ? ' data-opk-waehlen' : '') . ' aria-label="' . esc_attr($p['name'] . ' auswählen') . '">Auswählen</a>'; }
+        echo '<li class="opkat-kachel" data-opkat-produkt="' . esc_attr(wp_json_encode($daten)) . '">';
+        echo '<div class="opkat-bild">' . $p['produkt']->get_image('woocommerce_thumbnail', array('loading' => $i < 4 ? 'eager' : 'lazy')) . '</div>';
+        echo '<div class="opkat-text"><h3><a href="' . esc_url($p['link']) . '">' . esc_html($p['name']) . '</a></h3>';
+        if ($preise) { echo '<p class="opkat-preis">' . (min($preise) < max($preise) ? 'ab ' : '') . esc_html(self::euro(min($preise))) . '</p>'; }
+        if ($namen) { echo '<p class="opkat-groessen">' . esc_html(implode(' · ', $namen)) . '</p>'; }
+        echo '<p class="opkat-passt" data-opkat-passt hidden></p><p class="opkat-frueh" data-opkat-frueh hidden></p>';
+        if (!$da) { echo '<p class="opkat-aus">Zurzeit nicht verfügbar</p><a class="opkat-neben" href="' . esc_url($p['link']) . '">Details ansehen</a>'; }
+        else { echo '<a class="opkat-knopf" href="' . esc_url($p['link']) . '"' . ($p['schnell'] ? ' data-opkat-waehlen' : '') . ' aria-label="' . esc_attr($p['name'] . ' auswählen') . '">Auswählen</a>'; }
         echo '</div></li>';
     }
 
     private static function dialog() {
         static $n = 0;
         $n++;
-        echo '<dialog class="opk-dialog" aria-labelledby="opk-dialog-titel' . $n . '"><form method="dialog" data-opk-formular>'
-            . '<button type="button" class="opk-zu" data-opk-zu aria-label="Schließen">×</button><div class="opk-dialog-bild" data-opk-bild></div>'
-            . '<div class="opk-dialog-text"><h3 id="opk-dialog-titel' . $n . '" tabindex="-1" data-opk-name></h3><fieldset data-opk-groessen><legend>Größe</legend><div></div></fieldset>'
-            . '<p class="opk-klein" data-opk-hinweis hidden>Personenzahlen sind ungefähre Empfehlungen.</p>'
-            . '<div class="opk-menge"><label for="opk-menge' . $n . '">Menge</label><button type="button" data-opk-schritt="-1" aria-label="Menge verringern">−</button>'
-            . '<input id="opk-menge' . $n . '" type="number" inputmode="numeric" required data-opk-menge><button type="button" data-opk-schritt="1" aria-label="Menge erhöhen">+</button></div>'
-            . '<p class="opk-klein"><span data-opk-terminsatz>Den Abholtermin wählst du an der Kasse.</span> Mögliche Mengenrabatte zeigt der Warenkorb.</p>'
-            . '<p class="opk-fehler" role="alert" data-opk-fehler></p><button type="submit" class="opk-knopf" data-opk-kaufen></button>'
-            . '<a class="opk-details" data-opk-details>Details und Allergene</a></div></form></dialog>';
+        echo '<dialog class="opkat-dialog" aria-labelledby="opkat-dialog-titel' . $n . '"><form method="dialog" data-opkat-formular>'
+            . '<button type="button" class="opkat-zu" data-opkat-zu aria-label="Schließen">×</button><div class="opkat-dialog-bild" data-opkat-bild></div>'
+            . '<div class="opkat-dialog-text"><h3 id="opkat-dialog-titel' . $n . '" tabindex="-1" data-opkat-name></h3><fieldset data-opkat-groessen><legend>Größe</legend><div></div></fieldset>'
+            . '<p class="opkat-klein" data-opkat-hinweis hidden>Personenzahlen sind ungefähre Empfehlungen.</p>'
+            . '<div class="opkat-menge"><label for="opkat-menge' . $n . '">Menge</label><button type="button" data-opkat-schritt="-1" aria-label="Menge verringern">−</button>'
+            . '<input id="opkat-menge' . $n . '" type="number" inputmode="numeric" required data-opkat-menge><button type="button" data-opkat-schritt="1" aria-label="Menge erhöhen">+</button></div>'
+            . '<p class="opkat-klein"><span data-opkat-terminsatz>Den Abholtermin wählst du an der Kasse.</span> Mögliche Mengenrabatte zeigt der Warenkorb.</p>'
+            . '<p class="opkat-fehler" role="alert" data-opkat-fehler></p><button type="submit" class="opkat-knopf" data-opkat-kaufen></button>'
+            . '<a class="opkat-details" data-opkat-details>Details und Allergene</a></div></form></dialog>';
     }
 
     /** Legt genau die gewählte Größe in den Warenkorb – mit denselben Prüfungen wie die Produktseite. Der Preis kommt nie aus der Anfrage. */
@@ -369,10 +369,10 @@ final class OPK_Katalog {
         $a = shortcode_atts($vorgabe, $werte, 'opa_direktwahl');
         $ki = array_map('trim', explode(',', $a['ki']));
         self::stil();
-        $h = '<section class="opk opk-direkt">' . ($a['titel'] !== '' ? '<h2 class="opk-titel">' . esc_html($a['titel']) . '</h2>' : '') . '<ul>';
+        $h = '<section class="opkat opkat-direkt">' . ($a['titel'] !== '' ? '<h2 class="opkat-titel">' . esc_html($a['titel']) . '</h2>' : '') . '<ul>';
         foreach (self::WEGE as $k => $w) {
             $bild = (int) $a['bild_' . $k] ? wp_get_attachment_image((int) $a['bild_' . $k], 'woocommerce_thumbnail', false, array('alt' => '', 'loading' => 'lazy')) : '';
-            $h .= '<li><a href="' . esc_url(home_url($w[1])) . '">' . ($bild !== '' ? '<span class="opk-bild">' . $bild . (in_array($k, $ki, true) ? '<small>KI-generiert</small>' : '') . '</span>' : '')
+            $h .= '<li><a href="' . esc_url(home_url($w[1])) . '">' . ($bild !== '' ? '<span class="opkat-bild">' . $bild . (in_array($k, $ki, true) ? '<small>KI-generiert</small>' : '') . '</span>' : '')
                 . '<strong>' . esc_html($w[0]) . '</strong><span>' . esc_html(self::KACHELTEXT[$k]) . ' <span aria-hidden="true">→</span></span></a></li>';
         }
         return $h . '</ul></section>';
@@ -384,7 +384,7 @@ final class OPK_Katalog {
             . self::aktionen_kurzbefehl(array('platz' => 'kategorie'))
             . self::ausgeben(self::produkte('eistorten', $ausser, true), 'eistorten', 'Unsere Eistorten')
             . self::ausgeben(self::produkte('eispralinen', $ausser, false), 'eispralinen', 'Unsere Eispralinen', null, 'h2', false)
-            . '<section class="opk opk-anfragen"><h2 class="opk-titel">Mieten und anfragen</h2><ul>'
+            . '<section class="opkat opkat-anfragen"><h2 class="opkat-titel">Mieten und anfragen</h2><ul>'
             . '<li><a href="' . esc_url(home_url('/eisvitrinen/#reservieren')) . '"><strong>Eisvitrinen</strong><span>Direkt reservieren</span></a></li>'
             . '<li><a href="' . esc_url(home_url('/eistonne/')) . '"><strong>Eistonnen</strong><span>Individuell anfragen</span></a></li>'
             . '<li><a href="' . esc_url(home_url('/eis-fuer-hochzeiten/')) . '"><strong>Hochzeiten</strong><span>Persönlich beraten lassen</span></a></li></ul></section>';
@@ -396,7 +396,7 @@ final class OPK_Katalog {
         if (self::einstellungen()['modus'] === 'verwalter' && !defined('DONOTCACHEPAGE')) { define('DONOTCACHEPAGE', true); }
         self::dateien();
         get_header();
-        echo '<main class="opk-seite" id="opk-shop">' . self::shopinhalt() . '</main>';
+        echo '<main class="opkat-seite" id="opkat-shop">' . self::shopinhalt() . '</main>';
         get_footer();
         exit;
     }
@@ -415,7 +415,7 @@ final class OPK_Katalog {
 
     public static function leiste() {
         if (!self::aktiv('leiste') || is_admin() || (function_exists('is_checkout') && is_checkout())) { return; }           // an der Kasse stört sie den Bestellknopf
-        echo '<nav class="opk-leiste" aria-label="Schnellzugriff"><a href="' . esc_url(home_url('/')) . '">Start</a><a href="' . esc_url(home_url('/shop/')) . '">Shop</a><a href="' . esc_url(home_url('/standorte/')) . '">Standorte</a><a href="' . esc_url(wc_get_cart_url()) . '">Warenkorb</a></nav>';
+        echo '<nav class="opkat-leiste" aria-label="Schnellzugriff"><a href="' . esc_url(home_url('/')) . '">Start</a><a href="' . esc_url(home_url('/shop/')) . '">Shop</a><a href="' . esc_url(home_url('/standorte/')) . '">Standorte</a><a href="' . esc_url(wc_get_cart_url()) . '">Warenkorb</a></nav>';
     }
 
     private static function stil() { wp_enqueue_style('opa-katalog', plugins_url('katalog.css', __FILE__), array(), self::VERSION); }

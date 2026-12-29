@@ -1,115 +1,115 @@
 /* Farben über Variablen, damit das Firmendesign der Webseite sie überschreiben kann. Schrift wird geerbt. */
-.opk { --opk-dunkel: #645d52; --opk-text: #211f1c; --opk-leise: #5f594f; --opk-linie: #ddd8d1; --opk-flaeche: #f3eeea; --opk-gruen: #2f6148; --opk-gruen-hell: #e7eee7; color: var(--opk-text); }
-.opk *, .opk-dialog * { box-sizing: border-box; }
-.opk [hidden] { display: none !important; }
-.opk + .opk { margin-top: 32px; }
-.opk-wege { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 24px; }
-.opk .opk-wege a { padding: 12px 22px; border: 1px solid var(--opk-dunkel); border-radius: 8px; color: var(--opk-dunkel); background: #fff; font-weight: 600; text-decoration: none; }
-.opk .opk-wege a, .opk .opk-text h3 a:not(:hover) { text-decoration: none !important; }
-.opk button { box-shadow: none !important; }
-.opk .opk-wege a[aria-current] { background: var(--opk-dunkel); color: #fff; }
-.opk-filter, .opk-feld { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-bottom: 12px; }
-.opk-filter { gap: 12px 28px; }
-.opk .opk-feld { margin: 0; }
-.opk-filter label { font-weight: 600; }
-.opk-filter label span { font-weight: 400; }
-.opk-filter input { display: block; width: 220px; max-width: 100%; min-height: 48px; margin-top: 6px; padding: 8px 14px; border: 1px solid #8a8378; border-radius: 8px; background: #fff; font-size: 16px; }
-.opk-status:not(:empty) { margin: 0 0 18px; padding: 14px 18px; border-radius: 8px; background: var(--opk-gruen-hell); color: var(--opk-gruen); }
-.opk-status a { color: inherit; font-weight: 700; text-decoration: underline; }
-.opk .opk-liste { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 18px; margin: 0; padding: 0; list-style: none; }
-.opk-kachel { display: flex; flex-direction: column; margin: 0; padding: 14px; border: 1px solid var(--opk-linie); border-radius: 12px; background: #fff; }
-.opk-bild { aspect-ratio: 4 / 3; border-radius: 8px; overflow: hidden; background: var(--opk-flaeche); }
-.opk-bild img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.opk-text { display: flex; flex: 1; flex-direction: column; padding-top: 12px; }
-.opk-text h3 { margin: 0 0 4px; font-size: 1.15rem; line-height: 1.3; overflow-wrap: anywhere; }
-.opk .opk-text h3 a { color: inherit; text-decoration: none; }
-.opk .opk-text h3 a:hover { text-decoration: underline; }
-.opk-text p { margin: 0 0 4px; color: var(--opk-leise); }
-.opk-text .opk-preis { color: var(--opk-text); font-weight: 600; }
-.opk-text .opk-passt { color: var(--opk-gruen); font-weight: 600; }
-.opk .opk-knopf { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 48px; margin-top: auto; padding: 10px 16px; border: 0; border-radius: 8px; background: var(--opk-dunkel); color: #fff; font: inherit; font-weight: 700; text-align: center; text-decoration: none !important; box-shadow: none !important; cursor: pointer; }
-.opk .opk-knopf:hover { background: #4c463d; }
-.opk .opk-knopf:disabled { background: #e4dfd9; color: #5f594f; cursor: not-allowed; }
-.opk .opk-neben { min-height: 48px; padding: 12px 4px; border: 0; background: none; color: var(--opk-dunkel); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
-.opk a:focus-visible, .opk button:focus-visible, .opk input:focus-visible, .opk-groesse:focus-visible { outline: 3px solid #1f5fa8; outline-offset: 2px; }
-html.opk-offen { overflow: hidden; }
-.opk-dialog { width: min(960px, calc(100vw - 32px)); max-width: none; max-height: calc(100dvh - 32px); margin: auto; padding: 0; border: 0; border-radius: 16px; background: #fff; color: var(--opk-text); overflow: auto; overscroll-behavior: contain; }
-.opk-dialog::backdrop { background: rgb(33 31 28 / 45%); }
-.opk-dialog form { position: relative; display: grid; grid-template-columns: 5fr 6fr; gap: 28px; margin: 0; padding: 28px; }
-.opk-dialog-bild img { display: block; width: 100%; height: auto; max-height: 420px; border-radius: 10px; object-fit: cover; }
-.opk-dialog h3 { margin: 0 48px 16px 0; font-size: 1.6rem; line-height: 1.2; outline: none; }
-.opk .opk-zu { position: absolute; top: 14px; right: 14px; z-index: 1; width: 48px; height: 48px; padding: 0; border: 0; border-radius: 50%; background: #fff; color: var(--opk-text); font-size: 30px; line-height: 1; cursor: pointer; }
-.opk-dialog fieldset { margin: 0 0 12px; padding: 0; border: 0; }
-.opk-dialog legend, .opk-menge label { margin-bottom: 8px; font-weight: 700; }
-.opk-dialog fieldset > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; }
-.opk-dialog fieldset label { position: relative; display: flex; flex-direction: column; gap: 2px; min-height: 48px; margin: 0; padding: 12px; border: 1px solid #8a8378; border-radius: 8px; cursor: pointer; }
-.opk-dialog fieldset label:has(:checked) { border-color: var(--opk-dunkel); background: var(--opk-flaeche); box-shadow: inset 0 0 0 1px var(--opk-dunkel); }
-.opk-dialog fieldset label:has(:focus-visible) { outline: 3px solid #1f5fa8; outline-offset: 2px; }
-.opk-dialog fieldset label:has(:disabled) { border-style: dashed; color: var(--opk-leise); cursor: not-allowed; }
-.opk-dialog fieldset input { position: absolute; opacity: 0; }
-.opk-dialog fieldset span { font-size: .9rem; color: var(--opk-leise); }
-.opk-dialog fieldset em { font-size: .85rem; font-style: normal; font-weight: 600; color: var(--opk-gruen); }
-.opk-menge { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
-.opk-menge label { flex-basis: 100%; margin: 0; }
-.opk .opk-menge button { width: 48px; height: 48px; padding: 0; border: 1px solid #8a8378; border-radius: 8px; background: #fff; color: var(--opk-text); font-size: 22px; cursor: pointer; }
-.opk .opk-menge input { width: 76px; height: 48px; margin: 0; padding: 4px; border: 1px solid #8a8378; border-radius: 8px; font-size: 16px; text-align: center; -moz-appearance: textfield; appearance: textfield; }
-.opk-klein { margin: 0 0 12px; font-size: .9rem; color: var(--opk-leise); }
-.opk-fehler:not(:empty) { margin: 0 0 12px; padding: 12px 14px; border-radius: 8px; background: #fbeae7; color: #8c2415; font-weight: 600; }
-.opk .opk-details { display: inline-block; padding: 14px 0 0; color: var(--opk-dunkel); text-decoration: underline; }
+.opkat { --opkat-dunkel: #645d52; --opkat-text: #211f1c; --opkat-leise: #5f594f; --opkat-linie: #ddd8d1; --opkat-flaeche: #f3eeea; --opkat-gruen: #2f6148; --opkat-gruen-hell: #e7eee7; color: var(--opkat-text); }
+.opkat *, .opkat-dialog * { box-sizing: border-box; }
+.opkat [hidden] { display: none !important; }
+.opkat + .opkat { margin-top: 32px; }
+.opkat-wege { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 24px; }
+.opkat .opkat-wege a { padding: 12px 22px; border: 1px solid var(--opkat-dunkel); border-radius: 8px; color: var(--opkat-dunkel); background: #fff; font-weight: 600; text-decoration: none; }
+.opkat .opkat-wege a, .opkat .opkat-text h3 a:not(:hover) { text-decoration: none !important; }
+.opkat button { box-shadow: none !important; }
+.opkat .opkat-wege a[aria-current] { background: var(--opkat-dunkel); color: #fff; }
+.opkat-filter, .opkat-feld { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-bottom: 12px; }
+.opkat-filter { gap: 12px 28px; }
+.opkat .opkat-feld { margin: 0; }
+.opkat-filter label { font-weight: 600; }
+.opkat-filter label span { font-weight: 400; }
+.opkat-filter input { display: block; width: 220px; max-width: 100%; min-height: 48px; margin-top: 6px; padding: 8px 14px; border: 1px solid #8a8378; border-radius: 8px; background: #fff; font-size: 16px; }
+.opkat-status:not(:empty) { margin: 0 0 18px; padding: 14px 18px; border-radius: 8px; background: var(--opkat-gruen-hell); color: var(--opkat-gruen); }
+.opkat-status a { color: inherit; font-weight: 700; text-decoration: underline; }
+.opkat .opkat-liste { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 18px; margin: 0; padding: 0; list-style: none; }
+.opkat-kachel { display: flex; flex-direction: column; margin: 0; padding: 14px; border: 1px solid var(--opkat-linie); border-radius: 12px; background: #fff; }
+.opkat-bild { aspect-ratio: 4 / 3; border-radius: 8px; overflow: hidden; background: var(--opkat-flaeche); }
+.opkat-bild img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.opkat-text { display: flex; flex: 1; flex-direction: column; padding-top: 12px; }
+.opkat-text h3 { margin: 0 0 4px; font-size: 1.15rem; line-height: 1.3; overflow-wrap: anywhere; }
+.opkat .opkat-text h3 a { color: inherit; text-decoration: none; }
+.opkat .opkat-text h3 a:hover { text-decoration: underline; }
+.opkat-text p { margin: 0 0 4px; color: var(--opkat-leise); }
+.opkat-text .opkat-preis { color: var(--opkat-text); font-weight: 600; }
+.opkat-text .opkat-passt { color: var(--opkat-gruen); font-weight: 600; }
+.opkat .opkat-knopf { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 48px; margin-top: auto; padding: 10px 16px; border: 0; border-radius: 8px; background: var(--opkat-dunkel); color: #fff; font: inherit; font-weight: 700; text-align: center; text-decoration: none !important; box-shadow: none !important; cursor: pointer; }
+.opkat .opkat-knopf:hover { background: #4c463d; }
+.opkat .opkat-knopf:disabled { background: #e4dfd9; color: #5f594f; cursor: not-allowed; }
+.opkat .opkat-neben { min-height: 48px; padding: 12px 4px; border: 0; background: none; color: var(--opkat-dunkel); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
+.opkat a:focus-visible, .opkat button:focus-visible, .opkat input:focus-visible, .opkat-groesse:focus-visible { outline: 3px solid #1f5fa8; outline-offset: 2px; }
+html.opkat-offen { overflow: hidden; }
+.opkat-dialog { width: min(960px, calc(100vw - 32px)); max-width: none; max-height: calc(100dvh - 32px); margin: auto; padding: 0; border: 0; border-radius: 16px; background: #fff; color: var(--opkat-text); overflow: auto; overscroll-behavior: contain; }
+.opkat-dialog::backdrop { background: rgb(33 31 28 / 45%); }
+.opkat-dialog form { position: relative; display: grid; grid-template-columns: 5fr 6fr; gap: 28px; margin: 0; padding: 28px; }
+.opkat-dialog-bild img { display: block; width: 100%; height: auto; max-height: 420px; border-radius: 10px; object-fit: cover; }
+.opkat-dialog h3 { margin: 0 48px 16px 0; font-size: 1.6rem; line-height: 1.2; outline: none; }
+.opkat .opkat-zu { position: absolute; top: 14px; right: 14px; z-index: 1; width: 48px; height: 48px; padding: 0; border: 0; border-radius: 50%; background: #fff; color: var(--opkat-text); font-size: 30px; line-height: 1; cursor: pointer; }
+.opkat-dialog fieldset { margin: 0 0 12px; padding: 0; border: 0; }
+.opkat-dialog legend, .opkat-menge label { margin-bottom: 8px; font-weight: 700; }
+.opkat-dialog fieldset > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; }
+.opkat-dialog fieldset label { position: relative; display: flex; flex-direction: column; gap: 2px; min-height: 48px; margin: 0; padding: 12px; border: 1px solid #8a8378; border-radius: 8px; cursor: pointer; }
+.opkat-dialog fieldset label:has(:checked) { border-color: var(--opkat-dunkel); background: var(--opkat-flaeche); box-shadow: inset 0 0 0 1px var(--opkat-dunkel); }
+.opkat-dialog fieldset label:has(:focus-visible) { outline: 3px solid #1f5fa8; outline-offset: 2px; }
+.opkat-dialog fieldset label:has(:disabled) { border-style: dashed; color: var(--opkat-leise); cursor: not-allowed; }
+.opkat-dialog fieldset input { position: absolute; opacity: 0; }
+.opkat-dialog fieldset span { font-size: .9rem; color: var(--opkat-leise); }
+.opkat-dialog fieldset em { font-size: .85rem; font-style: normal; font-weight: 600; color: var(--opkat-gruen); }
+.opkat-menge { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+.opkat-menge label { flex-basis: 100%; margin: 0; }
+.opkat .opkat-menge button { width: 48px; height: 48px; padding: 0; border: 1px solid #8a8378; border-radius: 8px; background: #fff; color: var(--opkat-text); font-size: 22px; cursor: pointer; }
+.opkat .opkat-menge input { width: 76px; height: 48px; margin: 0; padding: 4px; border: 1px solid #8a8378; border-radius: 8px; font-size: 16px; text-align: center; -moz-appearance: textfield; appearance: textfield; }
+.opkat-klein { margin: 0 0 12px; font-size: .9rem; color: var(--opkat-leise); }
+.opkat-fehler:not(:empty) { margin: 0 0 12px; padding: 12px 14px; border-radius: 8px; background: #fbeae7; color: #8c2415; font-weight: 600; }
+.opkat .opkat-details { display: inline-block; padding: 14px 0 0; color: var(--opkat-dunkel); text-decoration: underline; }
 @media (max-width: 640px) {
-    .opk-wege { gap: 8px; }
-    .opk .opk-wege a { flex: 1 1 calc(50% - 8px); padding: 12px 8px; text-align: center; }
-    .opk .opk-liste { grid-template-columns: 1fr; gap: 12px; }
-    .opk-kachel { display: grid; grid-template-columns: minmax(100px, 38%) 1fr; gap: 12px; padding: 10px; }
-    .opk-bild { aspect-ratio: 1; align-self: start; }
-    .opk-text { padding: 0; }
-    .opk-dialog { width: 100vw; max-height: 92dvh; margin: auto 0 0; border-radius: 16px 16px 0 0; }
-    .opk-dialog form { grid-template-columns: 1fr; gap: 14px; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); }
-    .opk-dialog-bild img { max-height: 180px; }
-    .opk-dialog fieldset > div { grid-template-columns: repeat(auto-fit, minmax(88px, 1fr)); }
+    .opkat-wege { gap: 8px; }
+    .opkat .opkat-wege a { flex: 1 1 calc(50% - 8px); padding: 12px 8px; text-align: center; }
+    .opkat .opkat-liste { grid-template-columns: 1fr; gap: 12px; }
+    .opkat-kachel { display: grid; grid-template-columns: minmax(100px, 38%) 1fr; gap: 12px; padding: 10px; }
+    .opkat-bild { aspect-ratio: 1; align-self: start; }
+    .opkat-text { padding: 0; }
+    .opkat-dialog { width: 100vw; max-height: 92dvh; margin: auto 0 0; border-radius: 16px 16px 0 0; }
+    .opkat-dialog form { grid-template-columns: 1fr; gap: 14px; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); }
+    .opkat-dialog-bild img { max-height: 180px; }
+    .opkat-dialog fieldset > div { grid-template-columns: repeat(auto-fit, minmax(88px, 1fr)); }
 }
-@media (prefers-reduced-motion: no-preference) { .opk-dialog[open] { animation: opk-auf .16s ease-out; } @keyframes opk-auf { from { opacity: 0; } } }
-.opk[hidden] { display: none; }
-.opk-aktion-kopf { display: flex; gap: 24px; align-items: center; margin: 0 0 20px; padding: 20px; border-radius: 12px; background: var(--opk-flaeche); }
-.opk-aktion-kopf img { width: 200px; aspect-ratio: 4 / 3; border-radius: 8px; object-fit: cover; }
-.opk-aktion-kopf :is(h1, h2) { margin: 0 0 6px; overflow-wrap: anywhere; }
-.opk-aktion-kopf p { margin: 0 0 6px; }
-.opk-aktion-kopf .opk-frist { color: var(--opk-gruen); font-weight: 600; }
-.opk-banner { display: flex; gap: 20px; align-items: center; justify-content: space-between; padding-right: 20px; border-radius: 12px; background: var(--opk-flaeche); }
-.opk-banner .opk-aktion-kopf { margin: 0; }
-.opk-banner { margin-bottom: 24px; }
-.opk-banner .opk-knopf { flex: none; width: auto; margin: 0; }
-.opk-seite { max-width: 1180px; margin: 0 auto; padding: 24px 20px; }
-@media (max-width: 640px) { .opk-banner, .opk-aktion-kopf { flex-direction: column; align-items: stretch; } .opk-banner { padding: 0 20px 20px; gap: 0; } .opk-banner .opk-aktion-kopf { padding: 20px 0 14px; } .opk-aktion-kopf img { width: 100%; } }
-.opk-info { margin: 20px 0; }
-.opk-info .opk-frueh:not(:empty) { margin: 0 0 14px; color: var(--opk-gruen); font-weight: 600; }
-.opk-info .opk-frueh:empty { margin: 0; }
-.opk-info details { border-top: 1px solid var(--opk-linie); }
-.opk-info details:last-child { border-bottom: 1px solid var(--opk-linie); }
-.opk-info summary { min-height: 48px; padding: 12px 4px; font-weight: 600; cursor: pointer; }
-.opk-info summary:focus-visible { outline: 3px solid #1f5fa8; outline-offset: 2px; }
-.opk-info details > div { padding: 0 4px 14px; overflow-wrap: anywhere; }
-.opk-info details p, .opk-info details ul { margin: 0 0 8px; }
+@media (prefers-reduced-motion: no-preference) { .opkat-dialog[open] { animation: opkat-auf .16s ease-out; } @keyframes opkat-auf { from { opacity: 0; } } }
+.opkat[hidden] { display: none; }
+.opkat-aktion-kopf { display: flex; gap: 24px; align-items: center; margin: 0 0 20px; padding: 20px; border-radius: 12px; background: var(--opkat-flaeche); }
+.opkat-aktion-kopf img { width: 200px; aspect-ratio: 4 / 3; border-radius: 8px; object-fit: cover; }
+.opkat-aktion-kopf :is(h1, h2) { margin: 0 0 6px; overflow-wrap: anywhere; }
+.opkat-aktion-kopf p { margin: 0 0 6px; }
+.opkat-aktion-kopf .opkat-frist { color: var(--opkat-gruen); font-weight: 600; }
+.opkat-banner { display: flex; gap: 20px; align-items: center; justify-content: space-between; padding-right: 20px; border-radius: 12px; background: var(--opkat-flaeche); }
+.opkat-banner .opkat-aktion-kopf { margin: 0; }
+.opkat-banner { margin-bottom: 24px; }
+.opkat-banner .opkat-knopf { flex: none; width: auto; margin: 0; }
+.opkat-seite { box-sizing: border-box; width: 100%; min-width: 0; max-width: 1180px; margin: 0 auto; padding: 24px 20px; }
+@media (max-width: 640px) { .opkat-banner, .opkat-aktion-kopf { flex-direction: column; align-items: stretch; } .opkat-banner { padding: 0 20px 20px; gap: 0; } .opkat-banner .opkat-aktion-kopf { padding: 20px 0 14px; } .opkat-aktion-kopf img { width: 100%; } }
+.opkat-info { margin: 20px 0; }
+.opkat-info .opkat-frueh:not(:empty) { margin: 0 0 14px; color: var(--opkat-gruen); font-weight: 600; }
+.opkat-info .opkat-frueh:empty { margin: 0; }
+.opkat-info details { border-top: 1px solid var(--opkat-linie); }
+.opkat-info details:last-child { border-bottom: 1px solid var(--opkat-linie); }
+.opkat-info summary { min-height: 48px; padding: 12px 4px; font-weight: 600; cursor: pointer; }
+.opkat-info summary:focus-visible { outline: 3px solid #1f5fa8; outline-offset: 2px; }
+.opkat-info details > div { padding: 0 4px 14px; overflow-wrap: anywhere; }
+.opkat-info details p, .opkat-info details ul { margin: 0 0 8px; }
 /* Direktkacheln, Anfragen, Telefonleiste */
-.opk-direkt ul, .opk-anfragen ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 18px; margin: 0; padding: 0; list-style: none; }
-.opk-direkt { max-width: 1180px; margin: 0 auto; padding: 40px 20px; }
-:is(.opk-direkt, .opk-anfragen) li { margin: 0; }
-.opk:is(.opk-direkt, .opk-anfragen) li a { display: flex; flex-direction: column; gap: 4px; height: 100%; min-height: 48px; padding: 14px; border: 1px solid var(--opk-linie); border-radius: 12px; background: #fff; color: var(--opk-text); text-decoration: none !important; }
-.opk:is(.opk-direkt, .opk-anfragen) li a:hover { border-color: var(--opk-dunkel); }
-:is(.opk-direkt, .opk-anfragen) li strong { font-size: 1.2rem; }
-:is(.opk-direkt, .opk-anfragen) li a > span:last-child { color: var(--opk-leise); }
-.opk-direkt .opk-bild { position: relative; display: block; margin-bottom: 8px; }
-.opk-direkt .opk-bild small { position: absolute; right: 8px; bottom: 8px; padding: 4px 8px; border-radius: 6px; background: rgb(255 251 246 / 94%); color: #3b3633; font-size: 11px; font-weight: 700; }
-.opk-leiste { display: none; }
+.opkat-direkt ul, .opkat-anfragen ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 18px; margin: 0; padding: 0; list-style: none; }
+.opkat-direkt { max-width: 1180px; margin: 0 auto; padding: 40px 20px; }
+:is(.opkat-direkt, .opkat-anfragen) li { margin: 0; }
+.opkat:is(.opkat-direkt, .opkat-anfragen) li a { display: flex; flex-direction: column; gap: 4px; height: 100%; min-height: 48px; padding: 14px; border: 1px solid var(--opkat-linie); border-radius: 12px; background: #fff; color: var(--opkat-text); text-decoration: none !important; }
+.opkat:is(.opkat-direkt, .opkat-anfragen) li a:hover { border-color: var(--opkat-dunkel); }
+:is(.opkat-direkt, .opkat-anfragen) li strong { font-size: 1.2rem; }
+:is(.opkat-direkt, .opkat-anfragen) li a > span:last-child { color: var(--opkat-leise); }
+.opkat-direkt .opkat-bild { position: relative; display: block; margin-bottom: 8px; }
+.opkat-direkt .opkat-bild small { position: absolute; right: 8px; bottom: 8px; padding: 4px 8px; border-radius: 6px; background: rgb(255 251 246 / 94%); color: #3b3633; font-size: 11px; font-weight: 700; }
+.opkat-leiste { display: none; }
 @media (max-width: 640px) {
-    .opk-direkt { padding: 24px 16px; }
-    .opk-direkt ul { grid-template-columns: 1fr 1fr; gap: 12px; }
-    .opk:is(.opk-direkt, .opk-anfragen) li a { padding: 10px; }
-    .opk-leiste { position: fixed; right: 0; bottom: 0; left: 0; z-index: 90; display: grid; grid-template-columns: repeat(4, 1fr); padding-bottom: env(safe-area-inset-bottom); border-top: 1px solid #ddd8d1; background: #fff; }
-    .opk-leiste a { display: flex; align-items: center; justify-content: center; min-height: 52px; padding: 4px 2px; color: #211f1c; font-size: 13px; font-weight: 600; text-decoration: none; }
-    .opk-leiste a:focus-visible { outline: 3px solid #1f5fa8; outline-offset: -3px; }
-    body:has(.opk-leiste) { padding-bottom: calc(53px + env(safe-area-inset-bottom)); }
+    .opkat-direkt { padding: 24px 16px; }
+    .opkat-direkt ul { grid-template-columns: 1fr 1fr; gap: 12px; }
+    .opkat:is(.opkat-direkt, .opkat-anfragen) li a { padding: 10px; }
+    .opkat-leiste { position: fixed; right: 0; bottom: 0; left: 0; z-index: 90; display: grid; grid-template-columns: repeat(4, 1fr); padding-bottom: env(safe-area-inset-bottom); border-top: 1px solid #ddd8d1; background: #fff; }
+    .opkat-leiste a { display: flex; align-items: center; justify-content: center; min-height: 52px; padding: 4px 2px; color: #211f1c; font-size: 13px; font-weight: 600; text-decoration: none; }
+    .opkat-leiste a:focus-visible { outline: 3px solid #1f5fa8; outline-offset: -3px; }
+    body:has(.opkat-leiste) { padding-bottom: calc(53px + env(safe-area-inset-bottom)); }
 }
-.opk-seite h1, .opk h2.opk-titel { font-family: 'Barlow Condensed', Impact, sans-serif; font-weight: 700; line-height: 1.1; text-transform: uppercase; }
-.opk-seite h1 { margin: 0 0 8px; font-size: clamp(38px, 5vw, 62px); }
-.opk h2.opk-titel { margin: 0 0 18px; font-size: clamp(28px, 3.4vw, 42px); }
+.opkat-seite h1, .opkat h2.opkat-titel { font-family: 'Barlow Condensed', Impact, sans-serif; font-weight: 700; line-height: 1.1; text-transform: uppercase; }
+.opkat-seite h1 { margin: 0 0 8px; font-size: clamp(38px, 5vw, 62px); }
+.opkat h2.opkat-titel { margin: 0 0 18px; font-size: clamp(28px, 3.4vw, 42px); }

@@ -8,23 +8,23 @@
 
     function einrichten(wurzel) {
         var q = function (s) { return wurzel.querySelector(s); };
-        var dialog = q('dialog'), status = q('[data-opk-status]'), feld = q('[data-opk-personen]'), zurueck = q('[data-opk-zurueck]');
-        var menge = q('[data-opk-menge]'), kaufen = q('[data-opk-kaufen]'), fehler = q('[data-opk-fehler]');
-        var kacheln = Array.prototype.map.call(wurzel.querySelectorAll('[data-opk-produkt]'), function (k) { return { el: k, p: JSON.parse(k.dataset.opkProdukt) }; });
+        var dialog = q('dialog'), status = q('[data-opkat-status]'), feld = q('[data-opkat-personen]'), zurueck = q('[data-opkat-zurueck]');
+        var menge = q('[data-opkat-menge]'), kaufen = q('[data-opkat-kaufen]'), fehler = q('[data-opkat-fehler]');
+        var kacheln = Array.prototype.map.call(wurzel.querySelectorAll('[data-opkat-produkt]'), function (k) { return { el: k, p: JSON.parse(k.dataset.opkatProdukt) }; });
         var produkt = null, groesse = null, laeuft = false, ausloeser = null;
-        var termin = null, tagfeld = q('[data-opk-tag]'), abfrage = 0;                       // termin: Antwort des Servers oder null
+        var termin = null, tagfeld = q('[data-opkat-tag]'), abfrage = 0;                       // termin: Antwort des Servers oder null
         var passt = function (g, n) { return g.von > 0 && n >= g.von && n <= g.bis; };
 
         function filtern(meldung) {
             var n = feld ? parseInt(feld.value, 10) || 0 : 0, wunsch = termin ? termin.wunsch : '', treffer = 0;
             kacheln.forEach(function (k) {
                 var passend = n > 0 ? k.p.groessen.filter(function (g) { return passt(g, n); }) : [];
-                var text = k.el.querySelector('[data-opk-passt]'), frueh = k.el.querySelector('[data-opk-frueh]');
+                var text = k.el.querySelector('[data-opkat-passt]'), frueh = k.el.querySelector('[data-opkat-frueh]');
                 var tag = termin && !wunsch ? termin.frueh[k.p.id] : undefined;
                 k.el.hidden = (n > 0 && !passend.length) || (wunsch !== '' && termin.frei.indexOf(k.p.id) < 0);
                 text.hidden = !passend.length;
                 text.textContent = passend.length ? 'Passt für ' + n + ': ' + passend.map(function (g) { return g.name || k.p.name; }).join(', ') : '';
-                frueh.hidden = tag === undefined || !k.el.querySelector('.opk-knopf');
+                frueh.hidden = tag === undefined || !k.el.querySelector('.opkat-knopf');
                 frueh.textContent = frueh.hidden ? '' : tag ? 'Frühestens abholbar: ' + kurz(tag) : 'Zurzeit kein freier Abholtag';
                 if (!k.el.hidden) { treffer++; }
             });
@@ -55,8 +55,8 @@
                 if (tagfeld) {
                     tagfeld.min = a.von; tagfeld.max = a.bis;
                     if (neu !== undefined || document.activeElement !== tagfeld) { tagfeld.value = a.wunsch; }
-                    q('[data-opk-tag-weg]').hidden = !a.wunsch;
-                    q('[data-opk-termin]').hidden = false;
+                    q('[data-opkat-tag-weg]').hidden = !a.wunsch;
+                    q('[data-opkat-termin]').hidden = false;
                 }
                 var gekauft = neu === undefined && status.querySelector('a') ? Array.prototype.slice.call(status.childNodes) : null;
                 filtern(a.meldung);
@@ -78,18 +78,18 @@
         function oeffnen(k) {
             produkt = k.p;
             ausloeser = document.activeElement;
-            var da = produkt.groessen.filter(function (g) { return g.da; }), gruppe = q('[data-opk-groessen]'), kasten = gruppe.querySelector('div');
+            var da = produkt.groessen.filter(function (g) { return g.da; }), gruppe = q('[data-opkat-groessen]'), kasten = gruppe.querySelector('div');
             var wunsch = feld ? parseInt(feld.value, 10) || 0 : 0, vorschlag = da.filter(function (g) { return passt(g, wunsch); });
             groesse = da.length === 1 ? da[0] : null;                                  // Größe nie ungefragt festlegen
-            q('[data-opk-name]').textContent = produkt.name;
-            q('[data-opk-details]').href = produkt.link;
-            var bild = k.el.querySelector('.opk-bild img');
-            q('[data-opk-bild]').replaceChildren.apply(q('[data-opk-bild]'), bild ? [bild.cloneNode()] : []);
+            q('[data-opkat-name]').textContent = produkt.name;
+            q('[data-opkat-details]').href = produkt.link;
+            var bild = k.el.querySelector('.opkat-bild img');
+            q('[data-opkat-bild]').replaceChildren.apply(q('[data-opkat-bild]'), bild ? [bild.cloneNode()] : []);
             gruppe.hidden = produkt.groessen.length === 1 && !produkt.groessen[0].name;
-            q('[data-opk-hinweis]').hidden = !produkt.groessen.some(function (g) { return g.von; });
+            q('[data-opkat-hinweis]').hidden = !produkt.groessen.some(function (g) { return g.von; });
             kasten.replaceChildren.apply(kasten, produkt.groessen.map(function (g) {
                 var l = document.createElement('label'), i = document.createElement('input');
-                i.type = 'radio'; i.name = 'opk-groesse'; i.value = g.id; i.disabled = !g.da; i.checked = g === groesse;
+                i.type = 'radio'; i.name = 'opkat-groesse'; i.value = g.id; i.disabled = !g.da; i.checked = g === groesse;
                 i.addEventListener('change', function () { groesse = g; grenzen(); });
                 l.appendChild(i);
                 [['strong', g.name], ['span', personen(g)], ['b', euro(g.cent)], ['em', !g.da ? 'nicht verfügbar' : vorschlag.indexOf(g) >= 0 ? 'passt für ' + wunsch : '']].forEach(function (t) {
@@ -99,14 +99,14 @@
             }));
             if (termin) {
                 var tag = termin.wunsch || termin.frueh[produkt.id];
-                q('[data-opk-terminsatz]').textContent = termin.wunsch ? 'Abholung am ' + kurz(tag) + ', änderbar im Warenkorb.' : (tag ? 'Frühestens abholbar: ' + kurz(tag) + '. ' : '') + 'Den Abholtag wählst du im Warenkorb.';
+                q('[data-opkat-terminsatz]').textContent = termin.wunsch ? 'Abholung am ' + kurz(tag) + ', änderbar im Warenkorb.' : (tag ? 'Frühestens abholbar: ' + kurz(tag) + '. ' : '') + 'Den Abholtag wählst du im Warenkorb.';
             }
             menge.value = '1';
             fehler.textContent = '';
             grenzen();
             dialog.showModal();
-            document.documentElement.classList.add('opk-offen');
-            q('[data-opk-name]').focus();
+            document.documentElement.classList.add('opkat-offen');
+            q('[data-opkat-name]').focus();
         }
 
         function grenzen() {
@@ -143,27 +143,27 @@
         }
 
         kacheln.forEach(function (k) {
-            var knopf = k.el.querySelector('[data-opk-waehlen]');
+            var knopf = k.el.querySelector('[data-opkat-waehlen]');
             if (!knopf || !dialog.showModal) { return; }
             knopf.setAttribute('role', 'button');
             knopf.setAttribute('aria-haspopup', 'dialog');
             knopf.addEventListener('click', function (e) { if (e.ctrlKey || e.metaKey || e.shiftKey) { return; } e.preventDefault(); oeffnen(k); });
             knopf.addEventListener('keydown', function (e) { if (e.key === ' ') { e.preventDefault(); oeffnen(k); } });
         });
-        dialog.addEventListener('close', function () { document.documentElement.classList.remove('opk-offen'); if (ausloeser) { ausloeser.focus(); } });
+        dialog.addEventListener('close', function () { document.documentElement.classList.remove('opkat-offen'); if (ausloeser) { ausloeser.focus(); } });
         dialog.addEventListener('click', function (e) { if (e.target === dialog) { dialog.close(); } });
-        q('[data-opk-zu]').addEventListener('click', function () { dialog.close(); });
-        q('[data-opk-formular]').addEventListener('submit', absenden);
+        q('[data-opkat-zu]').addEventListener('click', function () { dialog.close(); });
+        q('[data-opkat-formular]').addEventListener('submit', absenden);
         menge.addEventListener('input', anzeigen);
-        wurzel.querySelectorAll('[data-opk-schritt]').forEach(function (b) {
+        wurzel.querySelectorAll('[data-opkat-schritt]').forEach(function (b) {
             b.addEventListener('click', function () {
                 var min = groesse ? groesse.min : 1, max = groesse ? groesse.max : 999;
-                menge.value = Math.min(max, Math.max(min, (parseInt(menge.value, 10) || min) + parseInt(b.dataset.opkSchritt, 10)));
+                menge.value = Math.min(max, Math.max(min, (parseInt(menge.value, 10) || min) + parseInt(b.dataset.opkatSchritt, 10)));
                 anzeigen();
             });
         });
         if (feld) {
-            q('[data-opk-personenfeld]').hidden = false;
+            q('[data-opkat-personenfeld]').hidden = false;
             feld.addEventListener('input', function () { filtern(); });
             zurueck.addEventListener('click', function () { feld.value = ''; filtern(); feld.focus(); });
         }
@@ -181,7 +181,7 @@
                     filtern('Bitte wähle einen Tag zwischen ' + kurz(tagfeld.min) + ' und ' + kurz(tagfeld.max) + '.');
                 } else { setzen(); }
             });
-            q('[data-opk-tag-weg]').addEventListener('click', function () { clearTimeout(warten); terminHolen(''); tagfeld.focus(); });
+            q('[data-opkat-tag-weg]').addEventListener('click', function () { clearTimeout(warten); terminHolen(''); tagfeld.focus(); });
         }
         if (wurzel.dataset.termin) {
             terminHolen();
@@ -193,7 +193,7 @@
 
     // Produktseite: nur der Satz zum Abholtag kommt je Besucher vom Server
     function info(wurzel) {
-        var id = wurzel.dataset.opkInfo, zeile = wurzel.querySelector('[data-opk-info-tag]');
+        var id = wurzel.dataset.opkatInfo, zeile = wurzel.querySelector('[data-opkat-info-tag]');
         var holen = function () {
             fetch(wurzel.dataset.termin, { method: 'POST', credentials: 'same-origin', headers: { 'X-OPW': '1' } }).then(function (a) {
                 if (!a.ok) { throw new Error(); }
@@ -211,8 +211,8 @@
     }
 
     // Seiten können im Zwischenspeicher liegen: abgelaufene Aktionen trotzdem ausblenden
-    function abgelaufen() { document.querySelectorAll('[data-opk-ende]').forEach(function (e) { if (Date.now() / 1000 >= +e.dataset.opkEnde) { e.hidden = true; } }); }
+    function abgelaufen() { document.querySelectorAll('[data-opkat-ende]').forEach(function (e) { if (Date.now() / 1000 >= +e.dataset.opkatEnde) { e.hidden = true; } }); }
 
-    function start() { abgelaufen(); setInterval(abgelaufen, 30000); document.querySelectorAll('[data-opk]').forEach(einrichten); document.querySelectorAll('[data-opk-info]').forEach(info); }
+    function start() { abgelaufen(); setInterval(abgelaufen, 30000); document.querySelectorAll('[data-opk]').forEach(einrichten); document.querySelectorAll('[data-opkat-info]').forEach(info); }
     if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', start); } else { start(); }
 })();

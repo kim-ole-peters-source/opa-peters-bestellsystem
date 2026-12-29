@@ -2,7 +2,7 @@
 /**
  * Plugin Name: OPA PETERS – Warenkorb mit Abholtermin
  * Description: Seitlicher Warenkorb mit Abholtermin, Tagesmengen, Bestellschluss und Mengenrabatt nach den Regeln der Zentrale. Ab Werk ausgeschaltet. Vitrinen und Eistonnen bleiben unverändert bei der vorhandenen Reservierung.
- * Version: 0.1.4
+ * Version: 0.1.5
  * Requires PHP: 7.4
  * Author: OPA PETERS
  */
@@ -20,7 +20,7 @@ if (!defined('ABSPATH')) { exit; }
  * Solange eingeschaltet, ersetzt das Plugin im Kassenvorgang für Produkte das Terminfeld des Reservierungssystems und dessen Prüfung.
  */
 final class OPW_Warenkorb {
-    const VERSION = '0.1.4';
+    const VERSION = '0.1.5';
     const MODUS = 'opw_modus';                    // aus | verwalter | alle
     const MEHRERE = 'opw_mehrere_tage';           // '1' = verschiedene Abholtage in einer Bestellung
     const GRUPPEN = array('torte' => 1, 'praline' => 2);
@@ -68,6 +68,7 @@ final class OPW_Warenkorb {
         add_action('woocommerce_checkout_order_processed', array(__CLASS__, 'bestaetigen'), 5, 3);
         add_filter('rest_pre_dispatch', array(__CLASS__, 'umweg_sperren'), 10, 3);
         add_action('wp_enqueue_scripts', array(__CLASS__, 'dateien'));
+        add_action('wp_head', array(__CLASS__, 'alten_korb_entfernen'), 1);
         add_action('wp_footer', array(__CLASS__, 'geruest'));
         foreach (array('stand', 'aendern', 'termin', 'tage', 'uebersicht') as $w) { add_action('wc_ajax_opw_' . $w, array(__CLASS__, 'ajax_' . $w)); }
     }
@@ -494,6 +495,11 @@ final class OPW_Warenkorb {
     public static function dateien() {
         wp_enqueue_style('opw', plugins_url('korb.css', __FILE__), array(), self::VERSION);
         wp_enqueue_script('opw', plugins_url('korb.js', __FILE__), array('jquery'), self::VERSION, true);
+    }
+
+    /** Die Webseite hat einen älteren seitlichen Warenkorb (#opk-wurzel). Er wird entfernt, bevor sein Skript startet, sonst gingen zwei auf. */
+    public static function alten_korb_entfernen() {
+        echo "<script>new MutationObserver(function(l,b){var w=document.getElementById('opk-wurzel');if(w){w.remove();b.disconnect();}}).observe(document.documentElement,{childList:true,subtree:true});</script>\n";
     }
 
     public static function geruest() {

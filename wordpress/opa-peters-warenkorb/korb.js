@@ -36,7 +36,7 @@
         stand = s;
         meldung.textContent = s.meldung || '';
         q('[data-opw-kurz]').textContent = s.anzahl ? s.anzahl + ' Artikel' + (s.tage.length ? ' · Abholung ' + s.tage.join(' und ') : '') : '';
-        document.querySelectorAll('[data-opw-anzahl]').forEach(function (e) { e.textContent = s.anzahl; });
+        document.querySelectorAll('[data-opw-anzahl], .op-korb-zahl, .op-korb .count').forEach(function (e) { e.textContent = s.anzahl; });
         inhalt.replaceChildren();
         fuss.replaceChildren();
         if (!s.zeilen.length) { inhalt.appendChild(el('p', { text: 'Dein Warenkorb ist noch leer.' })); fuss.appendChild(el('button', { type: 'button', class: 'opw-neben', text: 'Weiter einkaufen', klick: zu })); return; }
@@ -125,4 +125,5 @@
         e.preventDefault(); auf();
     });
     if (window.jQuery) { window.jQuery(document.body).on('added_to_cart', auf); } else { document.addEventListener('opk:hinzugefuegt', auf); }
+    document.addEventListener('op-korb-geaendert', auf);                                    // vorhandene Bausteine der Webseite, die selbst in den Warenkorb legen
 })();

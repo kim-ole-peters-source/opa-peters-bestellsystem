@@ -9,6 +9,11 @@ seine Tests hier stehen.
 **Syntaxprüfungen sind kein Beleg für funktionierende Geschäftsprozesse.**
 Darum gibt es vier Stufen.
 
+## Vorschau im Live-Shop: zwei Funde (29.12.2026)
+
+Produktübersicht 0.4.3, Warenkorb 0.1.5. `wordpress_katalog_test.py` **45/45**, `wordpress_warenkorb_test.py --teil browser` **63/63**.
+Die Webseite hat einen älteren seitlichen Warenkorb (`#opk-wurzel`, Klassen `opk…`), der auf der Testkopie fehlte. Folgen: Die Shopseite war wegen gleicher Klassennamen unbrauchbar, und es wären zwei Warenkörbe aufgegangen. Behoben: eigene Klassen `opkat…`; der ältere Warenkorb wird entfernt, solange der neue für den Besucher eingeschaltet ist.
+
 ## Produktübersicht 0.4.0: Shopseite, Startseite, Produktseiten (29.12.2026)
 
 `wordpress_katalog_test.py` **45/45** (11 neu, N1–N11: ab Werk unverändert, Vorschau nur für Verwalter, Kauf von der Bestellübersicht, Kacheln, Produktangaben, 320 und 390 Pixel). 
