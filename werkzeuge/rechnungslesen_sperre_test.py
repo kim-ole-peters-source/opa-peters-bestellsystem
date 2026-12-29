@@ -75,6 +75,28 @@ def main():
     except rg.RgFehler:
         ok = True
     pruefe("S7", "nach der Höchstzeit wird abgebrochen und verständlich gemeldet", ok)
+    gelesen, echt = [], rg.vorlesen_nebenher
+    for i in range(3):
+        m = email.message.EmailMessage()
+        m["From"], m["To"], m["Subject"], m["Message-ID"], m["Date"] = "a@b.example", "c@d.example", "Rechnung", f"<r{i}@b.example>", "Wed, 16 Dec 2026 10:00:00 +0100"
+        m.set_content("Anbei."); m.add_attachment(b"%PDF-1.4 " + str(i).encode(), maintype="application", subtype="pdf", filename=f"R{i}.pdf"); post.eingang.append(m.as_bytes())
+    mab.abrufen(post, "c@d.example", "buchhaltung")
+
+    def gestoert(pfad, name):
+        gelesen.append(name)
+        if name == "R2.pdf":
+            raise RuntimeError("Probe")
+        raise rg.RgFehler("keine Rechnung")
+    rg.vorlesen_nebenher = gestoert
+    for _ in range(5):
+        rg.aus_mails(con, U, "Test", grenze=1, einzeln=True)
+    pruefe("S8", "neueste Datei zuerst; eine immer scheiternde Datei hält den Rückstand nach drei Versuchen nicht mehr auf", gelesen == ["R2.pdf"] * 3 + ["R1.pdf", "R0.pdf"], gelesen)
+    rg.vorlesen_nebenher = echt
+    laeufe = []
+    mab.abruf_auftraege, alt = (lambda: [(U, "rechnungen_abruf", "c@d.example")]), mab.abruf_auftraege
+    mab._automatik_lauf_innen(lambda zweck: (mab.SimuliertesPostfach(), "c@d.example", None), None, False, lambda uid: laeufe.append(uid) or 0)
+    mab.abruf_auftraege = alt
+    pruefe("S9", "Rückstand wird auch ohne neue Mail abgebaut", laeufe == [U], laeufe)
     con.close()
     print(f"{sum(ERG)} von {len(ERG)} Prüfungen bestanden."); return 0 if all(ERG) else 1
 

@@ -3,6 +3,10 @@
 # Start: python app.py, dann http://localhost:8000 öffnen
 
 import os
+import time
+if hasattr(time, "tzset"):          # der Server läuft in Weltzeit; alle Uhrzeiten der Zentrale sind deutsche Zeit
+    os.environ["TZ"] = "Europe/Berlin"
+    time.tzset()
 import re
 import csv
 import io

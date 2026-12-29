@@ -1227,6 +1227,9 @@ class _Savepoint:
 
 # ================================================================ Postfach
 
+_FEHLVERSUCHE = {}       # (Unternehmen, Dokument) -> gescheiterte Versuche seit dem Programmstart; der Knopf „aus Mails“ versucht es immer
+
+
 def aus_mails(con, uid, benutzer="Postfach", grenze=None, einzeln=False):
     """Prüft die im Bereich Buchhaltung abgelegten Mailanhänge (PDF, XML) einmalig auf Rechnungen. -> (neu, schon_da, keine_rechnung, fehler)
 
@@ -1242,12 +1245,14 @@ def aus_mails(con, uid, benutzer="Postfach", grenze=None, einzeln=False):
                JOIN mail_nachrichten n ON n.id=a.nachricht_id JOIN doc_ablage d ON d.id=a.dokument_id
                WHERE n.unternehmen_id=? AND n.bereich='buchhaltung' AND d.bereich='buchhaltung'
                  AND (lower(a.dateiname) GLOB '*.pdf' OR lower(a.dateiname) GLOB '*.xml')
-               ORDER BY a.id""", (uid,)).fetchall():
+               ORDER BY a.id DESC""", (uid,)).fetchall():          # neue Rechnungen zuerst, danach der Rückstand
         if con.execute("SELECT 1 FROM rg_gesehen WHERE unternehmen_id=? AND dokument_id=?", (uid, a["dokument_id"])).fetchone() or \
                 con.execute("SELECT 1 FROM rg_rechnungen WHERE unternehmen_id=? AND dokument_id=?", (uid, a["dokument_id"])).fetchone():
             schon += 1
             continue
         if not os.path.realpath(a["pfad"]).startswith(os.path.realpath(mab.ABLAGE) + os.sep):
+            continue
+        if grenze and _FEHLVERSUCHE.get((uid, a["dokument_id"]), 0) >= 3:      # sonst belegten Dateien, die immer scheitern, jeden Abruf
             continue
         if grenze and geprueft >= grenze:
             break
@@ -1262,6 +1267,7 @@ def aus_mails(con, uid, benutzer="Postfach", grenze=None, einzeln=False):
                 unlesbar = f
             except Exception as f:
                 fehler += 1
+                _FEHLVERSUCHE[(uid, a["dokument_id"])] = _FEHLVERSUCHE.get((uid, a["dokument_id"]), 0) + 1
                 print("Rechnungserkennung:", type(f).__name__, str(f)[:200], flush=True)
                 continue
         rahmen = _dbk.transaktion(con) if einzeln else _Savepoint(con)
@@ -1284,6 +1290,7 @@ def aus_mails(con, uid, benutzer="Postfach", grenze=None, einzeln=False):
                                 (uid, a["dokument_id"], "keine_rechnung: " + str(f)[:150], jetzt()))
         except Exception:
             fehler += 1
+            _FEHLVERSUCHE[(uid, a["dokument_id"])] = _FEHLVERSUCHE.get((uid, a["dokument_id"]), 0) + 1
         if einzeln:
             _zeit.sleep(0.2)          # Seitenaufrufe und Bestellungen kommen zwischendurch dran
     return neu, schon, keine, fehler

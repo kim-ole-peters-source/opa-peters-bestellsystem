@@ -82,6 +82,18 @@ def ist_produktionstag(tag, produktionstage=STANDARD_PRODUKTIONSTAGE, frei=(), z
     return tag in set(zusatz or ()) or tag.weekday() in set(produktionstage or ())
 
 
+def feiertage(jahr):
+    """{Tag: Name} der gesetzlichen Feiertage in Schleswig-Holstein, die nicht immer auf einen Sonntag fallen."""
+    a, b, c = jahr % 19, jahr // 100, jahr % 100                       # Ostersonntag (gregorianisch)
+    h = (19 * a + b - b // 4 - (b - (b + 8) // 25 + 1) // 3 + 15) % 30
+    l = (32 + 2 * (b % 4) + 2 * (c // 4) - h - c % 4) % 7
+    m = (a + 11 * h + 22 * l) // 451
+    ostern = date(jahr, (h + l - 7 * m + 114) // 31, (h + l - 7 * m + 114) % 31 + 1)
+    return {date(jahr, 1, 1): "Neujahr", ostern - timedelta(days=2): "Karfreitag", ostern + timedelta(days=1): "Ostermontag", date(jahr, 5, 1): "Tag der Arbeit",
+            ostern + timedelta(days=39): "Christi Himmelfahrt", ostern + timedelta(days=50): "Pfingstmontag", date(jahr, 10, 3): "Tag der Deutschen Einheit",
+            date(jahr, 10, 31): "Reformationstag", date(jahr, 12, 25): "1. Weihnachtstag", date(jahr, 12, 26): "2. Weihnachtstag"}
+
+
 def produktionstag_fuer(abholtag, vorlauf, produktionstage=STANDARD_PRODUKTIONSTAGE, frei=(), zusatz=()):
     """Der Tag, an dem produziert werden muss (Rückrechnung auf aktive Produktionstage).
 

@@ -1020,7 +1020,7 @@ def _automatik_lauf_innen(postfach_fabrik=None, unternehmen_setzen=None, voll=Fa
                     unternehmen_setzen(uid)
                 pf, konto, _ = fabrik(zweck)
                 neu, dop = abrufen(pf, konto, "buchhaltung", seit, grenze=MAX_JE_LAUF)
-                erkannt = rechnungen_nachlauf(H["unternehmen"]()) if (rechnungen_nachlauf and neu) else 0
+                erkannt = rechnungen_nachlauf(H["unternehmen"]()) if rechnungen_nachlauf else 0          # auch ohne neue Mail: Rückstand abbauen
                 teile.append(f"{konto}: {neu} neue Mails für Rechnungen" + (f", {erkannt} Rechnung(en) erkannt" if erkannt else ""))
             except Exception as fehler:
                 fehlerhaft = True

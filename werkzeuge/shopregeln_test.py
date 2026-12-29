@@ -139,7 +139,7 @@ def main():
            frei(ta, so, fr(18)) and not frei(ta, date(2026, 12, 21), fr(8)) and frei(ta, date(2026, 12, 22), fr(11)) and not frei(ta, date(2026, 12, 22), fr(12)))
     d31 = lambda h: datetime(2026, 12, 31, h, 0)                    # noqa: E731
     pruefe("T34g", "Jahreswechsel: 31.12. vor 12 Uhr für den 02.01., danach nicht", frei(ta, date(2027, 1, 2), d31(11)) and not frei(ta, date(2027, 1, 2), d31(12)))
-    pruefe("T34h", "Zeitumstellung (28.03.2027): Freitag 11 Uhr ja, 12 Uhr nein", frei(ta, date(2027, 3, 28), datetime(2027, 3, 26, 11)) and not frei(ta, date(2027, 3, 28), datetime(2027, 3, 26, 12)))
+    pruefe("T34h", "Zeitumstellung (31.10.2027): Freitag 11 Uhr ja, 12 Uhr nein", frei(ta, date(2027, 10, 31), datetime(2027, 10, 29, 11)) and not frei(ta, date(2027, 10, 31), datetime(2027, 10, 29, 12)))
     f1, f2 = wirft(regel, typ="schluss", art="torte", von="2026-12-24", bis="2026-12-26", uhrzeit="10:00"), wirft(regel, typ="schluss", art="torte", von="2026-12-20", uhrzeit="9:00")
     pruefe("T11a", "überlappende Zeiträume und zweiter Eintrag für denselben Tag werden verständlich abgewiesen", f1 and f2 and "2026-12-19 bis 2026-12-24" in str(f1) and f1.code == f2.code == "ueberschneidung", (f1, f2))
     regel(typ="schluss", art="praline", uhrzeit="00:00")

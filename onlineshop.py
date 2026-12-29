@@ -329,13 +329,16 @@ def zusatztag_cent(cfg):
 
 def produktionsausnahmen(con, uid, art=None):
     """(frei, zusatz): Mengen von Tagen. ``frei`` = produktionsfrei (Feiertag, Betriebsruhe), ``zusatz`` = zusätzlicher Produktionstag.
-    Eintrag ohne Art gilt für alle Produktarten, mit Art nur für diese. Diese Regeln gelten für Shop UND Produktionsplanung."""
+    Eintrag ohne Art gilt für alle Produktarten, mit Art nur für diese. Diese Regeln gelten für Shop UND Produktionsplanung.
+    Gesetzliche Feiertage sind ohne Eintrag produktionsfrei; ein eingetragener Zusatztag hebt das auf."""
     if art is None:
         zeilen = con.execute("SELECT datum, typ FROM shop_produktionsausnahmen WHERE unternehmen_id=?", (uid,)).fetchall()
     else:
         zeilen = con.execute("SELECT datum, typ FROM shop_produktionsausnahmen WHERE unternehmen_id=? AND (art='' OR art=?)", (uid, art)).fetchall()
     frei = {term.als_tag(z["datum"]) for z in zeilen if z["typ"] == "frei" and term.als_tag(z["datum"])}
     zusatz = {term.als_tag(z["datum"]) for z in zeilen if z["typ"] == "zusatz" and term.als_tag(z["datum"])}
+    jahr = jetzt().year
+    frei |= {tag for j in range(jahr - 1, jahr + 3) for tag in term.feiertage(j)} - zusatz
     return frei, zusatz
 
 

@@ -42,3 +42,5 @@ Schlüssel ist der vorhandene (`WEBSHOP_SECRET`). Die Revision steigt nur, wenn 
 ## Rückweg
 
 WordPress: „Vorherige Werte zurückholen“ stellt die Werte von vor dem Plugin wieder her; danach abschalten. Handänderungen an diesen Feldern seit dem Einschalten gehen dabei verloren. Zentrale: nur Programm zurücksetzen; neue Tabellen und Spalten stören ältere Stände nicht.
+
+Gesetzliche Feiertage in Schleswig-Holstein gelten ohne Eintrag als produktionsfrei und gehen mit den Regeln an den Shop. Ausnahme: den Tag als Zusatztag eintragen (Produktion > Regeln).

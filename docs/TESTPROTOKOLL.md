@@ -1250,3 +1250,9 @@ Beim Wiedereinschalten des Mailabrufs scheiterte ein Bestellabgleich an einer Da
 Ursache: Jede Datei wurde zwar einzeln, aber innerhalb der Schreibsperre gelesen. Eine PDF, die länger als 15 Sekunden brauchte, hielt alle anderen auf.
 Jetzt wird zuerst gelesen, in einem eigenen Prozess mit niedrigem Vorrang und höchstens 240 Sekunden je Datei, und danach kurz gespeichert.
 `werkzeuge/rechnungslesen_sperre_test.py`: 7/7; mit dem alten Stand scheitern S2 und S3 („database is locked“). `ap09test` 85/85, `ap09nachbesserungstest` 42/42. `mailabruf_test` 30/42 vorher wie nachher (Kundenmail-Abruf seit 21b3a8a abgeschaltet).
+
+## Feiertage, Uhrzeit, Rechnungsrückstand (29.12.2026)
+- Gesetzliche Feiertage in Schleswig-Holstein sind ohne Eintrag produktionsfrei (`termine.feiertage`), für Shop und Produktionsplanung. Ein eingetragener Zusatztag hebt das auf.
+- Der Server läuft in Weltzeit; `app.py` stellt den Prozess beim Start auf Europe/Berlin. Vorher gespeicherte Eingangszeiten bleiben eine bzw. zwei Stunden zu früh.
+- Rechnungserkennung: neueste Anhänge zuerst, Rückstand auch ohne neue Mail (höchstens 25 je Abruf), eine immer scheiternde Datei wird nach drei Versuchen bis zum nächsten Start übersprungen.
+- `produktionstest` 93/93, `produktionstest_web` 112/112, `shopregeln_test` 73/73, `shopregeln_web` 17/17, `regelvergleich_test` 5/5, `abholtage_test` 20/20, `rechnungslesen_sperre_test` 9/9, `ap09test` 85/85, `bestellabgleich_test` 44/44, `shoptest_web` 71/71, `sicherheitstest` 31/31, `kundenmail_aus_test` 15/15, `mailversand_test` 8/8. Unverändert offen wie vorher: `auftragstest` M1f/M1g, `mailabruf_test` 30/42, `sicherungstest` (veralteter Aufruf `download_bytes`).
