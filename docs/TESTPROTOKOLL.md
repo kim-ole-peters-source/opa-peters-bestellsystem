@@ -9,6 +9,11 @@ seine Tests hier stehen.
 **Syntaxprüfungen sind kein Beleg für funktionierende Geschäftsprozesse.**
 Darum gibt es vier Stufen.
 
+## 29. Dezember 2026: Größenknöpfe auf den Kacheln (Warenkorb 0.1.9)
+
+Bei der Prüfung als Kunde gefunden: Die Größenknöpfe (`op-kachelwahl-knopf`) sind Links, ein vorhandener Baustein leitet danach zur vorigen Seite zurück, dort stand weiter die Meldung. Kauflinks legen jetzt ebenfalls ohne Neuladen ein; steht nach einer Weiterleitung doch eine Erfolgsmeldung da, öffnet sich stattdessen der Warenkorb.
+`wordpress_warenkorb_test.py --teil browser` **79/79** (F8, F9 neu, F5 jetzt mit Weiterleitung, je bei 1280 und 390 Pixeln).
+
 ## 29. Dezember 2026: seitlicher Warenkorb nach jedem Einlegen (Warenkorb 0.1.8)
 
 `wordpress_warenkorb_test.py --teil browser` **75/75** (14 neu, F1–F7 bei 1280 und 390 Pixeln: ohne Neuladen, genau einmal eingelegt, Fehlergrund bleibt sichtbar, Verbindungsabbruch sendet nicht doppelt).

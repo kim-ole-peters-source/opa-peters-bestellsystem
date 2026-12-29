@@ -12,6 +12,7 @@ $HAKEN = array();
 function add_action($h, $f, $p = 10, $n = 1) { global $HAKEN; $HAKEN[$h][$p][] = array($f, $n); return true; } function add_filter(...$a) { return add_action(...$a); }
 function remove_action($h, $f, $p = 10) { global $HAKEN; foreach (isset($HAKEN[$h][$p]) ? $HAKEN[$h][$p] : array() as $i => $x) { if ($x[0] == $f) { unset($HAKEN[$h][$p][$i]); return true; } } return false; }
 function apply_filters($h, $w, ...$r) { global $HAKEN; if (empty($HAKEN[$h])) { return $w; } ksort($HAKEN[$h]); foreach ($HAKEN[$h] as $l) { foreach ($l as $x) { $w = $x[0](...array_slice(array_merge(array($w), $r), 0, $x[1])); } } return $w; }
+function __return_false() { return false; }
 function do_action($h, ...$a) { global $HAKEN; if (empty($HAKEN[$h])) { return; } $bis = null; while (true) { ksort($HAKEN[$h]); $n = null; foreach (array_keys($HAKEN[$h]) as $p) { if ($bis === null || $p > $bis) { $n = $p; break; } } if ($n === null) { return; } $bis = $n; foreach ($HAKEN[$h][$n] as $x) { $x[0](...array_slice($a, 0, $x[1])); } } }    // wie WordPress: während des Laufs später Eingehängtes läuft mit
 function register_activation_hook(...$a) {} function register_deactivation_hook(...$a) {} function add_submenu_page(...$a) {}
 function esc_html($t) { return htmlspecialchars((string) $t, ENT_QUOTES); } function esc_attr($t) { return esc_html($t); } function esc_url($t) { return esc_html($t); }
@@ -126,7 +127,10 @@ add_action('wp_loaded', function () {
     $v = isset($_REQUEST['variation_id']) ? (int) $_REQUEST['variation_id'] : 0;
     WC()->cart->add_to_cart((int) $_REQUEST['add-to-cart'], (int) $_REQUEST['quantity'], $v, $v ? wc_get_product($v)->d['attr'] : array()); do_action('woocommerce_add_to_cart');
     $MELDUNG = '<div class="woocommerce-message">Wurde deinem Warenkorb hinzugefügt. <a href="' . wc_get_cart_url() . '">Warenkorb anzeigen</a></div>';
+    if (apply_filters('woocommerce_add_to_cart_redirect', '')) { WC()->session->sichern(); header('Location: /formular?gemeldet=1'); exit; }
 }, 20);
+add_filter('woocommerce_add_to_cart_redirect', function () { return '/formular'; });    // wie ein vorhandener Baustein der Webseite: nach dem Einlegen zurück zur vorigen Seite
+if (isset($_GET['gemeldet'])) { $MELDUNG = '<div class="woocommerce-message">Wurde deinem Warenkorb hinzugefügt. <a href="' . wc_get_cart_url() . '">Warenkorb anzeigen</a></div>'; }
 WC(); do_action('wp_loaded');
 if (isset($_GET['wc-ajax'])) { usleep((int) (isset($TEST['bremse']) ? $TEST['bremse'] : 0)); do_action('wc_ajax_' . $_GET['wc-ajax']); exit; }
 if ($weg === '/rein') { WC()->cart->add_to_cart((int) $_GET['p'], (int) $_GET['m'], isset($_GET['v']) ? (int) $_GET['v'] : 0, isset($_GET['v']) ? wc_get_product((int) $_GET['v'])->d['attr'] : array()); wp_send_json(array('ok' => 1)); }
@@ -158,7 +162,7 @@ echo '<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport"
 if ($weg === '/formular') {
     echo '<div id="meldung">' . $MELDUNG . '</div><form method="post" class="cart" id="sorte"><input type="hidden" name="add-to-cart" value="500"><input type="hidden" name="variation_id" value="5002"><input name="quantity" value="1"><button type="submit">Sorte</button></form>'
         . '<form method="post" class="cart" id="einfach"><input name="quantity" value="2"><button type="submit" name="add-to-cart" value="600">Einfach</button></form><form method="post" id="fehler"><input name="quantity" value="1"><button type="submit" name="add-to-cart" value="700">Fehler</button></form>'
-        . '<a href="/formular?add-to-cart=600&quantity=1">Link</a>';
+        . '<a href="/formular?add-to-cart=600&quantity=1">Link</a><a href="/formular?add-to-cart=700&quantity=1">Fehlerlink</a>';
 }
 if ($weg === '/kasse/') { do_action('woocommerce_after_order_notes'); }
 do_action('wp_footer'); echo '<script src="/korb.js"></script>'; WC()->session->sichern();
