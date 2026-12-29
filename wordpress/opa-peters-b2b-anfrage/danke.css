@@ -1,0 +1,20 @@
+.opb { box-sizing: border-box; width: min(520px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); margin: auto; padding: 44px 36px 36px; overflow-y: auto; border: 0; border-radius: 18px; background: #fff; color: #262c2d; text-align: center; box-shadow: 0 24px 70px rgb(38 44 45 / 30%); }
+.opb::backdrop { background: rgb(38 44 45 / 55%); }
+.opb * { box-sizing: border-box; }
+.opb p { margin: 0 0 18px; font-size: 1rem; line-height: 1.6; }
+.opb h2 { margin: 0 0 16px; font-family: "Barlow Condensed", sans-serif; font-size: clamp(1.8rem, 6vw, 2.4rem); font-weight: 700; line-height: 1.1; color: #2b201b; text-transform: uppercase; outline: none; }
+.opb .opb-schrift { margin: 0 0 6px; font-family: Caveat, cursive; font-size: 2.3rem; line-height: 1.1; color: #bd635c; }
+.opb .opb-klein { font-size: .95rem; color: #4f5d6b; }
+.opb .opb-klein a { color: #405a77; font-weight: 700; }
+.opb-streifen { display: flex; justify-content: center; gap: 5px; margin: 0 0 18px; }
+.opb-streifen i { width: 12px; height: 34px; border-radius: 3px; background: #bd635c; }
+.opb-streifen i:nth-child(2) { background: #dfa477; }
+.opb-streifen i:nth-child(3) { background: #e8cf94; }
+.opb-streifen i:nth-child(4) { background: #58718d; }
+.opb button { font: inherit; cursor: pointer; box-shadow: none !important; }
+.opb .opb-knopf { min-width: 200px; min-height: 50px; padding: 12px 28px; border: 0; border-radius: 40px; background: #58718d; color: #fff; font-weight: 700; }
+.opb .opb-knopf:hover { background: #405a77; }
+.opb .opb-zu { position: absolute; top: 10px; right: 10px; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: none; color: #262c2d; font-size: 28px; line-height: 1; }
+.opb .opb-zu:hover { background: #edf2f5; }
+.opb :is(button, a):focus-visible { outline: 3px solid #1f5fa8; outline-offset: 2px; }
+@media (max-width: 480px) { .opb { padding: 40px 22px 28px; } }

@@ -26,6 +26,10 @@ als Nächstes kommt.
 | **Programmcode verändert** | ja, in den Entwicklungszweigen |
 | **Veröffentlicht** | nur was der Betreiber selbst mit `opa-update` eingespielt hat (siehe Produktivstand) |
 
+## B2B-Anfrage: neue Mail und Dankesfenster (29.12.2026)
+
+Plugin `wordpress/opa-peters-b2b-anfrage` fertig, mit nachgebautem WordPress geprüft. **Offen:** Probe auf `testkopie3` und Freigabe für Live. Prüfhilfe für die Kopie: `werkzeuge/testkopie/opa-testkopie-b2bmail.php`.
+
 ## Shop-Weiterentwicklung, Probe auf der Testkopie (29.12.2026, Freigabe des Betreibers)
 
 Shop-Abgleich 0.1.3, Produktübersicht 0.3.2, Warenkorb 0.1.4, Bestelllink 0.1.1 und Bestellübertragung 1.1.2 laufen auf `testkopie3` mit nachgestellter Zentrale. Live und echte Zentrale unverändert. Einzelheiten im `TESTPROTOKOLL.md`. **Offen:** Werte des Betreibers, Freigabe für Live, echte Gäste (die Kopie ist nur für Verwalter erreichbar), echte Zahlungsarten.

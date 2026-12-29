@@ -9,6 +9,12 @@ seine Tests hier stehen.
 **Syntaxprüfungen sind kein Beleg für funktionierende Geschäftsprozesse.**
 Darum gibt es vier Stufen.
 
+## 29. Dezember 2026: B2B-Anfrage 1.0.0
+
+Mit nachgebautem WordPress und WooCommerce, 11 von 11 bestanden: nur das B2B-Formular betroffen, fremde Mails unverändert, Empfänger und Absender gleich, Antwort an den Kunden, Eingaben des Kunden können weder Kopfzeilen noch HTML einschleusen, bei einem Fehler geht die bisherige Mail raus. Dankesfenster in Chromium (Rechner und Handy): öffnet nur nach dem Erfolg des B2B-Formulars, schließt mit Knopf und Escape.
+
+**Nicht geprüft:** echtes WordPress, Elementor und WooCommerce, echte Zustellung.
+
 ## 29. Dezember 2026: Größenknöpfe auf den Kacheln (Warenkorb 0.1.9)
 
 Bei der Prüfung als Kunde gefunden: Die Größenknöpfe (`op-kachelwahl-knopf`) sind Links, ein vorhandener Baustein leitet danach zur vorigen Seite zurück, dort stand weiter die Meldung. Kauflinks legen jetzt ebenfalls ohne Neuladen ein; steht nach einer Weiterleitung doch eine Erfolgsmeldung da, öffnet sich stattdessen der Warenkorb.
