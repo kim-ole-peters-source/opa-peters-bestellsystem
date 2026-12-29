@@ -23,6 +23,13 @@ Nirgends installiert, keine Änderung an Zentrale oder Datenbank. **Rückrollen:
 - **Neu:** Kurzbefehl `[opa_produktinfo]` für die Produktseite: Abholtag, Personenzahlen, geprüfte Zutaten und Allergene, Transport, Aufbewahrung, Abholung.
 - **Behoben:** Produktnamen mit „&“ konnten in der Schnellauswahl als „&amp;“ erscheinen.
 
+### 29.12.2026 – Probe auf der Testkopie, Korrekturen (Zweig `dev/phase3-wunschtermin-2026-12-29`)
+
+**Datenbank:** keine Änderung. **Nur auf der Testkopie installiert, nicht im Live-Shop.**
+
+- **Behoben:** Bestellübertragung 1.1.2 nennt den Abholtag nicht mehr zusätzlich in der Größe des Artikels.
+- **Behoben:** Warenkorb 0.1.3 öffnet den Kalender beim gewählten oder nächsten freien Tag. Auswahlfeld und Knöpfe bleiben im Theme erkennbar, ebenso in Produktübersicht 0.3.1.
+
 ### 29.12.2026 – Abholtag je Artikel (Zweig `dev/phase4-abholtage-2026-12-29`)
 
 **Datenbank:** neue Spalte `kb_posten.abholdatum` und ein Index, additiv und wiederholbar; bestehende Aufträge bleiben unverändert. **Rückrollen:** alter Programmstand läuft mit der zusätzlichen Spalte weiter und zeigt dann nur den Abholtag des Auftrags.

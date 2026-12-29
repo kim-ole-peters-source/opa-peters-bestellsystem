@@ -256,6 +256,8 @@ test('alles andere bleibt gleich, auch leere Felder und Sonderzeichen', $ohne ==
 foreach (array(9002 => 'andere Anzahl Positionen', 9003 => 'andere Menge', 9006 => 'andere Reihenfolge', 9004 => 'andere Bestellnummer', 9005 => 'Fehler beim Lesen der Bestellung', 9099 => 'Bestellung unbekannt') as $nr => $text) {
     senden(zwei($nr)); test("$text: Sendung geht unverändert raus", letzte()['body'] === zwei($nr) && zeile((string) $nr)['status'] === 'bestaetigt');
 }
+senden(str_replace('"produkt":"Box"', '"produkt":"Box","variante":"24 Stück, 09.01.2027"', zwei(9001)));
+test('Abholtag steht nicht zusätzlich in der Größe', json_decode(letzte()['body'], true)['posten'][1]['variante'] === '24 Stück');
 senden(zwei(9001, 'reservierung')); test('Reservierungen bleiben unverändert', letzte()['body'] === zwei(9001, 'reservierung'));
 wp_remote_post('https://bestellung.example.invalid/api/webshop-bestellung', array('body' => zwei(9001), 'headers' => array('X-OP-Signatur' => 'falsch')));
 test('ungültig unterschriebene Sendung wird nicht nachträglich gültig gemacht', letzte()['body'] === zwei(9001) && letzte()['headers']['X-OP-Signatur'] === 'falsch');
