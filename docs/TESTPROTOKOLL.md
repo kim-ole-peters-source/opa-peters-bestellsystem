@@ -13,7 +13,9 @@ Darum gibt es vier Stufen.
 
 Mit nachgebautem WordPress und WooCommerce, 11 von 11 bestanden: nur das B2B-Formular betroffen, fremde Mails unverändert, Empfänger und Absender gleich, Antwort an den Kunden, Eingaben des Kunden können weder Kopfzeilen noch HTML einschleusen, bei einem Fehler geht die bisherige Mail raus. Dankesfenster in Chromium (Rechner und Handy): öffnet nur nach dem Erfolg des B2B-Formulars, schließt mit Knopf und Escape.
 
-**Nicht geprüft:** echtes WordPress, Elementor und WooCommerce, echte Zustellung.
+Auf `testkopie3` mit echtem Elementor-Formular: Probeanfrage abgeschickt, Dankesfenster öffnet und schließt, Mail mit richtigem Empfänger, Betreff, Antwortadresse und Inhalt erzeugt (die Kopie verschickt nichts). Live: Mailansicht mit Beispieldaten samt Logo, Dankesfenster durch ausgelöste Erfolgsmeldung geöffnet.
+
+**Nicht geprüft:** echte Anfrage und Zustellung auf der Live-Seite.
 
 ## 29. Dezember 2026: Größenknöpfe auf den Kacheln (Warenkorb 0.1.9)
 

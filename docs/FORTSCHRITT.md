@@ -28,7 +28,7 @@ als Nächstes kommt.
 
 ## B2B-Anfrage: neue Mail und Dankesfenster (29.12.2026)
 
-Plugin `wordpress/opa-peters-b2b-anfrage` fertig, mit nachgebautem WordPress geprüft. **Offen:** Probe auf `testkopie3` und Freigabe für Live. Prüfhilfe für die Kopie: `werkzeuge/testkopie/opa-testkopie-b2bmail.php`.
+Plugin `wordpress/opa-peters-b2b-anfrage` ist seit 29.12.2026 live (Freigabe des Betreibers), vorher auf `testkopie3` erprobt. **Offen:** erste echte Anfrage ansehen. Prüfhilfe für die Kopie: `werkzeuge/testkopie/opa-testkopie-b2bmail.php`.
 
 ## Shop-Weiterentwicklung, Probe auf der Testkopie (29.12.2026, Freigabe des Betreibers)
 
