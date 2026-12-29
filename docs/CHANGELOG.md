@@ -28,7 +28,10 @@ Nirgends installiert, keine Änderung an Zentrale oder Datenbank. **Rückrollen:
 **Datenbank:** keine Änderung. **Nur auf der Testkopie installiert, nicht im Live-Shop.**
 
 - **Behoben:** Bestellübertragung 1.1.2 nennt den Abholtag nicht mehr zusätzlich in der Größe des Artikels.
-- **Behoben:** Warenkorb 0.1.3 öffnet den Kalender beim gewählten oder nächsten freien Tag. Auswahlfeld und Knöpfe bleiben im Theme erkennbar, ebenso in Produktübersicht 0.3.1.
+- **Behoben:** Zentrale: Webshop-Bestellungen übernehmen die Produktart vom verknüpften Produkt. Vorher landeten Torten ohne „Torte“ im Namen (z. B. Baklava) unter „Sonstiges“. Betrifft nur neu übertragene Bestellungen.
+- **Behoben:** Shop-Abgleich 0.1.3: Ein ausgeblendetes Produkt bietet auch über einen alten Link keine Größen mehr an.
+- **Geändert:** Produktübersicht 0.3.2 zeigt den Personenfilter bei Aktionen erst ab vier Produkten.
+- **Behoben:** Warenkorb 0.1.3 öffnet den Kalender beim gewählten oder nächsten freien Tag. Auswahlfeld und Knöpfe bleiben im Theme erkennbar, ebenso in der Produktübersicht.
 
 ### 29.12.2026 – Abholtag je Artikel (Zweig `dev/phase4-abholtage-2026-12-29`)
 

@@ -2,6 +2,7 @@
 .opk { --opk-dunkel: #645d52; --opk-text: #211f1c; --opk-leise: #5f594f; --opk-linie: #ddd8d1; --opk-flaeche: #f3eeea; --opk-gruen: #2f6148; --opk-gruen-hell: #e7eee7; color: var(--opk-text); }
 .opk *, .opk-dialog * { box-sizing: border-box; }
 .opk [hidden] { display: none !important; }
+.opk + .opk { margin-top: 32px; }
 .opk-wege { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 24px; }
 .opk .opk-wege a { padding: 12px 22px; border: 1px solid var(--opk-dunkel); border-radius: 8px; color: var(--opk-dunkel); background: #fff; font-weight: 600; text-decoration: none; }
 .opk .opk-wege a, .opk .opk-text h3 a:not(:hover) { text-decoration: none !important; }

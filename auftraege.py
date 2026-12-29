@@ -257,9 +257,33 @@ def _tag_oder_leer(wert):
         return ""
 
 
+def _arten_nach_nummer(cur, posten, unternehmen):
+    """Posten der Webseite ohne Produktart: die Art des verknüpften Produkts, damit z. B. „Baklava“ als Torte in die Produktion kommt.
+    Eine mitgeschickte Art bleibt. Ohne passende Nummer bleibt der Posten, wie er ist."""
+    def nummer(p, feld):
+        return int(p[feld]) if str(p.get(feld) or "").isdigit() else 0
+    if not any(isinstance(p, dict) and not p.get("produktart") and (nummer(p, "shop_produkt_id") or nummer(p, "wp_produkt_id")) for p in posten) \
+            or not dbk.hat_tabelle(cur, "shop_produkte") or "wp_id" not in dbk.spalten(cur, "shop_produkte"):
+        return posten
+    arten = {}
+    for z in cur.execute("SELECT id, wp_id, art FROM shop_produkte WHERE unternehmen_id=?", (unternehmen,)).fetchall():
+        arten[("shop_produkt_id", z["id"])] = z["art"]
+        if z["wp_id"]:
+            arten[("wp_produkt_id", z["wp_id"])] = z["art"]
+    ergebnis = []
+    for p in posten:
+        if isinstance(p, dict) and not p.get("produktart"):
+            art = arten.get(("shop_produkt_id", nummer(p, "shop_produkt_id"))) or arten.get(("wp_produkt_id", nummer(p, "wp_produkt_id")))
+            p = {**p, "produktart": art} if art else p
+        ergebnis.append(p)
+    return ergebnis
+
+
 def _nach_speichern(cur, bestell_id, daten, neu):
     posten = daten.get("posten") or []
     quelle = (daten.get("quelle") or "webshop")
+    if quelle == "webshop":
+        posten = _arten_nach_nummer(cur, posten, int(daten.get("unternehmen_id") or uid()))
     art = art_raten([p for p in posten if isinstance(p, dict)], quelle)
     sid, sname = _standort_ids(str(daten.get("standort") or "").strip())
     cur.execute("UPDATE kb_bestellungen SET standort=?, rueckgabe=?, unternehmen_id=?, produktart=? WHERE id=?",

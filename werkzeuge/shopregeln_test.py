@@ -173,6 +173,11 @@ def main():
     # T39: 12 gültige Onlinetorten und 5 von Hand erfasste
     o1 = web([wp(102, 7)], nr="ON1", bestellstatus="processing")
     o2 = web([wp(101, 2, 1011), wp(101, 3, 1013)], bestellstatus="processing")
+    art = lambda bid: [z[0] for z in con.execute("SELECT produktart FROM kb_posten WHERE bestellung_id=? ORDER BY id", (bid,))] + [con.execute("SELECT produktart FROM kb_bestellungen WHERE id=?", (bid,)).fetchone()[0]]      # noqa: E731
+    fern = date(2027, 6, 1)
+    pruefe("P13", "Produktart kommt vom verknüpften Produkt, nicht aus dem Namen; mitgeschickte bleibt, fremde Nummer ändert nichts",
+           art(o1) == ["torte", "torte"] and art(web([{**wp(102, 1), "produktart": "praline"}], abhol=fern)) == ["praline", "praline"] and art(web([wp(987654, 1)], abhol=fern)) == [None, "sonstiges"]
+           and art(web([wp(102, 1), wp(202, 1)], abhol=fern)) == ["torte", "praline", "gemischt"], art(o1))
     web([wp(102, 5)], quelle="telefon")
     storno = web([wp(102, 4)], bestellstatus="processing", nr="ST")
     kb.aufnehmen({"quelle": "webshop", "fremd_id": "ST", "abholdatum": tag.isoformat(), "posten": [wp(102, 4)], "summe": 1, "bestellstatus": "cancelled"})

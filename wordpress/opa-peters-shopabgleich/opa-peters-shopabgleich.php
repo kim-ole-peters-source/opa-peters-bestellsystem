@@ -2,7 +2,7 @@
 /**
  * Plugin Name: OPA PETERS – Shop-Abgleich mit der Zentrale
  * Description: Holt Produktangaben, Preise und Verkaufsregeln für Eistorten und Eispralinen aus der OPA PETERS Zentrale. Vergleicht zunächst nur; Änderungen an Produkten erst nach dem Einschalten. Legt keine Produkte an, löscht keine und berührt Vitrinen, Eistonnen und Bestellungen nicht.
- * Version: 0.1.2
+ * Version: 0.1.3
  * Requires PHP: 7.4
  * Author: OPA PETERS
  */
@@ -19,7 +19,7 @@ if (!defined('ABSPATH')) { exit; }
 require_once __DIR__ . '/regeln.php';
 
 final class OPSA_Abgleich {
-    const VERSION = '0.1.2';
+    const VERSION = '0.1.3';
     const CRON = 'opsa_abgleich';
     const TYP = 'shopregeln-v1';
     const REGELN = 'opsa_regeln';          // zuletzt geholter Stand
@@ -36,6 +36,7 @@ final class OPSA_Abgleich {
         add_filter('woocommerce_is_purchasable', array(__CLASS__, 'kaufbar'), 99, 2);
         add_filter('woocommerce_variation_is_purchasable', array(__CLASS__, 'kaufbar'), 99, 2);
         add_filter('woocommerce_product_is_visible', array(__CLASS__, 'sichtbar'), 99, 2);
+        add_filter('woocommerce_variation_is_visible', array(__CLASS__, 'groesse_sichtbar'), 99, 3);
         add_action('woocommerce_product_query', array(__CLASS__, 'liste_filtern'));
     }
 
@@ -261,6 +262,9 @@ final class OPSA_Abgleich {
     }
 
     public static function sichtbar($ja, $id) { return $ja && !in_array((int) $id, self::ausgeblendet(), true); }
+
+    /** Produktseite über einen alten Link: keine Größen anbieten, WooCommerce zeigt dann „nicht verfügbar“ statt eines Kaufknopfs. */
+    public static function groesse_sichtbar($ja, $variante, $produkt) { return $ja && !in_array((int) $produkt, self::ausgeblendet(), true); }
 
     public static function liste_filtern($abfrage) {
         $ids = self::ausgeblendet();

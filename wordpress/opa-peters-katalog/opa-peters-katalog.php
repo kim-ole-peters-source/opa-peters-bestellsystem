@@ -2,7 +2,7 @@
 /**
  * Plugin Name: OPA PETERS – Produktübersicht mit Schnellauswahl
  * Description: Stellt den Kurzbefehl [opa_katalog kategorie="eistorten"] bereit: alle Produkte einer Kategorie, Größe und Menge ohne Seitenwechsel wählen, freiwilliger Filter nach Personenzahl. Zeigt außerdem Verkaufsaktionen der Zentrale: [opa_aktionen platz="start"] und Seiten unter /aktion/NAME/. Ohne Kurzbefehl und ohne freigegebene Aktion ändert sich nichts.
- * Version: 0.3.1
+ * Version: 0.3.2
  * Requires PHP: 7.4
  * Author: OPA PETERS
  */
@@ -19,7 +19,7 @@ if (!defined('ABSPATH')) { exit; }
  * Nach dem Hinzufügen meldet die Seite die WooCommerce-Ereignisse „added_to_cart“; ein seitlicher Warenkorb kann sich daran öffnen.
  */
 final class OPK_Katalog {
-    const VERSION = '0.3.1';
+    const VERSION = '0.3.2';
     const WEGE = array('eistorten' => array('Eistorten', '/eistorten/'), 'eispralinen' => array('Eispralinen', '/eispralinen/'), 'eisvitrinen' => array('Eisvitrinen', '/eisvitrinen/'), 'eistonnen' => array('Eistonnen', '/eistonne/'));
     const MAX_MENGE = 999;
 
@@ -241,6 +241,7 @@ final class OPK_Katalog {
         $filter = false;
         $termin = self::termin_adresse();
         foreach ($liste as $p) { foreach ($p['groessen'] as $g) { $filter = $filter || $g['von']; } }
+        $filter = $filter && (!$aktion || count($liste) > 3);                                // bei wenigen Aktionsartikeln hilft der Filter nicht
         ob_start();
         echo '<section class="opk" data-opk data-ziel="' . esc_url(WC_AJAX::get_endpoint('opk_hinzufuegen')) . '" data-korb="' . esc_url(wc_get_cart_url()) . '"' . ($termin !== '' ? ' data-termin="' . esc_url($termin) . '"' : '') . ($aktion ? ' data-aktion="' . (int) $aktion['id'] . '" data-opk-ende="' . self::aktion_ende($aktion) . '"' : '') . '>';
         if (!$aktion || $stufe === 'h1') { echo self::wege($kategorie); }

@@ -82,6 +82,7 @@ zentrale('saison'); $A::lauf();
 $kauf = function ($id) use ($A) { return $A::kaufbar(true, wc_get_product($id)); };
 pruefe('S14', 'Saison: vorher und nachher ausgeblendet, an beiden Grenztagen sichtbar', array($A::ausgeblendet('2030-05-31'), $A::ausgeblendet('2030-06-01'), $A::ausgeblendet('2030-08-31'), $A::ausgeblendet('2030-09-01')) === array(array(101), array(), array(), array(101)));
 pruefe('S15', 'außerhalb der Saison nicht kaufbar, auch nicht über die einzelne Größe; anderes Produkt schon', !$kauf(101) && !$kauf(1012) && $kauf(201) && !$A::sichtbar(true, 101) && $A::sichtbar(true, 999));
+pruefe('S15b', 'Produktseite über alten Link bietet keine Größen an', !$A::groesse_sichtbar(true, 1012, 101) && $A::groesse_sichtbar(true, 2011, 201) && !$A::groesse_sichtbar(false, 2011, 201));
 pruefe('S16', 'Plugin gibt nie etwas frei, was WooCommerce sperrt', $A::kaufbar(false, wc_get_product(201)) === false);
 $W[101]->d['name'] = 'Torte Eins'; $STEUER = false; $f = array(); $W[1011]->d['preis'] = '1'; $a = $A::aenderungen($A::regeln()['daten']['produkte'][0], $f);
 pruefe('S17', 'Preise ohne Steuer eingestellt: Preis wird nicht übernommen', !$a && strpos($f[0]['text'], 'ohne Steuer') !== false, $f); $STEUER = true; $W[1011]->d['preis'] = '34.00';
