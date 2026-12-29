@@ -9,6 +9,24 @@ seine Tests hier stehen.
 **Syntaxprüfungen sind kein Beleg für funktionierende Geschäftsprozesse.**
 Darum gibt es vier Stufen.
 
+## Rezepte, Lieferantenpreise und Zusammenführung mit den Standortgeräten (29.12.2026, Zweig `dev/rezepte-lieferanten-2026-12-29`)
+
+Entwicklungsrechner, künstliche Daten und künstliche Rechnungen, Mailserver simuliert, Chromium. Neu: `werkzeuge/rezepte_lieferanten_test.py`. An die gewollten Änderungen angepasst: `ap09test_web`, `sammelbearbeitung_web`, `uxtest_web` (Kalkulation ist kein eigener Menüpunkt mehr), `ap12test_web` (Meldung nur bei echter Preisfrage), `oberflaechentest`, `push_haken_web`, `design_pruefung`, `buchhaltung_entfernt_test`, `stammdatentest` (kam seit der Sammelbearbeitung nicht mehr bis zum Ende).
+
+| Test (gemeinsamer Stand) | Ergebnis |
+|---|---|
+| `rezepte_lieferanten_test`: Kosten beim Anlegen, Fehleingaben, Preisfrage Ja/Nein, Wirkung auf Rezepte, nur vorgegebene Lieferanten, neuer Händler, neuer Artikel, Umstellung vorhandener Daten, fremdes Unternehmen, Computer und Handy | 77/77 |
+| `standortgeraet_web` / `uxtest_web` / `sammelbearbeitung_web` / `suchtest_web` / `oberflaechentest` | 48/48 · 61/61 · 91/91 · 82/82 · 15/15 |
+| `ap09test` / `ap09test_web` / `ap09nachbesserungstest` / `stammdatentest` | 85/85 · 114/114 · 42/42 · 85/85 |
+| `auftragstest_web` / `produktionstest_web` / `push_haken_web` | 91/91 · 112/112 · 34/34 |
+| `ap13_schreibrechte_web` / `ap13_standortfilter_web` / `ap13_zugangspruefung` | 7/7 · 18/18 · 448 Aufrufe, 0 Befunde |
+| `design_pruefung` | kein waagerechter Überlauf, Kontrast in Ordnung |
+| vor der Zusammenführung: `rechnungslesen_sperre_test` / `mailabruf_schonend_test` | 9/9 · bestanden |
+
+**Schlägt fehl, am Ausgangsstand `6c91614` genauso (nachgeprüft):** `mailabruf_test` 30/42, `mailkonten_web` 11/16 (beide seit der Abschaltung der Kundenmails), `ap13_rueckrollen` gegen `6c91614` 27/29 (R4b, R18b; alle übrigen Rückweg-Prüfungen bestanden). **Laut früherem Protokoll ebenso, hier nicht erneut am Ausgangsstand geprüft:** `ap13_ende_zu_ende` 56/62 (E1m, E3c–E3g; E4 Rechnung bis Rezept besteht), `ap12test_web` (N1 nur noch wegen `sicherung_fehler`, danach Abbruch).
+
+**Nicht ausgeführt:** Shop-, Sicherungs-, WordPress- und Update-Tests, `buchhaltung_entfernt_test`, `ap11test*`; kein echtes Postfach, keine echten Rechnungen, keine echten Geräte, kein Safari, nichts auf dem Server.
+
 ## Standortgeräte und Kundenabholung (29.12.2026, Zweig `dev/standort-abholung-2026-12-29`)
 
 Entwicklungsrechner, künstliche Daten, Chromium. Neu: `werkzeuge/standortgeraet_web.py`. Angepasst an die gewollten Änderungen: `oberflaechentest` (O4, O5b, O6; O5d entfällt), `uxtest_web` (U22, U31), `design_pruefung` und `stammdatentest` (Adressen).

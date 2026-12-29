@@ -820,3 +820,9 @@ Die Gestaltung der internen Oberflächen liegt zentral in `static/design.css` (T
 - `auftraege.suche_zerlegen` trennt Datum und Namen, `suche_standort` sucht mit `op_passt` nur im eigenen Standort.
 - `verwaltung_auftraege.abholungen_heute` ist die einzige Quelle für „Kundenbestellungen heute“.
 - `/cockpit/task` verlangt immer die PIN; ein mitgeschickter Name wird nicht mehr ausgewertet.
+
+## Rezepte und Lieferantenpreise (29.12.2026)
+
+- `verwaltung_rezepte.py`: Liste, Kopf mit Reitern und die Seite „Neues Rezept“. Die Kosten rechnet immer `kalkulation.rechnen_aus` auf dem Server; `static/rezepte.js` schickt nur die Eingaben an `/admin/kalkulation/rezept/kosten` (liest nur). Rezept und Zutaten werden in einer Transaktion angelegt.
+- `lieferantenpreise.py`: `stamm_lieferanten.rechnung_abruf` (leer = nie gewählt, 1 = wird gesucht, 0 = bewusst aus) und `rechnung_absender` (Adressen oder Domänen). `fragen` leitet offene Preisfragen aus den vorhandenen Rechnungspositionen ab, je Bezugsquelle nur aus der neuesten Rechnung; keine eigene Tabelle. `beantworten` übernimmt über die zentrale Preisfunktion aus `rechnungen.py`.
+- `mailbasis.ImapSmtpPostfach.abrufen(nur_absender=…)` prüft zuerst nur die Kopfzeile und lädt den Inhalt nur bei passendem Absender. Der automatische Abruf nutzt denselben Filter (`rechnungs_filter_anschluss`). Ohne vorgegebenen Lieferanten wird nichts gelesen.

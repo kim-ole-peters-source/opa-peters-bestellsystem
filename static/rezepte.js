@@ -40,6 +40,7 @@
       knoepfe();
       var neu = liste.lastElementChild;
       setTimeout(function () {
+        if (neu.contains(document.activeElement)) return;      /* wer schon tippt, wird nicht zurückgeholt */
         var feld = neu.querySelector('.op-auswahl-eingabe') || neu.querySelector('select');
         if (feld) feld.focus();
       }, 60);

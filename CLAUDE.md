@@ -149,6 +149,8 @@ iPad und Standort-Tablets.
 | `verwaltung_produktion.py` | AP08: Seiten `/admin/produktion*` (auch Neu, Auftrag, Rückgaben), `/admin/kalender`, `/standort/produktion` |
 | `kalkulation.py` | AP09: Warenkosten, Faktor, empfohlener Preis, Neuberechnung bei Preisänderung, Preisauswirkungen, bewusste Preisübernahme |
 | `rechnungen.py` | AP09: Lieferantenrechnungen lesen, zuordnen, Doppelschutz, Übernahme über die zentrale Preisfunktion |
+| `verwaltung_rezepte.py`, `static/rezepte.js` | **Rezepte** (Rezepte und Kalkulation in einem Bereich): Liste, Neuanlage mit sofortigen Kosten, Kostenübersicht; gerechnet wird nur in `kalkulation.py` |
+| `lieferantenpreise.py` | vorgegebene Lieferanten (`rechnung_abruf`, `rechnung_absender`), Mailfilter, offene Preisfragen und Antwort Ja/Nein |
 | `inventur.py` | AP09: Festschreiben, Abschlussprüfung, Gebinde + lose Menge |
 | `verwaltung_ap09.py` | AP09: Seiten `/admin/rechnungen*`, `/admin/kalkulation/auswirkungen`, Rechtetabelle der neuen Adressen |
 | `kundenbestellungen.py` | Kundenbestellungen, mandantengetrennt |
@@ -217,6 +219,7 @@ prüft `update.sh pruefen` (Sicherung, Wiederherstellungsprobe, Migrationsprobe 
 | `werkzeuge/bestellabgleich_test.py`, `werkzeuge/wordpress_bestelluebertragung_test.php`, `werkzeuge/wordpress_bestelluebertragung_gegentest.py`, `werkzeuge/ressourcen_test.py` | Bestellabgleich (Ausfall, Neustart, 2.000 Bestellungen; `--menge`), Plugin-Prüfstand (PHP), Plugin gegen Zentrale, Ressourcenkoordination |
 | `werkzeuge/sicherungstest.py`, `werkzeuge/sicherheitstest.py` | gezielte Tests von Sicherung und Zugang |
 | `werkzeuge/sammelbearbeitung_web.py` | Sammelbearbeitung: alle Listen und Aktionen, Rechte, Unternehmen, Standorte, Löschregeln, Bedienung (`--fotos <Ordner>`) |
+| `werkzeuge/rezepte_lieferanten_test.py` | Rezepte mit Kosten, Preisfragen, vorgegebene Lieferanten, neuer Händler und Artikel, Umstellung (`--fotos <Ordner>`) |
 | `werkzeuge/standortgeraet_web.py` | Standortgerät: Kundenauftrag suchen (Name, Teil des Namens, Datum), Nachrichten mit PIN, Kundenbestellungen heute mit Vermerk, Tagesaufgaben mit PIN (`--fotos <Ordner>`) |
 | `werkzeuge/uxtest_web.py` | UX: sieben Bereiche, Rollen, Übersicht, Standort-Abläufe, Leisten, Formularschutz (`<Fotoordner>`) |
 | `werkzeuge/oberflaechentest.py` | Browsertest der Oberfläche mit Bildschirmfotos (`--fotos <Ordner>`) |
@@ -241,7 +244,7 @@ python -m py_compile app.py kundenbestellungen.py \
   personal.py zeiterfassung.py lohnvorbereitung.py verwaltung_ap11.py \
   benachrichtigungen.py suche_global.py verwaltung_ap12.py zugriffsstandorte.py \
   sammelbearbeitung.py navigation.py startseite.py systemstand.py verwaltung_system.py verwaltung_mailkonten.py \
-  bestellabgleich.py verwaltung_bestellabgleich.py ressourcen.py standort_nachrichten.py werkzeuge/update_helfer.py werkzeuge/rueckroll_schutz.py \
+  bestellabgleich.py verwaltung_bestellabgleich.py ressourcen.py standort_nachrichten.py verwaltung_rezepte.py lieferantenpreise.py werkzeuge/update_helfer.py werkzeuge/rueckroll_schutz.py \
   werkzeuge/*.py
 bash -n update.sh
 bash -n testumgebung.sh
@@ -256,6 +259,7 @@ node --check static/shop.js
 node --check static/suche.js
 node --check static/bedienung.js
 node --check static/sammel.js
+node --check static/rezepte.js
 node --check static/onlineshop.js
 node --check static/service-worker.js
 node --check static/globalsuche.js

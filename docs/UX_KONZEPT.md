@@ -15,7 +15,8 @@ Maßgeblich bleibt `docs/MASTERAUFTRAG.md`; Designregeln stehen in `docs/DESIGNS
 | Heute · Aufträge · Produktion · Nachrichten | Startseite · Kundenaufträge · Herstellung/Dekoration · Nachrichten und Benachrichtigungen |
 | Kalender | Kalender, Rückgaben |
 | Standorte und Einkauf | Interne Bestellungen, Einkauf, Onlineshop, Tagesaufgaben |
-| Artikel und Rezepte · Personal · Einstellungen | wie in der Tabelle unten |
+| Artikel und Rezepte | Sortiment, Lieferantenpreise (offene Preisfragen zuerst), Rezepte (samt Kosten, Einkaufspreisen und Preisänderungen), Inventur |
+| Personal · Einstellungen | wie in der Tabelle unten |
 
 ## 1. Die sieben Hauptbereiche (Stand bis 29.12.2026, durch Abschnitt 0 ersetzt)
 
