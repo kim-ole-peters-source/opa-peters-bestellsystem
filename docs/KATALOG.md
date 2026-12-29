@@ -1,6 +1,6 @@
 # Produktübersicht mit Schnellauswahl (Phase 3)
 
-**Stand:** 29. Dezember 2026, Version 0.4.6, Zweig `dev/phase3-wunschtermin-2026-12-29`. Nicht freigegeben, nirgends installiert.
+**Stand:** 29. Dezember 2026, Version 0.4.7, Zweig `dev/phase3-wunschtermin-2026-12-29`. Nicht freigegeben, nirgends installiert.
 
 Das Plugin `wordpress/opa-peters-katalog` stellt den Kurzbefehl `[opa_katalog kategorie="eistorten" titel="Unsere Eistorten" ausser="NUMMER"]` bereit. Dazu kommen die Verkaufsaktionen (unten). Ohne Kurzbefehl und ohne freigegebene Aktion ändert sich nichts.
 

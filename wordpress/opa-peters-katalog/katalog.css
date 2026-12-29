@@ -118,3 +118,5 @@ body:is(.woocommerce-shop, .single-product):has(.opkat) { background: #edf2f5 !i
 .opkat .opkat-filter input { border: 1px solid #7d8fa3 !important; border-radius: 8px !important; background: #fff !important; }
 .single-product:has(.opkat) :is(.related li.product, .opseo-product-note) { background: #fff !important; }
 .single-product:has(.opkat) .op-chip.is-an { border-color: #58718d !important; background: #58718d !important; color: #fff !important; opacity: 1 !important; }
+.single-product:has(.opkat) .op-chip { transition: none !important; }
+@media (max-width: 640px) { body:has(.opkat-leiste) #ast-scroll-top { bottom: calc(68px + env(safe-area-inset-bottom)) !important; } }
