@@ -642,6 +642,7 @@ def main():
         class Handler:
             def __init__(self, rechte): self.rechte = rechte
             def darf(self, r): return r in self.rechte
+            def is_admin(self): return False          # ohne Sammelleiste (dort geprüft: sammelbearbeitung_web)
 
         vst.init({"esc": lambda x: html.escape(str(x if x is not None else ""), quote=True), "admin_kopf": lambda *a, **k: "",
                   "db": lambda: sqlite3.connect(os.path.join(DATEN, "bestellsystem.db"), timeout=30),

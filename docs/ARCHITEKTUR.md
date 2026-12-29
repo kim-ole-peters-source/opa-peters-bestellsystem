@@ -710,6 +710,7 @@ jeweils letzten Eintrags. Der Verlust ist damit vor der Entscheidung bekannt.
   - Der alte Bestand in `settings.json` und `cockpit_item_states` wird **nicht verändert oder gelöscht**; übernommene Einträge blendet das alte Cockpit aus (`ohne_uebernommene_jobs`). Neue Einträge über `/api/production-job` landen im alten Plan und werden – nur bei eingeschalteter Automatik (`prod_meta.alt_laufend`) – sofort übernommen.
   - Sichtbarkeit am Standort wie im alten Plan: „Produktion“ alle Bereiche, Schwarzenbek Torten und Vitrinen, sonst nichts (`produktion_manuelle_arten`).
 - **Rückgaben:** `prod_rueckgaben` hält fest, ob ein Mietgerät tatsächlich zurück ist (Person, Zeit, Standort, Notiz; Zurücknahme bleibt sichtbar). Die Buchung `shop_reservierungen` wird nicht angefasst.
+- **Wochenplan (29.12.2026):** `/admin/produktion` zeigt `seite_woche` (`?tag=` wählt die Woche); jede Filterangabe oder `?ansicht=liste` öffnet `seite_liste`. `_wochenplan` baut die Tage für Verwaltung und Standort, `produktion.arbeitstage` und `naechster_arbeitstag` lesen die vorhandenen Regeln. Fertigmelden nutzt unverändert `status_setzen`. Keine eigene Datenhaltung.
 - **Produktionsansicht:** `/admin/produktion/auftrag` zeigt Posten, Wünsche, Notiz, Abholung, Geräte – ohne Preise, Zahlung, Kontaktdaten und Kundennamen. Menüpunkte und Glocke der Verwaltung zeigen nur noch Seiten, deren Recht die Person hat.
 
 
@@ -820,3 +821,9 @@ Die Gestaltung der internen Oberflächen liegt zentral in `static/design.css` (T
 - `auftraege.suche_zerlegen` trennt Datum und Namen, `suche_standort` sucht mit `op_passt` nur im eigenen Standort.
 - `verwaltung_auftraege.abholungen_heute` ist die einzige Quelle für „Kundenbestellungen heute“.
 - `/cockpit/task` verlangt immer die PIN; ein mitgeschickter Name wird nicht mehr ausgewertet.
+
+## Rezepte und Lieferantenpreise (29.12.2026)
+
+- `verwaltung_rezepte.py`: Liste, Kopf mit Reitern und die Seite „Neues Rezept“. Die Kosten rechnet immer `kalkulation.rechnen_aus` auf dem Server; `static/rezepte.js` schickt nur die Eingaben an `/admin/kalkulation/rezept/kosten` (liest nur). Rezept und Zutaten werden in einer Transaktion angelegt.
+- `lieferantenpreise.py`: `stamm_lieferanten.rechnung_abruf` (leer = nie gewählt, 1 = wird gesucht, 0 = bewusst aus) und `rechnung_absender` (Adressen oder Domänen). `fragen` leitet offene Preisfragen aus den vorhandenen Rechnungspositionen ab, je Bezugsquelle nur aus der neuesten Rechnung; keine eigene Tabelle. `beantworten` übernimmt über die zentrale Preisfunktion aus `rechnungen.py`.
+- `mailbasis.ImapSmtpPostfach.abrufen(nur_absender=…)` prüft zuerst nur die Kopfzeile und lädt den Inhalt nur bei passendem Absender. Der automatische Abruf nutzt denselben Filter (`rechnungs_filter_anschluss`). Ohne vorgegebenen Lieferanten wird nichts gelesen.

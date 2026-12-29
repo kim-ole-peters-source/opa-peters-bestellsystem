@@ -22,6 +22,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 
 import datenbank as dbk
+import lieferantenpreise as lp
 
 DB = ""
 DATEN = ""
@@ -209,14 +210,16 @@ def _q_produktion(con, uid):
 
 
 def _q_rechnungen(con, uid):
-    return [{"art": "preisfreigabe", "schluessel": str(z["rechnung_id"]), "titel": "Einkaufspreise einer Rechnung warten auf Freigabe", "detail": f"{z['n']} Position(en)",
-             "link": f"/admin/rechnungen/ansicht?id={z['rechnung_id']}"}
-            for z in con.execute("SELECT rechnung_id, COUNT(*) n FROM rg_positionen WHERE unternehmen_id=? AND art='artikel' AND status IN ('bereit','offen') GROUP BY rechnung_id "
-                                 "ORDER BY rechnung_id DESC LIMIT 100", (uid,))]
+    """Nur echte Preisfragen (ein angelegter Artikel eines vorgegebenen Lieferanten ist teurer oder billiger geworden), eine Meldung je Rechnung."""
+    anzahl = {}
+    for f in lp.fragen(con, uid):
+        anzahl[f["rechnung_id"]] = anzahl.get(f["rechnung_id"], 0) + 1
+    return [{"art": "preisfreigabe", "schluessel": str(rid), "titel": "Neue Lieferantenpreise: übernehmen?", "detail": f"{n} Artikel", "link": "/admin/rechnungen"}
+            for rid, n in sorted(anzahl.items(), reverse=True)[:100]]
 
 
 def _q_kalkulation(con, uid):
-    return [{"art": "kalkulation_unter_ziel", "schluessel": str(z["id"]), "titel": f"Kalkulation unter dem Zielfaktor: {z['rezept_name'] or 'Rezept'}", "detail": "",
+    return [{"art": "kalkulation_unter_ziel", "schluessel": str(z["id"]), "titel": f"Rezept unter der Zielmarge: {z['rezept_name'] or 'Rezept'}", "detail": "",
              "link": f"/admin/kalkulation/rezept?id={z['rezept_id']}"}
             for z in con.execute("SELECT id, rezept_id, rezept_name FROM kalk_auswirkungen WHERE unternehmen_id=? AND status='offen' AND unter_ziel=1 ORDER BY id DESC LIMIT 100", (uid,))]
 

@@ -14,6 +14,30 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 29.12.2026 – Produktion als Wochenplan (Zweig `dev/produktion-wochenplan-2026-12-29`, enthält `dev/rezepte-lieferanten-2026-12-29`)
+
+**Datenbank:** durch den Wochenplan keine Migration (die zwei Spalten aus dem Eintrag darunter gelten weiter). **Rückrollen:** nur Programm (`opa-update zurueck`); Aufgaben bleiben unverändert. **Kosten:** keine. **Nicht eingespielt.**
+
+- **Geändert:** *Produktion* öffnet den Wochenplan (Auswahl des Betreibers, Vorschlag 3): sieben Tage nebeneinander, am Handy untereinander, freie Tage schmal. Offene Aufgaben vergangener Tage stehen bei „heute“ mit dem Hinweis, seit wann.
+- **Neu:** „Fertig“ und „Doch nicht fertig“ direkt auf der Karte; Woche vor und zurück; in der Aufgabe „Auf den nächsten Produktionstag schieben“ (nie nach der Abholung).
+- **Geändert:** Neue Aufgabe, alle Aufgaben (Filter, Kennzahlen, Sammelbearbeitung), erledigte Aufgaben, Kalender, Rückgaben, Regeln und Übernahme liegen hinter einem Knopf unter dem Plan. Alte Verweise mit Filterangaben führen weiter in die Liste.
+- **Geändert:** Standortgeräte zeigen denselben Wochenplan mit ihren eigenen Aufgaben. Aufgabe antippen, dann mit persönlicher PIN fertig melden.
+- **Sicherheit:** Die Liste zeigte Konten ohne Auftragsrecht (Rolle Produktion) Kundennamen, entgegen AP08-21. Sie sehen jetzt in Plan und Liste nur die Auftragsnummer.
+
+### 29.12.2026 – „Rezepte“ mit Kosten in einem Bereich, Lieferantenpreise nur von vorgegebenen Lieferanten (Zweig `dev/rezepte-lieferanten-2026-12-29`, enthält `dev/standort-abholung-2026-12-29`)
+
+**Datenbank:** zwei zusätzliche Spalten an `stamm_lieferanten` (`rechnung_abruf`, `rechnung_absender`), beim Programmstart von selbst angelegt; kein Datensatz gelöscht. **Rückrollen:** nur Programm (`opa-update zurueck`), die Spalten stören den alten Stand nicht; übernommene Preise bleiben. **Kosten:** keine. **Nicht eingespielt.**
+
+- **Geändert:** *Kalkulation* und *Rezepte* sind ein Bereich mit dem Namen *Rezepte*. Die alte Adresse `/admin/kalkulation` führt dorthin; Einkaufspreise und Preisänderungen sind Reiter.
+- **Neu:** Beim Anlegen eines Rezepts werden alle Zutaten auf einer Seite eingetragen. Darunter stehen sofort die Kosten je Zutat, gesamt, je Liter und je Portion sowie der empfohlene Preis. Im gespeicherten Rezept steht dieselbe Übersicht unter den Zutaten.
+- **Geändert:** *Lieferantenrechnungen* heißt *Lieferantenpreise* und dient nur noch Rezepten, neuen Artikeln und Inventur. Hat ein angelegter Artikel auf einer Rechnung einen neuen Preis, fragt die Seite „übernehmen? Ja / Nein“. Nach Ja gilt er auch in den Rezepten. Ein Verkaufspreis ändert sich dadurch nie von selbst.
+- **Geändert:** Mails werden nur noch von vorgegebenen Lieferanten gelesen (Absenderadresse oder Firmenname, letzte 90 Tage). Bei allen anderen wird nur die Absenderzeile angesehen, der Inhalt bleibt ungelesen auf dem Server.
+- **Neu:** Ein Lieferant kommt durch die erste von Hand hochgeladene Rechnung auf die Liste und lässt sich dort jederzeit abschalten. Beim ersten Start stehen alle Lieferanten darauf, von denen schon eine Rechnung hochgeladen oder ein Preis übernommen wurde.
+- **Neu:** Aus einer Rechnungszeile entsteht in einem Schritt ein Artikel mit Preis, Warengruppe und auf Wunsch bestellbar für die Standorte.
+- **Geändert:** Meldungen gibt es nur noch bei echten Preisfragen, nicht mehr bei jeder gelesenen Rechnung.
+- **Behoben:** In den Handykarten liefen Zusatzangaben in den Wert hinein; „unter Ziel“ hatte keine Farbe.
+- **Erhalten:** alle gespeicherten Rechnungen, Preise, Preisverläufe und Rezepte.
+
 ### 29.12.2026 – Standortgeräte: Kundenabholung, Nachrichten und Tagesaufgaben mit PIN, einfachere Suche (Zweig `dev/standort-abholung-2026-12-29`, baut auf `6c91614` auf)
 
 **Datenbank:** keine Migration. **Rückrollen:** nur Programm (`opa-update zurueck`); gespeicherte Vermerke, Nachrichten und Aufgaben bleiben lesbar. **Kosten:** keine. **Nicht eingespielt.**

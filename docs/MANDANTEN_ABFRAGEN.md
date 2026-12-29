@@ -1,6 +1,6 @@
 # Mandantenbezug der Abfragen – verbindliche Liste
 
-**Stand:** 29.12.2026 23:42 · **Offene Abfragen:** 0
+**Stand:** 30.12.2026 00:08 · **Offene Abfragen:** 0
 
 Automatisch erzeugt mit `python3 werkzeuge/mandanten_bericht.py`.
 Nach jedem Arbeitspaket neu erzeugen, dann stimmt der Stand.

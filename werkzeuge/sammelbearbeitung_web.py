@@ -272,10 +272,10 @@ def main():
         melde("S7", "Prüfliste: Gebindegröße wie angezeigt bestätigt", len(da) == 1 and eins("SELECT gebinde_geprueft FROM produkt_haendler WHERE id=?", ph) == 1 and float(eins("SELECT inhalt_menge FROM produkt_haendler WHERE id=?", ph)) == 13, (da, r))
         re_ = [ins("rezepte", name=n, created_at=HEUTE, unternehmen_id=1) for n in ("Basis", "Vanille", "Alt")]
         ins("rezept_zutaten", rezept_id=re_[1], unterrezept_id=re_[0], menge=1, einheit="l", unternehmen_id=1)
-        da, d2 = werte(chef, "/admin/rezepte", "rezepte"), werte(chef, "/admin/kalkulation", "rezepte")
+        da, d2 = werte(chef, "/admin/rezepte", "rezepte"), werte(chef, "/admin/rezepte", "rezepte")
         r = sammel(chef, "rezepte", "loeschen", [re_[0], re_[2]])
         melde("S8", "Rezepte: unbenutztes gelöscht, als Zutat benutztes bleibt mit Begründung", set(map(str, re_)) <= set(da) & set(d2) and eins("SELECT COUNT(*) FROM rezepte WHERE id=?", re_[0]) == 1
-              and eins("SELECT COUNT(*) FROM rezepte WHERE id=?", re_[2]) == 0 and "Basis: Diese Sorte ist Zutat" in r["error"], r)
+              and eins("SELECT COUNT(*) FROM rezepte WHERE id=?", re_[2]) == 0 and "Basis: Dieses Rezept ist Zutat" in r["error"], r)
         da = werte(chef, "/admin/kalkulation/auswirkungen", "auswirkungen")
         r0 = sammel(chef, "auswirkungen", "uebernehmen", da)
         r = sammel(chef, "auswirkungen", "gesehen", da)
@@ -533,7 +533,7 @@ def browser(chef):
         s2.locator("#rezeptSuche").fill("Sorte 3")
         s2.wait_for_timeout(700)
         w = s2.locator("[data-sammel-zahl]").inner_text()
-        melde("B11", "Suche nach dem Auswählen: ausgeblendete Einträge werden nicht heimlich mitbearbeitet", w.startswith("1 Sorte"), w)
+        melde("B11", "Suche nach dem Auswählen: ausgeblendete Einträge werden nicht heimlich mitbearbeitet", w.startswith("1 Rezept"), w)
         for adresse, bild in (("/admin/shop", "shop_handy.png"), ("/admin/rezepte", "rezepte_handy.png")):
             s2.goto(lt.BASIS + adresse, wait_until="load")
             s2.locator(".op-sammel-wahl input").first.check()

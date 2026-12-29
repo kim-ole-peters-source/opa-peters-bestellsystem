@@ -58,7 +58,7 @@ def main():
         # 1 Verwaltungsseiten
         seiten = ["/admin", "/admin?standort=schwarzenbek", "/admin/orders", "/admin/kundenbestellungen",
                   "/admin/messages", "/admin/products", "/admin/personal/zeiten", "/admin/personal", "/admin/personal/freigaben", "/admin/personal/lohn",
-                  "/admin/aufgaben", "/admin/kalkulation", "/admin/rezepte",
+                  "/admin/aufgaben", "/admin/rezepte",
                   "/admin/locations", "/admin/inventur", "/admin/sicherung", "/admin/benutzer",
                   "/admin/unternehmen", "/admin/protokoll", "/admin/settings", "/admin/einkauf",
                   "/admin/categories", "/admin/import", "/admin/zwei-faktor", "/admin/mehr"]
@@ -105,7 +105,7 @@ def main():
             x in cock for x in ("Tagesübersicht", "Tagesaufgaben", "Kundenbestellungen heute", "Betriebliche Informationen")))
         gesperrt = []
         for s in ("/admin", "/admin/orders", "/admin/settings", "/admin/benutzer",
-                  "/admin/sicherung", "/admin/kalkulation", "/admin/locations", "/admin/protokoll"):
+                  "/admin/sicherung", "/admin/rezepte", "/admin/locations", "/admin/protokoll"):
             status, text, kopf = lt.ruf(s, cookie=sz)
             if status == 200 and 'class="seite-nav"' in text:
                 gesperrt.append(s)

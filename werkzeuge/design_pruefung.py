@@ -20,7 +20,7 @@ import lasttest as lt  # noqa: E402
 DATEN = "/tmp/op-design"
 PW = "Kornfeld-Tulpe-5Q!Marzipan"
 VERWALTUNG = ["/admin", "/admin?standort=schwarzenbek", "/admin/orders", "/admin/kundenbestellungen", "/admin/messages", "/admin/products",
-              "/admin/personal/zeiten", "/admin/personal", "/admin/personal/freigaben", "/admin/personal/lohn", "/admin/aufgaben", "/admin/kalkulation",
+              "/admin/personal/zeiten", "/admin/personal", "/admin/personal/freigaben", "/admin/personal/lohn", "/admin/aufgaben", "/admin/kalkulation/rezept?id=neu",
               "/admin/rezepte", "/admin/locations", "/admin/inventur", "/admin/sicherung", "/admin/benutzer", "/admin/unternehmen",
               "/admin/protokoll", "/admin/settings", "/admin/einkauf", "/admin/categories", "/admin/import", "/admin/zwei-faktor", "/admin/mehr",
               "/admin/kalender", "/admin/produktion", "/admin/auftraege", "/admin/rechnungen", "/admin/benachrichtigungen",

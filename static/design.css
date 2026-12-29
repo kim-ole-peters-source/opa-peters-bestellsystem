@@ -872,6 +872,55 @@ tr.ist-gewaehlt[data-sammel], tr.ist-gewaehlt[data-sammel] > td { background: va
 }
 .kb-tagesauftraege > .op-sammel-alle { margin: 8px 10px; }
 
+/* ---------- Rezepte (verwaltung_rezepte.py): Zutatenzeilen und Kosten direkt darunter ---------- */
+.rz-zutat { display: grid; grid-template-columns: minmax(0, 1fr) 120px 120px 44px; gap: 10px; align-items: end; padding: 8px 0; border-bottom: 1px solid var(--op-border); }
+.rz-zutat label { min-width: 0; margin: 0; }
+.rz-zutat input, .rz-zutat select { width: 100%; min-width: 0; }
+.rz-weg { min-width: 44px; min-height: 44px; padding: 0; font-size: 20px; line-height: 1; }
+#rezeptMehr { margin-top: 12px; }
+.rz-kosten-raster { display: grid; grid-template-columns: repeat(auto-fit, minmax(168px, 1fr)); gap: 10px; margin: 4px 0 14px; }
+.rz-kosten { display: grid; gap: 2px; align-content: start; padding: 12px 14px; border: 1px solid var(--op-border); border-radius: var(--radius-md); background: var(--op-background); }
+.rz-kosten span { font-size: 13px; color: var(--op-muted); }
+.rz-kosten b { font-size: 22px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.rz-kosten small { font-size: 12px; color: var(--op-muted); }
+.rz-kosten.stark { background: var(--op-selected); border-color: var(--op-eisblau); }
+@media (max-width: 760px) {
+  .rz-zutat { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px; }
+  .rz-zutat .rz-artikel { grid-column: 1 / -1; }
+  .rz-kosten-raster { grid-template-columns: 1fr 1fr; }
+}
+
+/* ---------- Lieferantenpreise (verwaltung_ap09.py): eine Frage je neuem Preis ---------- */
+.lp-frage { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 4px 20px; align-items: center; padding: 16px 0; border-top: 1px solid var(--op-border); }
+.lp-frage h3 { margin: 0; }
+.lp-frage p { margin: 2px 0; }
+.lp-frage > p { grid-column: 1 / -1; }
+.lp-preis { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; font-size: 18px; font-variant-numeric: tabular-nums; }
+.lp-preis span:first-child { color: var(--op-muted); }
+.lp-preis i { font-style: normal; color: var(--op-muted); }
+.lp-preis b { font-size: 26px; line-height: 1.1; }
+.lp-antwort { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-top: 8px; }
+.lp-antwort form { margin: 0; }
+.lp-antwort .vw-haken-zeile { flex-basis: 100%; }
+.lp-liste { list-style: none; margin: 0 0 14px; padding: 0; }
+.lp-liste li { padding: 10px 0; border-bottom: 1px solid var(--op-border); }
+@media (max-width: 760px) {
+  .lp-frage { grid-template-columns: 1fr; }
+  .lp-antwort form, .lp-antwort button { width: 100%; }
+}
+
+.vw-tabelle.rz-kostenliste { min-width: 0; }
+.vw-marke.fehlt { background: var(--st-fehler-bg); color: var(--st-fehler-fg); }
+.vw-marke.da { background: var(--st-ok-bg); color: var(--st-ok-fg); }
+/* Handykarten: der kleine Zusatz steht unter dem Wert statt daneben */
+@media (max-width: 640px) {
+  table.op-karten td:has(> .vw-klein-block) { flex-wrap: wrap; row-gap: 2px; }
+  table.op-karten td > .vw-klein-block { flex: 0 0 100%; text-align: right; }
+  table.op-karten td:has(> .vw-klein-block) > a, table.op-karten td:has(> .vw-klein-block) > b { max-width: 60%; }
+  table.op-karten td.lp-aktionen { display: block; text-align: left; }
+  table.op-karten td.lp-aktionen .vw-aufklapp { margin-bottom: 6px; }
+}
+@media (max-width: 640px) { .vw-tabelle.rz-kostenliste th, .vw-tabelle.rz-kostenliste td { padding: 10px 6px; white-space: normal; letter-spacing: 0; } }
 /* ===== Produktion: Wochenplan (29.12.2026) – sieben Tage nebeneinander, auf Handy und Tablet untereinander ===== */
 .pw-zurueck { margin: 22px 0 -14px; }
 .pw-zurueck a { display: inline-flex; align-items: center; min-height: 44px; color: var(--op-brand); font-weight: 700; text-decoration: none; }

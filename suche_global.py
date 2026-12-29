@@ -268,7 +268,7 @@ BEREICHE = [
     ("artikel", "Artikel", "Sortiment", (SORT_,), _b_artikel, _a_artikel),
     ("lieferanten", "Lieferanten", "Einkauf", (SORT_,), _b_lieferanten, _a_lieferanten),
     ("shopprodukte", "Shop-Produkte", "Sortiment", (SORT_,), _b_shopprodukte, _a_shopprodukte),
-    ("rezepte", "Rezepturen", "Kalkulation", ("kalkulation.verwalten", "einkaufspreise.sehen"), _b_rezepte, _a_rezepte),
+    ("rezepte", "Rezepte", "Rezepte", ("kalkulation.verwalten", "einkaufspreise.sehen"), _b_rezepte, _a_rezepte),
     ("produktion", "Produktionsaufgaben", "Produktion", (PROD,), _b_produktion, _a_produktion),
     ("kalender", "Kalendertermine", "Produktion", (PROD,), _b_kalender, _a_kalender),
     ("abwesenheiten", "Urlaub und Abwesenheiten", "Personal", ("personal.urlaub",), _b_abwesenheiten, _a_abwesenheiten),

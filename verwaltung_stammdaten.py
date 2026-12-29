@@ -439,11 +439,18 @@ def seite_lieferanten(handler, query):
         f"<td class='zahl'>{l['artikel']}</td><td>{'' if l['aktiv'] else _marke('inaktiv')}</td></tr>" for l in liste
     ) or "<tr><td colspan='6'>Noch keine Lieferanten.</td></tr>"
     return f"""
-    {kopf('Lieferanten', f'{len(liste)} Lieferanten und Bezugsquellen', '', 'lieferanten')}{meldungen(query)}
+    {kopf('Lieferanten', f'{len(liste)} Lieferanten und Bezugsquellen', '', 'lieferanten')}{meldungen(query)}{_preis_hinweis(handler)}
     <div class="vw-tabelle-wrap"><table class="vw-tabelle">
       <thead><tr><th>Firma</th><th>Art</th><th>Ansprechpartner</th><th>Kontakt</th><th class="zahl">Artikel</th><th></th></tr></thead>
       <tbody>{reihen}</tbody></table></div>{sb.leiste(handler, "lieferanten")}
     <details class="vw-aufklapp"><summary>+ Neuen Lieferanten anlegen</summary>{_lieferant_formular(None)}</details>"""
+
+
+def _preis_hinweis(handler):
+    if not (handler.darf("buchhaltung.verwalten") and handler.darf("einkaufspreise.sehen")):
+        return ""
+    return ('<p class="vw-klein">Hier stehen die Kontaktdaten. Neue Preise übernehmen, Rechnungen hochladen und festlegen, von wem Rechnungen gesucht werden: '
+            '<a href="/admin/rechnungen">Lieferantenpreise</a>.</p>')
 
 
 def _lieferant_formular(l):

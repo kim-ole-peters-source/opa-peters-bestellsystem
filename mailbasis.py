@@ -176,13 +176,16 @@ class ImapSmtpPostfach(Postfach):
         self.cfg = cfg
         self.smtp_legt_ab = bool(cfg.get("smtp_legt_ab", False))
 
-    def abrufen(self, ordner="INBOX", seit=None, bekannt=None, grenze=None):
+    def abrufen(self, ordner="INBOX", seit=None, bekannt=None, grenze=None, nur_absender=None):
         """Liefert die Nachrichten EINZELN nacheinander (Generator).
 
         Früher wurden alle Nachrichten des Zeitraums – beim ersten Lauf nach jedem Programmstart das ganze
         Postfach samt Anhängen – gleichzeitig in den Arbeitsspeicher geladen. Bei großen Postfächern konnte
         das den Server an die Speichergrenze bringen. Jetzt liegt immer nur eine Nachricht im Speicher;
-        übergroße Nachrichten (über MAX_NACHRICHT_BYTES) werden übersprungen und gemeldet."""
+        übergroße Nachrichten (über MAX_NACHRICHT_BYTES) werden übersprungen und gemeldet.
+
+        ``nur_absender``: Funktion(Absenderzeile) -> wahr/falsch. Passt der Absender nicht, wird die Nachricht gar nicht erst
+        heruntergeladen (nur ihr Briefkopf wird gelesen)."""
         import imaplib
         c = self.cfg
         if ordner == "Sent":          # der Gesendet-Ordner heißt je Anbieter anders (STRATO z. B. „Gesendete Objekte“)
@@ -205,9 +208,10 @@ class ImapSmtpPostfach(Postfach):
                 if grenze and geholt >= grenze:
                     print(f"Mail-Abruf: Grenze von {grenze} Nachrichten je Lauf erreicht, Rest beim nächsten Lauf.", flush=True)
                     break
-                zahl, mid = 0, ""
+                zahl, mid, von = 0, "", None
                 try:
-                    _, kopf = m.fetch(nr, "(RFC822.SIZE BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])")
+                    felder = "MESSAGE-ID FROM" if nur_absender else "MESSAGE-ID"
+                    _, kopf = m.fetch(nr, f"(RFC822.SIZE BODY.PEEK[HEADER.FIELDS ({felder})])")
                     for teil in kopf or []:
                         stueck = teil if isinstance(teil, bytes) else (teil[0] + b"\n" + teil[1] if isinstance(teil, tuple) and len(teil) > 1 else b"")
                         treffer = re.search(rb"RFC822\.SIZE (\d+)", stueck)
@@ -216,8 +220,12 @@ class ImapSmtpPostfach(Postfach):
                         kennung = re.search(rb"(?im)^message-id:\s*(<[^>\r\n]+>)", stueck)
                         if kennung:
                             mid = kennung.group(1).decode("utf-8", "replace").strip()
+                        if nur_absender and isinstance(teil, tuple) and len(teil) > 1:
+                            von = str(email.message_from_bytes(teil[1], policy=email.policy.default).get("From") or "")
                 except Exception:
-                    zahl, mid = 0, ""
+                    zahl, mid, von = 0, "", None
+                if nur_absender and von is not None and not nur_absender(von):
+                    continue                    # nicht von einem vorgegebenen Lieferanten: bleibt ungelesen im Postfach
                 if mid and bekannt:
                     try:
                         if bekannt(mid):
@@ -470,19 +478,34 @@ def _bekannt_pruefer(konto):
     return bekannt
 
 
-def _postfach_abrufen(postfach, ordner, seit, bekannt, grenze):
+def _postfach_abrufen(postfach, ordner, seit, bekannt, grenze, nur_absender=None):
+    if nur_absender:
+        try:
+            return postfach.abrufen(ordner, seit, bekannt=bekannt, grenze=grenze, nur_absender=nur_absender)
+        except TypeError:                   # nachgebaute Postfächer ohne diese Angabe: ``abrufen`` siebt danach selbst aus
+            pass
     try:
         return postfach.abrufen(ordner, seit, bekannt=bekannt, grenze=grenze)
     except TypeError:                       # ältere oder nachgebaute Postfächer ohne diese Angaben
         return postfach.abrufen(ordner, seit)
 
 
-def abrufen(postfach, konto, bereich="auftrag", seit=None, grenze=None):
+def _absender_von(roh):
+    try:
+        return str(email.message_from_bytes(roh, policy=email.policy.default).get("From") or "")
+    except Exception:
+        return ""
+
+
+def abrufen(postfach, konto, bereich="auftrag", seit=None, grenze=None, nur_absender=None):
     """Neue Nachrichten holen. -> (neue, doppelte). Doppelte (gleiche Message-ID) werden ignoriert.
-    ``seit``: nur Nachrichten ab diesem Tag ansehen (automatischer Abruf); None = das ganze Postfach."""
+    ``seit``: nur Nachrichten ab diesem Tag ansehen (automatischer Abruf); None = das ganze Postfach.
+    ``nur_absender``: Funktion(Absenderzeile); nur passende Eingangsmails werden geholt, der Gesendet-Ordner bleibt außen vor."""
     neu = doppelt = 0
     bekannt = _bekannt_pruefer(konto)
-    for roh in _postfach_abrufen(postfach, "INBOX", seit, bekannt, grenze):
+    for roh in _postfach_abrufen(postfach, "INBOX", seit, bekannt, grenze, nur_absender):
+        if nur_absender and not nur_absender(_absender_von(roh)):
+            continue
         try:
             _, ist_neu, _ = nachricht_einlesen(roh, konto, bereich, "ein")
         except Exception as fehler:
@@ -490,6 +513,8 @@ def abrufen(postfach, konto, bereich="auftrag", seit=None, grenze=None):
             continue
         neu += ist_neu
         doppelt += (not ist_neu)
+    if nur_absender:
+        return neu, doppelt
     # selbst oder extern (z. B. Apple Mail) beantwortete Nachrichten stehen im Gesendet-Ordner: ebenfalls importieren
     for roh in _postfach_abrufen(postfach, "Sent", seit, bekannt, grenze):
         try:
@@ -840,7 +865,7 @@ def versandliste(bestell_id=None, nur_offene=False):
 # Eingehend: aus welchem Postfach geholt wird
 EINGANG = (
     ("kunden_abruf", "Kundenmails", "landen in der Auftragsakte · alle 15 Minuten"),
-    ("rechnungen_abruf", "Lieferantenrechnungen", "landen unter Lieferantenrechnungen · alle 15 Minuten"),
+    ("rechnungen_abruf", "Lieferantenrechnungen", "nur Mails der Lieferanten von der Liste unter Lieferantenpreise · alle 15 Minuten"),
 )
 # Ausgehend: jede Mail, die das Programm verschickt – (Zweck, Titel, wann sie kommt, Empfänger fest oder None = einstellbar)
 AUSGANG = (
@@ -1017,7 +1042,14 @@ def _automatik_lauf_innen(postfach_fabrik=None, unternehmen_setzen=None, voll=Fa
                 if unternehmen_setzen:
                     unternehmen_setzen(uid)
                 pf, konto, _ = fabrik(zweck)
-                neu, dop = abrufen(pf, konto, "buchhaltung", seit, grenze=MAX_JE_LAUF)
+                nur = {}
+                if RECHNUNGS_FILTER:            # nur Mails der vorgegebenen Lieferanten; steht keiner auf der Liste, wird nichts geholt
+                    passt = RECHNUNGS_FILTER(H["unternehmen"]())
+                    if passt is None:
+                        teile.append(f"{konto}: kein Lieferant auf der Liste, nichts abgerufen")
+                        continue
+                    nur = {"nur_absender": passt}
+                neu, dop = abrufen(pf, konto, "buchhaltung", seit, grenze=MAX_JE_LAUF, **nur)
                 erkannt = rechnungen_nachlauf(H["unternehmen"]()) if rechnungen_nachlauf else 0          # auch ohne neue Mail: Rückstand abbauen
                 teile.append(f"{konto}: {neu} neue Mails für Rechnungen" + (f", {erkannt} Rechnung(en) erkannt" if erkannt else ""))
             except Exception as fehler:
@@ -1029,6 +1061,15 @@ def _automatik_lauf_innen(postfach_fabrik=None, unternehmen_setzen=None, voll=Fa
         return text
     finally:
         pass
+
+
+RECHNUNGS_FILTER = None
+
+
+def rechnungs_filter_anschluss(funktion):
+    """``app.py`` gibt hier ``Unternehmen -> Funktion(Absenderzeile) oder None`` (siehe ``lieferantenpreise.absender_filter``)."""
+    global RECHNUNGS_FILTER
+    RECHNUNGS_FILTER = funktion
 
 
 def automatik_starten(postfach_fabrik=None, unternehmen_setzen=None, rechnungen_nachlauf=None):

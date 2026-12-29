@@ -124,6 +124,9 @@ CREATE TABLE IF NOT EXISTS rg_gesehen (
 """
 
 
+HINWEIS_LIEFERANT = "Der Lieferant wurde nicht eindeutig erkannt – bitte auswählen. Bis dahin können keine Preise übernommen werden."
+
+
 class RgFehler(ValueError):
     """Etwas ist nicht möglich. Der Text ist für Menschen gedacht."""
 
@@ -757,9 +760,10 @@ def vorlesen_nebenher(pfad, dateiname):
     return wert
 
 
-def erfassen(con, uid, daten, dateiname, benutzer="", quelle="upload", lieferant_id=None, mail_id=None, werkzeuge=True, vorab=None):
+def erfassen(con, uid, daten, dateiname, benutzer="", quelle="upload", lieferant_id=None, mail_id=None, werkzeuge=True, vorab=None, ersatz_lieferant_id=None):
     """Liest eine Rechnungsdatei, legt sie einmalig ab und erzeugt die Positionen. -> (rechnung_id, neu, meldung)
 
+    ``ersatz_lieferant_id`` gilt nur, wenn der Text der Rechnung keinen Lieferanten erkennen lässt (Absender der Mail).
     Wirft RgFehler, wenn die Datei nicht gelesen werden kann (dann wird auch nichts abgelegt)."""
     gelesen, kopf, positionen, text = vorab or vorlesen(daten, dateiname, werkzeuge)
     typ = "application/pdf" if daten[:5] == b"%PDF-" else "application/xml"
@@ -768,6 +772,8 @@ def erfassen(con, uid, daten, dateiname, benutzer="", quelle="upload", lieferant
     if vorhanden:
         return vorhanden["id"], False, "Diese Datei wurde schon eingelesen."
     lid, lname = lieferant_erkennen(con, uid, kopf, text, lieferant_id)
+    if not lid and ersatz_lieferant_id:
+        lid, lname = lieferant_erkennen(con, uid, kopf, text, ersatz_lieferant_id)
     lkey = stam.schluessel(lname) if lid else ""
     rnr = (kopf["rechnungsnummer"] or "").strip()
     if rnr and lkey:
@@ -777,7 +783,7 @@ def erfassen(con, uid, daten, dateiname, benutzer="", quelle="upload", lieferant
             return doppelt["id"], False, f"Rechnung {rnr} von {lname} ist schon erfasst (Nr. {doppelt['id']}). Es wurde nichts doppelt übernommen."
     hinweis = []
     if not lid:
-        hinweis.append("Der Lieferant wurde nicht eindeutig erkannt – bitte auswählen. Bis dahin können keine Preise übernommen werden.")
+        hinweis.append(HINWEIS_LIEFERANT)
     if not kopf["rechnungsdatum"]:
         hinweis.append("Das Rechnungsdatum wurde nicht erkannt – bitte eintragen, sonst lässt sich nicht prüfen, ob die Rechnung älter als der gespeicherte Preis ist.")
     if not rnr:
@@ -1230,8 +1236,11 @@ class _Savepoint:
 _FEHLVERSUCHE = {}       # (Unternehmen, Dokument) -> gescheiterte Versuche seit dem Programmstart; der Knopf „aus Mails“ versucht es immer
 
 
-def aus_mails(con, uid, benutzer="Postfach", grenze=None, einzeln=False):
+def aus_mails(con, uid, benutzer="Postfach", grenze=None, einzeln=False, absender_filter=None):
     """Prüft die im Bereich Buchhaltung abgelegten Mailanhänge (PDF, XML) einmalig auf Rechnungen. -> (neu, schon_da, keine_rechnung, fehler)
+
+    ``absender_filter`` (``lieferantenpreise.absender_filter``): nur Anhänge aus Mails dieser Lieferanten. Alle übrigen bleiben unberührt und
+    unvermerkt, damit sie noch gelesen werden, wenn der Lieferant später auf die Liste kommt.
 
     ``einzeln=True`` (automatischer Abruf, ``con`` ohne offene Transaktion): jede Datei in einer eigenen, kurzen Transaktion mit
     Pause dazwischen, höchstens ``grenze`` Dateien je Aufruf. Früher lief alles in EINER Transaktion: nach einem Ausfall wurden
@@ -1241,11 +1250,16 @@ def aus_mails(con, uid, benutzer="Postfach", grenze=None, einzeln=False):
     neu = schon = keine = fehler = 0
     geprueft = 0
     for a in con.execute(
-            """SELECT a.id, a.dokument_id, a.dateiname, n.id AS mail_id, d.pfad FROM mail_anhaenge a
+            """SELECT a.id, a.dokument_id, a.dateiname, n.id AS mail_id, n.absender, n.richtung, d.pfad FROM mail_anhaenge a
                JOIN mail_nachrichten n ON n.id=a.nachricht_id JOIN doc_ablage d ON d.id=a.dokument_id
                WHERE n.unternehmen_id=? AND n.bereich='buchhaltung' AND d.bereich='buchhaltung'
                  AND (lower(a.dateiname) GLOB '*.pdf' OR lower(a.dateiname) GLOB '*.xml')
                ORDER BY a.id DESC""", (uid,)).fetchall():          # neue Rechnungen zuerst, danach der Rückstand
+        lieferant = None
+        if absender_filter is not None:
+            lieferant = absender_filter(a["absender"]) if a["richtung"] == "ein" else None
+            if not lieferant:
+                continue
         if con.execute("SELECT 1 FROM rg_gesehen WHERE unternehmen_id=? AND dokument_id=?", (uid, a["dokument_id"])).fetchone() or \
                 con.execute("SELECT 1 FROM rg_rechnungen WHERE unternehmen_id=? AND dokument_id=?", (uid, a["dokument_id"])).fetchone():
             schon += 1
@@ -1277,7 +1291,8 @@ def aus_mails(con, uid, benutzer="Postfach", grenze=None, einzeln=False):
                     if unlesbar:
                         raise unlesbar
                     with _Savepoint(con):
-                        rid, ist_neu, _ = erfassen(con, uid, daten, a["dateiname"], benutzer, quelle="mail", mail_id=a["mail_id"], vorab=vorab)
+                        rid, ist_neu, _ = erfassen(con, uid, daten, a["dateiname"], benutzer, quelle="mail", mail_id=a["mail_id"], vorab=vorab,
+                                                    ersatz_lieferant_id=lieferant["id"] if lieferant else None)
                     if ist_neu:
                         neu += 1
                     else:

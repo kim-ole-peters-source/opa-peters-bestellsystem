@@ -43,6 +43,8 @@ import kalkulation as kalk  # AP09: Rezepte, Neuberechnung, Preisvorschläge
 import inventur as invm  # AP09: Inventur festschreiben, Prüfung vor dem Abschluss
 import rechnungen as rg  # AP09: Lieferantenrechnungen lesen und prüfen
 import verwaltung_ap09 as vap  # AP09: Seiten Rechnungen, Preisauswirkungen
+import lieferantenpreise as lpr  # beobachtete Lieferanten und Preisfragen
+import verwaltung_rezepte as vrez  # Bereich Rezepte: Liste, neues Rezept mit Kosten
 import verwaltung_auftraege as vau  # AP07: Seiten der Auftragsverwaltung
 import suchhilfe as such  # durchsuchbare Auswahlfelder (static/suche.js)
 import navigation as nav8  # feste Knöpfe und „Mehr“ der Verwaltung
@@ -247,7 +249,7 @@ DEFAULT_SETTINGS = {
 APP_NAME = "Opa Peters Bestellung"
 APP_SHORT_NAME = "OP Bestellung"
 THEME_COLOR = "#344B60"
-ASSET_VERSION = "2026-12-29-standort"
+ASSET_VERSION = "2026-12-29-rezepte-standort"
 BACKGROUND_COLOR = "#EDF2F5"
 MAX_FORM_BYTES = 12 * 1024 * 1024
 MAX_CART_DRAFT_BYTES = 220 * 1024
@@ -3133,7 +3135,7 @@ ADMIN_NAV = [
     ("/admin/products", "Sortiment", "📦", ["/admin/products", "/admin/edit-product", "/admin/categories", "/admin/import", "/admin/preisliste", "/admin/artikel", "/admin/artikel/detail", "/admin/lieferanten", "/admin/lieferanten/detail", "/admin/stammdaten/pruefliste"], True),
     ("/admin/personal", "Personal", "👥", ["/admin/personal", "/admin/personal/person", "/admin/personal/uebernahme", "/admin/personal/freigaben", "/admin/personal/zeit", "/admin/personal/zeiten", "/admin/personal/urlaub", "/admin/personal/konto", "/admin/personal/lohn", "/admin/personal/export", "/admin/personal/statistik", "/admin/time", "/admin/employees", "/admin/task-report"], False),
     ("/admin/aufgaben", "Aufgaben", "✅", ["/admin/aufgaben", "/admin/cockpit-content"], False),
-    ("/admin/kalkulation", "Kalkulation", "🧮", ["/admin/kalkulation", "/admin/kalkulation/rezept", "/admin/kalkulation/preise", "/admin/kalkulation/auswirkungen", "/admin/rezepte", "/admin/rezepte/blatt", "/admin/rechnungen"], True),
+    ("/admin/rezepte", "Rezepte", "🧮", ["/admin/kalkulation", "/admin/kalkulation/rezept", "/admin/kalkulation/preise", "/admin/kalkulation/auswirkungen", "/admin/rezepte", "/admin/rezepte/blatt", "/admin/rechnungen"], True),
     ("/admin/locations", "Standorte", "📍", ["/admin/locations", "/admin/location", "/admin/visibility", "/admin/inventur"], True),
     ("/admin/sicherung", "Sicherheit", "🔒", ["/admin/sicherung", "/admin/benutzer", "/admin/geraete", "/admin/sitzungen", "/admin/unternehmen", "/admin/protokoll", "/admin/zwei-faktor"], True),
     ("/admin/benachrichtigungen", "Benachrichtigungen", "🔔", ["/admin/benachrichtigungen"], False),
@@ -3144,7 +3146,7 @@ ADMIN_NAV = [
 
 NAV_GRUPPEN = [
     ("Tagesgeschäft", ["/admin", "/admin/kundenbestellungen", "/admin/orders", "/admin/produktion", "/admin/kalender", "/admin/aufgaben", "/admin/messages"]),
-    ("Unternehmen", ["/admin/shop", "/admin/products", "/admin/kalkulation", "/admin/personal", "/admin/locations"]),
+    ("Unternehmen", ["/admin/shop", "/admin/products", "/admin/rezepte", "/admin/personal", "/admin/locations"]),
     ("Verwaltung", ["/admin/benachrichtigungen", "/admin/settings", "/admin/sicherung"]),
 ]
 
@@ -3288,7 +3290,7 @@ ICONS = {
     "/admin/messages": "M4 5h16v11H9l-5 4zM8 9h8M8 12h5",
     "/admin/products": "M12 3l9 5v8l-9 5-9-5V8zM3 8l9 5 9-5M12 13v8",
     "/admin/time": "M9 11a3 3 0 100-6 3 3 0 000 6zM3 20c0-3 3-5 6-5s6 2 6 5M16 5a3 3 0 010 6M18 15c2 .5 3 2.200 3 5",
-    "/admin/kalkulation": "M6 3h12v18H6zM9 7h6M9 12h2M13 12h2M9 16h2M13 16h2",
+    "/admin/rezepte": "M6 3h12v18H6zM9 7h6M9 12h2M13 12h2M9 16h2M13 16h2",
     "/admin/locations": "M12 21s7-6 7-12a7 7 0 10-14 0c0 6 7 12 7 12zM12 11a2.500 2.500 0 100-5 2.500 2.500 0 000 5z",
     "/admin/sicherung": "M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6zM9 12l2 2 4-4",
     "/admin/settings": "M12 15a3 3 0 100-6 3 3 0 000 6zM19 12a7 7 0 00-.1-1.200l2-1.500-2-3.400-2.300 1a7 7 0 00-2-1.200L14.300 3h-4l-.3 2.700a7 7 0 00-2 1.200l-2.300-1-2 3.400 2 1.500A7 7 0 005 12a7 7 0 00.1 1.200l-2 1.500 2 3.400 2.300-1a7 7 0 002 1.200l.3 2.700h4l.3-2.700a7 7 0 002-1.200l2.300 1 2-3.400-2-1.500c.1-.4.100-.8.100-1.200z",
@@ -3979,6 +3981,15 @@ def hausnummer_erzeugen(con):
         if not con.execute("SELECT 1 FROM products WHERE artikelnummer=? AND unternehmen_id=?", (nummer, unternehmen_jetzt())).fetchone():
             return nummer
     return HAUSNUMMER_PRAEFIX + uuid.uuid4().hex[:8].upper()
+
+
+def rechnungs_absender_filter(uid):
+    """Für den automatischen Mailabruf: nur Mails der vorgegebenen Lieferanten dieses Unternehmens (``None``: keiner auf der Liste)."""
+    con = db()
+    try:
+        return lpr.absender_filter(con, int(uid))
+    finally:
+        con.close()
 
 
 def ap09_artikel_anlegen(con, uid, name, package_size, kategorie, lieferant, benutzer):
@@ -9185,104 +9196,16 @@ class App(BaseHTTPRequestHandler):
     # =================================================================
     #   KALKULATION: Preise · Rezepte · Zielmarge
     # =================================================================
-    def kalk_kopf(self, titel, unter="", aktionen="", aktiv="uebersicht"):
-        reiter = [
-            ("uebersicht", "Sorten", "/admin/kalkulation"),
-            ("rezepte", "Rezepte", "/admin/rezepte"),
-            ("preise", "Einkaufspreise", "/admin/kalkulation/preise"),
-            ("auswirkungen", "Preisauswirkungen", "/admin/kalkulation/auswirkungen"),
-            ("rechnungen", "Rechnungen", "/admin/rechnungen"),
-        ]
-        return admin_kopf(titel, unter, aktionen, reiter, aktiv)
+    def kalk_kopf(self, titel, unter="", aktionen="", aktiv="rezepte"):
+        return vrez.kopf(titel, unter, aktionen, aktiv)
 
     def show_kalkulation(self, query=None):
+        """Die frühere Übersicht „Kalkulation“ ist mit „Rezepte“ zusammengelegt: alte Links und Lesezeichen führen dorthin."""
         if not self.is_admin():
             return self.redirect("/admin/login")
         query = query or {}
-        standard = kalk_standardfaktor()
-        daten = alle_rezepte_rechnen()
-        unter_ziel = [(r, k) for r, k in daten if k["status"] == "unter_ziel"]
-        unvollstaendig = [(r, k) for r, k in daten if k["status"] == "unvollstaendig"]
-
-        zeilen = []
-        for rezept, k in daten:
-            if k["status"] == "unter_ziel":
-                marke = '<span class="vw-marke fehlt">unter Ziel</span>'
-            elif k["status"] == "ok":
-                marke = '<span class="vw-marke da">ok</span>'
-            elif k["status"] == "unvollstaendig":
-                marke = '<span class="vw-marke frage">Daten fehlen</span>'
-            else:
-                marke = '<span class="vw-marke grau">offen</span>'
-            hinweis = ""
-            if k["status"] == "unter_ziel" and k["luecke_brutto"]:
-                teuerste = k["teuerste"]
-                treiber = f' · größter Posten: {esc(teuerste["name"])}' if teuerste else ""
-                hinweis = (f'<small class="vw-klein-block">{geld(k["luecke_brutto"])} zu günstig – '
-                           f'mindestens {geld(k["mindest_brutto"])} brutto{treiber}</small>')
-            elif k["status"] == "unvollstaendig":
-                hinweis = f'<small class="vw-klein-block">{esc(k["probleme"][0])}{" …" if len(k["probleme"]) > 1 else ""}</small>'
-            zeilen.append(f"""
-            <tr data-suche="{esc(rezept['name'] or '')} {esc(rezept['einheit'] or '')}"{sb.zeile("rezepte", rezept["id"])}>
-                <td><a href="/admin/kalkulation/rezept?id={rezept['id']}"><b>{esc(rezept['name'])}</b></a>
-                    <small class="vw-klein-block">{zahl_kurz(k['menge'])} {esc(rezept['einheit'])}
-                    {f"· {zahl_kurz(rezept['portionen'])} Portionen" if rezept['portionen'] else ""}</small></td>
-                <td class="zahl">{geld(k['vk_einheit_brutto']) if k['vk_einheit_brutto'] is not None else '–'}
-                    <small class="vw-klein-block">je {esc(BASIS_NAME.get(rezept['einheit'], rezept['einheit']))}</small></td>
-                <td class="zahl">{geld(k['je_portion']) if k['je_portion'] is not None else '–'}</td>
-                <td class="zahl">{geld(k['vk_brutto']) if k['vk_brutto'] else '–'}</td>
-                <td class="zahl">{faktor_text(k['ist_faktor'])}</td>
-                <td class="zahl">{faktor_text(k['ziel_faktor'])}</td>
-                <td class="zahl">{geld(k['empfohlen_brutto']) if k['empfohlen_brutto'] is not None else '–'}</td>
-                <td>{marke}{hinweis}</td>
-            </tr>""")
-
-        warnung = ""
-        if unter_ziel:
-            punkte = "".join(
-                f'<li><a href="/admin/kalkulation/rezept?id={r["id"]}">{esc(r["name"])}</a> – '
-                f'{faktor_text(k["ist_faktor"])} statt {faktor_text(k["ziel_faktor"])}, '
-                f'{geld(k["luecke_brutto"])} fehlen</li>'
-                for r, k in unter_ziel if k["luecke_brutto"])
-            warnung = f"""
-            <section class="vw-karte vw-warnung">
-                <h3>{len(unter_ziel)} {"Sorte liegt" if len(unter_ziel) == 1 else "Sorten liegen"} unter der Zielmarge</h3>
-                <ul class="vw-liste-punkte">{punkte}</ul>
-            </section>"""
-
-        con_k = db()
-        offene_n = kalk.kennzahlen_offen(con_k, unternehmen_jetzt())
-        con_k.close()
-        offene_auswirkungen_hinweis = (f'<section class="vw-karte vw-warnung"><h3>{offene_n} Preisänderung(en) warten auf Ihre Entscheidung</h3>'
-                                       f'<p>Einkaufspreise haben sich geändert. <a href="/admin/kalkulation/auswirkungen">Betroffene Rezepte und Preisvorschläge ansehen ›</a></p></section>') if offene_n else ""
-        body = f"""
-        {admin_meldungen(self.query_text(query, 'msg'), self.query_text(query, 'error'))}
-        {self.kalk_kopf('Kalkulation',
-                        f'Wareneinsatz mal Faktor ergibt den Mindestpreis. Standardfaktor {faktor_text(standard)} – je Sorte änderbar.',
-                        '<a class="button primary" href="/admin/kalkulation/rezept?id=neu">+ Neue Sorte</a>')}
-        {offene_auswirkungen_hinweis}
-        {warnung}
-        <section class="vw-karte">
-            {suchfeld("kalkSuche", "Sorte suchen", "#kalkListe tr[data-suche]", einheit="Sorten") if len(daten) > 5 else ""}
-            <table class="vw-tabelle">
-                <thead><tr><th>Sorte</th><th class="zahl">Mindestpreis je Einheit</th><th class="zahl">Wareneinsatz je Portion</th><th class="zahl">Verkauf brutto</th>
-                <th class="zahl">Faktor</th><th class="zahl">Ziel</th><th class="zahl">Empfohlen (brutto)</th><th>Status</th></tr></thead>
-                <tbody id="kalkListe">{''.join(zeilen) or '<tr><td colspan="8"><p class="vw-leer">Noch keine Sorte angelegt. Oben rechts auf „Neue Sorte“.</p></td></tr>'}</tbody>
-            </table>
-            {f'<p class="vw-klein">{len(unvollstaendig)} Sorte(n) lassen sich noch nicht rechnen, weil Einkaufspreise oder Gebindeangaben fehlen – siehe <a href="/admin/kalkulation/preise">Einkaufspreise</a>.</p>' if unvollstaendig else ''}
-        </section>
-        <section class="vw-karte vw-schmal">
-            <h3>Zielmarge</h3>
-            <form method="post" action="/admin/kalkulation/einstellungen" class="vw-inline-form">
-                <label class="vw-wachsen">Standard-Aufschlagsfaktor
-                    <input name="faktor" inputmode="decimal" value="{zahl_kurz(standard)}" required></label>
-                <button class="primary" type="submit">Speichern</button>
-            </form>
-            <p class="vw-klein">Faktor 4 heißt: Der Nettoverkaufspreis soll mindestens das Vierfache des Wareneinsatzes betragen.
-            Verglichen wird netto – die Mehrwertsteuer rechnet das System je Sorte heraus.</p>
-        </section>
-        """
-        self.admin_seite("Kalkulation", body + sb.leiste(self, "rezepte"))
+        mit = "&".join(f"{n}={quote_plus(self.query_text(query, n))}" for n in ("msg", "error") if self.query_text(query, n))
+        self.redirect("/admin/rezepte" + ("?" + mit if mit else ""))
 
     def show_kalk_rezept(self, query=None):
         if not self.is_admin():
@@ -9291,24 +9214,11 @@ class App(BaseHTTPRequestHandler):
         kennung = self.query_text(query, "id")
         neu = (kennung == "neu" or not kennung)
         if neu:
-            body = f"""
-            {admin_meldungen(self.query_text(query, 'msg'), self.query_text(query, 'error'))}
-            {self.kalk_kopf('Neue Sorte', 'Erst anlegen, danach die Zutaten eintragen.')}
-            <section class="vw-karte vw-schmal">
-                <form method="post" action="/admin/kalkulation/rezept/neu" class="vw-formular">
-                    <label>Name der Sorte<input name="name" required placeholder="z. B. Stracciatella"></label>
-                    <label>Einheit der Sorte{einheit_auswahl('einheit', 'l')}</label>
-                    <label>Portionen je Charge<input name="portionen" inputmode="decimal" placeholder="z. B. 45 Kugeln"></label>
-                    <p class="vw-klein">Die hergestellte Menge rechnet das System aus den Zutaten –
-                    du kannst sie später auch von Hand setzen.</p>
-                    <button class="primary" type="submit">Anlegen</button>
-                </form>
-            </section>"""
-            return self.admin_seite("Neue Sorte", body)
+            return self.admin_seite("Neues Rezept", vrez.neu(self, query))
 
         rezept, zutaten = rezept_laden(int(kennung) if kennung.isdigit() else -1)
         if not rezept:
-            return self.redirect("/admin/kalkulation?error=" + quote_plus("Diese Sorte gibt es nicht mehr."))
+            return self.redirect("/admin/rezepte?error=" + quote_plus("Dieses Rezept gibt es nicht mehr."))
         k = rezept_rechnen(rezept, zutaten)
 
         zutat_zeilen = []
@@ -9396,7 +9306,7 @@ class App(BaseHTTPRequestHandler):
                     <tr><td><b>brutto mit {zahl_kurz(k['mwst'])} % MwSt</b></td><td class="zahl"><b>{geld(k['vk_einheit_brutto'])}</b></td></tr>
                     {ist_zeile}
                 </table>
-                <p class="vw-klein">So viel muss die Sorte je {esc(BASIS_NAME.get(rezept['einheit'], rezept['einheit']))}
+                <p class="vw-klein">So viel muss das Rezept je {esc(BASIS_NAME.get(rezept['einheit'], rezept['einheit']))}
                 bringen, damit der Zielfaktor steht – unabhängig davon, wie du sie portionierst.</p>
             </section>"""
         else:
@@ -9439,9 +9349,9 @@ class App(BaseHTTPRequestHandler):
         </section>"""
         body = f"""
         {admin_meldungen(self.query_text(query, 'msg'), self.query_text(query, 'error'))}
-        {self.kalk_kopf(rezept['name'], 'Zutaten, Preise und Marge dieser Sorte.',
+        {self.kalk_kopf(rezept['name'], 'Zutaten, Kosten und Marge dieses Rezepts.',
                         '<a class="button" href="/admin/rezepte/blatt?id=' + str(rezept['id']) + '">Rezeptblatt</a>'
-                        '<a class="button" href="/admin/kalkulation">Zurück zur Übersicht</a>')}
+                        '<a class="button" href="/admin/rezepte">Alle Rezepte</a>')}
         {ampel}
         <section class="vw-karte">
             <h3>Zutaten</h3>
@@ -9466,6 +9376,10 @@ class App(BaseHTTPRequestHandler):
                 <label>Einheit{einheit_auswahl('einheit', 'kg')}</label>
                 <button class="primary" type="submit">Hinzufügen</button>
             </form>
+        </section>
+        <section class="vw-karte">
+            <h3>Kosten dieses Rezepts</h3>
+            {vrez.kosten_uebersicht(rezept, k)}
         </section>
         <section class="vw-karte vw-schmal">
             <h3>Preis und Ziel</h3>
@@ -9492,9 +9406,9 @@ class App(BaseHTTPRequestHandler):
             <p class="vw-klein">Netto-Verkaufspreis: {geld(k['vk_netto']) if k['vk_netto'] else '–'} ·
             Wareneinsatz je Portion: {geld(k['je_portion']) if k['je_portion'] is not None else '–'} ·
             Mindestpreis brutto: {geld(k['mindest_brutto']) if k['mindest_brutto'] is not None else '–'}</p>
-            <form method="post" action="/admin/kalkulation/rezept/loeschen" data-vw-confirm="Sorte „{esc(rezept['name'])}“ mit allen Zutaten löschen?">
+            <form method="post" action="/admin/kalkulation/rezept/loeschen" data-vw-confirm="Rezept „{esc(rezept['name'])}“ mit allen Zutaten löschen?">
                 <input type="hidden" name="rezept_id" value="{rezept['id']}">
-                <button class="danger" type="submit">Sorte löschen</button>
+                <button class="danger" type="submit">Rezept löschen</button>
             </form>
         </section>
         {preis_je_einheit}
@@ -9504,43 +9418,10 @@ class App(BaseHTTPRequestHandler):
 
     # ------------------------------------------------- Rezeptdatenbank
     def show_rezepte(self, query=None):
-        """Alle Sorten als Rezeptsammlung: was drin ist, was es kostet, was es bringen muss."""
+        """Alle Rezepte mit Zutaten, Kosten und Marge (ein Bereich seit 29.12.2026)."""
         if not self.is_admin():
             return self.redirect("/admin/login")
-        query = query or {}
-        daten = alle_rezepte_rechnen()
-        zeilen = []
-        for rezept, k in daten:
-            zutaten_text = ", ".join(p["name"] for p in k["posten"][:4])
-            if len(k["posten"]) > 4:
-                zutaten_text += f" … (+{len(k['posten']) - 4})"
-            einheit_name = BASIS_NAME.get(rezept["einheit"], rezept["einheit"])
-            zeilen.append(f"""
-            <tr data-suche="{esc(" ".join([rezept["name"] or "", rezept["einheit"] or ""] + [p["name"] for p in k["posten"]]))}"{sb.zeile("rezepte", rezept["id"])}>
-                <td><a href="/admin/rezepte/blatt?id={rezept['id']}"><b>{esc(rezept['name'])}</b></a>
-                    <small class="vw-klein-block">{esc(zutaten_text) or 'noch keine Zutat'}</small></td>
-                <td class="zahl">{zahl_kurz(k['menge'])} {esc(rezept['einheit'])}</td>
-                <td class="zahl">{len(k['posten'])}</td>
-                <td class="zahl">{geld(k['wareneinsatz'])}</td>
-                <td class="zahl">{geld(k['vk_einheit_brutto']) if k['vk_einheit_brutto'] is not None else '–'}
-                    <small class="vw-klein-block">je {esc(einheit_name)}</small></td>
-                <td><a class="button" href="/admin/rezepte/blatt?id={rezept['id']}">Rezeptblatt</a></td>
-            </tr>""")
-        body = f"""
-        {admin_meldungen(self.query_text(query, 'msg'), self.query_text(query, 'error'))}
-        {self.kalk_kopf('Rezepte', 'Jede kalkulierte Sorte ist hier ein Rezept – zum Nachschlagen, Umrechnen und Ausdrucken.',
-                        '<a class="button primary" href="/admin/kalkulation/rezept?id=neu">+ Neue Sorte</a>', aktiv='rezepte')}
-        <section class="vw-karte">
-            {suchfeld("rezeptSuche", "Rezept oder Zutat suchen", "#rezeptListe tr[data-suche]", einheit="Rezepte",
-                      titel_wahl="td:first-child b", unter_wahl="td:first-child small") if len(daten) > 5 else ""}
-            <div class="vw-tabelle-wrap"><table class="vw-tabelle">
-                <thead><tr><th>Sorte</th><th class="zahl">Menge</th><th class="zahl">Zutaten</th>
-                <th class="zahl">Wareneinsatz</th><th class="zahl">Mindestpreis</th><th></th></tr></thead>
-                <tbody id="rezeptListe">{''.join(zeilen) or '<tr><td colspan="6"><p class="vw-leer">Noch kein Rezept. Leg in der Kalkulation eine Sorte an und trag die Zutaten ein.</p></td></tr>'}</tbody>
-            </table></div>
-        </section>
-        """
-        self.admin_seite("Rezepte", body + sb.leiste(self, "rezepte"))
+        self.admin_seite("Rezepte", vrez.liste(self, query or {}))
 
     def show_rezeptblatt(self, query=None):
         """Produktionszettel: Zutaten auf eine beliebige Chargengroesse umgerechnet."""
@@ -9588,7 +9469,7 @@ class App(BaseHTTPRequestHandler):
         {admin_meldungen(self.query_text(query, 'msg'), self.query_text(query, 'error'))}
         {admin_kopf(rezept['name'], f'Rezeptblatt · Grundrezept {zahl_kurz(basis_menge)} {esc(rezept["einheit"])}',
                     '<a class="button" href="/admin/rezepte">Alle Rezepte</a>'
-                    f'<a class="button" href="/admin/kalkulation/rezept?id={rezept["id"]}">Kalkulation</a>'
+                    f'<a class="button" href="/admin/kalkulation/rezept?id={rezept["id"]}">Zutaten und Kosten</a>'
                     '<button class="button" type="button" onclick="window.print()">Drucken</button>')}
         <section class="vw-karte inv-nicht-drucken">
             <h3>Auf welche Menge?</h3>
@@ -9710,43 +9591,38 @@ class App(BaseHTTPRequestHandler):
         form = self.read_form()
         faktor = parse_decimal(self.form_value(form, "faktor"), 0)
         if faktor < 1:
-            return self.redirect("/admin/kalkulation?error=" + quote_plus("Bitte einen Faktor ab 1 eintragen."))
+            return self.redirect("/admin/rezepte?error=" + quote_plus("Bitte einen Faktor ab 1 eintragen."))
         kalk_standardfaktor_speichern(faktor)
-        self.redirect("/admin/kalkulation?msg=" + quote_plus(f"Standardfaktor auf {zahl_kurz(faktor)} gesetzt."))
+        self.redirect("/admin/rezepte?msg=" + quote_plus(f"Standardfaktor auf {zahl_kurz(faktor)} gesetzt."))
 
     def handle_kalk_rezept(self, aktion):
         if not self.is_admin():
             return self.redirect("/admin/login")
         form = self.read_form()
+        if aktion == "kosten":          # nur rechnen, nichts speichern
+            return self.send_html(vrez.kosten_html(*vrez.eingaben(form)).encode("utf-8"))
+        if aktion == "neu":
+            try:
+                neu_id = vrez.anlegen(form, self.ap02_wer())
+            except kalk.KalkFehler as fehler:       # Eingaben bleiben stehen
+                return self.admin_seite("Neues Rezept", vrez.neu(self, {}, *vrez.eingaben(form), fehler=str(fehler)))
+            return self.redirect(f"/admin/kalkulation/rezept?id={neu_id}&msg=" + quote_plus("Rezept gespeichert. Die Kosten stehen unter den Zutaten."))
         uid = unternehmen_jetzt()
         con = db()
         try:
-            if aktion == "neu":
-                name = self.form_value(form, "name").strip()
-                if not name:
-                    return self.redirect("/admin/kalkulation/rezept?id=neu&error=" + quote_plus("Bitte einen Namen eintragen."))
-                cur = con.execute(
-                    "INSERT INTO rezepte (name, menge, einheit, portionen, created_at, unternehmen_id) VALUES (?, ?, ?, ?, ?, ?)",
-                    (name, max(0.0001, parse_decimal(self.form_value(form, "menge"), 1)),
-                     self.form_value(form, "einheit") or "l",
-                     parse_decimal(self.form_value(form, "portionen"), 0), berlin_now().isoformat(timespec="seconds"), uid))
-                neu_id = cur.lastrowid
-                con.commit()
-                return self.redirect(f"/admin/kalkulation/rezept?id={neu_id}&msg=" + quote_plus("Sorte angelegt – jetzt die Zutaten eintragen."))
-
             rezept_id = self.form_value(form, "rezept_id")
             rezept_id = int(rezept_id) if str(rezept_id).isdigit() else 0
             if not con.execute("SELECT 1 FROM rezepte WHERE id=? AND unternehmen_id=?", (rezept_id, uid)).fetchone():
-                return self.redirect("/admin/kalkulation?error=" + quote_plus("Diese Sorte gibt es nicht."))
+                return self.redirect("/admin/rezepte?error=" + quote_plus("Dieses Rezept gibt es nicht."))
             if aktion == "loeschen":
                 benutzt = con.execute("SELECT r.name FROM rezept_zutaten z JOIN rezepte r ON r.id=z.rezept_id WHERE z.unterrezept_id=? AND z.unternehmen_id=? LIMIT 1",
                                       (rezept_id, uid)).fetchone()
                 if benutzt:
-                    return self.redirect(f"/admin/kalkulation/rezept?id={rezept_id}&error=" + quote_plus(f"Diese Sorte ist Zutat in „{benutzt['name']}“ und lässt sich erst löschen, wenn sie dort entfernt ist."))
+                    return self.redirect(f"/admin/kalkulation/rezept?id={rezept_id}&error=" + quote_plus(f"Dieses Rezept ist Zutat in „{benutzt['name']}“ und lässt sich erst löschen, wenn es dort entfernt ist."))
                 con.execute("DELETE FROM rezept_zutaten WHERE rezept_id=? AND unternehmen_id=?", (rezept_id, uid))
                 con.execute("DELETE FROM rezepte WHERE id=? AND unternehmen_id=?", (rezept_id, uid))
                 con.commit()
-                return self.redirect("/admin/kalkulation?msg=" + quote_plus("Sorte gelöscht."))
+                return self.redirect("/admin/rezepte?msg=" + quote_plus("Rezept gelöscht."))
             if aktion in ("preis", "shop"):          # AP09: Verkaufspreis bewusst übernehmen / Shop-Produkt verknüpfen
                 try:
                     with dbk.transaktion(con):
@@ -9798,7 +9674,7 @@ class App(BaseHTTPRequestHandler):
         con = db()
         try:
             if not con.execute("SELECT 1 FROM rezepte WHERE id=? AND unternehmen_id=?", (rezept_id, uid)).fetchone():
-                return self.redirect("/admin/kalkulation?error=" + quote_plus("Diese Sorte gibt es nicht."))
+                return self.redirect("/admin/rezepte?error=" + quote_plus("Dieses Rezept gibt es nicht."))
             ziel = f"/admin/kalkulation/rezept?id={rezept_id}"
             try:
                 with dbk.transaktion(con):
@@ -11092,6 +10968,8 @@ class App(BaseHTTPRequestHandler):
                 return self.handle_kalk_einstellungen()
             if path == "/admin/kalkulation/rezept/neu":
                 return self.handle_kalk_rezept("neu")
+            if path == "/admin/kalkulation/rezept/kosten":
+                return self.handle_kalk_rezept("kosten")
             if path == "/admin/kalkulation/rezept/speichern":
                 return self.handle_kalk_rezept("speichern")
             if path == "/admin/kalkulation/rezept/loeschen":
@@ -13061,6 +12939,8 @@ def main():
               "an_lesen": mail_empfaenger_lesen, "an_speichern": mail_empfaenger_speichern, "email_ok": email_sieht_gueltig_aus,
               "server_absender": lambda: (os.environ.get("SMTP_FROM") or os.environ.get("SMTP_USER") or "") if smtp_is_configured() else ""})
     rg.init(DB_PATH, {"artikel_anlegen": ap09_artikel_anlegen})        # AP09: Rechnungen (nutzt die gemeinsame Dokumentablage)
+    lpr.init(DB_PATH)                                    # nur vorgegebene Lieferanten beobachten (zwei zusätzliche Spalten)
+    mab.rechnungs_filter_anschluss(rechnungs_absender_filter)
     vap11.init({"esc": esc, "admin_kopf": admin_kopf, "admin_meldungen": admin_meldungen, "get_locations": get_locations, "standort_name": location_label,
                 "geheimnis": APP_SECRET, "pin_zuordnen": bw.pin_zuordnen, "mitarbeiter": mit, "nachricht_hinweis": sna.hinweisfenster,
                 "pins": bw, "sich": sich, "unternehmen": unternehmen_jetzt, "wer": lambda h: h.ap02_wer()})
@@ -13075,9 +12955,13 @@ def main():
                "protokoll": lambda wer, bereich, objekt, was: sich.protokollieren(wer, bereich, objekt, was)})
     vap12.init({"admin_kopf": admin_kopf, "admin_meldungen": admin_meldungen, "push_konfig": push_konfig, "ASSET_VERSION": ASSET_VERSION, "quote": quote_plus,
                 "protokoll": sich.protokollieren})
+    vrez.init({"admin_kopf": admin_kopf, "admin_meldungen": admin_meldungen, "db": db, "unternehmen": unternehmen_jetzt, "geld": geld, "zahl_kurz": zahl_kurz,
+               "faktor_text": faktor_text, "einheit_text": einheit_text, "einheit_auswahl": einheit_auswahl, "suchfeld": suchfeld, "parse_decimal": parse_decimal,
+               "BASIS_NAME": BASIS_NAME, "EINHEITEN": [e for e, _ in EINHEIT_AUSWAHL], "ASSET_VERSION": ASSET_VERSION,
+               "standardfaktor": kalk_standardfaktor, "alle_rechnen": alle_rezepte_rechnen})
     vap.init({"esc": esc, "admin_kopf": admin_kopf, "admin_meldungen": admin_meldungen, "get_locations": get_locations, "sich": sich,
               "ASSET_VERSION": ASSET_VERSION, "postfach": vau.postfach_aus_konfiguration,
-              "db": db, "unternehmen": unternehmen_jetzt})
+              "db": db, "unternehmen": unternehmen_jetzt, "warengruppen": lambda: get_category_names(True), "fuer_alle": DEFAULT_VISIBLE_TO})
     sb.einrichten(db=db, unternehmen=unternehmen_jetzt, sich=sich, Formular=Formular,
                   standorte=lambda: [(l["name"], l["name"]) for l in get_locations() if l.get("name")],
                   warengruppen=lambda: get_category_names(True), kategorie_feld=lambda n: category_input_name("bulk_category", n),

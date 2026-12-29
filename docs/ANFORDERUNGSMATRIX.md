@@ -169,6 +169,7 @@ und gilt **nicht** als bestanden. „K“ = nur mit künstlichen Daten geprüft;
 | AP08-21 | AP08 – Produktionsplanung un | Die Produktionsrolle sieht alles zum Herstellen, aber keine Preise, Zahlung, Kontaktdaten und keine Kundenname… | umgesetzt + Test | produktionstest, produktionstest_web, ap13_ende_zu_ende (E1–E3) |
 | AP08-22 | AP08 – Produktionsplanung un | Gemischte Aufträge sind im Kalender über jede ihrer Produktarten auffindbar. | umgesetzt + Test | produktionstest, produktionstest_web, ap13_ende_zu_ende (E1–E3) |
 | AP08-23 | AP08 – Produktionsplanung un | Tatsächliche Rückgaben von Mietgeräten sind erfassbar, nachvollziehbar und zurücknehmbar, ohne die Buchung zu … | umgesetzt + Test | produktionstest, produktionstest_web, ap13_ende_zu_ende (E1–E3) |
+| AP08-25 | AP08 – Produktionsplanung un | (29.12.2026) Startseite der Produktion ist ein Wochenplan: Aufgaben je Tag als Karten, direkt fertig zu melden… | umgesetzt + Test | produktionstest, produktionstest_web, ap13_ende_zu_ende (E1–E3) |
 | AP08-24 | AP08 – Produktionsplanung un | Datensicherungen haben dauerhaft eindeutige Kennungen; ein Paket in Benutzung wird nicht gelöscht; alle Dateno… | umgesetzt + Test | produktionstest, produktionstest_web, ap13_ende_zu_ende (E1–E3) |
 | AP09-1 | AP09 – Rezepturen, Kalkulati | Bestehende Module erweitern, keine parallele Kalkulations- oder Inventursoftware. | umgesetzt + Test | ap09test, ap09test_web, ap09nachbesserungstest, ap13_ende_zu_ende (E4) |
 | AP09-2 | AP09 – Rezepturen, Kalkulati | Rezepturbestandteile mit dem Artikelstamm des Unternehmens verknüpfen. | umgesetzt + Test | ap09test, ap09test_web, ap09nachbesserungstest, ap13_ende_zu_ende (E4) |
@@ -315,11 +316,11 @@ und gilt **nicht** als bestanden. „K“ = nur mit künstlichen Daten geprüft;
 
 ## Zusammenfassung
 
-Anforderungen insgesamt: **303**
+Anforderungen insgesamt: **304**
 
 | Stand | Anzahl |
 |---|---|
-| umgesetzt + Test | 203 |
+| umgesetzt + Test | 204 |
 | Verfahrensregel – eingehalten | 38 |
 | aufgehoben (Betreiber, 29.12.2026) | 15 |
 | bewusst NICHT gebaut | 14 |

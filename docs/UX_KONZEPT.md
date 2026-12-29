@@ -8,6 +8,7 @@ Maßgeblich bleibt `docs/MASTERAUFTRAG.md`; Designregeln stehen in `docs/DESIGNS
 * **Vier feste Knöpfe:** Heute, Aufträge, Produktion, Nachrichten; dazu *Mehr* mit allen übrigen Funktionen als direkte Zeilen. Fehlt einem Konto ein Bereich, rückt der nächste erlaubte nach. Neue Seiten weiterhin nur in `navigation.BEREICHE` eintragen.
 * **Startseite** (`startseite.py`): eine große Karte (nächste Abholung), „Zu erledigen“ (nur Zeilen mit Anzahl über null), weitere Termine; alles andere eingeklappt. Kritische Systemhinweise stehen offen.
 * **Auftrag:** genau ein großer Knopf für den nächsten Schritt; Bearbeiten, Stornieren, Verlauf und Löschen eingeklappt; Dringendes (Änderungswunsch, Rechnung) nie eingeklappt.
+* **Produktion:** Wochenplan (Tage als Spalten, am Handy untereinander), ein Knopf „Fertig“ je Karte; alles Seltene auf `/admin/produktion/mehr` (Liste `MEHR` in `verwaltung_produktion.py`). Unterseiten haben keine Reiter, nur „‹ Zum Wochenplan“.
 * **Standortgeräte:** Aufbau unverändert, nur neue Farben.
 
 | Bereich | Enthält |
@@ -15,7 +16,8 @@ Maßgeblich bleibt `docs/MASTERAUFTRAG.md`; Designregeln stehen in `docs/DESIGNS
 | Heute · Aufträge · Produktion · Nachrichten | Startseite · Kundenaufträge · Herstellung/Dekoration · Nachrichten und Benachrichtigungen |
 | Kalender | Kalender, Rückgaben |
 | Standorte und Einkauf | Interne Bestellungen, Einkauf, Onlineshop, Tagesaufgaben |
-| Artikel und Rezepte · Personal · Einstellungen | wie in der Tabelle unten |
+| Artikel und Rezepte | Sortiment, Lieferantenpreise (offene Preisfragen zuerst), Rezepte (samt Kosten, Einkaufspreisen und Preisänderungen), Inventur |
+| Personal · Einstellungen | wie in der Tabelle unten |
 
 ## 1. Die sieben Hauptbereiche (Stand bis 29.12.2026, durch Abschnitt 0 ersetzt)
 

@@ -241,6 +241,7 @@ gilt der Masterauftrag.
 | AP08-21 | Die Produktionsrolle sieht alles zum Herstellen, aber keine Preise, Zahlung, Kontaktdaten und keine Kundennamen; keine Links, die in einer Fehlermeldung enden. |
 | AP08-22 | Gemischte Aufträge sind im Kalender über jede ihrer Produktarten auffindbar. |
 | AP08-23 | Tatsächliche Rückgaben von Mietgeräten sind erfassbar, nachvollziehbar und zurücknehmbar, ohne die Buchung zu verändern. |
+| AP08-25 | (29.12.2026) Startseite der Produktion ist ein Wochenplan: Aufgaben je Tag als Karten, direkt fertig zu melden, Überfälliges bei „heute“. Seltene Funktionen liegen hinter einem Knopf, keine entfällt. Am Standort gilt dieselbe Ansicht mit PIN-Pflicht. |
 | AP08-24 | Datensicherungen haben dauerhaft eindeutige Kennungen; ein Paket in Benutzung wird nicht gelöscht; alle Datenordner (inklusive Dokumentenablage) sind gesichert. |
 
 ### AP09 – Rezepturen, Kalkulation, Einkaufspreise und Inventur
@@ -496,3 +497,9 @@ AP12-1 bis AP12-12 umgesetzt und mit künstlichen Daten getestet (`werkzeuge/ap1
 - Zu AP07-4: Die Tagesübersicht zeigt die Kundenbestellungen des Tages (keine internen). Bei der Abholung ist die Angabe bezahlt oder Rechnung Pflicht; der Vermerk steht im Auftrag der Verwaltung.
 - Neu: Der Text eines Änderungswunsches vom Standort erscheint in der Verwaltung fett und rot.
 - Neu: Nachrichten am Standort öffnen erst nach PIN; beim Einstempeln weist ein Fenster auf ungelesene Nachrichten der Verwaltung hin.
+
+### Rezepte und Lieferantenpreise – Entscheidungen des Betreibers (29.12.2026)
+- Zu AP09 (Bezeichnung): „Rezepturen“ und „Kalkulation“ sind ein Bereich und heißen nur noch „Rezepte“. Beim Anlegen stehen die Kosten automatisch darunter.
+- **Ändert AP09-9** (Widerspruch zum Wortlaut des Masterauftrags, der unverändert bleibt): Aus den Mailkonten werden nur noch Rechnungen vorgegebener Lieferanten gelesen, nicht mehr von jedem Händler. Ein neuer Händler kommt erst durch eine von Hand hochgeladene Rechnung dazu.
+- **Vereinfacht AP09-12:** Bei einem neuen Preis fragt das System nur, ob er übernommen werden soll. Alter und neuer Preis, Veränderung und betroffene Rezepte stehen dabei. AP09-7 und AP09-13 gelten weiter.
+- Lieferantenrechnungen dienen nur noch Rezepten, neuen Artikeln und Inventur, nicht der Buchhaltung.
