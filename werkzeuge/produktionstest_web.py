@@ -146,7 +146,7 @@ def main():
                    "/admin/kalender?ansicht=tag", "/admin/kalender?ansicht=monat", "/admin/produktion?zeitraum=alle", "/admin/produktion?fehler=1", "/admin"):
             st, t, _ = lt.ruf(pf, cookie=admin)
             melde("W2a", f"lädt ohne Fehler: {pf}", st == 200 and "Traceback" not in t)
-        _, t, _ = lt.ruf("/admin/produktion", cookie=admin)
+        _, t, _ = lt.ruf("/admin/produktion?ansicht=liste", cookie=admin)
         melde("W2b", "Übersicht listet alle vier Produktarten und nicht die Eisschale", all(w in t for w in ("Eistorte", "Eispralinen", "Eisvitrine 4", "Eistonne")) and "Sara Schale" not in t and "Eisschale" not in t)
         melde("W2c", "Übersicht zeigt Auftragsnummer, Kunde, Standort, Abholung", all(w in t for w in ("WP-6001", "Tina Torte", "Büchen", "10:00")))
         _, t, _ = lt.ruf("/admin/produktion?art=tonne", cookie=admin)
@@ -180,7 +180,7 @@ def main():
         senden(admin, "/admin/produktion/aktion", {"id": str(tid), "aktion": "verschieben", "datum": neu, "grund": "Test"}, f"/admin/produktion/aufgabe?id={tid}")
         z = sql("SELECT faellig, manuell_verschoben FROM prod_aufgaben WHERE id=?", tid)[0]
         melde("W3b", "manuell verschoben und gekennzeichnet", z == (neu, 1), z)
-        _, t, _ = lt.ruf("/admin/produktion", cookie=admin)
+        _, t, _ = lt.ruf("/admin/produktion?ansicht=liste", cookie=admin)
         melde("W3c", "Kennzeichen „manuell verschoben“ in der Übersicht", "manuell verschoben" in t)
         senden(admin, "/admin/produktion/aktion", {"id": str(tid), "aktion": "verschieben", "datum": "gestern", "grund": ""}, f"/admin/produktion/aufgabe?id={tid}")
         melde("W3d", "ungültiges Datum wird abgelehnt", sql("SELECT faellig FROM prod_aufgaben WHERE id=?", tid)[0][0] == neu)
@@ -306,7 +306,7 @@ def main():
         sql_schreiben("UPDATE prod_aufgaben SET unternehmen_id=2 WHERE bestellung_id=?", ids["WP-6004"])
         sql_schreiben("UPDATE kb_bestellungen SET unternehmen_id=2 WHERE id=?", ids["WP-6004"])
         fremd = sql("SELECT id FROM prod_aufgaben WHERE bestellung_id=?", ids["WP-6004"])[0][0]
-        _, t_, _ = lt.ruf("/admin/produktion", cookie=admin)
+        _, t_, _ = lt.ruf("/admin/produktion?ansicht=liste", cookie=admin)
         melde("W7f", "Aufgabe eines anderen Unternehmens fehlt in der Übersicht", "WP-6004" not in t_ and "Toni" not in t_)
         _, t_, _ = lt.ruf(f"/admin/produktion/aufgabe?id={fremd}", cookie=admin)
         melde("W7g", "Direktaufruf zeigt nichts", "Toni" not in t_ and "gibt es nicht" in t_)
@@ -376,7 +376,7 @@ def main():
         senden(admin, "/admin/produktion/aktion", {"aktion": "alt_alle"}, "/admin/produktion/uebernahme")
         n_alt = sql("SELECT COUNT(*) FROM prod_aufgaben WHERE schluessel LIKE 'alt:%'")[0][0]
         melde("W7u", "Übernahme (zweimal ausgelöst): genau zwei Aufgaben, keine Doppelungen", n_alt == 2, n_alt)
-        st_, t_, _ = lt.ruf("/admin/produktion", cookie=admin)
+        st_, t_, _ = lt.ruf("/admin/produktion?ansicht=liste", cookie=admin)
         melde("W7v", "Neue Übersicht zeigt die übernommenen Aufträge", "Altkunde Eins" in t_ and "Altkunde Zwei" in t_ and "aus dem alten Plan" in t_)
         _, t_, _ = lt.ruf("/admin/produktion?art=backen", cookie=admin)
         melde("W7w", "Filter Backen", "Altkunde Zwei" in t_ and "Altkunde Eins" not in t_)
@@ -410,6 +410,63 @@ def main():
         senden(admin, "/admin/produktion/aktion", {"aktion": "fehler_wiederholen"}, "/admin/produktion?fehler=1")
         melde("W8c", "Wiederholung schließt den Fehler", not sql("SELECT 1 FROM auf_aktualisierung WHERE status='offen' AND letzter_fehler IS NOT NULL"))
 
+        print("\nW10 Wochenplan")
+        mo = HEUTE - datetime.timedelta(days=HEUTE.weekday())
+        iso = lambda n: (HEUTE + datetime.timedelta(days=n)).isoformat()  # noqa: E731
+        beispiele(mo)
+        wid = {k: sql("SELECT id FROM prod_aufgaben WHERE schluessel=?", "wp:" + k)[0][0] for k in ("spaet", "heute", "fertig", "naechste", "fremd", "buechen", "weg", "gestern_fertig")}
+        def karte(text, i):
+            m = re.search(rf'<(?:article|details)[^>]*id="aufgabe-{i}".*?</(?:article|details)>', text, re.S)
+            return m.group(0) if m else ""
+        def spalte_heute(text):
+            m = re.search(r'<section class="pw-tag pw-heute">.*?</section>', text, re.S)
+            return m.group(0) if m else ""
+        def weiter(antwort):        # Weiterleitung ohne Sprungziel öffnen
+            return lt.ruf(antwort[1].split("#")[0], cookie=admin)[1]
+        _, t, _ = lt.ruf("/admin/produktion", cookie=admin)
+        h_ = spalte_heute(t)
+        melde("W10a", "Startseite ist der Wochenplan: sieben Tage, ohne Filterformular und Kennzahlen", t.count('class="pw-tag') + t.count('class="pw-schmal') == 7 and "vw-filter" not in t and "pr-kacheln" not in t)
+        melde("W10b", "Überfällige Aufgabe steht bei heute, mit Hinweis", "Seit gestern offen" in karte(h_, wid["spaet"]), h_[:200])
+        melde("W10c", "Aufgabe von heute mit Größe und Kunde", "Eistorte 26 cm" in karte(h_, wid["heute"]) and "Familie Krüger" in karte(h_, wid["heute"]))
+        melde("W10d", "Fertige Aufgabe bleibt durchgestrichen mit „Doch nicht fertig“", "pw-fertig" in karte(h_, wid["fertig"]) and "Doch nicht fertig" in karte(h_, wid["fertig"]))
+        melde("W10e", "Stornierte und fremde Aufgaben sowie die nächste Woche fehlen", not karte(t, wid["weg"]) and not karte(t, wid["fremd"]) and "Fremdfirma" not in t and not karte(t, wid["naechste"]))
+        r_ = senden(admin, "/admin/produktion/aktion", {"aktion": "status", "id": wid["spaet"], "status": "fertig", "woche": mo.isoformat()}, "/admin/produktion")
+        t = weiter(r_)
+        melde("W10f", "„Fertig“ speichert und führt zurück in die Woche", sql("SELECT status FROM prod_aufgaben WHERE id=?", wid["spaet"])[0][0] == "fertig" and r_[1].startswith(f"/admin/produktion?tag={mo.isoformat()}") and r_[1].endswith(f"#aufgabe-{wid['spaet']}"), r_[:2])
+        melde("W10g", "Heute nachgeholte Aufgabe bleibt bei heute sichtbar", "pw-fertig" in karte(spalte_heute(t), wid["spaet"]))
+        r_ = senden(admin, "/admin/produktion/aktion", {"aktion": "status", "id": wid["spaet"], "status": "offen", "woche": mo.isoformat()}, "/admin/produktion")
+        melde("W10h", "„Doch nicht fertig“ öffnet wieder", sql("SELECT status, erledigt_am FROM prod_aufgaben WHERE id=?", wid["spaet"])[0] == ("offen", None))
+        r_ = senden(admin, "/admin/produktion/aktion", {"aktion": "status", "id": wid["heute"], "status": "offen", "woche": "https://boese.example"}, "/admin/produktion")
+        melde("W10i", "Ungültige Wochenangabe führt nie nach außen", r_[1].startswith("/admin/produktion"), r_[1])
+        _, t, _ = lt.ruf(f"/admin/produktion?tag={iso(7)}", cookie=admin)
+        melde("W10j", "Nächste Woche: eigene Aufgaben, keine überfälligen, Knopf „Diese Woche“", bool(karte(t, wid["naechste"])) and not karte(t, wid["spaet"]) and "Diese Woche" in t)
+        _, t, _ = lt.ruf("/admin/produktion?tag=unsinn", cookie=admin)
+        melde("W10k", "Unsinnige Angabe zeigt die laufende Woche", bool(spalte_heute(t)))
+        st_, t, _ = lt.ruf("/admin/produktion/mehr", cookie=admin)
+        melde("W10l", "„Mehr“ führt zu allen übrigen Funktionen", st_ == 200 and all(x in t for x in ("/admin/produktion/neu", "ansicht=liste", "status=fertig", "/admin/kalender", "/admin/produktion/rueckgaben", "/admin/produktion/regeln", "/admin/produktion/uebernahme")))
+        for l_ in set(re.findall(r'<a href="(/admin/[^"]*)"><span><b>', t)):
+            melde("W10m", f"Erreichbar für die Produktionsrolle: {l_}", lt.ruf(l_.replace("&amp;", "&"), cookie=pk)[0] == 200)
+        for pf in ("/admin/produktion", "/admin/produktion?ansicht=liste"):
+            _, t, _ = lt.ruf(pf, cookie=pk)
+            melde("W10n", f"Produktionsrolle sieht Aufgaben, aber keine Kundennamen: {pf}", bool(re.search("Eistorte", t)) and "Familie Krüger" not in t and "Tina" not in t)
+        for pf in ("/admin/produktion", "/admin/produktion/mehr"):
+            st_, t, _ = lt.ruf(pf, cookie=ck["service@example.invalid"])
+            melde("W10o", f"Ohne Recht gesperrt: {pf}", st_ == 403 and "Krüger" not in t)
+        _, t, _ = lt.ruf(f"/admin/produktion/aufgabe?id={wid['heute']}", cookie=admin)
+        m = re.search(r'name="datum" value="([0-9-]+)"><button class="button">Auf ', t)
+        melde("W10p", "Aufgabe bietet den nächsten Produktionstag an", bool(m) and m.group(1) > HEUTE.isoformat(), m and m.group(1))
+        # Standort
+        _, t, _ = lt.ruf("/standort/produktion", cookie=sz)
+        melde("W10q", "Standort: Wochenplan mit eigenen Aufgaben, ohne Kundennamen, ohne fremden Standort", bool(karte(t, wid["heute"])) and not karte(t, wid["buechen"]) and "Krüger" not in t and "Fremdfirma" not in t)
+        r_ = senden(sz, "/standort/produktion/aktion", {"id": wid["heute"], "status": "fertig", "pin": "0000", "woche": mo.isoformat()}, "/standort/produktion")
+        melde("W10r", "Standort: falsche PIN ändert nichts, Karte bleibt offen", sql("SELECT status FROM prod_aufgaben WHERE id=?", wid["heute"])[0][0] == "offen" and f"offen={wid['heute']}" in r_[1] and "error=" in r_[1], r_[1])
+        r_ = senden(sz, "/standort/produktion/aktion", {"id": wid["heute"], "status": "fertig", "woche": mo.isoformat()}, "/standort/produktion")
+        melde("W10s", "Standort: ohne PIN geht nichts", sql("SELECT status FROM prod_aufgaben WHERE id=?", wid["heute"])[0][0] == "offen")
+        r_ = senden(sz, "/standort/produktion/aktion", {"id": wid["heute"], "status": "fertig", "pin": "7305", "woche": mo.isoformat()}, "/standort/produktion")
+        _, t, _ = lt.ruf("/standort/produktion", cookie=sz)
+        melde("W10t", "Standort: mit PIN fertig, Name steht dabei, kein Zurücknehmen am Standort", sql("SELECT status, erledigt_von FROM prod_aufgaben WHERE id=?", wid["heute"])[0] == ("fertig", "Ben") and "Fertig gemeldet von Ben" in karte(t, wid["heute"]) and "<form" not in karte(t, wid["heute"]), r_[1])
+        senden(admin, "/admin/produktion/aktion", {"aktion": "status", "id": wid["heute"], "status": "offen", "woche": mo.isoformat()}, "/admin/produktion")
+
         print("\nW9 Alte Seiten unverändert")
         for pf in ("/admin/kundenbestellungen", "/admin/kundenbestellungen/kalender", "/admin/auftraege", "/admin/orders", "/admin/shop", "/admin/shop/regeln", "/admin/aufgaben", "/admin/personal/zeiten"):
             melde("W9", f"läuft weiter: {pf}", lt.ruf(pf, cookie=admin)[0] == 200)
@@ -426,6 +483,29 @@ def main():
             pr.kill()
     print(f"\n{sum(ERG)} von {len(ERG)} Prüfungen bestanden.")
     return 0 if all(ERG) else 1
+
+
+def beispiele(mo):
+    """Künstliche Aufgaben rund um heute für den Wochenplan."""
+    def neu(k, versatz, art, typ, produkt, groesse, kunde, menge=1, status="offen", u=1, ort="Schwarzenbek", zeit="", erledigt=None):
+        tag_ = (HEUTE + datetime.timedelta(days=versatz)).isoformat()
+        d = {"bestellnummer": "WP-W" + k, "kunde": kunde, "produkt": produkt, "menge": menge, "gruppen": [["Größe", groesse], ["Sorten", "Erdbeere, Joghurt"]] if groesse else [],
+             "abholdatum": (HEUTE + datetime.timedelta(days=versatz + (0 if typ == "dekoration" else 14))).isoformat(), "abholzeit": zeit, "standort": ort, "sonderwunsch": "Aufschrift „Alles Gute“" if typ == "dekoration" else ""}
+        sql_schreiben("INSERT INTO prod_aufgaben (unternehmen_id, bestellung_id, schluessel, art, typ, faellig, auto_faellig, status, details, standort, erstellt_am, geaendert_am, erledigt_am, erledigt_von) VALUES (?,999001,?,?,?,?,?,?,?,?,?,?,?,?)",
+                      u, "wp:" + k, art, typ, tag_, tag_, status, json.dumps(d, ensure_ascii=False), ort, "2026-12-01 08:00:00", "2026-12-01 08:00:00", erledigt, "Ben" if erledigt else None)
+    jetzt_ = HEUTE.isoformat() + " 08:15:00"
+    neu("deko", 0, "torte", "dekoration", "Eistorte", "20 cm", "Familie Müller", zeit="14:00")
+    neu("spaet", -1, "torte", "herstellung", "Eistorte", "20 cm", "Familie Vogt")
+    neu("heute", 0, "torte", "herstellung", "Eistorte", "26 cm", "Familie Krüger")
+    neu("fertig", 0, "praline", "herstellung", "Eispralinen", "24 Stück", "Frau Schneider", status="fertig", erledigt=jetzt_)
+    neu("gestern_fertig", -1, "praline", "herstellung", "Eispralinen", "12 Stück", "Herr Ohl", status="fertig", erledigt=(HEUTE - datetime.timedelta(days=1)).isoformat() + " 09:00:00")
+    neu("arbeit", 0, "praline", "herstellung", "Eispralinen", "48 Stück", "Herr Brandt", menge=2, status="in_arbeit")
+    neu("weg", 0, "torte", "herstellung", "Eistorte", "20 cm", "Storno Person", status="storniert")
+    neu("buechen", 0, "vitrine", "herstellung", "Mobile Eisvitrine", "4 Sorten", "Herr Weber", ort="Büchen")
+    neu("fremd", 0, "torte", "herstellung", "Eistorte", "20 cm", "Fremdfirma", u=2)
+    neu("do1", 2, "torte", "dekoration", "Eistorte", "20 cm", "Frau Lorenz", zeit="11:30")
+    neu("do2", 2, "tonne", "herstellung", "Eistonne", "", "Firma Hansen")
+    neu("naechste", 7, "torte", "herstellung", "Eistorte", "18 cm", "Familie Nord")
 
 
 def browser(fotos, admin, standort, tid, ids):
@@ -449,13 +529,15 @@ def browser(fotos, admin, standort, tid, ids):
                     breit = pg.evaluate("document.documentElement.scrollWidth > window.innerWidth + 4")
                     melde("B", f"keine waagerechte Verschiebung auf dem Handy: {pfad}", not breit)
             ctx.close()
-        sitzung("computer", admin, 1280, 900, [("produktion_uebersicht", "/admin/produktion"), ("produktionsauftrag_detail", f"/admin/produktion/aufgabe?id={tid}"),
+        sitzung("computer", admin, 1280, 900, [("wochenplan", "/admin/produktion"), ("wochenplan_naechste", f"/admin/produktion?tag={tag(7)}"), ("mehr", "/admin/produktion/mehr"), ("produktion_uebersicht", "/admin/produktion?ansicht=liste"), ("produktionsauftrag_detail", f"/admin/produktion/aufgabe?id={tid}"),
                                               ("kalender_woche", f"/admin/kalender?ansicht=woche&datum={mitte}"), ("kalender_tag", f"/admin/kalender?ansicht=tag&datum={mitte}"),
                                               ("kalender_monat", f"/admin/kalender?ansicht=monat&datum={mitte}"), ("produktionstage_konfiguration", "/admin/produktion/regeln"),
                                               ("uebernahme", "/admin/produktion/uebernahme"), ("dashboard", "/admin")])
         sitzung("handy", admin, 390, 800, [("kalender_woche", f"/admin/kalender?ansicht=woche&datum={mitte}"), ("kalender_monat", f"/admin/kalender?ansicht=monat&datum={mitte}"),
-                                           ("produktion_uebersicht", "/admin/produktion")])
-        sitzung("handy_standort", standort, 390, 800, [("standort_produktion", "/standort/produktion?zeitraum=alle")])
+                                           ("wochenplan", "/admin/produktion"), ("mehr", "/admin/produktion/mehr"), ("produktionsauftrag_detail", f"/admin/produktion/aufgabe?id={tid}"), ("produktion_uebersicht", "/admin/produktion?ansicht=liste")])
+        sitzung("tablet", admin, 1024, 768, [("wochenplan", "/admin/produktion")])
+        sitzung("computer_standort", standort, 1280, 900, [("standort_wochenplan", "/standort/produktion")])
+        sitzung("handy_standort", standort, 390, 800, [("standort_produktion", "/standort/produktion?zeitraum=alle"), ("standort_wochenplan", "/standort/produktion")])
         b.close()
 
 

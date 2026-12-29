@@ -494,6 +494,35 @@ def aufgaben(filter=None, standort=None):
     return liste
 
 
+def arbeitstage(von, bis):
+    """{Tag: True/False} – an welchen Tagen nach den Regeln (für mindestens eine Produktart) produziert wird. Nur lesend, für den Wochenplan."""
+    con = _con()
+    try:
+        r = regeln(con, uid())
+    finally:
+        con.close()
+    leer = (set(), set())
+    return {t: any(term.ist_produktionstag(t, r["tage"], *r["ausnahmen"].get(a, leer)) for a in PLAN_ARTEN)
+            for t in (von + timedelta(days=i) for i in range((bis - von).days + 1))}
+
+
+def naechster_arbeitstag(t):
+    """Der nächste Produktionstag nach dem Termin der Aufgabe (frühestens morgen) – leer, wenn er nach der Abholung läge."""
+    ab = max(heute(), term.als_tag(t["faellig"]) or heute())
+    con = _con()
+    try:
+        r = regeln(con, uid())
+    finally:
+        con.close()
+    frei, zusatz = r["ausnahmen"].get(t["art"], (set(), set()))
+    ende = term.als_tag(t["details"].get("abholdatum"))
+    for i in range(1, 60):
+        tag = ab + timedelta(days=i)
+        if term.ist_produktionstag(tag, r["tage"], frei, zusatz):
+            return tag if not ende or tag <= ende else None
+    return None
+
+
 def aufgabe(aufgabe_id, standort=None):
     con = _con()
     try:

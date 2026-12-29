@@ -226,7 +226,7 @@ def main():
         faellig = {r["typ"]: r["faellig"] for r in sql("SELECT typ, faellig FROM prod_aufgaben WHERE bestellung_id=?", aid)}
         melde("E1d", "Fälligkeiten liegen vor der Abholung (Herstellung früher als Dekoration)", all(v and v <= tag(12) for v in faellig.values()) and faellig["herstellung"] <= faellig["dekoration"], faellig)
         melde("E1e", "Meldung „Neue Kundenbestellung“ ist da", warte(lambda: sql("SELECT 1 FROM bn_ereignisse WHERE art='kundenbestellung_neu' AND erledigt_am='' AND link LIKE ?", f"%id={aid}%"), 15))
-        _, t, _ = lt.ruf("/admin/produktion", cookie=chef)
+        _, t, _ = lt.ruf("/admin/produktion?ansicht=liste", cookie=chef)
         melde("E1f", "Produktionsseite der Verwaltung zeigt die Torte", "Eistorte" in t or "WP-7001" in t)
         melde("E1g", "Suche findet den Auftrag über den Kundennamen", warte(lambda: "Tina Torte" in json.dumps(json.loads(lt.ruf("/api/suche?q=Tina+Torte", cookie=chef)[1]), ensure_ascii=False), 15))
         _, t, _ = lt.ruf("/standort/auftraege?suche=Tina", cookie=sz)

@@ -44,7 +44,7 @@ def seed():
 
 
 SEITEN = ["/admin", "/admin/kundenbestellungen", "/admin/kundenbestellungen/kalender", "/admin/auftraege", "/admin/orders", "/admin/einkauf", "/admin/messages",
-          "/admin/produktion", "/admin/kalender", "/admin/personal", "/admin/personal/freigaben", "/admin/personal/zeiten", "/admin/personal/urlaub", "/admin/personal/statistik",
+          "/admin/produktion?ansicht=liste", "/admin/produktion", "/admin/kalender", "/admin/personal", "/admin/personal/freigaben", "/admin/personal/zeiten", "/admin/personal/urlaub", "/admin/personal/statistik",
           "/admin/personal/konto", "/admin/personal/lohn", "/admin/time", "/admin/task-report", "/admin/benachrichtigungen", "/admin/auftraege/mails"]
 APIS = ["/api/benachrichtigungen/zaehler", "/admin/benachrichtigungen?filter=alle", "/api/suche?q=Zimt", "/api/suche?q=Quitten"]
 EXPORTE = ["/admin/personal/export", "/admin/time/export", "/admin/orders/combined-pdf", "/admin/einkauf/pdf", "/admin/personal/export?monat=" + time.strftime("%Y-%m")]
@@ -81,8 +81,8 @@ def main():
 
         # ---- Kontrolle: die Geschäftsführung sieht beides
         seiten_chef = {a: lt.ruf(a, cookie=chef) for a in SEITEN}
-        eig = [a for a in ("/admin/kundenbestellungen", "/admin/orders", "/admin/produktion", "/admin/personal", "/admin/personal/zeiten") if EIGEN[0] in seiten_chef[a][1] or EIGEN[1] in seiten_chef[a][1] or EIGEN[2] in seiten_chef[a][1]]
-        fre = [a for a in ("/admin/kundenbestellungen", "/admin/orders", "/admin/produktion", "/admin/personal", "/admin/personal/zeiten") if FREMD[0] in seiten_chef[a][1] or FREMD[1] in seiten_chef[a][1] or FREMD[2] in seiten_chef[a][1]]
+        eig = [a for a in ("/admin/kundenbestellungen", "/admin/orders", "/admin/produktion?ansicht=liste", "/admin/personal", "/admin/personal/zeiten") if EIGEN[0] in seiten_chef[a][1] or EIGEN[1] in seiten_chef[a][1] or EIGEN[2] in seiten_chef[a][1]]
+        fre = [a for a in ("/admin/kundenbestellungen", "/admin/orders", "/admin/produktion?ansicht=liste", "/admin/personal", "/admin/personal/zeiten") if FREMD[0] in seiten_chef[a][1] or FREMD[1] in seiten_chef[a][1] or FREMD[2] in seiten_chef[a][1]]
         melde("F0", "Kontrolle: Geschäftsführung sieht Eigen- UND Fremddaten in den Listen (Testdaten sind wirksam)", len(eig) >= 4 and len(fre) >= 4, (eig, fre))
 
         # ---- Seiten

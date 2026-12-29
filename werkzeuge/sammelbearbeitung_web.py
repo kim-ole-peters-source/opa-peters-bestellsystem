@@ -123,7 +123,7 @@ def main():
         pa = [ins("prod_aufgaben", bestellung_id=0, schluessel=f"s{i}", art="torte", typ="herstellung", faellig="2027-03-0%d" % (i + 1), auto_faellig="2027-03-0%d" % (i + 1), erstellt_am=HEUTE,
                   unternehmen_id=1, status="offen", standort="Schwarzenbek", details="{}") for i in range(4)]
         pf = ins("prod_aufgaben", bestellung_id=0, schluessel="sf", art="torte", typ="herstellung", faellig="2027-03-01", auto_faellig="2027-03-01", erstellt_am=HEUTE, unternehmen_id=2, status="offen")
-        da = werte(chef, "/admin/produktion", "produktion")
+        da = werte(chef, "/admin/produktion?ansicht=liste", "produktion")
         melde("P1", "Produktionsliste bietet die Aufgaben zum Auswählen an", set(map(str, pa)) <= set(da) and str(pf) not in da, da)
         st = lambda: [eins("SELECT status FROM prod_aufgaben WHERE id=?", i) for i in pa]  # noqa: E731
         sammel(chef, "produktion", "in_arbeit", pa[:2])
@@ -499,7 +499,7 @@ def browser(chef):
             s2 = ctx(breite, hoehe).new_page()
             s2.on("pageerror", lambda e: fehler.append(str(e)[:150]))
             schlecht = []
-            for adresse, bereich, bild in (("/admin/produktion", "produktion", "produktion"), ("/admin/shop", "shop_produkte", "shop"), ("/admin/artikel?status=alle", "artikel", "artikel"), ("/admin/lieferanten", "lieferanten", ""),
+            for adresse, bereich, bild in (("/admin/produktion?ansicht=liste", "produktion", "produktion"), ("/admin/shop", "shop_produkte", "shop"), ("/admin/artikel?status=alle", "artikel", "artikel"), ("/admin/lieferanten", "lieferanten", ""),
                                            ("/admin/rezepte", "rezepte", ""), ("/admin/aufgaben", "tagesaufgaben", ""), ("/admin/aufgaben?art=infos", "cockpit", ""), ("/admin/benachrichtigungen?filter=alle", "meldungen", ""),
                                            ("/admin/personal", "mitarbeiter", ""), ("/admin/personal/urlaub?jahr=2026", "abwesenheiten", ""), ("/admin/geraete", "geraete", ""), ("/admin/shop/geraete", "shop_geraete", ""),
                                            ("/admin/shop/regeln", "shop_sperrtage", ""), ("/admin/auftraege", "auftraege", ""), ("/admin/produktion/regeln", "ausnahmen", "")):

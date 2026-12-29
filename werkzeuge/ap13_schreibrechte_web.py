@@ -44,7 +44,7 @@ def seed():
 
 
 SEITEN = ["/admin", "/admin/kundenbestellungen", "/admin/kundenbestellungen/kalender", "/admin/auftraege", "/admin/orders", "/admin/einkauf", "/admin/messages",
-          "/admin/produktion", "/admin/kalender", "/admin/personal", "/admin/personal/freigaben", "/admin/personal/zeiten", "/admin/personal/urlaub", "/admin/personal/statistik",
+          "/admin/produktion?ansicht=liste", "/admin/kalender", "/admin/personal", "/admin/personal/freigaben", "/admin/personal/zeiten", "/admin/personal/urlaub", "/admin/personal/statistik",
           "/admin/personal/konto", "/admin/personal/lohn", "/admin/time", "/admin/task-report", "/admin/benachrichtigungen", "/admin/auftraege/mails"]
 APIS = ["/api/benachrichtigungen/zaehler", "/admin/benachrichtigungen?filter=alle", "/api/suche?q=Zimt", "/api/suche?q=Quitten"]
 EXPORTE = ["/admin/personal/export", "/admin/time/export", "/admin/orders/combined-pdf", "/admin/einkauf/pdf", "/admin/personal/export?monat=" + time.strftime("%Y-%m")]
