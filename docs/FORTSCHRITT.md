@@ -38,7 +38,7 @@ Zweig `dev/phase3-wunschtermin-2026-12-29`, enthält alles davor. T07 und T08 mi
 Zweig `dev/phase4-abholtage-2026-12-29` (enthält alles davor), nicht eingespielt. Entschieden am 29.12.2026: Kunden wählen einen gemeinsamen Tag oder verschiedene Tage je Artikel. **Offen:** Probe auf der Testkopie; Teilabholung wird nicht einzeln abgehakt.
 
 ## Shop-Weiterentwicklung, Phase 3: Aktionen (29.12.2026)
-Zweig `dev/phase3-aktionen-2026-12-29` (enthält alles davor), nicht installiert. **Offen:** Probe auf der Testkopie; Kurzbefehle auf Startseite und Shopseite setzen; Texte und Bilder der ersten Aktion.
+Zweig `dev/phase3-aktionen-2026-12-29` (enthält alles davor), nicht installiert. Seit 0.4.0 gibt es Schalter für Shopseite, Direktkacheln, Produktseiten und Telefonleiste (docs/KATALOG.md). **Offen:** Probe auf der Testkopie; Kurzbefehle auf Startseite und Shopseite setzen; Texte und Bilder der ersten Aktion.
 
 ## Shop-Weiterentwicklung, Phase 5: Bestelllink (29.12.2026)
 Zweig `dev/phase5-bestelllink-2026-12-29` (enthält alles davor), nicht installiert. **Offen:** Rückgabeerinnerung für Mietgeräte. Abholerinnerung in der Zentrale fertig, ausgeschaltet. Vitrinen bleiben getrennt. Siehe `docs/BESTELLLINK.md`.

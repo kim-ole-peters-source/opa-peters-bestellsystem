@@ -14,6 +14,8 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+- **Neu:** Produktübersicht 0.4.0: Bestellübersicht auf `/shop/`, vier Direktkacheln für die Startseite, Angaben automatisch auf den Produktseiten, Leiste auf Telefonen. Einzeln schaltbar unter WooCommerce > Produktübersicht, ab Werk aus. Nicht freigegeben, live nicht installiert.
+
 ### 29.12.2026 – Abholerinnerung (Zweig `dev/phase3-wunschtermin-2026-12-29`)
 
 **Datenbank:** zwei neue Tabellen (`shop_erinnerung`, `shop_erinnerung_versand`), vorhandene bleiben unverändert. Nicht eingespielt. **Rückrollen:** Schalter aus oder vorigen Stand einspielen, die Tabellen stören nicht.

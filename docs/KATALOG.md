@@ -1,6 +1,6 @@
 # Produktübersicht mit Schnellauswahl (Phase 3)
 
-**Stand:** 29. Dezember 2026, Version 0.3.0, Zweig `dev/phase3-wunschtermin-2026-12-29`. Nicht freigegeben, nirgends installiert.
+**Stand:** 29. Dezember 2026, Version 0.4.0, Zweig `dev/phase3-wunschtermin-2026-12-29`. Nicht freigegeben, nirgends installiert.
 
 Das Plugin `wordpress/opa-peters-katalog` stellt den Kurzbefehl `[opa_katalog kategorie="eistorten" titel="Unsere Eistorten" ausser="NUMMER"]` bereit. Dazu kommen die Verkaufsaktionen (unten). Ohne Kurzbefehl und ohne freigegebene Aktion ändert sich nichts.
 
@@ -24,6 +24,18 @@ Kurzbefehl `[opa_produktinfo transport="…" aufbewahrung="…"]` in die Produkt
 - Zutaten und Allergene kommen aus der Zentrale und erscheinen erst, wenn sie dort als geprüft bestätigt sind. Vorher steht nur, dass man vor der Bestellung fragen soll.
 - Transport und Aufbewahrung fehlen, solange kein Text angegeben ist. Es wird nichts erfunden.
 
+## Shopseite, Direktkacheln, Produktseiten, Telefonleiste (0.4.0)
+Schalter unter WooCommerce > Produktübersicht: Aus, Vorschau nur für Verwalter, Ein. Ab Werk ist alles aus.
+
+| Schalter | Wirkung |
+|---|---|
+| Shopseite | `/shop/` zeigt Eistorten, Eispralinen und die Wege zu Vitrinen, Tonnen, Hochzeiten. Adresse und Canonical bleiben, Suche und Filter auch. |
+| Direktkacheln | `[opa_direktwahl bild_eistorten="NUMMER" bild_eispralinen="NUMMER" bild_eisvitrinen="NUMMER" bild_eistonnen="NUMMER" ki="eistorten"]` auf der Startseite nach dem Kopfbild |
+| Produktseiten | Block unter dem Kaufknopf bei Eistorten und Eispralinen. Texte zu Transport und Aufbewahrung stehen in den Einstellungen, leere erscheinen nicht. |
+| Telefonleiste | Start, Shop, Standorte, Warenkorb; nicht an der Kasse |
+
+Von Hand beim Livegang: Knopf „Jetzt bestellen“ im Kopf (Elementor-Vorlage 1105) und auf der Startseite auf `/shop/` stellen, Kurzbefehl für die Direktkacheln einsetzen. Die übrigen Menüpunkte entsprechen schon dem Pflichtenheft. Keine Weiterleitungen, `/reservieren/` bleibt bestehen.
+
 ## Verkaufsaktionen
 Angelegt, freigegeben und befristet wird nur in der Zentrale. Jeder Platz erscheint nur, wenn er dort angehakt ist und die Aktion läuft.
 
@@ -40,6 +52,6 @@ Angelegt, freigegeben und befristet wird nur in der Zentrale. Jeder Platz ersche
 
 **Vor dem Einsatz zu klären:** Kurznamen der echten Kategorien; ob die Snippets für Termin und Menge `woocommerce_add_to_cart_validation` nutzen; Zusammenspiel mit Astra, Elementor und dem Seiten-Cache (Saisonwechsel erfordert Leeren des Caches; der Kauf ist unabhängig davon gesperrt).
 
-**Noch offen in Phase 3:** Menü und Startseite (T01), Weiterleitungen und Suchmaschinen (T31, braucht Search-Console-Daten), Einbau der Angaben in die echte Produktseite. Für den Wunschtermin fehlen noch die Werte des Betreibers in der Zentrale.
+**Noch offen in Phase 3:** Probe von 0.4.0 auf der Testkopie, Weiterleitungen und Suchmaschinen (T31, braucht Search-Console-Daten).
 
-**Rückweg:** Kurzbefehl entfernen, Plugin abschalten. Es speichert keine Daten.
+**Rückweg:** Schalter auf Aus, Kurzbefehle entfernen, Plugin abschalten. Es speichert nur seine Einstellungen (`opk_einstellungen`).

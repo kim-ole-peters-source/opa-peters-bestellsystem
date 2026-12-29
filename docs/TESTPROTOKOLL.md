@@ -9,6 +9,10 @@ seine Tests hier stehen.
 **Syntaxprüfungen sind kein Beleg für funktionierende Geschäftsprozesse.**
 Darum gibt es vier Stufen.
 
+## Produktübersicht 0.4.0: Shopseite, Startseite, Produktseiten (29.12.2026)
+
+`wordpress_katalog_test.py` **45/45** (11 neu, N1–N11: ab Werk unverändert, Vorschau nur für Verwalter, Kauf von der Bestellübersicht, Kacheln, Produktangaben, 320 und 390 Pixel). **Nicht getestet:** echtes WordPress, Zusammenspiel mit Cookie-Fenster und Seiten-Cache.
+
 ## Probe der fünf Plugins auf der Testkopie (29.12.2026, Zweig `dev/phase3-wunschtermin-2026-12-29`)
 
 Echtes WordPress 7.2, WooCommerce 11.4.1, Astra und Elementor auf `testkopie3`; Zentrale nachgestellt, Mails und Zahlungen gesperrt, künstliche Werte und Bestellungen (2033, 2034, 2035, 2044).

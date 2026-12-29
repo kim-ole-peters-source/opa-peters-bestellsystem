@@ -198,6 +198,62 @@ def main():
                 if a.fotos:
                     m.screenshot(path=a.fotos + "/aktion-telefon" + ("-seite" if "aktion" in w else "") + ".png")
             pruefe("A9", "360 Pixel: kein Querscrollen; keine JavaScript-Fehler", quer == [360, 360] and not meldungen, (quer, meldungen))
+            def neu(art, v=False, **e):
+                return BASIS + "/neu/" + art + "?" + urllib.parse.urlencode({"e": json.dumps(e), **({"v": 1} if v else {})})
+            g = br.new_page(viewport={"width": 1280, "height": 900}, device_scale_factor=2)
+            g.on("pageerror", lambda e: meldungen.append(str(e)))
+            alles = {k: "1" for k in ("shopseite", "direktwahl", "produktseite", "leiste")}
+            leer = []
+            for e in ({}, {**alles, "modus": "aus"}, {**alles, "modus": "verwalter"}, {"modus": "alle"}):
+                for art in ("shop/", "start/", "produkt/500"):
+                    g.goto(neu(art, **e))
+                    leer.append(g.locator(".opk, .opk-leiste").count() == 0 and g.locator("#bisher").count() == 1)
+            pruefe("N1", "ab Werk, Aus, Vorschau für Fremde und ohne Schalter: Webseite unverändert", all(leer), leer)
+            g.goto(neu("shop/", True, **alles, modus="verwalter"))
+            pruefe("N2", "Vorschau: Verwalter sehen die Bestellübersicht", g.locator("#opk-shop h1").inner_text() == "Bestellen & Mieten")
+            e = {**alles, "modus": "alle", "ausser": "522, x,-3", "torte_transport": "Erste <b>Zeile</b>\nZweite", "torte_aufbewahrung": "Kalt"}
+            g.goto(neu("shop/", **e))
+            namen = g.locator(".opk-kachel h3").all_inner_texts()
+            pruefe("N3", "Bestellübersicht: Torten und Pralinen, Hochzeitstorte ausgenommen, Kategorien nur einmal", "Mix-Box 24" in namen and "Baklava" in namen and "Hochzeitstorte" not in namen and g.locator(".opk-wege").count() == 1, namen)
+            pruefe("N4", "Vitrinen, Tonnen und Hochzeiten als Anfrage, nicht im Warenkorb", g.locator(".opk-anfragen a").evaluate_all("l=>l.map(a=>a.getAttribute('href'))") == ["/eisvitrinen/#reservieren", "/eistonne/", "/eis-fuer-hochzeiten/"])
+            g.locator("[data-opk-waehlen]").first.click()
+            g.locator("dialog[open]").get_by_text("20 cm").click()
+            g.locator("dialog[open] [data-opk-kaufen]").click()
+            g.locator("[data-opk-status] a").first.wait_for()
+            pruefe("N5", "Schnellauswahl auf der Bestellübersicht legt die gewählte Größe in den Korb", inhalt()[-1][:3] == [502, 1, 5022], inhalt()[-1])          # oben steht die laufende Aktion
+            g.goto(neu("shop/", **e) + "&s=torte")
+            pruefe("N6", "Suche bleibt wie bisher", g.locator("#opk-shop").count() == 0)
+            if a.fotos:
+                g.goto(neu("shop/", **e))
+                g.screenshot(path=a.fotos + "/shopseite.png", full_page=True)
+            g.goto(neu("start/", **e))
+            pruefe("N7", "Startseite: vier Direktkacheln mit direktem Ziel, KI-Bild gekennzeichnet", g.locator(".opk-direkt a").evaluate_all("l=>l.map(a=>a.getAttribute('href'))") == ["/eistorten/", "/eispralinen/", "/eisvitrinen/", "/eistonne/"]
+                   and g.locator(".opk-direkt small").count() == 1 and "KI" in g.locator(".opk-direkt li").nth(1).inner_text())
+            if a.fotos:
+                g.screenshot(path=a.fotos + "/direktkacheln.png")
+            g.goto(neu("produkt/500", **e))
+            titel = g.locator(".opk-info summary").all_inner_texts()
+            g.get_by_text("Transport", exact=True).click()
+            pruefe("N8", "Produktseite: Angaben und Texte der Produktart, ohne Auszeichnung aus dem Textfeld", titel == ["Für wie viele Personen?", "Zutaten und Allergene", "Transport", "Aufbewahrung", "Abholung und Bezahlung"] and "Erste Zeile" in g.locator(".opk-info").inner_text(), titel)
+            anders = []
+            for w in ("produkt/522", "produkt/600"):
+                g.goto(neu(w, **e))
+                anders.append(g.locator(".opk-info summary").all_inner_texts())
+            g.goto(neu("produkt/500", **e) + "&schon=1")
+            anders.append(g.locator(".opk-info").count())
+            pruefe("N9", "ausgenommenes Produkt ohne Angaben, Pralinen ohne Tortentext, kein doppelter Block", anders == [[], ["Zutaten und Allergene", "Abholung und Bezahlung"], 0], anders)
+            pruefe("N10", "Leiste nur auf Telefonen", not g.locator(".opk-leiste").is_visible())
+            breiten = []
+            for b in (320, 390):
+                h = br.new_page(viewport={"width": b, "height": 700}, device_scale_factor=2)
+                for w in ("shop/", "start/", "produkt/500"):
+                    h.goto(neu(w, **e))
+                    breiten.append(h.evaluate("document.documentElement.scrollWidth") == b and h.locator(".opk-leiste a").count() == 4 and h.locator(".opk-leiste").is_visible() and h.evaluate("getComputedStyle(document.body).paddingBottom") == "53px")
+                    if a.fotos and b == 390:
+                        h.screenshot(path=a.fotos + "/telefon-" + w.split("/")[0] + ".png")
+                h.close()
+            g.goto(neu("start/", **e) + "&kasse=1")
+            pruefe("N11", "320 und 390 Pixel: kein Querscrollen, Leiste verdeckt nichts, an der Kasse keine Leiste", all(breiten) and g.locator(".opk-leiste").count() == 0 and not meldungen, (breiten, meldungen))
             br.close()
         vorher = len(inhalt())
         antworten = [senden(produkt=x, menge=m) for x, m in ((5201, 1), (520, 1), (5231, 1), (500, 1), (99999, 1), (5001, 0), (5001, -1), (5001, "1.5"), (5001, 1000), ("abc", 1))]

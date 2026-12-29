@@ -6,7 +6,7 @@ if (preg_match('~/(katalog\.(css|js))$~', $weg, $m)) { header('Content-Type: ' .
 if ($weg === '/bild.svg') { header('Content-Type: image/svg+xml'); echo '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="#ecd9cf"/><ellipse cx="200" cy="170" rx="120" ry="60" fill="#8c5a4a"/><ellipse cx="200" cy="140" rx="120" ry="45" fill="#c9455a"/></svg>'; exit; }
 define('ABSPATH', __DIR__ . '/');
 define('SPEICHER', getenv('KORB'));
-function add_shortcode(...$a) {} function add_action(...$a) {} function do_action(...$a) {}
+function sanitize_textarea_field($t) { return strip_tags($t); } function esc_textarea($t) { return esc_html($t); } function add_shortcode(...$a) {} function add_action(...$a) {} function do_action(...$a) {}
 function shortcode_atts($s, $w, $n) { return array_merge($s, array_intersect_key($w, $s)); }
 function esc_html($t) { return htmlspecialchars((string) $t, ENT_QUOTES); } function esc_attr($t) { return esc_html($t); } function esc_url($t) { return esc_html($t); }
 function sanitize_title($t) { return preg_replace('/[^a-z0-9-]/', '', strtolower($t)); } function wp_json_encode($x) { return json_encode($x); } function absint($x) { return abs((int) $x); }
@@ -61,6 +61,19 @@ function WC() { return (object) array('cart' => new Korb()); }
 require $D . 'opa-peters-katalog.php';
 if (preg_match('~^/foto/(\d)~', $weg, $m)) { $f = array('baklava.png', 'himbeer.png', 'waldbeere.webp'); header('Content-Type: image/' . pathinfo($f[$m[1]], PATHINFO_EXTENSION)); readfile(getenv('BILDER') . '/' . $f[$m[1]]); exit; }
 if (isset($_GET['wc-ajax'])) { if (isset($_COOKIE['langsam'])) { usleep(400000); } OPK_Katalog::hinzufuegen(); }
+if (preg_match('~^/neu/(shop|start|produkt)/(\d*)$~', $weg, $m)) {          // Shopseite, Startseite und Produktseite mit den Einstellungen aus ?e=JSON; angemeldet mit ?v=1
+    $EIN = OPK_Katalog::bereinigt(json_decode(isset($_GET['e']) ? $_GET['e'] : '{}', true)); $ID = (int) $m[2]; $ART = $m[1];
+    function get_option($n, $v = null) { global $EIN; return $EIN; } function current_user_can($r) { return isset($_GET['v']); } 
+    function is_shop() { global $ART; return $ART === 'shop'; } function is_search() { return isset($_GET['s']); } function is_paged() { return false; } function is_admin() { return false; } function is_checkout() { return isset($_GET['kasse']); }
+    function get_the_ID() { global $ID; return $ID; } function get_post_field($f, $i) { return isset($_GET['schon']) ? '[opa_produktinfo]' : ''; } function has_shortcode($t, $n) { return strpos($t, '[' . $n) !== false; } function has_term($k, $x, $i) { global $W; return $W[$i]->d['kat'] === $k; }
+    function wp_get_attachment_image($i, $g, $x, $a) { return '<img src="/bild.svg" alt="" width="400" height="300">'; }
+    function get_header() { echo '<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Neu</title><link rel="stylesheet" href="/katalog.css"><style>body{margin:0;font-family:sans-serif}</style><body>'; } function get_footer() { OPK_Katalog::leiste(); echo '<script src="/katalog.js"></script>'; }
+    if ($ART === 'shop') { OPK_Katalog::shopseite(); }
+    get_header(); echo '<main id="bisher">';
+    if ($ART === 'start') { echo OPK_Katalog::direktwahl(array('bild_eistorten' => '7', 'bild_eispralinen' => '8', 'ki' => 'eispralinen')); }
+    if ($ART === 'produkt') { OPK_Katalog::produktseite(); }
+    echo '</main>'; get_footer(); exit;
+}
 if (preg_match('~^/aktion/~', $weg)) {
     function is_404() { return true; } function status_header($s) { http_response_code($s); } function nocache_headers() { header('Cache-Control: no-store'); } $wp_query = new stdClass();
     function add_filter($h, $f, $p) { if ($h === 'wp_robots') { header('X-Robots: ' . json_encode($f(array()))); } }

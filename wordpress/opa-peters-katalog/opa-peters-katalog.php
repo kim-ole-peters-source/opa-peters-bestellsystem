@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name: OPA PETERS – Produktübersicht mit Schnellauswahl
- * Description: Stellt den Kurzbefehl [opa_katalog kategorie="eistorten"] bereit: alle Produkte einer Kategorie, Größe und Menge ohne Seitenwechsel wählen, freiwilliger Filter nach Personenzahl. Zeigt außerdem Verkaufsaktionen der Zentrale: [opa_aktionen platz="start"] und Seiten unter /aktion/NAME/. Ohne Kurzbefehl und ohne freigegebene Aktion ändert sich nichts.
- * Version: 0.3.2
+ * Description: Stellt den Kurzbefehl [opa_katalog kategorie="eistorten"] bereit: alle Produkte einer Kategorie, Größe und Menge ohne Seitenwechsel wählen, freiwilliger Filter nach Personenzahl. Zeigt außerdem Verkaufsaktionen der Zentrale: [opa_aktionen platz="start"] und Seiten unter /aktion/NAME/. Unter WooCommerce > Produktübersicht lassen sich die Bestellübersicht auf der Shopseite, Direktkacheln, Angaben auf Produktseiten und die Leiste am Telefon einschalten. Ab Werk ist alles aus.
+ * Version: 0.4.0
  * Requires PHP: 7.4
  * Author: OPA PETERS
  */
@@ -14,20 +14,33 @@ if (!defined('ABSPATH')) { exit; }
  *   ausser     Produktnummern, die nicht erscheinen (z. B. Hochzeitstorte: nur auf Anfrage)
  * Aktionen: [opa_aktionen platz="start"] zeigt den Hinweis auf der Startseite, platz="kategorie" die Aktionsprodukte im Shop, /aktion/NAME/ die eigene Seite.
  *   Jeder Platz erscheint nur, wenn er in der Zentrale für diese Aktion angehakt ist und die Aktion gerade läuft.
+ * Direktkacheln: [opa_direktwahl] zeigt Eistorten, Eispralinen, Eisvitrinen und Eistonnen; Bilder über bild_eistorten="NUMMER" (Mediathek), ki="eistorten" kennzeichnet KI-Bilder.
+ * Shopseite, Produktseiten, Direktkacheln und Telefonleiste richten sich nach WooCommerce > Produktübersicht (Aus, Vorschau für Verwalter, Ein).
  * Preise, Kaufbarkeit und Prüfungen kommen immer aus WooCommerce. Personenzahlen kommen aus der Zentrale (Plugin „Shop-Abgleich“);
  * fehlen sie, wird nichts angezeigt und der Filter entfällt. Ohne JavaScript führen alle Knöpfe zur Produktseite.
  * Nach dem Hinzufügen meldet die Seite die WooCommerce-Ereignisse „added_to_cart“; ein seitlicher Warenkorb kann sich daran öffnen.
  */
 final class OPK_Katalog {
-    const VERSION = '0.3.2';
+    const VERSION = '0.4.0';
     const WEGE = array('eistorten' => array('Eistorten', '/eistorten/'), 'eispralinen' => array('Eispralinen', '/eispralinen/'), 'eisvitrinen' => array('Eisvitrinen', '/eisvitrinen/'), 'eistonnen' => array('Eistonnen', '/eistonne/'));
+    const KACHELTEXT = array('eistorten' => 'Direkt zum Sortiment', 'eispralinen' => 'Boxen und Sorten', 'eisvitrinen' => 'Direkt zur Reservierung', 'eistonnen' => 'Individuell anfragen');
     const MAX_MENGE = 999;
+    const EINSTELLUNGEN = 'opk_einstellungen';
+    const SCHALTER = array('shopseite' => 'Bestellübersicht auf der Shopseite (/shop/)', 'direktwahl' => 'Direktkacheln, wo der Kurzbefehl [opa_direktwahl] steht', 'produktseite' => 'Angaben auf den Produktseiten (Personen, Zutaten, Transport, Aufbewahrung)', 'leiste' => 'Leiste am unteren Rand auf Telefonen');
+    const TEXTE = array('torte_transport' => 'Eistorten: Transport', 'torte_aufbewahrung' => 'Eistorten: Aufbewahrung', 'praline_transport' => 'Eispralinen: Transport', 'praline_aufbewahrung' => 'Eispralinen: Aufbewahrung');
 
     public static function start() {
         add_shortcode('opa_katalog', array(__CLASS__, 'kurzbefehl'));
         add_shortcode('opa_aktionen', array(__CLASS__, 'aktionen_kurzbefehl'));
         add_shortcode('opa_produktinfo', array(__CLASS__, 'produktinfo'));
         add_action('template_redirect', array(__CLASS__, 'aktionsseite'), 1);
+        add_shortcode('opa_direktwahl', array(__CLASS__, 'direktwahl'));
+        add_action('template_redirect', array(__CLASS__, 'shopseite'), 20);
+        add_action('woocommerce_single_product_summary', array(__CLASS__, 'produktseite'), 35);
+        add_action('wp_enqueue_scripts', array(__CLASS__, 'leiste_dateien'));
+        add_action('wp_footer', array(__CLASS__, 'leiste'));
+        add_action('admin_menu', array(__CLASS__, 'menue'));
+        add_action('admin_post_opk_speichern', array(__CLASS__, 'speichern'));
         add_action('wc_ajax_opk_hinzufuegen', array(__CLASS__, 'hinzufuegen'));
     }
 
@@ -236,7 +249,7 @@ final class OPK_Katalog {
         return $h . '</nav>';
     }
 
-    private static function ausgeben($liste, $kategorie, $titel, $aktion = null, $stufe = 'h2') {
+    private static function ausgeben($liste, $kategorie, $titel, $aktion = null, $stufe = 'h2', $wege = true) {
         self::dateien();
         $filter = false;
         $termin = self::termin_adresse();
@@ -244,7 +257,7 @@ final class OPK_Katalog {
         $filter = $filter && (!$aktion || count($liste) > 3);                                // bei wenigen Aktionsartikeln hilft der Filter nicht
         ob_start();
         echo '<section class="opk" data-opk data-ziel="' . esc_url(WC_AJAX::get_endpoint('opk_hinzufuegen')) . '" data-korb="' . esc_url(wc_get_cart_url()) . '"' . ($termin !== '' ? ' data-termin="' . esc_url($termin) . '"' : '') . ($aktion ? ' data-aktion="' . (int) $aktion['id'] . '" data-opk-ende="' . self::aktion_ende($aktion) . '"' : '') . '>';
-        if (!$aktion || $stufe === 'h1') { echo self::wege($kategorie); }
+        if ($wege && (!$aktion || $stufe === 'h1')) { echo self::wege($kategorie); }
         if ($aktion) { echo self::aktion_kopf($aktion, $stufe); } elseif ($titel !== '') { echo '<h2 class="opk-titel">' . esc_html($titel) . '</h2>'; }
         $mit_feld = $termin !== '' && (!$aktion || $stufe === 'h1');
         if ($filter || $mit_feld) { echo '<div class="opk-filter">'; }
@@ -332,6 +345,113 @@ final class OPK_Katalog {
     }
 
     private static function ablehnen($texte) { wp_send_json(array('fehler' => array_values($texte)), 200); }
+
+    // ------------------------------------------------------------------ Shopseite, Startseite, Produktseite, Telefonleiste
+
+    public static function einstellungen() {
+        $e = get_option(self::EINSTELLUNGEN, array());
+        return array_merge(array('modus' => 'aus', 'ausser' => ''), array_fill_keys(array_keys(self::SCHALTER), '0'), array_fill_keys(array_keys(self::TEXTE), ''), is_array($e) ? $e : array());
+    }
+
+    /** Ist der Schalter an und darf dieser Besucher es sehen? */
+    public static function aktiv($schalter) {
+        $e = self::einstellungen();
+        return $e[$schalter] === '1' && ($e['modus'] === 'alle' || ($e['modus'] === 'verwalter' && current_user_can('manage_woocommerce')));
+    }
+
+    private static function ausgenommen() { return array_filter(array_map('intval', explode(',', self::einstellungen()['ausser']))); }
+
+    /** Vier Direktkacheln: ein Klick bis zu jeder Kategorie. */
+    public static function direktwahl($werte) {
+        if (!self::aktiv('direktwahl')) { return ''; }
+        $vorgabe = array('titel' => 'Worauf hast du Lust?', 'ki' => '');
+        foreach (self::WEGE as $k => $w) { $vorgabe['bild_' . $k] = ''; }
+        $a = shortcode_atts($vorgabe, $werte, 'opa_direktwahl');
+        $ki = array_map('trim', explode(',', $a['ki']));
+        self::stil();
+        $h = '<section class="opk opk-direkt">' . ($a['titel'] !== '' ? '<h2 class="opk-titel">' . esc_html($a['titel']) . '</h2>' : '') . '<ul>';
+        foreach (self::WEGE as $k => $w) {
+            $bild = (int) $a['bild_' . $k] ? wp_get_attachment_image((int) $a['bild_' . $k], 'woocommerce_thumbnail', false, array('alt' => '', 'loading' => 'lazy')) : '';
+            $h .= '<li><a href="' . esc_url(home_url($w[1])) . '">' . ($bild !== '' ? '<span class="opk-bild">' . $bild . (in_array($k, $ki, true) ? '<small>KI-generiert</small>' : '') . '</span>' : '')
+                . '<strong>' . esc_html($w[0]) . '</strong><span>' . esc_html(self::KACHELTEXT[$k]) . ' <span aria-hidden="true">→</span></span></a></li>';
+        }
+        return $h . '</ul></section>';
+    }
+
+    public static function shopinhalt() {
+        $ausser = self::ausgenommen();
+        return '<h1>Bestellen &amp; Mieten</h1><p>Abholung in Schwarzenbek · Zahlung bei Abholung</p>'
+            . self::aktionen_kurzbefehl(array('platz' => 'kategorie'))
+            . self::ausgeben(self::produkte('eistorten', $ausser, true), 'eistorten', 'Unsere Eistorten')
+            . self::ausgeben(self::produkte('eispralinen', $ausser, false), 'eispralinen', 'Unsere Eispralinen', null, 'h2', false)
+            . '<section class="opk opk-anfragen"><h2 class="opk-titel">Mieten und anfragen</h2><ul>'
+            . '<li><a href="' . esc_url(home_url('/eisvitrinen/#reservieren')) . '"><strong>Eisvitrinen</strong><span>Direkt reservieren</span></a></li>'
+            . '<li><a href="' . esc_url(home_url('/eistonne/')) . '"><strong>Eistonnen</strong><span>Individuell anfragen</span></a></li>'
+            . '<li><a href="' . esc_url(home_url('/eis-fuer-hochzeiten/')) . '"><strong>Hochzeiten</strong><span>Persönlich beraten lassen</span></a></li></ul></section>';
+    }
+
+    /** /shop/ behält Adresse, Titel und Canonical; nur der Inhalt wird zur gemeinsamen Bestellübersicht. Suche und Filter bleiben wie bisher. */
+    public static function shopseite() {
+        if (!function_exists('is_shop') || !is_shop() || is_search() || is_paged() || !self::aktiv('shopseite')) { return; }
+        if (self::einstellungen()['modus'] === 'verwalter' && !defined('DONOTCACHEPAGE')) { define('DONOTCACHEPAGE', true); }
+        self::dateien();
+        get_header();
+        echo '<main class="opk-seite" id="opk-shop">' . self::shopinhalt() . '</main>';
+        get_footer();
+        exit;
+    }
+
+    /** Angaben unter dem Kaufknopf. Steht der Kurzbefehl schon im Text des Produkts oder ist es ausgenommen, passiert nichts. */
+    public static function produktseite() {
+        $id = (int) get_the_ID();
+        if (!$id || !self::aktiv('produktseite') || in_array($id, self::ausgenommen(), true) || has_shortcode((string) get_post_field('post_content', $id), 'opa_produktinfo')) { return; }
+        $art = has_term('eistorten', 'product_cat', $id) ? 'torte' : (has_term('eispralinen', 'product_cat', $id) ? 'praline' : '');
+        if ($art === '') { return; }
+        $e = self::einstellungen();
+        echo self::produktinfo(array('produkt' => (string) $id, 'transport' => $e[$art . '_transport'], 'aufbewahrung' => $e[$art . '_aufbewahrung']));
+    }
+
+    public static function leiste_dateien() { if (self::aktiv('leiste')) { self::stil(); } }
+
+    public static function leiste() {
+        if (!self::aktiv('leiste') || is_admin() || (function_exists('is_checkout') && is_checkout())) { return; }           // an der Kasse stört sie den Bestellknopf
+        echo '<nav class="opk-leiste" aria-label="Schnellzugriff"><a href="' . esc_url(home_url('/')) . '">Start</a><a href="' . esc_url(home_url('/shop/')) . '">Shop</a><a href="' . esc_url(home_url('/standorte/')) . '">Standorte</a><a href="' . esc_url(wc_get_cart_url()) . '">Warenkorb</a></nav>';
+    }
+
+    private static function stil() { wp_enqueue_style('opa-katalog', plugins_url('katalog.css', __FILE__), array(), self::VERSION); }
+
+    // ------------------------------------------------------------------ Verwaltung
+
+    public static function menue() { add_submenu_page('woocommerce', 'Produktübersicht', 'Produktübersicht', 'manage_woocommerce', 'opk', array(__CLASS__, 'verwaltung')); }
+
+    public static function verwaltung() {
+        if (!current_user_can('manage_woocommerce')) { return; }
+        $e = self::einstellungen();
+        echo '<div class="wrap"><h1>Produktübersicht</h1><form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"><input type="hidden" name="action" value="opk_speichern">';
+        wp_nonce_field('opk_speichern');
+        foreach (array('aus' => 'Aus: Webseite wie bisher', 'verwalter' => 'Vorschau: nur angemeldete Verwalter', 'alle' => 'Ein: alle Kunden') as $w => $t) { echo '<p><label><input type="radio" name="modus" value="' . esc_attr($w) . '"' . ($e['modus'] === $w ? ' checked' : '') . '> ' . esc_html($t) . '</label></p>'; }
+        echo '<h2>Was erscheint</h2>';
+        foreach (self::SCHALTER as $k => $t) { echo '<p><label><input type="checkbox" name="' . esc_attr($k) . '" value="1"' . ($e[$k] === '1' ? ' checked' : '') . '> ' . esc_html($t) . '</label></p>'; }
+        echo '<p><label>Produktnummern, die nur auf Anfrage erhältlich sind (mit Komma, z. B. Hochzeitstorte)<br><input class="regular-text" name="ausser" value="' . esc_attr($e['ausser']) . '"></label></p><h2>Texte auf den Produktseiten</h2><p>Leere Texte erscheinen nicht.</p>';
+        foreach (self::TEXTE as $k => $t) { echo '<p><label>' . esc_html($t) . '<br><textarea class="large-text" rows="4" name="' . esc_attr($k) . '">' . esc_textarea($e[$k]) . '</textarea></label></p>'; }
+        echo '<p><button class="button button-primary">Speichern</button></p></form></div>';
+    }
+
+    public static function speichern() {
+        if (!current_user_can('manage_woocommerce')) { wp_die('Keine Berechtigung.'); }
+        check_admin_referer('opk_speichern');
+        update_option(self::EINSTELLUNGEN, self::bereinigt(wp_unslash($_POST)), true);
+        wp_safe_redirect(admin_url('admin.php?page=opk'));
+        exit;
+    }
+
+    public static function bereinigt($d) {
+        $w = function ($k) use ($d) { return isset($d[$k]) && is_string($d[$k]) ? $d[$k] : ''; };
+        $e = array('modus' => in_array($w('modus'), array('verwalter', 'alle'), true) ? $w('modus') : 'aus', 'ausser' => implode(',', array_filter(array_map('intval', explode(',', $w('ausser'))), function ($n) { return $n > 0; })));
+        foreach (self::SCHALTER as $k => $t) { $e[$k] = $w($k) === '1' ? '1' : '0'; }
+        foreach (self::TEXTE as $k => $t) { $e[$k] = trim(sanitize_textarea_field($w($k))); }
+        return $e;
+    }
 }
 
 OPK_Katalog::start();
