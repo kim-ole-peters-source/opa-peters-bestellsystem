@@ -9,6 +9,22 @@ seine Tests hier stehen.
 **Syntaxprüfungen sind kein Beleg für funktionierende Geschäftsprozesse.**
 Darum gibt es vier Stufen.
 
+## Sammelbearbeitung in allen Bereichen (29.12.2026, Zweig `dev/sammelbearbeitung-2026-12-29`)
+
+Entwicklungsrechner, künstliche Daten, Chromium. Neu: `werkzeuge/sammelbearbeitung_web.py`.
+
+| Test | Ergebnis |
+|---|---|
+| `sammelbearbeitung_web`: jede Aktion jeder Liste, Rechte, fremdes Unternehmen, fremder Standort, falsche Eingaben, Löschregeln, 200 Aufträge auf einmal, Bedienung Computer und Handy | 91/91 |
+| `uxtest_web` / `auftragstest_web` / `auftragsansicht_test` / `auftragswarnung_mobil_test` / `bestelltest --ohne-volumen` | 61/61 · 91/91 · bestanden · bestanden · 118/118 |
+| `produktionstest_web` / `shoptest_web` / `shopregeln_web` / `ap09test_web` / `ap11test_web` | 112/112 · 71/71 · 17/17 · 119/119 · 58/58 |
+| `ap13_schreibrechte_web` / `ap13_standortfilter_web` / `ap13_zugangspruefung` / `oberflaechentest` / `suchtest_web` | 7/7 · 18/18 · bestanden · 16/16 · 82/82 |
+| `design_pruefung` | gleiches Ergebnis wie `64888ed` |
+
+**Schlägt fehl, am Ausgangsstand `64888ed` auf demselben Rechner genauso:** `ap13test_web` 54/58 (A10, A16, B3, B4: Push-Bibliothek fehlt hier), `ap13_ende_zu_ende` 56/62 (E1m, E3c–E3g), `ap12test_web` (bricht nach N1 ab), `auftragsansicht_browser_test` (braucht einen laufenden Browser).
+
+**Nicht ausgeführt:** Tests ohne Bezug (Sicherung, Mailabruf, WordPress, Update-Skripte), `stammdatentest`; keine echten Geräte, kein Safari, keine echten Daten, nichts auf dem Server.
+
 ## Zusammenführung „Heute zuerst“ + Onlineshop, „Pause“ am Standort entfernt (29.12.2026, Zweig `dev/heute-zuerst-mit-shop-2026-12-29`)
 
 Entwicklungsrechner, künstliche Daten, Chromium, Zeitzone Europe/Berlin. Angepasst: `uxtest_web` U20 und `ap11test_web` W11/W17 (keine Pause mehr am Gerät, alte laufende Pause beendbar); neu U5b/U5c (mehrere Abholtage auf der Startseite).

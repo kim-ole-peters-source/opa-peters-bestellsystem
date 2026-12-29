@@ -18,6 +18,7 @@ from datetime import datetime
 import mandanten as mand
 import sicherheit as sich
 import sicherung as sic
+import sammelbearbeitung as sb
 
 H = {}
 
@@ -437,7 +438,7 @@ def seite_geraete(handler, query):
         zeilen = []
         for g in liste:
             zeilen.append(f"""
-            <tr>
+            <tr{sb.zeile("geraete", g["id"])}>
               <td><b>{esc(g["name"])}</b><br><small>{esc(g["browser"][:70])}</small></td>
               {f'<td>{esc(g["standort"])}</td>' if mit_standort else ''}
               <td>{_zeit(g["letzte_nutzung"])}</td>
@@ -476,7 +477,7 @@ def seite_geraete(handler, query):
     <section class="box"><h2>Vertrauenswürdige Geräte</h2>
       <p class="vw-klein">Auf diesen Geräten wird beim Anmelden
          {sich.GERAET_VERTRAUEN_TAGE} Tage lang kein zweiter Schritt verlangt.</p>
-      {tabelle(vertraute, False)}</section>"""
+      {tabelle(vertraute, False)}</section>{sb.leiste(handler, "geraete")}"""
 
 
 # ================================================================ Sitzungen
@@ -493,7 +494,7 @@ def seite_sitzungen(handler, query):
         elif s["standort"]:
             wer = "Standort " + esc(s["standort"])
         zeilen.append(f"""
-        <tr>
+        <tr{"" if s["id"] == eigene else sb.zeile("sitzungen", s["id"])}>
           <td>{wer}{' <b>(diese Sitzung)</b>' if s["id"] == eigene else ''}</td>
           <td>{esc(s["art"])}</td>
           <td>{_zeit(s["erstellt"])}</td>
@@ -521,7 +522,7 @@ def seite_sitzungen(handler, query):
         <tr><th>Wer</th><th>Art</th><th>Angemeldet</th><th>Zuletzt gesehen</th><th>Läuft ab</th><th>Gerät</th><th></th></tr>
         {"".join(zeilen) or '<tr><td colspan="7" class="muted">Keine offene Sitzung.</td></tr>'}
       </table></div>
-    </section>"""
+    </section>{sb.leiste(handler, "sitzungen")}"""
 
 
 # ================================================================ Unternehmen

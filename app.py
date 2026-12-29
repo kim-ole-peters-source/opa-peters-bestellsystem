@@ -61,6 +61,7 @@ import zugriffsstandorte as zugs  # AP13: Standortzuordnung persönlicher Konten
 import suche_global as sg  # AP12: globale Suche (Index, Rechte, Anzeige live aus der Quelle)
 import verwaltung_ap12 as vap12  # AP12: Seiten der Zentrale, Einstellungen, Geräte, Suche
 import verwaltung_system as vsys  # AP13: Version und Aktualisierungswunsch der Entwicklungsinstanz
+import sammelbearbeitung as sb  # Sammelbearbeitung in allen Listen (ruft je Eintrag die vorhandene Einzelaktion auf)
 import verwaltung_mailkonten as vmk  # Mailkonten: welches Konto wofür
 import bestellabgleich as abg  # Bestellabgleich mit der Webseite: nichts geht nach Ausfällen verloren
 import verwaltung_bestellabgleich as vabg  # Seite „Bestellungen abgleichen“
@@ -245,7 +246,7 @@ DEFAULT_SETTINGS = {
 APP_NAME = "Opa Peters Bestellung"
 APP_SHORT_NAME = "OP Bestellung"
 THEME_COLOR = "#344B60"
-ASSET_VERSION = "2026-12-29-heute-zuerst-shop"
+ASSET_VERSION = "2026-12-29-sammelbearbeitung"
 BACKGROUND_COLOR = "#EDF2F5"
 MAX_FORM_BYTES = 12 * 1024 * 1024
 MAX_CART_DRAFT_BYTES = 220 * 1024
@@ -3480,6 +3481,8 @@ def page(title, body, admin=False, buyer_key=None):
 <link rel="stylesheet" href="/static/design.css?v={ASSET_VERSION}">
 </head>
 """
+    # Sammelbearbeitung nur auf Seiten mit auswählbaren Listen; vor bedienung.js, damit die Kartenansicht am Handy die neue Spalte kennt
+    sammel_skript = f'<script src="/static/sammel.js?v={ASSET_VERSION}" defer></script>\n' if "data-sammel-bereich" in body else ""
     fuss = f"""
 <button id="installApp" class="install-app" hidden>App installieren</button>
 <div id="iosInstallHelp" class="install-help" hidden>
@@ -3496,7 +3499,7 @@ def page(title, body, admin=False, buyer_key=None):
 <script src="/static/suche.js?v={ASSET_VERSION}"></script>
 <script src="/static/globalsuche.js?v={ASSET_VERSION}" defer></script>
 <script src="/static/app.js?v={ASSET_VERSION}" defer></script>
-<script src="/static/bedienung.js?v={ASSET_VERSION}" defer></script>
+{sammel_skript}<script src="/static/bedienung.js?v={ASSET_VERSION}" defer></script>
 </body>
 </html>"""
     band = TEST_BAND if TEST_MODUS else ""
@@ -7953,7 +7956,7 @@ class App(BaseHTTPRequestHandler):
                     f'<input type="hidden" name="name" value="{esc(name)}"><button class="danger" type="submit">Löschen</button></form>'
                 )
             zeilen.append(f"""
-            <tr data-suche="{esc(name)}">
+            <tr data-suche="{esc(name)}"{sb.zeile("warengruppen", name) if not anzahl else ""}>
                 <td><b>{esc(name)}</b></td>
                 <td class="zahl"><a href="/admin/products?gruppe={esc(normalize_text_key(name))}">{anzahl}</a></td>
                 <td>
@@ -7982,6 +7985,7 @@ class App(BaseHTTPRequestHandler):
                 {''.join(zeilen) or '<tr><td colspan="4">Noch keine Warengruppen.</td></tr>'}
             </table>
         </div>
+        {sb.leiste(self, "warengruppen")}
         <p class="vw-klein">Beim Umbenennen ändert sich der Name automatisch bei allen Produkten dieser Gruppe. Gibt es den neuen Namen schon, werden beide Gruppen zusammengelegt.</p>
         """
         self.admin_seite("Warengruppen", body)
@@ -8348,6 +8352,7 @@ class App(BaseHTTPRequestHandler):
             <button class="button" type="submit">Suchen</button>
         </form>
         <p class="vw-klein">{gesamt} Bestellung(en){f" · Seite {seite} von {seiten_gesamt}" if seiten_gesamt > 1 else ""}</p>
+        {'<label class="op-sammel-alle"><input type="checkbox" id="vwAlleBestellungen" autocomplete="off"><span>Alle auf dieser Seite auswählen</span></label>' if karten else ''}
         <div class="vw-bestellliste">{''.join(karten) or leer}</div>
         {self.seitenwahl(basis_link + f"&standort={quote_plus(standort)}", seite, seiten_gesamt)}
         <form id="sammelForm" method="post" action="/admin/orders/combined-pdf">
@@ -8758,7 +8763,7 @@ class App(BaseHTTPRequestHandler):
         {neu_dialog}
         <script src="/static/verwaltung.js?v={ASSET_VERSION}" defer></script>
         """
-        self.admin_seite("Aufgaben & Aufträge", body)
+        self.admin_seite("Aufgaben & Aufträge", body + sb.leiste(self, "tagesaufgaben" if art == "tagesaufgaben" else "cockpit"))
 
     def aufgaben_gruppen(self, locations):
         """Tagesaufgaben gleichen Namens über alle Standorte zusammenfassen."""
@@ -8800,7 +8805,7 @@ class App(BaseHTTPRequestHandler):
                     zellen.append('<td class="mitte"><span class="vw-marke honig">offen</span></td>')
             bild = f'<img class="vw-mini-bild" src="/uploads/{esc(g["bild"])}" alt="" onerror="this.remove()">' if g["bild"] else ""
             zeilen.append(
-                f'<tr><td><button type="button" class="vw-textknopf" data-dialog="gruppe-{nr}">{bild}<b>{esc(g["title"])}</b><span class="vw-stift">✎</span></button></td>{"".join(zellen)}</tr>'
+                f'<tr{sb.zeile("tagesaufgaben", key)}><td><button type="button" class="vw-textknopf" data-dialog="gruppe-{nr}">{bild}<b>{esc(g["title"])}</b><span class="vw-stift">✎</span></button></td>{"".join(zellen)}</tr>'
             )
             haken = "".join(
                 f'<label class="vw-schalter"><input type="checkbox" name="aktiv_{esc(l["id"])}" value="1" {"checked" if (g["orte"].get(l["id"]) or {}).get("active") else ""}><span>{esc(l["name"])}</span></label>'
@@ -8832,6 +8837,24 @@ class App(BaseHTTPRequestHandler):
             <tr class="summe"><td>Heute erledigt</td>{fuss}</tr>
         </table></div>
         {''.join(dialoge)}"""
+
+    def handle_aufgaben_gruppe_aktiv(self):
+        """Eine Tagesaufgabe überall dort, wo es sie gibt, pausieren oder wieder einschalten (Name, Bild und Standorte bleiben)."""
+        if not self.is_admin():
+            return self.redirect("/admin/login")
+        form = self.read_form()
+        key, an, treffer = self.form_value(form, "schluessel").strip(), self.form_value(form, "active") == "1", 0
+        locations = get_locations()
+        for l in locations:
+            tasks = normalize_cockpit_tasks(l.get("cockpit_tasks", []))
+            for t in tasks:
+                if normalize_text_key(t["title"]) == key:
+                    t["active"], treffer = an, treffer + 1
+            l["cockpit_tasks"] = tasks
+        if not treffer:
+            return self.redirect("/admin/aufgaben?error=" + quote_plus("Diese Aufgabe gibt es nicht mehr."))
+        save_locations(normalize_locations(locations))
+        self.redirect("/admin/aufgaben?msg=" + quote_plus("Gespeichert."))
 
     def handle_aufgaben_gruppe(self, loeschen=False):
         if not self.is_admin():
@@ -8925,7 +8948,7 @@ class App(BaseHTTPRequestHandler):
         bild = f'<img class="vw-mini-bild" src="/uploads/{esc(e["image_filename"])}" alt="" onerror="this.remove()">' if e.get("image_filename") else ""
         aktiv_auswahl = f"""<label>Im Cockpit<select name="active"><option value="1" {'selected' if e.get('active', True) else ''}>{'aktiv' if art == 'tagesaufgaben' else 'anzeigen'}</option><option value="0" {'' if e.get('active', True) else 'selected'}>pausiert</option></select></label>"""
         return f"""
-        <details class="vw-aufgabe" id="a-{esc(e['id'])}">
+        <details class="vw-aufgabe" id="a-{esc(e['id'])}"{sb.zeile("cockpit", art, location["id"], e["id"])}>
             <summary>{bild}<span class="vw-aufgabe-text"><b>{esc(titel)}</b>{f'<small>{esc(" · ".join(unter))}</small>' if unter else ''}</span>{marke}</summary>
             <form method="post" action="/admin/aufgaben/speichern" enctype="multipart/form-data" class="vw-formular">
                 <input type="hidden" name="art" value="{art}"><input type="hidden" name="location_id" value="{esc(location['id'])}"><input type="hidden" name="item_id" value="{esc(e['id'])}">
@@ -8994,6 +9017,9 @@ class App(BaseHTTPRequestHandler):
                 if aktion == "loeschen":
                     eintraege.pop(index)
                     text = "Gelöscht."
+                elif aktion == "aktiv":              # nur ein- oder ausblenden, alles andere bleibt
+                    eintraege[index] = dict(alt, active=self.form_value(form, "active") == "1")
+                    text = "Gespeichert."
                 else:
                     neu = self.aufgaben_eintrag_aus_formular(form, art, alt)
                     neu["id"] = alt["id"]
@@ -9265,7 +9291,7 @@ class App(BaseHTTPRequestHandler):
             aktiv = t["location_id"] == ort and normalize_text_key(t["recipient_name"]) == normalize_text_key(person)
             punkt = f'<i class="vw-punkt">{t["unread_admin"]}</i>' if t["unread_admin"] else ""
             liste.append(
-                f'<a class="vw-faden {"ist-aktiv" if aktiv else ""} {"ist-neu" if t["unread_admin"] else ""}" href="/admin/messages?location={quote_plus(t["location_id"])}&recipient={quote_plus(t["recipient_name"])}">'
+                f'<a class="vw-faden {"ist-aktiv" if aktiv else ""} {"ist-neu" if t["unread_admin"] else ""}"{sb.zeile("nachrichten", t["location_id"], t["recipient_name"]) if t["unread_admin"] else ""} href="/admin/messages?location={quote_plus(t["location_id"])}&recipient={quote_plus(t["recipient_name"])}">'
                 f'<span class="vw-avatar">{esc((t["recipient_name"] or "?")[:1].upper())}</span>'
                 f'<span class="vw-faden-text"><b>{esc(t["recipient_name"])} <small>· {esc(t["location_name"])}</small></b><small>{esc((t.get("last_message") or "")[:70])}</small></span>'
                 f'<span class="vw-zeit">{esc(freundliches_datum(t["last_created_at"]))}{punkt}</span></a>'
@@ -9304,7 +9330,7 @@ class App(BaseHTTPRequestHandler):
         </dialog>
         <script src="/static/verwaltung.js?v={ASSET_VERSION}" defer></script>
         """
-        self.admin_seite("Nachrichten", body)
+        self.admin_seite("Nachrichten", body + sb.leiste(self, "nachrichten"))
 
     # =================================================================
     #   Einstellungen
@@ -9444,7 +9470,7 @@ class App(BaseHTTPRequestHandler):
             elif k["status"] == "unvollstaendig":
                 hinweis = f'<small class="vw-klein-block">{esc(k["probleme"][0])}{" …" if len(k["probleme"]) > 1 else ""}</small>'
             zeilen.append(f"""
-            <tr data-suche="{esc(rezept['name'] or '')} {esc(rezept['einheit'] or '')}">
+            <tr data-suche="{esc(rezept['name'] or '')} {esc(rezept['einheit'] or '')}"{sb.zeile("rezepte", rezept["id"])}>
                 <td><a href="/admin/kalkulation/rezept?id={rezept['id']}"><b>{esc(rezept['name'])}</b></a>
                     <small class="vw-klein-block">{zahl_kurz(k['menge'])} {esc(rezept['einheit'])}
                     {f"· {zahl_kurz(rezept['portionen'])} Portionen" if rezept['portionen'] else ""}</small></td>
@@ -9503,7 +9529,7 @@ class App(BaseHTTPRequestHandler):
             Verglichen wird netto – die Mehrwertsteuer rechnet das System je Sorte heraus.</p>
         </section>
         """
-        self.admin_seite("Kalkulation", body)
+        self.admin_seite("Kalkulation", body + sb.leiste(self, "rezepte"))
 
     def show_kalk_rezept(self, query=None):
         if not self.is_admin():
@@ -9737,7 +9763,7 @@ class App(BaseHTTPRequestHandler):
                 zutaten_text += f" … (+{len(k['posten']) - 4})"
             einheit_name = BASIS_NAME.get(rezept["einheit"], rezept["einheit"])
             zeilen.append(f"""
-            <tr data-suche="{esc(" ".join([rezept["name"] or "", rezept["einheit"] or ""] + [p["name"] for p in k["posten"]]))}">
+            <tr data-suche="{esc(" ".join([rezept["name"] or "", rezept["einheit"] or ""] + [p["name"] for p in k["posten"]]))}"{sb.zeile("rezepte", rezept["id"])}>
                 <td><a href="/admin/rezepte/blatt?id={rezept['id']}"><b>{esc(rezept['name'])}</b></a>
                     <small class="vw-klein-block">{esc(zutaten_text) or 'noch keine Zutat'}</small></td>
                 <td class="zahl">{zahl_kurz(k['menge'])} {esc(rezept['einheit'])}</td>
@@ -9761,7 +9787,7 @@ class App(BaseHTTPRequestHandler):
             </table></div>
         </section>
         """
-        self.admin_seite("Rezepte", body)
+        self.admin_seite("Rezepte", body + sb.leiste(self, "rezepte"))
 
     def show_rezeptblatt(self, query=None):
         """Produktionszettel: Zutaten auf eine beliebige Chargengroesse umgerechnet."""
@@ -10642,7 +10668,7 @@ class App(BaseHTTPRequestHandler):
             warnung = (f" Die {gezaehlt_gesamt} gezählten Mengen sind dann weg."
                        if gezaehlt_gesamt else " Es ist noch nichts gezählt.")
             karten.append(f"""
-            <div class="inv-karte-wrap">
+            <div class="inv-karte-wrap"{'' if invm.ist_festgeschrieben(inv) else sb.zeile("inventuren", inv["id"])}>
             <a class="vw-karte vw-standort-karte" href="/admin/inventur/ansicht?id={inv['id']}">
                 <span class="vw-karte-kopf"><h3>{esc(inv['titel'])}</h3><span class="vw-marke {'gruen' if inv['status'] == 'abgeschlossen' else 'blau'}">{'festgeschrieben' if invm.ist_festgeschrieben(inv) else ('abgeschlossen' if inv['status'] == 'abgeschlossen' else 'läuft')}</span></span>
                 <span class="vw-klein">Stichtag {datetime.strptime(inv['stichtag'], '%Y-%m-%d').strftime('%d.%m.%Y')}{f' · Warenwert {inventur_euro(wert)}' if self.darf('einkaufspreise.sehen') else ''}</span>
@@ -10679,7 +10705,7 @@ class App(BaseHTTPRequestHandler):
             </form>
         </dialog>
         <script src="/static/verwaltung.js?v={ASSET_VERSION}" defer></script>"""
-        self.admin_seite("Inventur", body)
+        self.admin_seite("Inventur", body + sb.leiste(self, "inventuren"))
 
     def show_admin_inventur_ansicht(self, query=None):
         if not self.is_admin():
@@ -11118,6 +11144,10 @@ class App(BaseHTTPRequestHandler):
         try:
             if path == "/login":
                 return self.handle_buyer_login()
+            if path == sb.PFAD:                      # Sammelbearbeitung: Rechte prüft sie je Aktion wie bei der Einzelaktion
+                if not self.is_admin():
+                    return self.redirect("/admin/login")
+                return self.ap02_zurueck(*sb.aktion(self, self.read_form(), self.ap02_wer()))
             if path.startswith("/admin") and self.ap09_rechte_fehlen(path):
                 return self.redirect("/admin?error=" + quote_plus("Dafür fehlt die Berechtigung."))
             benoetigt = self.ap05_recht_fuer(path)
@@ -11279,6 +11309,12 @@ class App(BaseHTTPRequestHandler):
                 return self.handle_aufgaben("speichern")
             if path == "/admin/aufgaben/loeschen":
                 return self.handle_aufgaben("loeschen")
+            if path == "/admin/aufgaben/aktiv":
+                return self.handle_aufgaben("aktiv")
+            if path == "/admin/aufgaben/gruppe-aktiv":
+                return self.handle_aufgaben_gruppe_aktiv()
+            if path == "/admin/messages/gelesen":
+                return self.handle_admin_message_gelesen()
             if path == "/admin/messages/reply":
                 return self.handle_admin_message_reply()
             if path == "/admin/locations":
@@ -11440,6 +11476,15 @@ class App(BaseHTTPRequestHandler):
             "tag": f"message-{location['id']}-{normalize_text_key(recipient_name)}",
         })
         return self.redirect("/messages?recipient=" + quote_plus(recipient_name) + "&msg=" + quote_plus("Nachricht wurde gesendet."))
+
+    def handle_admin_message_gelesen(self):
+        """Ein Gespräch als gelesen markieren – dasselbe, was beim Öffnen geschieht."""
+        if not self.is_admin():
+            return self.redirect("/admin/login")
+        form = self.read_form()
+        if not get_cockpit_messages(self.form_value(form, "location_id"), self.form_value(form, "recipient_name"), mark_read_for="admin"):
+            return self.redirect("/admin/messages?error=" + quote_plus("Dieses Gespräch gibt es nicht."))
+        self.redirect("/admin/messages?msg=" + quote_plus("Als gelesen markiert."))
 
     def handle_admin_message_reply(self):
         if not self.is_admin():
@@ -12841,7 +12886,7 @@ class App(BaseHTTPRequestHandler):
             hinweise=vau.auftragshinweise() if darf_bearbeiten else "",
             werkzeuge=vau.auftragswerkzeuge() if darf_bearbeiten else "",
             aktionen='<a class="button" href="/admin/kundenbestellungen/abgleich">Bestellungen abgleichen</a>' if darf_bearbeiten else "",
-        )
+        ) + sb.leiste(self, "auftraege")
         return self.admin_seite("Aufträge", body)
 
     def show_kundenbestellungen_kalender(self, query=None):
@@ -12853,7 +12898,7 @@ class App(BaseHTTPRequestHandler):
             lambda name: self.query_text(query, name),
             hinweise=vau.auftragshinweise() if darf_bearbeiten else "",
             werkzeuge=vau.auftragswerkzeuge() if darf_bearbeiten else "",
-        )
+        ) + sb.leiste(self, "auftraege")
         return self.admin_seite("Terminkalender", body)
 
     def show_kundenbestellung(self, query=None):
@@ -13303,6 +13348,10 @@ def main():
     vap.init({"esc": esc, "admin_kopf": admin_kopf, "admin_meldungen": admin_meldungen, "get_locations": get_locations, "sich": sich,
               "ASSET_VERSION": ASSET_VERSION, "postfach": vau.postfach_aus_konfiguration,
               "db": db, "unternehmen": unternehmen_jetzt})
+    sb.einrichten(db=db, unternehmen=unternehmen_jetzt, sich=sich, Formular=Formular,
+                  standorte=lambda: [(l["name"], l["name"]) for l in get_locations() if l.get("name")],
+                  warengruppen=lambda: get_category_names(True), kategorie_feld=lambda n: category_input_name("bulk_category", n),
+                  produktarten=lambda: [(a, prod.term.ART_NAMEN[a]) for a in prod.PLAN_ARTEN] + [("sonstiges", "keine Produktionsware (z. B. Eisschale)")])
     vau.init({"esc": esc, "admin_kopf": admin_kopf, "admin_meldungen": admin_meldungen, "get_locations": get_locations,
               "postfach": vau.postfach_aus_konfiguration})
     sho.init({"esc": esc, "unternehmen": unternehmen_jetzt, "get_locations": get_locations, "ASSET_VERSION": ASSET_VERSION,

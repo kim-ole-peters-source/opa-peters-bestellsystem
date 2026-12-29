@@ -19,6 +19,7 @@ import sqlite3
 import datenbank as dbk
 from datetime import datetime, date, timedelta
 from urllib.parse import parse_qs, quote_plus, urlencode
+import sammelbearbeitung as sb
 
 DB_PATH = None
 
@@ -878,7 +879,7 @@ def _auftragszeile(e, filter_, **zusatz):
         ort += '<span class="kb-ort">mehrere Abholtage</span>'
     # Telefonnummern bleiben in der Einzelansicht verfügbar.
     return (
-        f'<a class="kb-auftrag" data-auftrag-id="{int(e["id"])}" href="{ziel}">'
+        f'<a class="kb-auftrag" data-auftrag-id="{int(e["id"])}"{sb.zeile("auftraege", int(e["id"]))} href="{ziel}">'
         f'<div class="kb-auftrag-info"><strong class="kb-auftrag-name">{esc(name)}</strong>'
         f'<span class="kb-auftrag-posten">{_posten_kurz(e.get("posten", []))}</span>'
         f'<div class="kb-auftrag-meta">{zeit}{_quelle_marke(e.get("quelle"))}{ort}</div></div>'

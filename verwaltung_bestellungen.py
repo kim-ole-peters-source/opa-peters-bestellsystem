@@ -19,6 +19,7 @@ from datetime import datetime
 import bestellwesen as bw
 import stammdaten as stam
 import datenbank as dbk
+import sammelbearbeitung as sb
 
 H = {}
 MAX_POSITIONEN = 20000
@@ -256,7 +257,7 @@ def seite_einkauf(h, query):
                 preis = ""
             haken = "".join(f'<input type="hidden" name="item_{i}" value="1">' for i in e["ids"])
             zeilen_html.append(
-                f'<tr><td>{esc(e["artikelnummer"])}</td><td><b>{esc(e["name"])}</b><small class="vw-klein-block">{esc(e["kategorie"])}</small>{hinw}</td>'
+                f'<tr{sb.zeile("einkauf", ",".join(str(i) for i in e["ids"]))}><td>{esc(e["artikelnummer"])}</td><td><b>{esc(e["name"])}</b><small class="vw-klein-block">{esc(e["kategorie"])}</small>{hinw}</td>'
                 f'<td>{esc(e["einheit"])}</td><td class="zahl vw-gross">{_menge(e["summe"])}</td><td>{standorte}</td>'
                 f'<td>{kauf}{extra}</td>{preis}'
                 f'<td class="no-print"><form method="post" action="/admin/einkauf/erledigt">{haken}'
@@ -294,7 +295,7 @@ def seite_einkauf(h, query):
                   f'<tr><th>Quelle</th><th class="zahl">Kosten netto</th><th></th></tr>{zeilen_g}'
                   f'<tr class="summe"><td><b>Gesamt</b></td><td class="zahl"><b>{stam.als_kommazahl(daten["gesamt"], 2)} €</b></td><td>{unvoll}</td></tr></table></div></section>')
     return (H["admin_meldungen"](_p(query, "msg"), _p(query, "error")) + kopf + hinweis + filter_form
-            + ("".join(bloecke) or '<p class="vw-leer">Nichts offen – alles bestellt. 👍</p>') + gesamt
+            + ("".join(bloecke) or '<p class="vw-leer">Nichts offen – alles bestellt. 👍</p>') + sb.leiste(h, "einkauf") + gesamt
             + f'<script src="/static/verwaltung.js?v={H["ASSET_VERSION"]}" defer></script>')
 
 

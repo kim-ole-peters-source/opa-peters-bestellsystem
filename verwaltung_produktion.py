@@ -12,6 +12,7 @@ import datenbank as dbk
 import onlineshop as op
 import produktion as pr
 import termine as term
+import sammelbearbeitung as sb
 
 H = {}
 RECHT = "produktion.verwalten"
@@ -160,7 +161,7 @@ def seite_uebersicht(h, query):
         hinweis += f'<div class="vw-meldung fehler">{k["fehler"]} Aktualisierung(en) sind fehlgeschlagen. <a href="/admin/produktion?fehler=1">Ansehen und wiederholen</a></div>'
     return (_kopf("Produktion", "Automatisch aus den Kundenaufträgen geplant: Eistorten, Eispralinen, Mobile Eisvitrinen und Eistonnen", "uebersicht",
                      '<a class="button primary" href="/admin/produktion/neu">Neue manuelle Aufgabe</a>')
-            + _meld(query) + hinweis + f'<div class="pr-kacheln">{kacheln}</div>' + filt + tabelle)
+            + _meld(query) + hinweis + f'<div class="pr-kacheln">{kacheln}</div>' + filt + tabelle + sb.leiste(h, "produktion"))
 
 
 def _zeile(t):
@@ -168,11 +169,11 @@ def _zeile(t):
     ort = esc(t["standort"] or "–")
     if t["manuell"]:
         herkunft = "aus dem alten Plan" if d.get("quelle") == "alt" else "manuell"
-        return (f'<tr class="{"pr-ueberfaellig" if t["ueberfaellig"] else ""}"><td><b>{esc(_kurz(t["faellig"]))}</b></td>'
+        return (f'<tr class="{"pr-ueberfaellig" if t["ueberfaellig"] else ""}"{sb.zeile("produktion", t["id"])}><td><b>{esc(_kurz(t["faellig"]))}</b></td>'
                 f'<td><span class="pr-art" style="border-color:{ART_FARBE.get(t["art"], "#666")}">{esc(t["art_name"])}</span><br><span class="vw-klein">{_zusammenfassung(d)}</span> {_hinweise(t)}</td>'
                 f'<td><span class="pr-tag">{herkunft}</span></td><td>{ort}</td><td>–</td><td>{_status_marke(t)}</td>'
                 f'<td><a class="button" href="/admin/produktion/aufgabe?id={t["id"]}">Öffnen</a></td></tr>')
-    return (f'<tr class="{"pr-ueberfaellig" if t["ueberfaellig"] else ""}"><td><b>{esc(_kurz(t["faellig"]))}</b></td>'
+    return (f'<tr class="{"pr-ueberfaellig" if t["ueberfaellig"] else ""}"{sb.zeile("produktion", t["id"])}><td><b>{esc(_kurz(t["faellig"]))}</b></td>'
             f'<td><span class="pr-art" style="border-color:{ART_FARBE.get(t["art"], "#666")}">{esc(t["art_name"])}</span> <b>{esc(t["typ_name"])}</b><br><span class="vw-klein">{_zusammenfassung(d)}</span> {_hinweise(t)}</td>'
             f'<td>{esc(d.get("bestellnummer"))}<br><span class="vw-klein">{esc(d.get("kunde"))}</span></td><td>{ort}</td>'
             f'<td>{esc(_kurz(d.get("abholdatum")))} {esc(d.get("abholzeit"))}</td><td>{_status_marke(t)}</td>'
@@ -343,7 +344,7 @@ def seite_rueckgaben(h, query):
         else:
             knopf = (f'<form method="post" action="/admin/produktion/aktion" class="pr-inline"><input type="hidden" name="aktion" value="rueckgabe"><input type="hidden" name="bestellnummer" value="{esc(e["bestellnummer"])}">'
                      f'<input type="hidden" name="geraet" value="{esc(e["geraet"])}"><input type="hidden" name="soll" value="{esc(e["soll"])}"><input name="notiz" maxlength="200" placeholder="Notiz (z. B. Zustand)"> <button class="button primary">Ist zurück</button></form>')
-        zeilen += (f'<tr class="{"pr-ueberfaellig" if e.get("ueberfaellig") else ""}"><td><b>{esc(_kurz(e["datum"]))}</b> {esc(e["zeit"])}</td><td>{esc(e["titel"])}<br><span class="vw-klein">{esc(e["untertitel"])}</span></td>'
+        zeilen += (f'<tr class="{"pr-ueberfaellig" if e.get("ueberfaellig") else ""}"{sb.zeile("rueckgaben", e["bestellnummer"], e["geraet"], e["soll"])}><td><b>{esc(_kurz(e["datum"]))}</b> {esc(e["zeit"])}</td><td>{esc(e["titel"])}<br><span class="vw-klein">{esc(e["untertitel"])}</span></td>'
                    f'<td>{esc(e["standort"])}</td><td>{esc(e["status_name"])}{" · ÜBERFÄLLIG" if e.get("ueberfaellig") else ""}</td><td>{knopf}</td><td><a class="button" href="{esc(link)}">Auftrag</a></td></tr>')
     verlauf = "".join(f'<tr><td>{esc(v["zurueck_am"][:16])}</td><td>{esc(v["bestellnummer"])} {esc(v["geraet"])}</td><td>{esc(v["wer"])}{" (ID " + esc(v["wer_id"]) + ")" if v["wer_id"] else ""}{" · " + esc(v["standort"]) if v["standort"] else ""}</td>'
                       f'<td>{esc(v["notiz"])}</td><td>{("zurückgenommen " + esc(v["storniert_am"][:16]) + " von " + esc(v["storniert_von"])) if v["storniert_am"] else "gültig"}</td></tr>' for v in pr.rueckgaben_verlauf())
@@ -351,7 +352,7 @@ def seite_rueckgaben(h, query):
             + _meld(query)
             + (f'<div class="vw-tabelle-hülle"><table class="vw-tabelle"><thead><tr><th>Rückgabe</th><th>Gerät und Auftrag</th><th>Standort</th><th>Stand</th><th></th><th></th></tr></thead><tbody>{zeilen}</tbody></table></div>'
                if zeilen else '<p class="muted">In den nächsten und letzten 30 Tagen gibt es keine Rückgaben.</p>')
-            + '<h3>Zuletzt erfasst</h3>'
+            + sb.leiste(h, "rueckgaben") + '<h3>Zuletzt erfasst</h3>'
             + (f'<div class="vw-tabelle-hülle"><table class="vw-tabelle"><thead><tr><th>Erfasst</th><th>Gerät</th><th>Von</th><th>Notiz</th><th>Stand</th></tr></thead><tbody>{verlauf}</tbody></table></div>' if verlauf else '<p class="muted">Noch nichts erfasst.</p>'))
 
 
@@ -404,7 +405,7 @@ def seite_regeln(h, query):
     boxen = "".join(f'<label class="vw-schalter"><input type="checkbox" name="pt" value="{i}"{" checked" if i in tage else ""}> {esc(n)}</label>' for i, n in enumerate(term.WOCHENTAGE))
     vlf = "".join(f'<label>{esc(n)} (Kalendertage)<input name="vl_{a}" inputmode="numeric" value="{vl.get(a, vl_alt[a])}"></label>' for a, n in term.ARTEN if a != term.ART_SONSTIGES)
     art_opt = _optionen([(a, n) for a, n in term.ARTEN if a != term.ART_SONSTIGES], "", "für alle Produktarten")
-    zl = "".join(f'<tr><td>{esc(_kurz(z["datum"]))} {esc(_datum(z["datum"]))}</td><td>{"produktionsfrei" if z["typ"] == "frei" else "zusätzlicher Produktionstag"}</td>'
+    zl = "".join(f'<tr{sb.zeile("ausnahmen", z["id"])}><td>{esc(_kurz(z["datum"]))} {esc(_datum(z["datum"]))}</td><td>{"produktionsfrei" if z["typ"] == "frei" else "zusätzlicher Produktionstag"}</td>'
                  f'<td>{esc(term.ART_NAMEN.get(z["art"], "alle") if z["art"] else "alle")}</td><td>{esc(z["grund"])}</td>'
                  f'<td><form method="post" action="/admin/produktion/aktion"><input type="hidden" name="aktion" value="ausnahme_loeschen"><input type="hidden" name="ausnahme_id" value="{z["id"]}"><button class="button">Entfernen</button></form></td></tr>' for z in ausn)
     return (_kopf("Regeln der Produktion", "Gelten gemeinsam für den Onlineshop (Abholtage) und die Produktionsplanung – es gibt nur diese eine Stelle", "regeln")
@@ -415,7 +416,7 @@ def seite_regeln(h, query):
             + '<h3>Feiertage, produktionsfreie und zusätzliche Tage</h3>'
             + '<p class="vw-klein">Gesetzliche Feiertage in Schleswig-Holstein sind automatisch produktionsfrei. Soll an einem Feiertag doch hergestellt werden, den Tag als zusätzlichen Produktionstag eintragen. Nächste Feiertage: '
             + esc(_naechste_feiertage()) + '</p>'
-            + f'<div class="vw-tabelle-hülle"><table class="vw-tabelle"><thead><tr><th>Tag</th><th>Art</th><th>gilt für</th><th>Grund</th><th></th></tr></thead><tbody>{zl or "<tr><td colspan=5>Keine Ausnahmen eingetragen.</td></tr>"}</tbody></table></div>'
+            + f'<div class="vw-tabelle-hülle"><table class="vw-tabelle"><thead><tr><th>Tag</th><th>Art</th><th>gilt für</th><th>Grund</th><th></th></tr></thead><tbody>{zl or "<tr><td colspan=5>Keine Ausnahmen eingetragen.</td></tr>"}</tbody></table></div>' + sb.leiste(h, "ausnahmen")
             + f'<form method="post" action="/admin/produktion/aktion" class="vw-formular"><input type="hidden" name="aktion" value="ausnahme_neu"><div class="vw-raster">'
               f'<label>Tag<input type="date" name="datum" required></label><label>Art<select name="typ"><option value="frei">produktionsfrei (Feiertag, Betriebsruhe)</option><option value="zusatz">zusätzlicher Produktionstag</option></select></label>'
               f'<label>gilt für<select name="art">{art_opt}</select></label><label>Grund<input name="grund" maxlength="120"></label></div>'
@@ -437,7 +438,7 @@ def seite_uebernahme(h, query):
         pb = "".join(f'<li class="pr-warn">{esc(p)}</li>' for p in e["probleme"])
         knopf = (f'<form method="post" action="/admin/produktion/aktion"><input type="hidden" name="aktion" value="uebernehmen"><input type="hidden" name="auftrag" value="{e["id"]}"><button class="button">Übernehmen</button></form>'
                  if e["aufgaben"] else "")
-        zeilen += (f'<tr><td>{knopf}</td>'
+        zeilen += (f'<tr{sb.zeile("uebernahme", e["id"]) if e["aufgaben"] else ""}><td>{knopf}</td>'
                    f'<td><a href="/admin/auftrag?id={e["id"]}">{esc(e["bestellnummer"])}</a><br><span class="vw-klein">{esc(e["kunde"])}</span></td>'
                    f'<td>{esc(_kurz(e["abholdatum"]))} {esc(e["abholzeit"])}<br><span class="vw-klein">{esc(e["standort"])}</span></td><td><ul>{auf}{pb}</ul></td></tr>')
     form = ('<form method="post" action="/admin/produktion/aktion"><input type="hidden" name="aktion" value="uebernehmen_alle"><button class="button primary">Alle erkannten Aufträge übernehmen</button></form>'
@@ -445,7 +446,7 @@ def seite_uebernahme(h, query):
             if zeilen else '<p class="muted">Keine vorhandenen offenen Aufträge zu übernehmen.</p>')
     zuordnung = ""
     if unklar:
-        zl = "".join(f'<tr><td>{esc(x["bestellnummer"])}<br><span class="vw-klein">{esc(x["kunde"])}</span></td><td>{esc(_kurz(x["abholdatum"]))}</td><td>{esc(x["produkt"])}</td>'
+        zl = "".join(f'<tr{sb.zeile("produktarten", x["posten_id"])}><td>{esc(x["bestellnummer"])}<br><span class="vw-klein">{esc(x["kunde"])}</span></td><td>{esc(_kurz(x["abholdatum"]))}</td><td>{esc(x["produkt"])}</td>'
                      f'<td><form method="post" action="/admin/produktion/aktion" class="pr-inline"><input type="hidden" name="aktion" value="produktart"><input type="hidden" name="posten_id" value="{x["posten_id"]}">'
                      f'<select name="art">{_optionen([(a, term.ART_NAMEN[a]) for a in pr.PLAN_ARTEN] + [("sonstiges", "keine Produktionsware (z. B. Eisschale)")], "", None)}</select> <button class="button">Zuordnen</button></form></td></tr>' for x in unklar)
         zuordnung = (f'<h3 id="zuordnen">Posten ohne erkennbare Produktart ({len(unklar)})</h3><p class="vw-klein">Nur Posten, die sich nicht eindeutig zuordnen lassen. Die Zuordnung gilt für diesen Auftrag und schützt ihn vor Überschreiben durch einen erneuten Import.</p>'
@@ -453,7 +454,7 @@ def seite_uebernahme(h, query):
     alt = pr.alt_vorschau()
     azl = ""
     for x in alt["offen"]:
-        azl += (f'<tr><td><form method="post" action="/admin/produktion/aktion" class="pr-inline"><input type="hidden" name="aktion" value="alt_uebernehmen"><input type="hidden" name="alt_id" value="{esc(x["alt_id"])}">'
+        azl += (f'<tr{sb.zeile("altplan", x["alt_id"])}><td><form method="post" action="/admin/produktion/aktion" class="pr-inline"><input type="hidden" name="aktion" value="alt_uebernehmen"><input type="hidden" name="alt_id" value="{esc(x["alt_id"])}">'
                 f'<button class="button">Übernehmen</button></form></td><td>{esc(_kurz(x["faellig"]))}<br><span class="vw-klein">{esc(x["standort"])}</span></td>'
                 f'<td>{esc(ART_NAMEN.get(x["art"], x["bereich"]))}</td><td>{esc(x["kunde"])}<br><span class="vw-klein">{esc(x["was"])} {esc(x["notiz"])}</span></td>'
                 f'<td>{esc(pr.STATUS_NAMEN.get(x["status"], x["status"]))}{" · von " + esc(x["erledigt_von"]) if x["erledigt_von"] and x["status"] == "fertig" else ""}'
@@ -471,7 +472,7 @@ def seite_uebernahme(h, query):
             + f'<div class="pr-kacheln"><div class="pr-kachel"><b>{len(v["auftraege"])}</b><span>Aufträge erkannt</span></div><div class="pr-kachel"><b>{v["aufgaben_gesamt"]}</b><span>Aufgaben würden entstehen</span></div>'
               f'<div class="pr-kachel{" pr-rot" if v["ueberfaellig"] else ""}"><b>{v["ueberfaellig"]}</b><span>schon überfällig</span></div><div class="pr-kachel{" pr-rot" if v["mit_problemen"] else ""}"><b>{v["mit_problemen"]}</b><span>mit fehlenden Produktdaten</span></div>'
               f'<div class="pr-kachel"><b>{v["historisch"]}</b><span>erledigt/vergangen – bleiben unberührt</span></div></div>'
-            + form + zuordnung + alt_form)
+            + form + zuordnung + alt_form + sb.leiste(h, "uebernahme") + sb.leiste(h, "produktarten") + sb.leiste(h, "altplan"))
 
 
 # ================================================================== Kalender

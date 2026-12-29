@@ -20,11 +20,15 @@ als Nächstes kommt.
 | **Status** | **in Arbeit / zur Abnahme.** AP01 abgenommen; AP02–AP10 bedingt abgenommen; AP11 und AP12 zur Abnahme |
 | **Entscheidung des Betreibers (14.12.2026)** | kein Testserver, keine dauerhafte Testinstanz, keine weiteren Arbeitspakete. Aktualisiert wird das bestehende System, nur nach ausdrücklicher Freigabe, über `opa-update` |
 | **Branch** | `design-manufaktur-premium` (aufbauend auf `ap13-abschluss`) |
-| **Nächster Schritt** | Betreiber entscheidet über das Einspielen des Zweigs `dev/heute-zuerst-mit-shop-2026-12-29`: laufender Stand + Shop-Zweig `dev/phase3-wunschtermin-2026-12-29` (`76545a1`) + Bereich „Pause“ am Standort entfernt. **Der Shop-Teil fehlt in `75a9ce8`**, obwohl die Shop-Plugins auf opapeters.de seine Schnittstelle `/api/shop/wordpress-abgleich` brauchen. Den Shop-Zweig nicht direkt einspielen: Er beruht auf `f356911`, damit kämen Buchhaltung und alter Aufbau zurück |
+| **Nächster Schritt** | Betreiber entscheidet über das Einspielen des Zweigs `dev/sammelbearbeitung-2026-12-29` (Sammelbearbeitung). Er enthält `dev/heute-zuerst-mit-shop-2026-12-29`: laufender Stand + Shop-Zweig `dev/phase3-wunschtermin-2026-12-29` (`76545a1`) + Bereich „Pause“ am Standort entfernt. **Der Shop-Teil fehlt in `75a9ce8`**, obwohl die Shop-Plugins auf opapeters.de seine Schnittstelle `/api/shop/wordpress-abgleich` brauchen. Den Shop-Zweig nicht direkt einspielen: Er beruht auf `f356911`, damit kämen Buchhaltung und alter Aufbau zurück |
 | **Produktivdaten verändert** | durch die Entwicklung nein; Einspielungen nimmt nur der Betreiber vor |
 | **Geschäftsabläufe verändert** | in den Entwicklungszweigen ja (siehe Pakete), live nur soweit eingespielt |
 | **Programmcode verändert** | ja, in den Entwicklungszweigen |
 | **Veröffentlicht** | nur was der Betreiber selbst mit `opa-update` eingespielt hat (siehe Produktivstand) |
+
+## Sammelbearbeitung in allen Bereichen (29.12.2026)
+Zweig `dev/sammelbearbeitung-2026-12-29` (auf `64888ed`), fertig geprüft, **nicht eingespielt**. Umfang im `CHANGELOG.md`, Tests im `TESTPROTOKOLL.md`. Enthält auch den noch nicht eingespielten Stand `64888ed` (Onlineshop, ohne „Pause“). **Offen:** Freigabe des Betreibers.
+Beobachtungen, nicht geändert: Warengruppen gelten für alle Unternehmen gemeinsam; `/admin/sitzungen/widerrufen` prüft kein eigenes Recht.
 
 ## Zusammengeführt: „Heute zuerst“ + Onlineshop, ohne „Pause“ am Standort (29.12.2026)
 Zweig `dev/heute-zuerst-mit-shop-2026-12-29`, fertig geprüft, **nicht eingespielt**. Umfang im `CHANGELOG.md`, Tests im `TESTPROTOKOLL.md`. **Offen:** Freigabe des Betreibers; danach Verbindung mit der echten Webseite unter *Mehr → WordPress-Abgleich* prüfen; wer Pausen künftig nachträgt.

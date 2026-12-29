@@ -14,6 +14,17 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 29.12.2026 – Sammelbearbeitung in allen Bereichen (Zweig `dev/sammelbearbeitung-2026-12-29`, baut auf `64888ed` auf)
+
+**Datenbank:** keine Migration. **Rückrollen:** nur Programm (`opa-update zurueck`); was gesammelt bearbeitet oder gelöscht wurde, bleibt so. **Kosten:** keine. **Nicht eingespielt.**
+
+- **Neu:** In 34 Listen der Verwaltung lassen sich mehrere oder alle Einträge ankreuzen und gemeinsam bearbeiten (Leiste am unteren Rand): Kundenaufträge (auch Kalender), Produktion, Rückgaben, Einkaufsliste, Artikel, Warengruppen, Lieferanten, Prüfliste, Rezepte, Preisauswirkungen, Inventuren, Onlineshop (Produkte, Sperrtage, Abholzeiten, Rabatte, Mietgeräte, Mengen, Aktionen), Tagesaufgaben, Infos, Nachrichten, Meldungen, Arbeitszeiten, Abwesenheiten, Mitarbeiter, Geräte, Sitzungen. Liste der Aktionen: `docs/UX_KONZEPT.md`.
+- **Neu:** Interne Bestellungen: „Alle auf dieser Seite auswählen“ für die vorhandene Sammelleiste.
+- **Neu (Einzelaktionen, die es für die Sammelbearbeitung brauchte):** Tagesaufgabe/Info ein- und ausschalten, Lieferant ein- und ausschalten, Shop-Produkt zeigen/verstecken, Nachrichten als gelesen markieren.
+- **Sicherheit:** Für jeden Eintrag läuft die vorhandene Einzelaktion. Rechte, Unternehmenstrennung, Standortgrenzen und Löschregeln gelten unverändert (z. B. bestellte Artikel werden nur deaktiviert, Rezepte in Benutzung und Warengruppen mit Artikeln bleiben). Höchstens 500 Einträge auf einmal, jede Sammelbearbeitung steht im Änderungsprotokoll.
+- **Behoben:** Am Handy blendete die Suche in Tabellen, die als Karten erscheinen (z. B. Rezepte), nicht passende Einträge nicht aus.
+- **Bleibt einzeln:** Standorte löschen, Benutzerkonten, Datensicherungen, Geräte endgültig entfernen, Lieferantenrechnungen verwerfen.
+
 ### 29.12.2026 – „Heute zuerst“ und neuer Onlineshop zusammengeführt, Bereich „Pause“ am Standort entfernt (Zweig `dev/heute-zuerst-mit-shop-2026-12-29`)
 
 **Datenbank:** nur neue Tabellen und Spalten aus dem Shop-Zweig, kein Datensatz gelöscht. **Rückrollen:** `opa-update zurueck`. **Kosten:** keine. **Nicht eingespielt.** Vereint den Livestand `75a9ce8` (samt entfernter Buchhaltung) mit `dev/phase3-wunschtermin-2026-12-29` (`76545a1`).

@@ -128,6 +128,7 @@ iPad und Standort-Tablets.
 | `verwaltung_sicherheit.py` | die Verwaltungsseiten aus AP02 |
 | `suchhilfe.py`, `static/suche.js` | **Suche**: ein Regelwerk (Teilwort, Umlaute, Tippfehler, Relevanz), SQL-Funktion `op_passt`, durchsuchbare Auswahl – kein `LIKE '%…%'` in neuem Code, Standard in `docs/SUCHE.md` |
 | `navigation.py` | vier feste Knöpfe und „Mehr“ (Aufbau „Heute zuerst“): linke und untere Leiste, Reiterleiste, Mehr, Bereichsseiten, Standort-Kacheln und -Leiste – neue Seiten nur hier eintragen (`docs/UX_KONZEPT.md`) |
+| `sammelbearbeitung.py`, `static/sammel.js` | **Sammelbearbeitung** aller Verwaltungslisten: ruft je Eintrag die vorhandene Einzelaktion auf. Neue Liste: Eintrag in `BEREICHE`, Zeilen mit `sb.zeile(...)`, einmal `sb.leiste(h, ...)`; keine eigenen Sammel-Schreibwege bauen |
 | `static/bedienung.js` | Formularschutz (Doppelklick, ungespeicherte Änderungen, Entwurf), Zifferntastatur, Tabellen als Karten |
 | `startseite.py` | Startseite „Heute“: nächste Abholung, „Zu erledigen“, weitere Termine (nur lesend) |
 | `static/design.css` | das gesamte Firmendesign (nach `style.css` geladen) |
@@ -214,6 +215,7 @@ prüft `update.sh pruefen` (Sicherung, Wiederherstellungsprobe, Migrationsprobe 
 | `werkzeuge/suchtest_regeln.py`, `werkzeuge/suchtest_web.py`, `werkzeuge/suche_inventur.py` | Suche: Regeln (Browser = Server), Oberflächentest (`<Ordner>` für Bildschirmfotos), Bestandsaufnahme der Suchfelder |
 | `werkzeuge/bestellabgleich_test.py`, `werkzeuge/wordpress_bestelluebertragung_test.php`, `werkzeuge/wordpress_bestelluebertragung_gegentest.py`, `werkzeuge/ressourcen_test.py` | Bestellabgleich (Ausfall, Neustart, 2.000 Bestellungen; `--menge`), Plugin-Prüfstand (PHP), Plugin gegen Zentrale, Ressourcenkoordination |
 | `werkzeuge/sicherungstest.py`, `werkzeuge/sicherheitstest.py` | gezielte Tests von Sicherung und Zugang |
+| `werkzeuge/sammelbearbeitung_web.py` | Sammelbearbeitung: alle Listen und Aktionen, Rechte, Unternehmen, Standorte, Löschregeln, Bedienung (`--fotos <Ordner>`) |
 | `werkzeuge/uxtest_web.py` | UX: sieben Bereiche, Rollen, Übersicht, Standort-Abläufe, Leisten, Formularschutz (`<Fotoordner>`) |
 | `werkzeuge/oberflaechentest.py` | Browsertest der Oberfläche mit Bildschirmfotos (`--fotos <Ordner>`) |
 | `werkzeuge/lasttest.py` | Mehrbenutzertests mit realistischen Datenmengen, eigene Instanz, eigener Port |
@@ -236,7 +238,7 @@ python -m py_compile app.py kundenbestellungen.py \
   kalkulation.py rechnungen.py inventur.py verwaltung_ap09.py \
   personal.py zeiterfassung.py lohnvorbereitung.py verwaltung_ap11.py \
   benachrichtigungen.py suche_global.py verwaltung_ap12.py zugriffsstandorte.py \
-  navigation.py startseite.py systemstand.py verwaltung_system.py verwaltung_mailkonten.py \
+  sammelbearbeitung.py navigation.py startseite.py systemstand.py verwaltung_system.py verwaltung_mailkonten.py \
   bestellabgleich.py verwaltung_bestellabgleich.py ressourcen.py werkzeuge/update_helfer.py werkzeuge/rueckroll_schutz.py \
   werkzeuge/*.py
 bash -n update.sh
@@ -251,6 +253,7 @@ node --check static/verwaltung.js
 node --check static/shop.js
 node --check static/suche.js
 node --check static/bedienung.js
+node --check static/sammel.js
 node --check static/onlineshop.js
 node --check static/service-worker.js
 node --check static/globalsuche.js

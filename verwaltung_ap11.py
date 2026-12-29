@@ -17,6 +17,7 @@ from datetime import date, datetime, timedelta
 import lohnvorbereitung as lv
 import personal as per
 import zeiterfassung as zt
+import sammelbearbeitung as sb
 
 H = {}
 PRAEFIX = "/admin/personal"
@@ -146,11 +147,12 @@ def _optionen(paare, aktuell):
     return "".join(f'<option value="{esc(k)}"{" selected" if k == aktuell else ""}>{esc(n)}</option>' for k, n in paare)
 
 
-def _tabelle(kopf, zeilen, leer="Keine Einträge."):
+def _tabelle(kopf, zeilen, leer="Keine Einträge.", attribute=()):
+    """``attribute``: je Zeile das Auswahl-Attribut der Sammelbearbeitung (gleiche Reihenfolge wie ``zeilen``)."""
     if not zeilen:
         return f'<p class="vw-leer">{esc(leer)}</p>'
     return ('<div class="vw-tabelle-wrap"><table class="vw-tabelle"><tr>' + "".join(f"<th>{esc(k)}</th>" if not k.startswith("#") else f'<th class="zahl">{esc(k[1:])}</th>' for k in kopf) + "</tr>"
-            + "".join("<tr>" + "".join(f"<td>{z}</td>" if not str(kopf[i]).startswith("#") else f'<td class="zahl">{z}</td>' for i, z in enumerate(zeile)) + "</tr>" for zeile in zeilen) + "</table></div>")
+            + "".join(f"<tr{attribute[n] if attribute else ''}>" + "".join(f"<td>{z}</td>" if not str(kopf[i]).startswith("#") else f'<td class="zahl">{z}</td>' for i, z in enumerate(zeile)) + "</tr>" for n, zeile in enumerate(zeilen)) + "</table></div>")
 
 
 def _hhmm(utc, work_date):
@@ -224,7 +226,7 @@ def seite_uebersicht(h, query):
                 '<label>Eintritt<input type="date" name="eintritt"></label><button class="button primary">Person anlegen</button>')
     return (f'{_meld(query)}{_kopf(h, "uebersicht", "Alle Mitarbeiter dieses Unternehmens. Die PIN vergeben Sie unter Bestellungen → PIN.")}{uebernahme}'
             f'{kennzahlen}<section class="vw-karte"><h3>Mitarbeiter</h3>'
-            + _tabelle(["Name", "Nr.", "Beschäftigung", "Standorte", "Status", "Arbeitszeitkonto", ""], zeilen, "Noch keine Mitarbeiter angelegt.")
+            + _tabelle(["Name", "Nr.", "Beschäftigung", "Standorte", "Status", "Arbeitszeitkonto", ""], zeilen, "Noch keine Mitarbeiter angelegt.", [sb.zeile("mitarbeiter", p["id"]) for p in leute]) + sb.leiste(h, "mitarbeiter")
             + f'</section><section class="vw-karte"><h3>Neue Person</h3>{neu}</section>')
 
 
@@ -371,12 +373,12 @@ def seite_freigaben(h, query):
                 sammel = (f'<form method="post" action="{PRAEFIX}/aktion/sammel">{_hid(zurueck=query_zurueck(query))}{ok_felder}'
                           '<button class="button primary">Alle vollständigen und unauffälligen bestätigen</button> <span class="vw-klein">Auffällige und unvollständige Zeiten bleiben offen.</span></form>')
             html_gr += (f'<section class="vw-karte"><h4>{esc(ort)}</h4>'
-                        + _tabelle(["Name", "Beginn", "Ende", "Pausen", "#Netto", "Bemerkung", "Auffälligkeiten", "Status", ""], zeilen) + fuss + sammel + "</section>")
+                        + _tabelle(["Name", "Beginn", "Ende", "Pausen", "#Netto", "Bemerkung", "Auffälligkeiten", "Status", ""], zeilen, attribute=[sb.zeile("arbeitszeiten", e["z"]["id"], e["z"]["version"]) for e in liste]) + fuss + sammel + "</section>")
     orte = "".join(f'<option value="{esc(i)}"{" selected" if i == standort else ""}>{esc(n)}</option>' for i, n in _standorte())
     filt = f'<form method="get" action="{PRAEFIX}/freigaben" class="vw-inline-form"><label>Standort <select name="standort" onchange="this.form.submit()"><option value="">alle</option>{orte}</select></label></form>'
     gesamt = sum(len(v) for v in gruppen.values())
     return (f'{_meld(query)}{_kopf(h, "freigaben", "Offene Arbeitszeiten nach Datum und Standort. Vergangene Tage bleiben sichtbar, bis sie bearbeitet sind.")}{filt}'
-            + (html_gr or '<p class="vw-leer">Keine offenen Arbeitszeiten – alles bearbeitet.</p>') + f'<p class="vw-klein">{gesamt} offene Arbeitszeit(en). Es wird nie automatisch korrigiert, gekürzt oder ein Pausenabzug vorgenommen.</p>')
+            + (html_gr or '<p class="vw-leer">Keine offenen Arbeitszeiten – alles bearbeitet.</p>') + f'<p class="vw-klein">{gesamt} offene Arbeitszeit(en). Es wird nie automatisch korrigiert, gekürzt oder ein Pausenabzug vorgenommen.</p>' + sb.leiste(h, "arbeitszeiten"))
 
 
 def query_zurueck(query):
@@ -489,7 +491,7 @@ def seite_urlaub(h, query):
                 '<label>Tage von Hand (nur bei unregelmäßigen Arbeitstagen)<input name="tage_manuell" inputmode="decimal"></label><label>Begründung dafür<input name="tage_grund"></label>'
                 '<label>Notiz (keine medizinischen Angaben)<input name="notiz"></label><label class="vw-haken-zeile"><input type="checkbox" name="sofort" value="1"> gleich genehmigen</label>'
                 '<button class="button primary">Abwesenheit eintragen</button>')
-    abw_zeilen = []
+    abw_zeilen, abw_wahl = [], []
     namen = {p["id"]: p["name"] for p in per.personen_liste()}
     for a in per.abwesenheiten("", date(jahr, 1, 1), date(jahr, 12, 31)):
         if a["art"] == "krank" and not h.darf(R_ABW):
@@ -502,13 +504,14 @@ def seite_urlaub(h, query):
         elif a["status"] == "genehmigt":
             entsch = (f'<form method="post" action="{PRAEFIX}/aktion/abw-entscheiden" class="vw-inline-form">{_hid(aid=a["id"])}<input name="grund" placeholder="Grund *" required>'
                       f'<button class="button" name="entscheidung" value="storniert">Zurücknehmen</button></form>')
+        abw_wahl.append(sb.zeile("abwesenheiten", a["id"]) if entsch else "")
         abw_zeilen.append([esc(namen.get(a["mitarbeiter_id"], a["mitarbeiter_id"])), esc(dict(per.ABWESENHEITSARTEN)[a["art"]]), esc(_datum(a["von"])), esc(_datum(a["bis"])),
                            "unklar" if tage is None else f"{tage:g}", esc(a["status"]), esc(a["notiz"]), entsch])
     return (f'{_meld(query)}{_kopf(h, "urlaub", "Urlaubsansprüche, Urlaub und weitere Abwesenheiten. Es verfällt oder verschwindet nichts automatisch.")}'
             f'<div class="vw-knopfreihe"><a class="button" href="{PRAEFIX}/urlaub?jahr={jahr - 1}">‹ {jahr - 1}</a> <b>{jahr}</b> <a class="button" href="{PRAEFIX}/urlaub?jahr={jahr + 1}">{jahr + 1} ›</a></div>'
             f'<section class="vw-karte"><h3>Urlaub {jahr}</h3>' + _tabelle(["Name", "#Anspruch", "#Übertrag", "#Anpassung", "#Genommen", "#Geplant", "#Rest", "Bestätigt", "Hinweis"], zeilen, "Keine Mitarbeiter.")
             + f'<p class="vw-klein">Tage werden nur aus den vereinbarten Arbeitstagen der Person gezählt – nie pauschal als Fünf-Tage-Woche. Gesetzliche Feiertage werden nicht automatisch abgezogen. Krankheit mindert den Urlaub nicht.</p></section>'
-            f'<section class="vw-karte"><h3>Abwesenheiten {jahr}</h3>' + _tabelle(["Name", "Art", "Von", "Bis", "#Tage", "Status", "Notiz", ""], abw_zeilen, "Keine Abwesenheiten.") + "</section>"
+            f'<section class="vw-karte"><h3>Abwesenheiten {jahr}</h3>' + _tabelle(["Name", "Art", "Von", "Bis", "#Tage", "Status", "Notiz", ""], abw_zeilen, "Keine Abwesenheiten.", abw_wahl) + sb.leiste(h, "abwesenheiten") + "</section>"
             f'<section class="vw-karte"><h3>Neue Abwesenheit</h3>{neu}</section><section class="vw-karte"><h3>Jahresanspruch festlegen</h3>{fest}</section><section class="vw-karte"><h3>Individuelle Anpassung</h3>{anp}</section>')
 
 

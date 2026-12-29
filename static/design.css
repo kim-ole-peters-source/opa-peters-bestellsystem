@@ -636,6 +636,7 @@ button.op-sendet, .button.op-sendet { opacity: .65; cursor: progress; }
   table.op-karten tbody, table.op-karten tfoot { display: block; }
   table.op-karten tr.op-kopfzeile { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); padding: 0; border: 0; margin: 0; }
   table.op-karten tr { display: block; margin: 0 0 12px; padding: 4px 14px; background: var(--op-surface); border: 1px solid var(--op-border); border-radius: var(--radius-xl); box-shadow: var(--shadow-tiny); }
+  table.op-karten tr[hidden] { display: none; }      /* Suche und Filter wirken auch in der Kartenansicht */
   table.op-karten tr:hover { background: var(--op-surface); }
   table.op-karten td, table.op-karten tbody th { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 44px; padding: 8px 0; border: 0; border-bottom: 1px solid var(--op-border); text-align: right; background: transparent; position: static; word-break: break-word; }
   table.op-karten td:last-child, table.op-karten tbody th:last-child { border-bottom: 0; }
@@ -814,3 +815,41 @@ td a:not(.button):not(.vw-chip) { color: var(--op-brand); }      /* Verweise in 
 .shop-raster > label { margin: 0; }
 fieldset.vw-gruppe { border: 1px solid var(--op-border); border-radius: 10px; padding: 8px 14px 14px; margin: 12px 0; min-width: 0; }
 fieldset.vw-gruppe legend { font-weight: 600; font-size: 13px; padding: 0 6px; }
+
+/* ---------- Sammelbearbeitung (static/sammel.js, sammelbearbeitung.py): Kästchen je Zeile, „Alle auswählen“, Leiste unten ---------- */
+.op-sammel-alle { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; margin: 4px 0 8px; padding: 6px 16px 6px 12px; border: 1px solid var(--op-border); border-radius: 999px;
+  background: var(--op-surface); color: var(--op-text); font-weight: 600; font-size: 14px; cursor: pointer; width: max-content; max-width: 100%; }
+.op-sammel-alle input { width: 20px; height: 20px; min-height: 0; margin: 0; accent-color: var(--op-primary); flex: none; }
+.op-sammel-alle:focus-within { outline: 2px solid var(--op-primary); outline-offset: 2px; }
+.op-sammel-wahl { flex: none; }
+.op-sammel-wahl input { accent-color: var(--op-primary); }
+.op-sammel-zelle { width: 48px; padding: 0 4px !important; vertical-align: middle; }
+.op-sammel-nurvorlesen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.op-sammel-zeile { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: start; min-width: 0; }
+.op-sammel-zeile > .op-sammel-wahl { height: 60px; }
+.op-sammel-zeile.ist-gewaehlt { background: var(--st-warn-bg); border-radius: var(--radius-md); }
+.kb-tagesauftraege .op-sammel-zeile { background: var(--op-surface); border-bottom: 1px solid var(--op-border); }
+.kb-tagesauftraege .op-sammel-zeile:last-child { border-bottom: 0; border-radius: 0 0 var(--radius-md) var(--radius-md); }
+.kb-tagesauftraege .op-sammel-zeile > a.kb-auftrag { border-bottom: 0; padding-left: 6px; }
+.kb-tagesauftraege .op-sammel-zeile.ist-gewaehlt, .kb-tagesauftraege .op-sammel-zeile.ist-gewaehlt > a.kb-auftrag { background: var(--st-warn-bg); }
+.op-sammel-leiste form { display: contents; }
+.op-sammel-leiste [data-sammel-zahl] { padding-right: 6px; }
+.op-sammel-dialog form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin: 0; padding: 14px 0; border-top: 1px solid var(--op-border); }
+.op-sammel-dialog form:first-of-type { border-top: 0; padding-top: 0; }
+tr.ist-gewaehlt[data-sammel], tr.ist-gewaehlt[data-sammel] > td { background: var(--st-warn-bg) !important; }
+.op-sammel-dialog form > label { flex: 1 1 220px; margin: 0; }
+.op-sammel-dialog form > button { flex: 0 0 auto; }
+.op-sammel-dialog .vw-haken-zeile { flex-basis: 100%; }
+@media (max-width: 760px) {
+  .op-sammel-leiste:not([hidden]) { width: calc(100vw - 20px); display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px 10px 10px; }
+  .op-sammel-leiste [data-sammel-zahl] { order: -2; align-self: center; padding: 0 0 0 6px; }
+  .op-sammel-leiste [data-sammel-auf] { order: -1; justify-self: end; }
+  .op-sammel-leiste button { min-width: 0; max-width: 100%; }
+  .op-sammel-leiste form button, .op-sammel-leiste [data-sammel-mehr] { width: 100%; padding-left: 8px; padding-right: 8px; font-size: 13px; white-space: normal; line-height: 1.2; }
+  .op-sammel-leiste form + form ~ [data-sammel-mehr], .op-sammel-leiste:not(:has([data-sammel-mehr])) form:only-of-type button { grid-column: 1 / -1; }
+  .op-sammel-dialog form > button { flex: 1 1 100%; }
+  html.vw-hat-auswahl main { padding-bottom: 210px; }
+  table.op-karten td.op-sammel-zelle { width: 100%; padding: 4px 0 !important; }
+  table.op-karten td.op-sammel-zelle:empty { display: none; }
+}
+.kb-tagesauftraege > .op-sammel-alle { margin: 8px 10px; }

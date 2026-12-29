@@ -808,3 +808,7 @@ Die Gestaltung der internen Oberflächen liegt zentral in `static/design.css` (T
 - `ressourcen.py`: Sperre für schwere Arbeiten (Faden-Sperre + Dateisperre `DATA_DIR/.sperre_schwer`, wirkt auch für `update_helfer.py`), Messung über `/proc`, Serverwächter (Faden „systemwaechter“), `/gesundheit`.
 - `mailbasis.ImapSmtpPostfach.abrufen` ist ein Generator (eine Nachricht im Speicher).
 - WordPress: eigenes Plugin statt Änderung des bestehenden Snippets; es hängt sich über `pre_http_request`/`http_api_debug` an jede Sendung an `/api/webshop-bestellung`.
+
+## Sammelbearbeitung (29.12.2026)
+
+`sammelbearbeitung.py` beschreibt je Liste die erlaubten Aktionen (`BEREICHE`). `POST /admin/sammel` ruft für jeden ausgewählten Eintrag die vorhandene Einzelaktion über `_post_verteilen` auf und wertet deren Weiterleitung (`msg`/`error`) aus. Es gibt keinen zweiten Schreibweg; ein Fehler bei einem Eintrag hält die übrigen nicht auf (keine gemeinsame Transaktion). Vorab geprüft werden Recht, Anzahl (500), Auswahlwerte und, wo eine Tabelle angegeben ist, die Zugehörigkeit zum Unternehmen. Neue Liste: Eintrag in `BEREICHE`, Zeile mit `sb.zeile(...)`, einmal `sb.leiste(h, ...)`.

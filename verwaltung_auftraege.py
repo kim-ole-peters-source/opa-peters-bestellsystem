@@ -13,6 +13,7 @@ from urllib.parse import quote_plus
 
 import auftraege as au
 import mailbasis as mb
+import sammelbearbeitung as sb
 
 H = {}
 
@@ -92,7 +93,7 @@ def seite_uebersicht(h, query):
     for e in liste:
         st = au.status_von(e)
         zeilen.append(
-            f'<tr><td><a href="{AKTE}?id={e["id"]}"><b>{esc(e["bestellnummer"])}</b></a><br><span class="vw-klein">{esc(au.herkunft_name(e))}</span></td>'
+            f'<tr{sb.zeile("auftraege", e["id"])}><td><a href="{AKTE}?id={e["id"]}"><b>{esc(e["bestellnummer"])}</b></a><br><span class="vw-klein">{esc(au.herkunft_name(e))}</span></td>'
             f'<td>{esc(e["kunde_name"])}<br><span class="vw-klein">{esc(e["kunde_telefon"])}</span></td>'
             f'<td>{esc(_datum(e["abholdatum"]))} {esc(e["abholzeit"])}<br><span class="vw-klein">{esc(e["standort"] or "– kein Standort –")}</span></td>'
             f'<td>{esc(dict(au.PRODUKTARTEN).get(e["produktart"], e["produktart"] or ""))}</td>'
@@ -121,7 +122,7 @@ def seite_uebersicht(h, query):
       <label>Was wird bestellt?<input name="produkt" required></label><label>Sonderwunsch<textarea name="kundennotiz"></textarea></label>
       <button class="button primary" type="submit">Auftrag anlegen</button></form></details>"""
     return (_kopf("Aufträge", f"{len(liste)} Aufträge – alle Herkünfte in einer Liste (WordPress, neuer Shop, Vitrine, Eistonne, manuell)", "auftraege")
-            + _meld(query) + formular + tabelle + neu)
+            + _meld(query) + formular + tabelle + sb.leiste(h, "auftraege") + neu)
 
 
 # Normale Neuaufträge bleiben in der Bestellübersicht. Alle anderen

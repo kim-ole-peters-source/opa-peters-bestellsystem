@@ -16,6 +16,7 @@ import datenbank as dbk
 import kalkulation as kalk
 import mailbasis as mab
 import rechnungen as rg
+import sammelbearbeitung as sb
 
 H = {}
 RECHNUNG_RECHTE = ("buchhaltung.verwalten", "einkaufspreise.sehen")
@@ -334,7 +335,7 @@ def seite_auswirkungen(h, query):
                 a.update(neu_wareneinsatz=heute["wareneinsatz"], neu_faktor=heute["ist_faktor"], neu_empfohlen=heute["empfohlen_brutto"])
             kennung = kalk.vorschlag_kennung(con, uid, a["rezept_id"], heute)
             karten.append(f"""
-            <section class="vw-karte">
+            <section class="vw-karte"{sb.zeile("auswirkungen", a["id"], kennung)}>
               <div class="vw-karte-kopf"><h3><a href="/admin/kalkulation/rezept?id={a['rezept_id']}">{esc(name)}</a></h3><span class="vw-klein">ausgelöst durch {esc(direkt)} · {_datum(a['erzeugt'])}</span></div>
               {warn}
               <div class="vw-tabelle-wrap"><table class="vw-tabelle"><tr><th></th><th class="zahl">Warenkosten (netto)</th><th class="zahl">Faktor</th><th class="zahl">Empfohlener Verkaufspreis (brutto)</th></tr>
@@ -363,7 +364,7 @@ def seite_auswirkungen(h, query):
         con.close()
     leer = '<p class="vw-leer">Keine offenen Preisänderungen. Sobald sich ein Einkaufspreis ändert, erscheint hier, welche Rezepte betroffen sind.</p>' if not karten else ""
     return (f'{_meld(query)}{_kopf("Preisauswirkungen", "Welche Rezepte durch geänderte Einkaufspreise teurer oder billiger geworden sind – Verkaufspreise ändern sich nie von selbst.", "auswirkungen")}'
-            f'{leer}<div class="vw-raster-2">{"".join(karten)}</div>{letzte}{hist}')
+            f'{leer}<div class="vw-raster-2">{"".join(karten)}</div>{sb.leiste(h, "auswirkungen")}{letzte}{hist}')
 
 
 SEITEN = {"/admin/rechnungen": seite_rechnungen, "/admin/rechnungen/ansicht": seite_rechnung, "/admin/kalkulation/auswirkungen": seite_auswirkungen}

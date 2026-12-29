@@ -14,6 +14,7 @@ import onlineshop as op
 import termine as term
 import datenbank as dbk
 import verwaltung_shopregeln as vsr
+import sammelbearbeitung as sb
 
 H = {}
 
@@ -92,7 +93,7 @@ def seite_produkte(h, query):
         status = ('<span class="vw-marke gruen">sichtbar</span>' if op.ist_sichtbar(p, heute)
                   else ('<span class="vw-marke gelb">außerhalb der Saison</span>' if p["sichtbar"] else '<span class="vw-marke grau">versteckt</span>'))
         vorlauf = term.vorlauf_tage(p["art"], p["vorlauf_tage"], op.vorlauf_je_art(cfg))
-        zeilen.append(f'<tr><td><a href="/admin/shop/produkt?id={p["id"]}"><b>{esc(p["name"])}</b></a></td><td>{esc(term.ART_NAMEN.get(p["art"], p["art"]))}</td>'
+        zeilen.append(f'<tr{sb.zeile("shop_produkte", p["id"])}><td><a href="/admin/shop/produkt?id={p["id"]}"><b>{esc(p["name"])}</b></a></td><td>{esc(term.ART_NAMEN.get(p["art"], p["art"]))}</td>'
                       f'<td>{op.euro(p["preis_cent"])}</td><td>{vorlauf} Tage</td><td>{status}</td></tr>')
     aktiv = ('<div class="vw-schaetzung"><b>Der Shop ist ausgeschaltet.</b> Kundinnen und Kunden sehen noch nichts. Einschalten unter „Regeln & Termine“, sobald alles geprüft ist.</div>'
              if cfg["shop_aktiv"] != "1" else '<div class="vw-schaetzung ok">Der Shop ist eingeschaltet und unter <b>/shop</b> erreichbar.</div>')
@@ -102,7 +103,7 @@ def seite_produkte(h, query):
             + '<div class="vw-tabelle-wrap"><table class="vw-tabelle"><tr><th>Produkt</th><th>Art</th><th>Preis ab</th><th>Vorlauf</th><th>Status</th></tr>'
             + ("".join(zeilen) or '<tr><td colspan="5">Noch kein Produkt. Mit „Neues Produkt“ beginnen.</td></tr>') + '</table></div>'
             + '<p class="vw-klein">Verkaufsprodukte sind getrennt von den internen Warenartikeln. Was hier steht, sehen Kundinnen und Kunden; '
-              'Einkaufspreise gibt es in diesem Bereich nicht.</p>' + _skript())
+              'Einkaufspreise gibt es in diesem Bereich nicht.</p>' + sb.leiste(h, "shop_produkte") + _skript())
 
 
 def seite_produkt(h, query):
@@ -126,7 +127,7 @@ def seite_produkt(h, query):
     bild = (f'<img src="/shop-bild/{esc(p["bild"])}-480.webp" alt="" width="{p["bild_breite"] // 2 or 240}" style="height:auto;max-width:240px;display:block;margin:6px 0">'
             if p["bild"] else '<p class="vw-klein">Noch kein Bild.</p>')
     rabatt_zeilen = "".join(
-        f'<tr><td>{esc(r["bezeichnung"] or "–")}</td><td>ab {r["ab_menge"]}</td><td>{(f"{r["prozent"]:g} %" if r["prozent"] else "")}{(" " + op.euro(r["cent_je_stueck"]) + " je Stück") if r["cent_je_stueck"] else ""}</td>'
+        f'<tr{sb.zeile("shop_rabatte", r["id"])}><td>{esc(r["bezeichnung"] or "–")}</td><td>ab {r["ab_menge"]}</td><td>{(f"{r["prozent"]:g} %" if r["prozent"] else "")}{(" " + op.euro(r["cent_je_stueck"]) + " je Stück") if r["cent_je_stueck"] else ""}</td>'
         f'<td>{esc(r["von"] or "")} {("bis " + esc(r["bis"])) if r["bis"] else ""}</td>'
         f'<td><form method="post" action="/admin/shop/aktion"><input type="hidden" name="aktion" value="rabatt_loeschen"><input type="hidden" name="rabatt_id" value="{r["id"]}">'
         f'<input type="hidden" name="zurueck" value="/admin/shop/produkt?id={p["id"]}"><button class="danger" type="submit" data-vw-confirm="Diesen Rabatt löschen?">löschen</button></form></td></tr>'
@@ -176,7 +177,7 @@ def seite_produkt(h, query):
         <button class="primary" type="submit">Rabatt hinzufügen</button></form>
       <form method="post" action="/admin/shop/aktion"><input type="hidden" name="aktion" value="produkt_loeschen"><input type="hidden" name="id" value="{p["id"]}">
         <button class="danger" type="submit" data-vw-confirm="Dieses Produkt aus dem Shop entfernen? Bereits gespeicherte Bestellungen bleiben unverändert.">Produkt entfernen</button></form>"""
-    return _meldungen(query) + _kopf("Produkt bearbeiten" if p["id"] else "Neues Produkt", "", "produkte") + formular + rabatt_form + _skript()
+    return _meldungen(query) + _kopf("Produkt bearbeiten" if p["id"] else "Neues Produkt", "", "produkte") + formular + rabatt_form + (sb.leiste(h, "shop_rabatte") if p["id"] else "") + _skript()
 
 
 # ------------------------------------------------------------ Regeln
@@ -244,13 +245,13 @@ def seite_regeln(h, query):
     tage = "".join(f'<label class="vw-schalter"><input type="checkbox" name="pt" value="{i}"{" checked" if i in prod else ""}><span>{esc(n)}</span></label>' for i, n in enumerate(term.WOCHENTAGE))
     vorlauf = "".join(f'<label>{esc(n)} (Tage)<input name="vorlauf_{a}" inputmode="numeric" value="{esc(cfg["vorlauf_" + a])}"></label>' for a, n in term.ARTEN)
     sperr_zeilen = "".join(
-        f'<tr><td>{esc(s["datum"])}</td><td>{esc(term.ART_NAMEN.get(s["art"], "alle Produkte"))}</td><td>{esc(s["grund"])}</td><td>Intern</td>'
+        f'<tr{sb.zeile("shop_sperrtage", s["id"])}><td>{esc(s["datum"])}</td><td>{esc(term.ART_NAMEN.get(s["art"], "alle Produkte"))}</td><td>{esc(s["grund"])}</td><td>Intern</td>'
         f'<td><form method="post" action="/admin/shop/aktion"><input type="hidden" name="aktion" value="sperre_loeschen"><input type="hidden" name="sperr_id" value="{s["id"]}"><button class="danger" type="submit">löschen</button></form></td></tr>'
         for s in sperren)
     sperr_zeilen += "".join(f'<tr><td>{esc(z["datum"])}</td><td>{esc(term.ART_NAMEN.get(z["art"], "alle Produkte"))}</td><td>–</td><td>WordPress</td><td>In WordPress verwalten</td></tr>' for z in wp_sperren)
     art_opt = '<option value="">alle Produkte</option>' + "".join(f'<option value="{a}">{esc(n)}</option>' for a, n in term.ARTEN)
     glob = "".join(
-        f'<tr><td>{esc(r["bezeichnung"] or "–")}</td><td>ab {r["ab_menge"]}</td><td>{(f"{r["prozent"]:g} %" if r["prozent"] else "")}</td><td>{esc(r["von"])} {esc(r["bis"])}</td>'
+        f'<tr{sb.zeile("shop_rabatte", r["id"])}><td>{esc(r["bezeichnung"] or "–")}</td><td>ab {r["ab_menge"]}</td><td>{(f"{r["prozent"]:g} %" if r["prozent"] else "")}</td><td>{esc(r["von"])} {esc(r["bis"])}</td>'
         f'<td><form method="post" action="/admin/shop/aktion"><input type="hidden" name="aktion" value="rabatt_loeschen"><input type="hidden" name="rabatt_id" value="{r["id"]}"><input type="hidden" name="zurueck" value="/admin/shop/regeln">'
         f'<button class="danger" type="submit">löschen</button></form></td></tr>' for r in globale)
     standorte = _standort_namen()
@@ -258,7 +259,7 @@ def seite_regeln(h, query):
     prod_opt = '<option value="">alle Produkte dieser Art</option>' + "".join(f'<option value="{p["id"]}">{esc(p["name"])}</option>' for p in produkte)
     wt = {str(i): n for i, n in enumerate(term.WOCHENTAGE)}
     zeit_zeilen = "".join(
-        f'<tr><td>{esc(r["standort"] or "alle")}</td><td>{esc(term.ART_NAMEN.get(r["art"], "alle Arten"))}</td>'
+        f'<tr{sb.zeile("shop_abholzeiten", r["id"])}><td>{esc(r["standort"] or "alle")}</td><td>{esc(term.ART_NAMEN.get(r["art"], "alle Arten"))}</td>'
         f'<td>{esc(next((p["name"] for p in produkte if p["id"] == r["produkt_id"]), "alle") if r["produkt_id"] else "alle")}</td>'
         f'<td>{esc(", ".join(wt[t] for t in r["wochentage"].split(",") if t in wt) or "alle")}</td><td>{esc(r["zeiten"].replace(",", ", "))}</td>'
         f'<td><form method="post" action="/admin/shop/aktion"><input type="hidden" name="aktion" value="abholzeit_loeschen"><input type="hidden" name="regel_id" value="{r["id"]}">'
@@ -301,7 +302,7 @@ def seite_regeln(h, query):
       <form method="post" action="/admin/shop/aktion" class="vw-formular"><input type="hidden" name="aktion" value="rabatt_neu"><input type="hidden" name="zurueck" value="/admin/shop/regeln"><div class="vw-raster">
         <label>Bezeichnung<input name="bezeichnung" placeholder="Wintersale"></label><label>ab Menge<input name="ab_menge" value="1"></label><label>Prozent<input name="prozent" required></label>
         <label>Art<select name="art"><option value="aktion">Aktion</option><option value="staffel">Mengenstaffel</option></select></label><label>gültig ab<input name="von"></label><label>gültig bis<input name="bis"></label></div>
-        <button class="primary" type="submit">Rabatt hinzufügen</button></form>""" + _skript())
+        <button class="primary" type="submit">Rabatt hinzufügen</button></form>""" + sb.leiste(h, "shop_sperrtage") + sb.leiste(h, "shop_abholzeiten") + sb.leiste(h, "shop_rabatte") + _skript())
 
 
 # ------------------------------------------------------------ Geräte
@@ -318,10 +319,10 @@ def seite_geraete(h, query):
             (_uid(), op.jetzt().strftime("%Y-%m-%dT%H:%M")))]
     finally:
         con.close()
-    z = "".join(f'<tr><td>{esc(g["name"])}</td><td>{esc(g["groesse"])}</td><td>{"aktiv" if g["aktiv"] else "stillgelegt"}</td>'
+    z = "".join(f'<tr{sb.zeile("shop_geraete", g["id"])}><td>{esc(g["name"])}</td><td>{esc(g["groesse"])}</td><td>{"aktiv" if g["aktiv"] else "stillgelegt"}</td>'
                 f'<td><form method="post" action="/admin/shop/aktion"><input type="hidden" name="aktion" value="geraet_aktiv"><input type="hidden" name="geraet_id" value="{g["id"]}">'
                 f'<input type="hidden" name="aktiv" value="{0 if g["aktiv"] else 1}"><button type="submit">{"stilllegen" if g["aktiv"] else "wieder aktivieren"}</button></form></td></tr>' for g in geraete)
-    b = "".join(f'<tr><td>{esc(x["name"])} ({esc(x["groesse"])})</td><td>{esc(x["beginn"].replace("T", " "))}</td><td>{esc(x["ende"].replace("T", " "))}</td>'
+    b = "".join(f'<tr{sb.zeile("shop_blockaden", x["id"]) if x["status"] == "blockiert" else ""}><td>{esc(x["name"])} ({esc(x["groesse"])})</td><td>{esc(x["beginn"].replace("T", " "))}</td><td>{esc(x["ende"].replace("T", " "))}</td>'
                 f'<td>{esc(x["bestellnummer"] or ("gesperrt: " + x["notiz"]))}</td><td>'
                 + (f'<form method="post" action="/admin/shop/aktion"><input type="hidden" name="aktion" value="blockade_loeschen"><input type="hidden" name="res_id" value="{x["id"]}"><button class="danger" type="submit">aufheben</button></form>' if x["status"] == "blockiert" else "")
                 + '</td></tr>' for x in belegung)
@@ -337,7 +338,7 @@ def seite_geraete(h, query):
       <form method="post" action="/admin/shop/aktion" class="vw-formular"><input type="hidden" name="aktion" value="blockade_neu"><div class="vw-raster">
         <label>Gerät<select name="geraet_id">{gopt}</select></label><label>erster Miettag<input name="von" placeholder="JJJJ-MM-TT"></label><label>letzter Miettag<input name="bis" placeholder="JJJJ-MM-TT"></label>
         <label>Notiz<input name="notiz" maxlength="120" placeholder="zum Beispiel Buchung am Telefon"></label></div><button class="primary" type="submit">Sperren</button></form>
-      <p class="vw-klein">Solange Buchungen noch an anderer Stelle (zum Beispiel auf der bisherigen Webseite) entstehen, hier jede dieser Buchungen als Sperre eintragen, damit nichts doppelt vergeben wird.</p>""" + _skript())
+      <p class="vw-klein">Solange Buchungen noch an anderer Stelle (zum Beispiel auf der bisherigen Webseite) entstehen, hier jede dieser Buchungen als Sperre eintragen, damit nichts doppelt vergeben wird.</p>""" + sb.leiste(h, "shop_geraete") + sb.leiste(h, "shop_blockaden") + _skript())
 
 
 # ------------------------------------------------------------ Bestellungen
@@ -420,6 +421,11 @@ def aktion(h, path, form, wer):
             op.produkt_loeschen(con, uid, int(w("id") or 0))
             H["sich"].protokollieren(wer, "Onlineshop", f"Produkt {w('id')}", "Produkt entfernt", unternehmen_id=uid, quelle="AP06")
             return ("/admin/shop", "Produkt entfernt.", "")
+        if art == "produkt_sichtbar":
+            an = w("sichtbar") == "1"
+            op.produkt_sichtbar(con, uid, int(w("id") or 0), an)
+            H["sich"].protokollieren(wer, "Onlineshop", f"Produkt {w('id')}", "Produkt im Shop eingeschaltet" if an else "Produkt versteckt", unternehmen_id=uid, quelle="Shop")
+            return ("/admin/shop", "Gespeichert.", "")
         if art == "rabatt_neu":
             op.rabatt_speichern(con, uid, {k: w(k) for k in ("produkt_id", "ab_menge", "prozent", "cent_je_stueck", "von", "bis", "bezeichnung", "art")})
             return (ziel, "Rabatt hinzugefügt.", "")

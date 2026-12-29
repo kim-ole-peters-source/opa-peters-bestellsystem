@@ -9,6 +9,7 @@ from datetime import datetime
 
 import benachrichtigungen as bn
 import suche_global as sg
+import sammelbearbeitung as sb
 
 H = {}
 PRAEFIX = "/admin/benachrichtigungen"
@@ -111,7 +112,7 @@ def seite_zentrale(h, query):
         status.append(("<span class='bn-offen'>Information · 7 Tage</span>" if m["art"] == "kundenbestellung_neu" else "<span class='bn-offen'>Aufgabe offen</span>") if m["offen"] else f"<span class='bn-erledigt'>erledigt {esc(_zeit(m['erledigt_am']))}</span>")
         knopf = (f'<form method="post" action="{PRAEFIX}/aktion/{"ungelesen" if m["gelesen"] else "gelesen"}" class="vw-inline-form"><input type="hidden" name="id" value="{m["id"]}">'
                  f'<input type="hidden" name="zurueck" value="{esc(f)}"><button class="button" type="submit">{"Als ungelesen markieren" if m["gelesen"] else "Als gelesen markieren"}</button></form>')
-        zeilen.append(f'<tr class="{"bn-zeile-neu" if not m["gelesen"] and m["offen"] else ""}"><td><b>{esc(m["titel"])}</b><br><span class="vw-klein">{esc(m["art_titel"])}{" · " + esc(m["detail"]) if m["detail"] else ""} · seit {esc(_zeit(m["erstellt_am"]))}</span></td>'
+        zeilen.append(f'<tr class="{"bn-zeile-neu" if not m["gelesen"] and m["offen"] else ""}"{sb.zeile("meldungen", m["id"])}><td><b>{esc(m["titel"])}</b><br><span class="vw-klein">{esc(m["art_titel"])}{" · " + esc(m["detail"]) if m["detail"] else ""} · seit {esc(_zeit(m["erstellt_am"]))}</span></td>'
                       f'<td>{esc(m["bereich"])}</td><td>{" ".join(s for s in status if s)}</td>'
                       f'<td><a class="button primary" href="{PRAEFIX}/oeffnen?id={m["id"]}">Öffnen</a> {knopf}</td></tr>')
     tabelle = ('<div class="vw-tabelle-wrap"><table class="vw-tabelle bn-tabelle"><tr><th>Meldung</th><th>Bereich</th><th>Stand</th><th></th></tr>' + "".join(zeilen) + "</table></div>") if zeilen else \
@@ -121,7 +122,7 @@ def seite_zentrale(h, query):
                f'<form method="get" action="{PRAEFIX}" class="vw-inline-form"><input type="hidden" name="filter" value="{esc(f)}"><label>Art <select name="art" onchange="this.form.submit()"><option value="">alle</option>{arten}</select></label></form></div>'
                f'<p class="vw-klein">{z["ungelesen"]} ungelesen · {z["offen"]} offen{" · <b>" + str(z["kritisch"]) + " kritisch</b>" if z["kritisch"] else ""}</p>{tabelle}'
                f'<div class="vw-knopfreihe"><form method="post" action="{PRAEFIX}/aktion/alle-gelesen"><button class="button" type="submit">Alle als gelesen markieren</button></form>'
-               f'<form method="post" action="{PRAEFIX}/aktion/abgleichen"><button class="button" type="submit">Jetzt aktualisieren</button></form></div></section>')
+               f'<form method="post" action="{PRAEFIX}/aktion/abgleichen"><button class="button" type="submit">Jetzt aktualisieren</button></form></div></section>') + sb.leiste(h, "meldungen")
     return ausgabe
 
 

@@ -10,6 +10,7 @@ import erinnerungen as eri
 import onlineshop as op
 import shopregeln as sr
 import termine as term
+import sammelbearbeitung as sb
 
 H = {}
 _kopf = _meldungen = _p = _skript = None
@@ -39,9 +40,10 @@ def _loeschknopf(aktion, nummer, frage, text="löschen"):
             f'<button class="danger" type="submit" data-vw-confirm="{esc(frage)}">{esc(text)}</button></form>')
 
 
-def _tabelle(kopf, zeilen, leer):
+def _tabelle(kopf, zeilen, leer, attribute=()):
+    """``attribute``: je Zeile das Auswahl-Attribut der Sammelbearbeitung (gleiche Reihenfolge wie ``zeilen``)."""
     return ('<div class="vw-tabelle-wrap"><table class="vw-tabelle"><tr>' + "".join(f"<th>{esc(k)}</th>" for k in kopf) + "</tr>"
-            + ("".join("<tr>" + "".join(f"<td>{z}</td>" for z in zeile) + "</tr>" for zeile in zeilen) or f'<tr><td colspan="{len(kopf)}">{esc(leer)}</td></tr>')
+            + ("".join(f"<tr{attribute[i] if attribute else ''}>" + "".join(f"<td>{z}</td>" for z in zeile) + "</tr>" for i, zeile in enumerate(zeilen)) or f'<tr><td colspan="{len(kopf)}">{esc(leer)}</td></tr>')
             + "</table></div>")
 
 
@@ -131,24 +133,24 @@ def seite_mengen(h, query):
     return (_meldungen(query) + _kopf("Mengen & Bestellschluss", "Für Onlinebestellungen von Eistorten und Eispralinen. Vitrinen und Eistonnen behalten ihre eigenen Regeln.", "mengen")
             + "<h3>Tagesmengen</h3><p>Die Grenze eines Produkts und die Grenze der ganzen Gruppe gelten gleichzeitig. Es zählen nur Onlinebestellungen; Bestellungen am Telefon oder im Laden "
               "verbrauchen nichts. Pralinen zählen einzeln, eine 24er-Box also als 24. Ein einzelner Tag geht vor einem Zeitraum, ein Zeitraum vor dem Standard. Ohne Eintrag ist die Menge unbegrenzt. „Unbegrenzt“ bei einem Produkt hebt die Grenze der Gruppe nicht auf.</p>"
-            + _tabelle(["Gilt für", "Abholtag", "Höchstens", "Grund", ""], mengen, "Keine Tagesmengen: Es gibt online keine Grenze.")
+            + _tabelle(["Gilt für", "Abholtag", "Höchstens", "Grund", ""], mengen, "Keine Tagesmengen: Es gibt online keine Grenze.", [sb.zeile("shop_tagesregeln", r["id"]) for r in geordnet if r["typ"] == "menge"])
             + _formular("tagesmenge_neu", f'<div class="vw-raster shop-raster"><label>Gilt für<select name="fuer">{wahl}</select></label><label>Höchstens je Tag (Stück)<input name="menge" inputmode="numeric"></label>'
                         f'<label class="vw-schalter"><input type="checkbox" name="unbegrenzt" value="1"><span>unbegrenzt</span></label>{zeitraum}</div>', "Tagesmenge speichern")
             + f"<h3>Bestellschluss</h3><p>Ohne Eintrag gilt nur der Vorlauf: Eistorten {vorlauf['torte']} Tage, Eispralinen {vorlauf['praline']} Tage "
               '(<a href="/admin/produktion/regeln">Produktion › Regeln</a>), am Produkt abweichend möglich. Mit einer Uhrzeit endet die Annahme am letzten möglichen Bestelltag zu dieser Zeit. '
               "Beispiel: 2 Tage Vorlauf und 12:00 Uhr bedeutet, eine Abholung am Sonntag kann bis Freitag vor 12:00 Uhr bestellt werden. Ohne Uhrzeit oder mit 0 Uhr zählt der letzte Bestelltag bis Mitternacht. Eine Regel am Produkt geht vor einer Regel der Gruppe.</p>"
-            + _tabelle(["Gilt für", "Abholtag", "Bestellschluss", "Grund", ""], schluesse, "Kein Bestellschluss mit Uhrzeit eingetragen.")
+            + _tabelle(["Gilt für", "Abholtag", "Bestellschluss", "Grund", ""], schluesse, "Kein Bestellschluss mit Uhrzeit eingetragen.", [sb.zeile("shop_tagesregeln", r["id"]) for r in geordnet if r["typ"] == "schluss"])
             + _formular("schluss_neu", f'<div class="vw-raster shop-raster"><label>Gilt für<select name="fuer">{wahl}</select></label><label>Uhrzeit<input type="time" name="uhrzeit"></label>'
                         '<label class="vw-schalter"><input type="checkbox" name="ohne_uhrzeit" value="1"><span>ausdrücklich ohne Uhrzeit</span></label>'
                         f'<label>Vorlauf in Tagen (nur für Tag oder Zeitraum)<input name="vorlauf_tage" inputmode="numeric"></label>{zeitraum}</div>', "Bestellschluss speichern")
             + "<h3>Mengenrabatte über alle Sorten</h3><p>Alle Sorten und Größen einer Gruppe zählen zusammen. Es gilt nur die höchste erreichte Stufe; Rabatte werden nie addiert.</p>"
-            + _tabelle(["Gilt für", "Menge", "Rabatt", "Zeitraum", "Bezeichnung", ""], rabattzeilen, "Noch keine Rabattstufe.")
+            + _tabelle(["Gilt für", "Menge", "Rabatt", "Zeitraum", "Bezeichnung", ""], rabattzeilen, "Noch keine Rabattstufe.", [sb.zeile("shop_rabattstufen", r["id"]) for r in rabatte])
             + _formular("rabattgruppe_neu", '<div class="vw-raster shop-raster"><label>Gruppe<select name="produktart">' + "".join(f'<option value="{a}">{n}</option>' for a, n in ART_MEHRZAHL.items())
                         + '</select></label><label>ab Menge<input name="ab_menge" inputmode="numeric" required></label><label>Gezählt werden<select name="einheit"><option value="stueck">Einzelstücke (Boxinhalt)</option>'
                         '<option value="menge">Artikel im Warenkorb</option></select></label><label>Rabatt in Prozent<input name="prozent" inputmode="decimal" required></label>'
                         '<label>gültig ab<input type="date" name="von"></label><label>gültig bis<input type="date" name="bis"></label><label>Bezeichnung für Kundschaft<input name="bezeichnung" maxlength="80" placeholder="Mengenrabatt"></label></div>'
                         f'<details><summary>Nur für einzelne Produkte dieser Gruppe</summary><div class="vw-knopfreihe">{produktboxen}</div></details>', "Rabattstufe speichern")
-            + _skript())
+            + sb.leiste(h, "shop_tagesregeln") + sb.leiste(h, "shop_rabattstufen") + _skript())
 
 
 # ------------------------------------------------------------ Verkaufsaktionen
@@ -174,7 +176,7 @@ def seite_aktionen(h, query):
                        esc(", ".join(n for k, n in PLAETZE if a["platz_" + k]) or "–")])
     return (_meldungen(query) + _kopf("Aktionen", "Zeitlich begrenzte Angebote mit vorhandenen Produkten. Beginn und Ende laufen von selbst.", "aktionen",
                                       '<a class="button primary" href="/admin/shop/verkaufsaktion">Neue Aktion</a>')
-            + _tabelle(["Aktion", "Stand", "Zeitraum", "Produkte", "Erscheint als"], zeilen, "Noch keine Aktion.")
+            + _tabelle(["Aktion", "Stand", "Zeitraum", "Produkte", "Erscheint als"], zeilen, "Noch keine Aktion.", [sb.zeile("shop_aktionen", a["id"]) for a in liste]) + sb.leiste(h, "shop_aktionen")
             + '<p class="vw-klein">Eine Aktion ändert keine Preise und gibt nichts frei, was sonst nicht bestellbar ist: Saison, Vorlauf, Sperrtage und Tagesmengen gelten weiter.</p>' + _skript())
 
 

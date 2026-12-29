@@ -651,6 +651,14 @@ def produkt_loeschen(con, uid, produkt_id):
     cache_leeren()
 
 
+def produkt_sichtbar(con, uid, produkt_id, an):
+    """Schaltet nur den Haken „im Shop sichtbar“ um. Saison, Preis und alle anderen Angaben bleiben."""
+    with dbk.transaktion(con):
+        if con.execute("UPDATE shop_produkte SET sichtbar=?, geaendert=? WHERE id=? AND unternehmen_id=?", (1 if an else 0, jetzt().isoformat(sep=" "), produkt_id, uid)).rowcount != 1:
+            raise Fehler("Dieses Produkt gibt es nicht.")
+    cache_leeren()
+
+
 def rabatt_speichern(con, uid, daten):
     produkt = str(daten.get("produkt_id", "")).strip()
     if produkt and not con.execute("SELECT 1 FROM shop_produkte WHERE id=? AND unternehmen_id=?", (produkt, uid)).fetchone():

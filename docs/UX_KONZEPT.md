@@ -97,3 +97,46 @@ Abgeleitet aus dem Seitenaufbau und im Test nachgespielt (`uxtest_web.py`); **ke
 | Mehr | Bereich wählen | lange Liste | unübersichtlich | acht Bereiche mit Beschreibung |
 | alle Formulare | speichern | Doppelklick möglich, Eingaben weg bei Fehler | Datenverlust, Doppelbuchung | Schutz in `bedienung.js` |
 | Login, Sicherheit, Einstellungen, Fehlerseiten | – | – | gemessen (Überlauf, Berührungsflächen, Kontrast), inhaltlich nicht umgebaut | unverändert |
+
+## Sammelbearbeitung (29.12.2026)
+
+Überall gleich: Kästchen je Eintrag, darüber „Alle auswählen (Anzahl)“, unten eine Leiste mit den häufigsten Aktionen, der Rest unter „Weitere Aktionen …“. Löschen und Stornieren fragen nach. Nach der Aktion bleibt man auf derselben Liste mit denselben Filtern; die Meldung nennt, wie viele Einträge geändert wurden und welche warum nicht. Was eine Suche ausblendet, wird abgewählt. Konten ohne das nötige Recht sehen keine Kästchen.
+
+| Liste | Aktionen |
+|---|---|
+| Aufträge (`auftraege`) | Als erledigt abhaken, Wieder als offen führen, Abholort ändern, Produktionsauftrag (PDF) erstellen, Rechnung als erstellt vermerken, Stornieren, Stornierung zurücknehmen, Endgültig löschen |
+| Aufgaben (`produktion`) | Fertig, In Arbeit, Wieder öffnen, Auf einen anderen Tag verschieben, Verschiebung zurücknehmen (berechneter Tag), Stornieren |
+| Rückgaben (`rueckgaben`) | Ist zurück, Erfassung zurücknehmen |
+| Tage (`ausnahmen`) | Löschen |
+| Aufträge (`uebernahme`) | Übernehmen |
+| Einträge (`altplan`) | Übernehmen |
+| Posten (`produktarten`) | Produktart zuordnen |
+| Artikel (`einkauf`) | Als bestellt abhaken |
+| Artikel (`artikel`) | Warengruppe setzen, Aktivieren, Deaktivieren, Löschen |
+| Warengruppen (`warengruppen`) | Löschen |
+| Lieferanten (`lieferanten`) | Aktivieren, Deaktivieren |
+| Gebindegrößen (`gebinde`) | Vorgeschlagene Größe bestätigen |
+| Hinweise (`hinweise`) | Ignorieren |
+| Sorten (`rezepte`) | Löschen |
+| Preisänderungen (`auswirkungen`) | Zur Kenntnis genommen, Empfohlene Preise übernehmen |
+| Inventuren (`inventuren`) | Löschen |
+| Produkte (`shop_produkte`) | Im Shop zeigen, Verstecken, Löschen |
+| Sperrtage (`shop_sperrtage`) | Löschen |
+| Rabatte (`shop_rabatte`) | Löschen |
+| Abholzeiten (`shop_abholzeiten`) | Löschen |
+| Geräte (`shop_geraete`) | Aktivieren, Stilllegen |
+| Sperren (`shop_blockaden`) | Aufheben |
+| Regeln (`shop_tagesregeln`) | Löschen |
+| Rabattstufen (`shop_rabattstufen`) | Löschen |
+| Aktionen (`shop_aktionen`) | Freigeben, Zurück zum Entwurf, Beenden |
+| Aufgaben (`tagesaufgaben`) | Überall aktivieren, Überall pausieren, Löschen |
+| Einträge (`cockpit`) | Anzeigen, Ausblenden, Löschen |
+| Gespräche (`nachrichten`) | Als gelesen markieren |
+| Meldungen (`meldungen`) | Als gelesen markieren, Als ungelesen markieren |
+| Arbeitszeiten (`arbeitszeiten`) | Bestätigen, Stornieren |
+| Abwesenheiten (`abwesenheiten`) | Genehmigen, Ablehnen, Genehmigung zurücknehmen |
+| Personen (`mitarbeiter`) | Deaktivieren (Verlauf bleibt erhalten), Aktivieren |
+| Geräte (`geraete`) | Sperren, Freigeben |
+| Sitzungen (`sitzungen`) | Beenden |
+
+Schon vorher vorhanden und geblieben: Sortiment, interne Bestellungen, Rechnungspositionen, „alle vollständigen“ Arbeitszeiten, „alle gelesen“.

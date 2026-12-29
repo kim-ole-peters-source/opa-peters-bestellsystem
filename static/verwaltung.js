@@ -188,7 +188,17 @@
       document.documentElement.classList.toggle('vw-hat-auswahl', n > 0);
       if (sammelZahl) sammelZahl.textContent = n + (n === 1 ? ' Bestellung ausgewählt' : ' Bestellungen ausgewählt');
       $$('.vw-bestell-check').forEach(function (b) { b.closest('.vw-bestellung-wrap').classList.toggle('ist-gewaehlt', b.checked); });
+      if (alleBestellungen) {
+        var gesamt = $$('.vw-bestell-check').length;
+        alleBestellungen.checked = gesamt > 0 && n === gesamt;
+        alleBestellungen.indeterminate = n > 0 && n < gesamt;
+      }
     };
+    var alleBestellungen = $('#vwAlleBestellungen');
+    if (alleBestellungen) alleBestellungen.addEventListener('change', function () {
+      $$('.vw-bestell-check').forEach(function (b) { b.checked = alleBestellungen.checked; });
+      zaehleBestellungen();
+    });
     document.addEventListener('change', function (e) { if (e.target.classList.contains('vw-bestell-check')) zaehleBestellungen(); });
     zaehleBestellungen();
   }

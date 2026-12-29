@@ -425,6 +425,7 @@ AP02 vom 08.12.2026. Sie gelten wie der Masterauftrag.
 | FB12 | **Ressourcenschonend arbeiten**: vorhandene Bestandsaufnahme nutzen, keine wiederholten vollständigen Repository-Analysen, gezielt lesen, keine unnötigen Neuentwicklungen, keine unnötig ausführlichen Zwischenberichte. Die Einsparung darf nicht zulasten von Sicherheit oder Qualität gehen. |
 | FB13 | Sind Teilaufgaben wegen fehlender Serverzugänge blockiert, werden **zuerst alle unabhängigen Aufgaben** bearbeitet und die verbleibenden Blocker dokumentiert. |
 | FB14 | Keine kostenpflichtigen Dienste, keine produktive Veröffentlichung, keine irreversible Datenänderung und keine produktive Migration ohne ausdrückliche Freigabe. AP03 beginnt erst nach Freigabe. |
+| FB15 | **Sammelbearbeitung in allen Bereichen** (Betreiber, 29.12.2026): In den Verwaltungslisten lassen sich mehrere Einträge gemeinsam bearbeiten, als erledigt markieren oder löschen. Es gelten dieselben Rechte und Löschregeln wie beim einzelnen Eintrag. |
 
 ## 9. Offene Punkte
 

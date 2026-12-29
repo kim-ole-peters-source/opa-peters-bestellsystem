@@ -208,7 +208,7 @@ und gilt **nicht** als bestanden. „K“ = nur mit künstlichen Daten geprüft;
 | AP11-3 | AP11 – Mitarbeiterverwaltung | Vergütungsänderungen mit Gültigkeitsdatum und Historie. | umgesetzt + Test | ap11test, ap11test_web, ap13_ende_zu_ende (E6, E7) |
 | AP11-4 | AP11 – Mitarbeiterverwaltung | Kein gemeinsamer Mitarbeiterstamm über Unternehmen hinweg. | umgesetzt + Test | ap11test, ap11test_web, ap13_ende_zu_ende (E6, E7) |
 | AP11-5 | AP11 – Mitarbeiterverwaltung | Gemeinsam genutztes Standortgerät, Identifizierung per PIN. | umgesetzt + Test | ap11test, ap11test_web, ap13_ende_zu_ende (E6, E7) |
-| AP11-6 | AP11 – Mitarbeiterverwaltung | Arbeitsbeginn/-ende, Pausenbeginn/-ende und Bemerkung erfassen. | umgesetzt + Test; Pausen seit 29.12.2026 nicht mehr am Gerät (Betreiber) | ap11test, ap11test_web, ap13_ende_zu_ende (E6, E7) |
+| AP11-6 | AP11 – Mitarbeiterverwaltung | Arbeitsbeginn/-ende, Pausenbeginn/-ende und Bemerkung erfassen. **Geändert durch den Betreiber am 29.12.2026**… | umgesetzt + Test | ap11test, ap11test_web, ap13_ende_zu_ende (E6, E7) |
 | AP11-7 | AP11 – Mitarbeiterverwaltung | Unvollständige Buchungen und fehlendes Arbeitsende markieren. | umgesetzt + Test | ap11test, ap11test_web, ap13_ende_zu_ende (E6, E7) |
 | AP11-8 | AP11 – Mitarbeiterverwaltung | Keine privaten Mitarbeiterportale. | umgesetzt + Test | ap11test, ap11test_web, ap13_ende_zu_ende (E6, E7) |
 | AP11-9 | AP11 – Mitarbeiterverwaltung | Admin-Dashboard: offene Arbeitszeitfreigaben gruppiert nach Datum und Standort. | umgesetzt + Test | ap11test, ap11test_web, ap13_ende_zu_ende (E6, E7) |
@@ -294,6 +294,7 @@ und gilt **nicht** als bestanden. „K“ = nur mit künstlichen Daten geprüft;
 | FB12 | 8. Festlegungen des Betreibe | **Ressourcenschonend arbeiten**: vorhandene Bestandsaufnahme nutzen, keine wiederholten vollständigen Reposito… | Verfahrensregel – eingehalten | CLAUDE.md, Commit-Verlauf (ein Commit je Änderung), docs/FORTSCHRITT.md, Freigaben nur durch Sie |
 | FB13 | 8. Festlegungen des Betreibe | Sind Teilaufgaben wegen fehlender Serverzugänge blockiert, werden **zuerst alle unabhängigen Aufgaben** bearbe… | Verfahrensregel – eingehalten | CLAUDE.md, Commit-Verlauf (ein Commit je Änderung), docs/FORTSCHRITT.md, Freigaben nur durch Sie |
 | FB14 | 8. Festlegungen des Betreibe | Keine kostenpflichtigen Dienste, keine produktive Veröffentlichung, keine irreversible Datenänderung und keine… | Verfahrensregel – eingehalten | CLAUDE.md, Commit-Verlauf (ein Commit je Änderung), docs/FORTSCHRITT.md, Freigaben nur durch Sie |
+| FB15 | 8. Festlegungen des Betreibe | **Sammelbearbeitung in allen Bereichen** (Betreiber, 29.12.2026): In den Verwaltungslisten lassen sich mehrere… | Verfahrensregel – eingehalten | CLAUDE.md, Commit-Verlauf (ein Commit je Änderung), docs/FORTSCHRITT.md, Freigaben nur durch Sie |
 | NB1 | 9. Nachbesserung AP02 (Betre | Verbindliche Liste aller nicht mandantengeprüften Abfragen mit Datei, Funktion, Abfrage, Arbeitspaket und Bear… | umgesetzt + Test | sicherheitstest, sicherungstest, ap13test_web, ap13_zugangspruefung (Nachbesserung zur bedingten Abnahme AP02) |
 | NB2 | 9. Nachbesserung AP02 (Betre | Sperre für ein zweites Unternehmen serverseitig, nicht über Formulare oder Schnittstellen umgehbar; Zähler all… | teilweise – Sperre ja, volle Trennung nein | sicherheitstest, sicherungstest, ap13test_web, ap13_zugangspruefung; weitere Unternehmen bleiben gesperrt, die Sperre ist KEINE vollständige Mandantentrennung (Befund B-6) |
 | NB3 | 9. Nachbesserung AP02 (Betre | Standard-PIN vollständig entfernt; gesperrter Zugang oder sichere Ersteinrichtung; alte Anmeldewege dürfen Zwe… | umgesetzt + Test | sicherheitstest, sicherungstest, ap13test_web, ap13_zugangspruefung (Nachbesserung zur bedingten Abnahme AP02) |
@@ -314,12 +315,12 @@ und gilt **nicht** als bestanden. „K“ = nur mit künstlichen Daten geprüft;
 
 ## Zusammenfassung
 
-Anforderungen insgesamt: **302**
+Anforderungen insgesamt: **303**
 
 | Stand | Anzahl |
 |---|---|
 | umgesetzt + Test | 203 |
-| Verfahrensregel – eingehalten | 37 |
+| Verfahrensregel – eingehalten | 38 |
 | aufgehoben (Betreiber, 29.12.2026) | 15 |
 | bewusst NICHT gebaut | 14 |
 | erhalten (Regressionstest) | 14 |

@@ -15,6 +15,7 @@ from urllib.parse import quote_plus
 
 import stammdaten as stam
 import datenbank as dbk
+import sammelbearbeitung as sb
 
 H = {}
 SEITENGROESSE = 50
@@ -186,7 +187,7 @@ def seite_artikel(handler, query):
             else:
                 ort_text = ", ".join(l["name"] for l in H["get_locations"]() if l["id"] in orte) or "keiner"
             reihen.append(
-                f"<tr><td><a href='/admin/artikel/detail?id={p['id']}'><b>{esc(p['name'])}</b></a>"
+                f"<tr{sb.zeile('artikel', p['id'])}><td><a href='/admin/artikel/detail?id={p['id']}'><b>{esc(p['name'])}</b></a>"
                 f"<small class='vw-klein-block'>{esc(p['package_size'])} · Nr. {esc(p['artikelnummer'] or '–')}</small></td>"
                 f"<td>{esc(p['category'])}</td><td>{namen}</td>{preis}<td>{esc(ort_text)}</td>"
                 f"<td>{_marke('aktiv', 'gruen') if p['active'] else _marke('inaktiv', 'grau')} {hinweis}</td></tr>")
@@ -232,7 +233,7 @@ def seite_artikel(handler, query):
         <div class="vw-tabelle-wrap"><table class="vw-tabelle">
           <thead><tr><th>Artikel</th><th>Warengruppe</th><th>Lieferanten</th><th class="zahl">{preisspalte}</th><th>Standorte</th><th>Status</th></tr></thead>
           <tbody>{''.join(reihen)}</tbody></table></div>
-        {blaettern}"""
+        {blaettern}{sb.leiste(handler, "artikel")}"""
     finally:
         con.close()
 
@@ -432,7 +433,7 @@ def seite_lieferanten(handler, query):
         con.close()
     arten = dict(stam.ARTEN)
     reihen = "".join(
-        f"<tr class='{'' if l['aktiv'] else 'vw-leise'}'><td><a href='/admin/lieferanten/detail?id={l['id']}'><b>{esc(l['name'])}</b></a></td>"
+        f"<tr class='{'' if l['aktiv'] else 'vw-leise'}'{sb.zeile('lieferanten', l['id'])}><td><a href='/admin/lieferanten/detail?id={l['id']}'><b>{esc(l['name'])}</b></a></td>"
         f"<td>{esc(arten.get(l['art'], l['art']))}</td><td>{esc(l['ansprechpartner'])}</td>"
         f"<td>{esc(l['telefon'])}{'<br>' if l['telefon'] and l['email'] else ''}{esc(l['email'])}</td>"
         f"<td class='zahl'>{l['artikel']}</td><td>{'' if l['aktiv'] else _marke('inaktiv')}</td></tr>" for l in liste
@@ -441,7 +442,7 @@ def seite_lieferanten(handler, query):
     {kopf('Lieferanten', f'{len(liste)} Lieferanten und Bezugsquellen', '', 'lieferanten')}{meldungen(query)}
     <div class="vw-tabelle-wrap"><table class="vw-tabelle">
       <thead><tr><th>Firma</th><th>Art</th><th>Ansprechpartner</th><th>Kontakt</th><th class="zahl">Artikel</th><th></th></tr></thead>
-      <tbody>{reihen}</tbody></table></div>
+      <tbody>{reihen}</tbody></table></div>{sb.leiste(handler, "lieferanten")}
     <details class="vw-aufklapp"><summary>+ Neuen Lieferanten anlegen</summary>{_lieferant_formular(None)}</details>"""
 
 
@@ -528,19 +529,23 @@ def seite_pruefliste(handler, query):
         info = stam.einheit_info(aktuell or "")
         return "".join(f'<option value="{k}" {"selected" if info and info[2] == k else ""}>{t}</option>' for k, t in stam.EINHEIT_AUSWAHL)
 
+    def _kanon(einheit):
+        info = stam.einheit_info(einheit or "")
+        return info[2] if info else ""
+
     g = []
     for v in gruppen["gebinde_geraten"]:
         z = zeilen.get(v["bezug_id"])
         if not z:
             continue
         menge = _eingabe(z["inhalt_menge"])
-        g.append(f"""<li>{esc(v['text'])}
+        g.append(f"""<li><div{sb.zeile("gebinde", v["id"], z["id"], menge, _kanon(z["inhalt_einheit"])) if menge and _kanon(z["inhalt_einheit"]) else ""}>{esc(v['text'])}
           <form method="post" action="/admin/stammdaten/gebinde-bestaetigen" class="vw-formular">
             <input type="hidden" name="vorschlag_id" value="{v['id']}"><input type="hidden" name="zeile_id" value="{z['id']}">
             <div class="vw-zwei"><label>Inhalt je Gebinde<input name="inhalt_menge" inputmode="decimal" value="{menge}" required></label>
             <label>Einheit<select name="inhalt_einheit">{einheit_opt(z['inhalt_einheit'])}</select></label></div>
             <button class="primary" type="submit">Richtig – bestätigen</button>
-            <a class="button" href="/admin/artikel/detail?id={z['product_id']}">Artikel öffnen</a></form></li>""")
+            <a class="button" href="/admin/artikel/detail?id={z['product_id']}">Artikel öffnen</a></form></div></li>""")
     d = []
     for v in gruppen["artikel_dublette"]:
         a, b = produkte.get(v["product_id"]), produkte.get(v["bezug_id"])
@@ -555,12 +560,12 @@ def seite_pruefliste(handler, query):
                <input type="hidden" name="vorschlag_id" value="{v['id']}"><input type="hidden" name="behalten" value="{a['id']}">
                <input type="hidden" name="entfernen" value="{b['id']}">
                <button class="primary" type="submit">Nr. {b['id']} in Nr. {a['id']} zusammenführen</button></form>"""
-        d.append(f"<li>{esc(v['text'])} <a href='/admin/artikel/detail?id={a['id']}'>Nr. {a['id']}</a> · "
+        d.append(f"<li><div{sb.zeile('hinweise', v['id'])}>{esc(v['text'])} <a href='/admin/artikel/detail?id={a['id']}'>Nr. {a['id']}</a> · "
                  f"<a href='/admin/artikel/detail?id={b['id']}'>Nr. {b['id']}</a>{knopf}"
-                 f"{_ablehnen(v['id'], 'Kein Duplikat / ignorieren')}</li>")
+                 f"{_ablehnen(v['id'], 'Kein Duplikat / ignorieren')}</div></li>")
     k = [f"<li>{esc(v['text'])} <a class='button' href='/admin/artikel/detail?id={v['product_id']}'>Artikel öffnen</a></li>"
          for v in gruppen["kalk_quelle"]]
-    s = [f"<li>{esc(v['text'])}{_ablehnen(v['id'], 'Verschiedene Lieferanten – ignorieren')}</li>"
+    s = [f"<li><div{sb.zeile('hinweise', v['id'])}>{esc(v['text'])}{_ablehnen(v['id'], 'Verschiedene Lieferanten – ignorieren')}</div></li>"
          for v in gruppen["lieferant_aehnlich"]]
 
     def block(titel, erklaerung, punkte):
@@ -572,7 +577,7 @@ def seite_pruefliste(handler, query):
     {block('Gebindegrößen prüfen', 'Früher wurde der Inhalt aus dem Gebindetext geraten („EI 13 KG“). Bitte den echten Inhalt je Gebinde bestätigen oder korrigieren – erst dann gilt der Preis je Einheit als verlässlich.', g)}
     {block('Mögliche doppelte Artikel', 'Nur Artikel mit gleichem Namen, Gebinde und Warengruppe lassen sich per Klick zusammenführen. Bei Abweichungen bitte von Hand prüfen.', d)}
     {block('Kalkulationspreis ohne klare Quelle', 'Der bisherige Preis wurde unverändert übernommen und nicht überschrieben. Sobald dort die bevorzugte Bezugsquelle gewählt ist, verschwindet der Eintrag.', k)}
-    {block('Ähnliche Lieferantennamen', 'Wurden nicht automatisch zusammengelegt. Ist es derselbe Lieferant, benennt man einen um und ordnet die Artikel zu.', s)}"""
+    {block('Ähnliche Lieferantennamen', 'Wurden nicht automatisch zusammengelegt. Ist es derselbe Lieferant, benennt man einen um und ordnet die Artikel zu.', s)}{sb.leiste(handler, "gebinde")}{sb.leiste(handler, "hinweise")}"""
 
 
 def _ablehnen(vorschlag_id, text):
@@ -662,6 +667,18 @@ def aktion(handler, path, form, wer):
                 return (f"/admin/lieferanten/detail?id={neu_id}", "Lieferant gespeichert.", "")
             except ValueError as fehler:
                 return ("/admin/lieferanten" + (f"/detail?id={lid}" if lid else ""), "", str(fehler))
+        if path == "/admin/lieferanten/aktiv":      # nur der Stand ändert sich, alle anderen Angaben bleiben
+            lid = int(wert("id") or 0)
+            try:
+                with dbk.transaktion(con):
+                    alt = con.execute("SELECT * FROM stamm_lieferanten WHERE id=? AND unternehmen_id=?", (lid, unternehmen)).fetchone()
+                    if not alt:
+                        raise ValueError("Der Lieferant wurde nicht gefunden.")
+                    stam.lieferant_speichern(con, unternehmen, lid, {**{k: str(alt[k] or "") for k in (
+                        "name", "art", "ansprechpartner", "telefon", "email", "adresse", "bestellinfo", "kundennummer")}, "aktiv": "1" if wert("aktiv") == "1" else "0"})
+                return ("/admin/lieferanten", "Lieferant gespeichert.", "")
+            except ValueError as fehler:
+                return ("/admin/lieferanten", "", str(fehler))
         if path == "/admin/stammdaten/gebinde-bestaetigen":
             try:
                 with dbk.transaktion(con):
