@@ -2,7 +2,7 @@
 /**
  * Plugin Name: OPA PETERS – Warenkorb mit Abholtermin
  * Description: Seitlicher Warenkorb mit Abholtermin, Tagesmengen, Bestellschluss und Mengenrabatt nach den Regeln der Zentrale. Ab Werk ausgeschaltet. Vitrinen und Eistonnen bleiben unverändert bei der vorhandenen Reservierung.
- * Version: 0.1.2
+ * Version: 0.1.3
  * Requires PHP: 7.4
  * Author: OPA PETERS
  */
@@ -20,7 +20,7 @@ if (!defined('ABSPATH')) { exit; }
  * Solange eingeschaltet, ersetzt das Plugin im Kassenvorgang für Produkte das Terminfeld des Reservierungssystems und dessen Prüfung.
  */
 final class OPW_Warenkorb {
-    const VERSION = '0.1.2';
+    const VERSION = '0.1.3';
     const MODUS = 'opw_modus';                    // aus | verwalter | alle
     const MEHRERE = 'opw_mehrere_tage';           // '1' = verschiedene Abholtage in einer Bestellung
     const GRUPPEN = array('torte' => 1, 'praline' => 2);
@@ -474,11 +474,15 @@ final class OPW_Warenkorb {
     public static function ajax_tage() {
         self::eingang();
         $monat = self::feld('monat');
-        if (!preg_match('/^20\d\d-(0[1-9]|1[0-2])$/', $monat)) { $monat = self::jetzt()->format('Y-m'); }
         $korb = self::korb();
         $key = self::feld('key');
         $mehrere = get_option(self::MEHRERE, '0') === '1';
         $keys = $mehrere && isset($korb[$key]) ? array($key) : array_keys(array_filter($korb, function ($p) use ($mehrere) { return !$mehrere || empty($p['opw_eigen']); }));
+        if (!preg_match('/^20\d\d-(0[1-9]|1[0-2])$/', $monat)) {                                                        // beim Öffnen: Monat des gewählten, sonst des nächsten freien Tages
+            $gewaehlt = array_filter(array_map(function ($k) use ($korb) { return empty($korb[$k]['opw_tag']) ? '' : $korb[$k]['opw_tag']; }, $keys));
+            $ziel = $gewaehlt ? min($gewaehlt) : self::naechster($korb, $keys);
+            $monat = $ziel >= self::jetzt()->format('Y-m-d') ? substr($ziel, 0, 7) : self::jetzt()->format('Y-m');
+        }
         $erster = new DateTimeImmutable($monat . '-01', new DateTimeZone('UTC'));
         $belegt = self::belegt($monat . '-01', $erster->format('Y-m-t'));
         $tage = array();

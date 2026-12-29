@@ -6,6 +6,8 @@ html.opw-offen { overflow: hidden; }
 .opw-kopf { display: flex; align-items: center; justify-content: space-between; padding: 14px 12px 0 20px; }
 .opw h2 { margin: 0; font-size: 1.6rem; outline: none; }
 .opw > .opw-klein { margin: 0; padding: 0 20px 10px; border-bottom: 1px solid var(--opw-linie); }
+.opw button, .opw a { box-shadow: none !important; }                                                  /* Vorgaben des Themes */
+.opw select { appearance: auto !important; background-image: none !important; }
 .opw button { min-width: 44px; min-height: 44px; padding: 6px 12px; border: 1px solid #8a8378; border-radius: 8px; background: #fff; color: #211f1c; font: inherit; cursor: pointer; }
 .opw .opw-kopf button { border: 0; font-size: 30px; line-height: 1; }
 .opw button:disabled { border-color: var(--opw-linie); color: #8a8378; cursor: not-allowed; }
@@ -32,7 +34,7 @@ html.opw-offen { overflow: hidden; }
 .opw-summe { display: flex; justify-content: space-between; margin: 0 0 8px; }
 .opw-gesamt { font-size: 1.3rem; font-weight: 700; }
 .opw-gruen { margin: 0 0 8px; color: var(--opw-gruen); font-weight: 600; }
-.opw .opw-knopf { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 50px; border: 0; border-radius: 8px; background: var(--opw-dunkel); color: #fff; font-weight: 700; text-decoration: none; }
+.opw .opw-knopf { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 50px; border: 0; border-radius: 8px; background: var(--opw-dunkel); color: #fff; font-weight: 700; text-decoration: none !important; }
 .opw .opw-knopf:disabled { background: #e4dfd9; color: #5f594f; }
 .opw-fuss .opw-klein { text-align: center; }
 .opw-kalender { grid-column: 1 / -1; margin: 4px 0 12px; padding: 10px; border: 1px solid var(--opw-linie); border-radius: 10px; }

@@ -183,6 +183,11 @@ def pruefungen(a, setze, leeren, belegung, vormerkungen, sql, ordner):
     pruefe("T9", "weitere Artikel übernehmen den Abholtag", [z["tag"] for z in s["zeilen"]] == [tag(3)] * 2 and s["bereit"], s)
     t = k.tut("tage", monat=tag(6)[:7])["tage"]
     pruefe("T10", "Kalender sperrt Sperrtage", t[tag(6)] != "" and (tag(7) not in t or t[tag(7)] != ""), t)
+    k.tut("termin", tag=tag(40))
+    m = k.tut("tage")["monat"]
+    k.tut("termin", tag="")
+    pruefe("T11", "Kalender öffnet beim gewählten, sonst beim nächsten freien Tag", m == tag(40)[:7] and k.tut("tage")["monat"] == tag(2)[:7], m)
+    k.tut("termin", tag=tag(3))
 
     print("Positionen, Rabatt")
     s = k.tut("stand")
@@ -386,7 +391,8 @@ def uebersicht(a, setze, leeren, br):
         s.locator("a[href='/warenkorb/']").click()
         s.locator(".opw-tagknopf").click()
         ziel = tag(8)
-        if ziel[:7] != tag(0)[:7]:
+        s.locator(".opw-tage").wait_for()
+        if not s.locator(f"[data-tag='{ziel}']").count():
             s.get_by_label("Nächster Monat").click()
         s.locator(f"[data-tag='{ziel}']").click()
         s.locator(".opw-tagknopf", has_text=deutsch(ziel)).wait_for()

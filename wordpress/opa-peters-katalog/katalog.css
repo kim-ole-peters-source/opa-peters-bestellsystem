@@ -4,6 +4,8 @@
 .opk [hidden] { display: none !important; }
 .opk-wege { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 24px; }
 .opk .opk-wege a { padding: 12px 22px; border: 1px solid var(--opk-dunkel); border-radius: 8px; color: var(--opk-dunkel); background: #fff; font-weight: 600; text-decoration: none; }
+.opk .opk-wege a, .opk .opk-text h3 a:not(:hover) { text-decoration: none !important; }
+.opk button { box-shadow: none !important; }
 .opk .opk-wege a[aria-current] { background: var(--opk-dunkel); color: #fff; }
 .opk-filter, .opk-feld { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-bottom: 12px; }
 .opk-filter { gap: 12px 28px; }
@@ -24,7 +26,7 @@
 .opk-text p { margin: 0 0 4px; color: var(--opk-leise); }
 .opk-text .opk-preis { color: var(--opk-text); font-weight: 600; }
 .opk-text .opk-passt { color: var(--opk-gruen); font-weight: 600; }
-.opk .opk-knopf { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 48px; margin-top: auto; padding: 10px 16px; border: 0; border-radius: 8px; background: var(--opk-dunkel); color: #fff; font: inherit; font-weight: 700; text-align: center; text-decoration: none; cursor: pointer; }
+.opk .opk-knopf { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 48px; margin-top: auto; padding: 10px 16px; border: 0; border-radius: 8px; background: var(--opk-dunkel); color: #fff; font: inherit; font-weight: 700; text-align: center; text-decoration: none !important; box-shadow: none !important; cursor: pointer; }
 .opk .opk-knopf:hover { background: #4c463d; }
 .opk .opk-knopf:disabled { background: #e4dfd9; color: #5f594f; cursor: not-allowed; }
 .opk .opk-neben { min-height: 48px; padding: 12px 4px; border: 0; background: none; color: var(--opk-dunkel); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }

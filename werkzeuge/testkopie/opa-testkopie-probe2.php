@@ -2,7 +2,7 @@
 /**
  * Plugin Name: OPA PETERS – Probe Shop (nur Testkopie)
  * Description: Prüfstand für Shop-Abgleich, Produktübersicht, Warenkorb und Bestelllink in echtem WordPress. Läuft nur auf der Testkopie und stellt die Zentrale nach.
- * Version: 1.0.0
+ * Version: 1.1.0
  * Requires PHP: 7.4
  * Author: OPA PETERS
  *
@@ -16,6 +16,11 @@ if (!defined('OPA_PETERS_ZENTRALE')) { define('OPA_PETERS_ZENTRALE', home_url('/
 add_filter('pre_http_request', function ($vorher, $args, $url) {
     return stripos((string) $url, 'bestellung.opapeters.de') === false ? $vorher : new WP_Error('tkp_gesperrt', 'Probe: echte Zentrale gesperrt');
 }, PHP_INT_MAX, 3);
+
+// Künstliche Bestellungen über die echte Kasse: ohne Zahlungsart (Zahlungen bleiben gesperrt), ohne die Anschrift des angemeldeten Kontos zu ändern, nur mit der Probe-Adresse
+add_filter('woocommerce_cart_needs_payment', '__return_false', 999);
+add_filter('woocommerce_checkout_update_customer_data', '__return_false', 999);
+add_action('woocommerce_after_checkout_validation', function ($d, $e) { if ($d['billing_email'] !== 'probe@example.invalid') { $e->add('tkp2', 'Probe: nur mit probe@example.invalid.'); } }, 1, 2);
 
 function tkp2_antwort($anfrage, $zweck, $kopf, $bauen) {
     $roh = $anfrage->get_body();
