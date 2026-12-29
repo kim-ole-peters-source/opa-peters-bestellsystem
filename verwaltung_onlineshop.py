@@ -22,6 +22,7 @@ REITER = [
     ("regeln", "Regeln & Termine", "/admin/shop/regeln"),
     ("mengen", "Mengen & Bestellschluss", "/admin/shop/mengen"),
     ("aktionen", "Aktionen", "/admin/shop/aktionen"),
+    ("erinnerung", "Abholerinnerung", "/admin/shop/erinnerung"),
     ("abgleich", "WordPress-Abgleich", "/admin/shop/abgleich"),
     ("geraete", "Mietgeräte", "/admin/shop/geraete"),
     ("bestellungen", "Shop-Bestellungen", "/admin/shop/bestellungen"),

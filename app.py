@@ -2762,6 +2762,16 @@ def mail_verschicken(art, msg):
         smtp.send_message(msg)
 
 
+def abholerinnerung_senden(an, betreff, text, seite):
+    """Eine Abholerinnerung verschicken. Wirft bei jedem Fehler."""
+    msg = EmailMessage()
+    msg["Subject"] = betreff
+    msg["To"] = an
+    msg.set_content(text)
+    msg.add_alternative(seite, subtype="html")
+    mail_verschicken("abholerinnerung", msg)
+
+
 def send_time_export_email(month, filename, data, content_type):
     settings = load_settings()
     recipient = (settings.get("time_export_email") or "info@opapeters.de").strip()
@@ -3151,7 +3161,7 @@ ADMIN_NAV = [
     ("/admin/kundenbestellungen", "Kundenaufträge", "🛒", ["/admin/kundenbestellungen", "/admin/kundenbestellung", "/admin/kundenbestellungen/kalender", "/admin/auftraege", "/admin/auftrag", "/admin/offene-punkte", "/admin/auftraege/mails", "/admin/auftraege/vorlagen"], False),
     ("/admin/produktion", "Produktion", "🍨", ["/admin/produktion", "/admin/produktion/aufgabe", "/admin/produktion/neu", "/admin/produktion/auftrag", "/admin/produktion/rueckgaben", "/admin/produktion/regeln", "/admin/produktion/uebernahme"], False),
     ("/admin/kalender", "Kalender", "📅", ["/admin/kalender"], False),
-    ("/admin/shop", "Onlineshop", "🛍️", ["/admin/shop", "/admin/shop/produkt", "/admin/shop/regeln", "/admin/shop/geraete", "/admin/shop/bestellungen", "/admin/shop/mengen", "/admin/shop/aktionen", "/admin/shop/verkaufsaktion", "/admin/shop/abgleich"], False),
+    ("/admin/shop", "Onlineshop", "🛍️", ["/admin/shop", "/admin/shop/produkt", "/admin/shop/regeln", "/admin/shop/geraete", "/admin/shop/bestellungen", "/admin/shop/mengen", "/admin/shop/aktionen", "/admin/shop/verkaufsaktion", "/admin/shop/abgleich", "/admin/shop/erinnerung"], False),
     ("/admin/messages", "Nachrichten", "✉️", ["/admin/messages"], False),
     ("/admin/products", "Sortiment", "📦", ["/admin/products", "/admin/edit-product", "/admin/categories", "/admin/import", "/admin/preisliste", "/admin/artikel", "/admin/artikel/detail", "/admin/lieferanten", "/admin/lieferanten/detail", "/admin/stammdaten/pruefliste"], True),
     ("/admin/personal", "Personal", "👥", ["/admin/personal", "/admin/personal/person", "/admin/personal/uebernahme", "/admin/personal/freigaben", "/admin/personal/zeit", "/admin/personal/zeiten", "/admin/personal/urlaub", "/admin/personal/konto", "/admin/personal/lohn", "/admin/personal/export", "/admin/personal/statistik", "/admin/time", "/admin/employees", "/admin/task-report"], False),
@@ -15321,6 +15331,7 @@ def main():
     abg.init(DB_PATH, DATA_DIR, kb, {"verarbeiten": webshop_verarbeiten, "unternehmen_kontext": unternehmen_setzen_kontext,
                                      "stamm": lambda: mand.STAMM_UNTERNEHMEN, "melden": bestellabgleich_melden})
     abg.automatik_starten()
+    ops.eri.automatik_starten(ops._db, unternehmen_setzen_kontext, abholerinnerung_senden, lambda: not TEST_MODUS and versand_bereit("abholerinnerung"))
     ress.init(DATA_DIR, {"melden": lambda titel, text: threading.Thread(
         target=send_push_notification, args=({"title": titel, "body": text, "url": "/admin/system"},), daemon=True).start()})
     ress.waechter_starten()                             # Serverwächter: RAM, Swap, Platte, Last, Programmspeicher – jede Minute, Protokoll ohne Kundendaten                             # Bestellabgleich: nach Neustart und alle 15 Minuten fehlende Bestellungen von der Webseite holen

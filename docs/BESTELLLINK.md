@@ -10,7 +10,7 @@ WordPress-Plugin `wordpress/opa-peters-bestelllink`, Version 0.1.0. **Nirgends i
 - Rückweg: Schalter aus, alle Links sind sofort ungültig.
 
 ## Offen
-- **Erinnerungsmails** (Abholung, Rückgabe) sind nicht gebaut. Entschieden am 29.12.2026: Die Zentrale verschickt sie, weil Terminänderungen nur dort stehen. Echte Kundenmails brauchen trotzdem eine eigene Freigabe.
+- **Abholerinnerung** am Vortag verschickt die Zentrale (`erinnerungen.py`, ab Werk aus). Echte Kundenmails brauchen eine eigene Freigabe. Die Erinnerung an die Rückgabe von Mietgeräten fehlt.
 - Das Cookie gehört in die Liste „Necessary“ des Cookiebanners, sobald das Plugin live geht. Der Banner erscheint dann bei allen einmal neu.
 - Gestaltung ohne Logo, weil die Seite absichtlich ohne Theme läuft.
 

@@ -4,7 +4,9 @@
 Teil des Bereichs „Onlineshop“ (Recht ``sortiment.verwalten``, geprüft in ``verwaltung_onlineshop.aktion`` und in jeder Seite)."""
 
 import json
+from datetime import timedelta
 
+import erinnerungen as eri
 import onlineshop as op
 import shopregeln as sr
 import termine as term
@@ -282,14 +284,46 @@ def seite_abgleich(h, query):
               'Die Webseite legt dabei nie neue Produkte an und löscht keine.</p>' + _skript())
 
 
+# ------------------------------------------------------------ Abholerinnerung
+
+ERINNERUNG_STAND = {"gesendet": ("gruen", "verschickt"), "fehler": ("rot", "nicht verschickt"), "laeuft": ("gelb", "unklar, wird nicht wiederholt")}
+
+
+def seite_erinnerung(h, query):
+    if not h.darf("sortiment.verwalten"):
+        return _verboten("Abholerinnerung", "erinnerung")
+    con = H["db"]()
+    try:
+        uid = H["unternehmen"]()
+        cfg = eri.einstellungen(con, uid)
+        verlauf = eri.protokoll(con, uid)
+    finally:
+        con.close()
+    betreff, text, _ = eri.mail(cfg, *eri.BEISPIEL, op.jetzt().date() + timedelta(days=1))
+    zeilen = [[esc(v["bestellnummer"] or "gelöschter Auftrag"), datum(v["abholtag"]), datum(v["zeit"].replace(" ", "T")),
+               '<span class="vw-marke {}">{}</span>'.format(*ERINNERUNG_STAND[v["status"]])] for v in verlauf]
+    inhalt = f"""<label class="vw-schalter"><input type="checkbox" name="an" value="1"{" checked" if cfg["an"] else ""}><span>Erinnerungen an Kundinnen und Kunden verschicken</span></label>
+      <div class="vw-raster shop-raster"><label>Uhrzeit am Tag vor der Abholung<input type="time" name="uhrzeit" required min="06:00" max="20:59" value="{esc(cfg["uhrzeit"])}"></label></div>
+      <label>Betreff<input name="betreff" required maxlength="{eri.BETREFF_MAX}" value="{esc(cfg["betreff"])}"></label>
+      <label>Text<textarea name="text" rows="16" required maxlength="{eri.TEXT_MAX}">{esc(cfg["text"])}</textarea></label>
+      <p class="vw-klein">Platzhalter: {esc(", ".join("{" + p + "}" for p in eri.PLATZHALTER))}. Abholtag und Artikel müssen im Text vorkommen.</p>"""
+    return (_meldungen(query) + _kopf("Abholerinnerung", "Eine Mail am Tag vor der Abholung, nur für Bestellungen aus dem Onlineshop.", "erinnerung")
+            + f'<p>Stand: <span class="vw-marke {"gruen" if cfg["an"] else "grau"}">{"eingeschaltet" if cfg["an"] else "ausgeschaltet"}</span></p>'
+            + _formular("erinnerung_speichern", inhalt, "Speichern")
+            + f'<h3>Vorschau mit Beispieldaten</h3><section class="vw-schaetzung"><p><b>{esc(betreff)}</b></p><p style="white-space:pre-line">{esc(text)}</p></section>'
+            + '<p class="vw-klein">Je Auftrag und Abholtag geht höchstens eine Mail hinaus. Es zählt der Termin, der hier in der Zentrale steht. Stornierte und abgeholte Bestellungen, Vitrinen und '
+              'Eistonnen bekommen keine. Wer erst am Vortag bestellt, auch nicht. Den Absender wählen Sie unter <a href="/admin/mailkonten">Mailkonten</a>.</p>'
+            + "<h3>Zuletzt</h3>" + _tabelle(["Bestellung", "Abholtag", "Zeitpunkt", "Ergebnis"], zeilen, "Noch keine Erinnerung verschickt.") + _skript())
+
+
 # ------------------------------------------------------------ Aktionen (POST)
 
-AKTIONEN = {"tagesmenge_neu", "schluss_neu", "tagesregel_loeschen", "rabattgruppe_neu", "rabattgruppe_loeschen", "verkaufsaktion_speichern", "verkaufsaktion_status", "wp_uebernehmen"}
+AKTIONEN = {"tagesmenge_neu", "schluss_neu", "tagesregel_loeschen", "rabattgruppe_neu", "rabattgruppe_loeschen", "verkaufsaktion_speichern", "verkaufsaktion_status", "wp_uebernehmen", "erinnerung_speichern"}
 
 
 def aktion(h, art, w, mehrfach, wer):
     """-> (Ziel, Meldung, Fehler). Wird aus ``verwaltung_onlineshop.aktion`` aufgerufen."""
-    ziel = "/admin/shop/mengen" if art.startswith(("tages", "schluss", "rabatt")) else "/admin/shop/abgleich" if art == "wp_uebernehmen" else "/admin/shop/aktionen"
+    ziel = "/admin/shop/mengen" if art.startswith(("tages", "schluss", "rabatt")) else "/admin/shop/abgleich" if art == "wp_uebernehmen" else "/admin/shop/erinnerung" if art == "erinnerung_speichern" else "/admin/shop/aktionen"
     if not h.darf("sortiment.verwalten"):
         return ("/admin/shop", "", "Dafür fehlt die Berechtigung.")
     uid = H["unternehmen"]()
@@ -305,6 +339,10 @@ def aktion(h, art, w, mehrfach, wer):
             felder.update({"typ": "menge" if art == "tagesmenge_neu" else "schluss", "art": wert if typ == "g" else "", "produkt_id": wert if typ == "p" else ""})
             rid = sr.regel_speichern(con, uid, felder)
             notiere(f"Tagesregel {rid}", "Tagesmenge gespeichert" if art == "tagesmenge_neu" else "Bestellschluss gespeichert")
+            return (ziel, "Gespeichert.", "")
+        if art == "erinnerung_speichern":
+            eri.speichern(con, uid, {k: w(k) for k in ("an", "uhrzeit", "betreff", "text")}, wer)
+            notiere("Abholerinnerung", "Einstellungen gespeichert, " + ("eingeschaltet" if w("an") == "1" else "ausgeschaltet"))
             return (ziel, "Gespeichert.", "")
         if art == "tagesregel_loeschen":
             sr.regel_loeschen(con, uid, nummer or 0)
@@ -340,5 +378,5 @@ def aktion(h, art, w, mehrfach, wer):
     return ("/admin/shop", "", "Unbekannte Aktion.")
 
 
-SEITEN = {"/admin/shop/mengen": seite_mengen, "/admin/shop/aktionen": seite_aktionen, "/admin/shop/verkaufsaktion": seite_verkaufsaktion, "/admin/shop/abgleich": seite_abgleich}
-TITEL = {"/admin/shop/mengen": "Mengen & Bestellschluss", "/admin/shop/aktionen": "Aktionen", "/admin/shop/verkaufsaktion": "Aktion", "/admin/shop/abgleich": "WordPress-Abgleich"}
+SEITEN = {"/admin/shop/mengen": seite_mengen, "/admin/shop/aktionen": seite_aktionen, "/admin/shop/verkaufsaktion": seite_verkaufsaktion, "/admin/shop/abgleich": seite_abgleich, "/admin/shop/erinnerung": seite_erinnerung}
+TITEL = {"/admin/shop/mengen": "Mengen & Bestellschluss", "/admin/shop/aktionen": "Aktionen", "/admin/shop/verkaufsaktion": "Aktion", "/admin/shop/abgleich": "WordPress-Abgleich", "/admin/shop/erinnerung": "Abholerinnerung"}

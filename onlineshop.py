@@ -273,6 +273,7 @@ def struktur():
                     con.execute(f"ALTER TABLE {tabelle} ADD COLUMN {spalte} {definition}")
         with dbk.transaktion(con):
             sr.struktur(con)
+            eri.struktur(con)
     finally:
         con.close()
 
@@ -1650,3 +1651,4 @@ def katalog(uid, heute=None):
 
 
 import shopregeln as sr  # noqa: E402  (am Ende: shopregeln nutzt dieses Modul)
+import erinnerungen as eri  # noqa: E402  (ebenso)

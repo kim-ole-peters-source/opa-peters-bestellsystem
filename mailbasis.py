@@ -845,6 +845,7 @@ EINGANG = (
 # Ausgehend: jede Mail, die das Programm verschickt – (Zweck, Titel, wann sie kommt, Empfänger fest oder None = einstellbar)
 AUSGANG = (
     ("kunden_senden", "Kundenkommunikation", "Antworten aus der Auftragsakte", "Kundin / Kunde des Auftrags"),
+    ("abholerinnerung", "Abholerinnerung", "am Tag vor der Abholung, einzuschalten unter Onlineshop → Abholerinnerung", "Kundin / Kunde der Bestellung"),
     ("tagesmail", "Tageszusammenfassung Bestellungen", "täglich 6 Uhr, Bestellungen vom Vortag (auch die Test-Mail)", None),
     ("zeiten_export", "Zeiterfassung Monats-Export", "am Monatsanfang", None),
     ("bh_erinnerung", "Monatserinnerung Buchhaltung", "am 3. jedes Monats", None),
@@ -856,7 +857,7 @@ INAKTIVE_KUNDENZWECKE = ("kunden_abruf", "kunden_senden")
 ABRUF_ZWECKE = ("rechnungen_abruf",)
 # Nur diese drei benutzten früher das erste Konto der Datei; alle übrigen Mails gingen über den Server-Versand (mail.env)
 ALTE_ZWECKE = ("kunden_abruf", "kunden_senden", "rechnungen_abruf")
-SERVER_VERSAND = ("tagesmail", "zeiten_export", "bh_erinnerung", "beleg_anfordern")
+SERVER_VERSAND = ("abholerinnerung", "tagesmail", "zeiten_export", "bh_erinnerung", "beleg_anfordern")
 
 
 def konten_uebersicht():

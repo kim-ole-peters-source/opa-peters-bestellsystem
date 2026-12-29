@@ -27,7 +27,7 @@ Keine zweite Bestandsführung: vorhandene Tabelle und Klasse `OPR2_Capacity`, ei
 5. Steuer auf den Abzug: mit echtem WooCommerce nachrechnen, hier nur nachgebaut.
 
 ## Nicht enthalten
-Vitrinen und Eistonnen im gemeinsamen Warenkorb. Ihre Regeln stehen im Snippet 165; ein Anschluss berührt die vorhandene Reservierung und braucht vorher die Entscheidung des Betreibers.
+Vitrinen und Eistonnen bleiben getrennt (Entscheidung des Betreibers vom 29.12.2026). Die vorhandene Reservierung wird nicht angeschlossen.
 
 ## Prüfen
 `python3 werkzeuge/wordpress_warenkorb_test.py [--fotos ORDNER]` (braucht MariaDB, PHP mit mysqli, Playwright).

@@ -41,7 +41,7 @@ Zweig `dev/phase4-abholtage-2026-12-29` (enthält alles davor), nicht eingespiel
 Zweig `dev/phase3-aktionen-2026-12-29` (enthält alles davor), nicht installiert. **Offen:** Probe auf der Testkopie; Kurzbefehle auf Startseite und Shopseite setzen; Texte und Bilder der ersten Aktion.
 
 ## Shop-Weiterentwicklung, Phase 5: Bestelllink (29.12.2026)
-Zweig `dev/phase5-bestelllink-2026-12-29` (enthält alles davor), nicht installiert. **Offen:** Erinnerungsmails (Absender ist die Zentrale, entschieden am 29.12.2026), gemeinsame Kasse mit Vitrinen. Siehe `docs/BESTELLLINK.md`.
+Zweig `dev/phase5-bestelllink-2026-12-29` (enthält alles davor), nicht installiert. **Offen:** Rückgabeerinnerung für Mietgeräte. Abholerinnerung in der Zentrale fertig, ausgeschaltet. Vitrinen bleiben getrennt. Siehe `docs/BESTELLLINK.md`.
 
 ## Shop-Weiterentwicklung, Phase 4: Produktnummern in der Übertragung (29.12.2026)
 Zweig `dev/phase4-produktnummern-2026-12-29` (enthält alles davor). Plugin „Bestellübertragung“ 1.1.0, nicht installiert. Die Zentrale nimmt die Nummern seit Phase 2 entgegen. **Offen:** Probe auf der Testkopie; ein Abholtag je Position wird in der Zentrale noch nicht gespeichert, deshalb bleibt „Verschiedene Abholtage“ im Warenkorb aus.

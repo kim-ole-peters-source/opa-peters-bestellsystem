@@ -99,7 +99,15 @@ def main():
         abruf(anfrage(stand={"revision": d["revision"], "fehler": [{"wp_id": 101, "text": "Preis nicht <b>gesetzt</b>"}]}))
         _, seite, _ = lt.ruf("/admin/shop/abgleich", cookie=admin)
         melde("R12", "Fehlermeldung der Webseite sichtbar und unschädlich", "Torte Eins: Preis nicht &lt;b&gt;gesetzt" in seite)
-        zu = [lt.ruf(x)[0] for x in ("/admin/shop/mengen", "/admin/shop/aktionen", "/admin/shop/verkaufsaktion", "/admin/shop/abgleich")]
+        s = "/admin/shop/erinnerung"
+        _, seite, _ = lt.ruf(s, cookie=admin)
+        melde("R16", "Abholerinnerung ab Werk ausgeschaltet, mit Vorschau", ">ausgeschaltet<" in seite and "Erika Muster" in seite and "Eistorte Schoko (20 cm)" in seite)
+        z = senden(s, aktion="erinnerung_speichern", an="1", uhrzeit="09:30", betreff="Bis morgen", text="Hallo {name} <b>, {abholtag}: {artikel} {geheim}")
+        melde("R17", "unbekannter Platzhalter: Meldung, nichts gespeichert", "geheim" in z and not sw.sql("SELECT * FROM shop_erinnerung"), z)
+        senden(s, aktion="erinnerung_speichern", an="1", uhrzeit="09:30", betreff="Bis morgen", text="Hallo {name} <b>, {abholtag}: {artikel}")
+        _, seite, _ = lt.ruf(s, cookie=admin)
+        melde("R18", "gespeichert, eingeschaltet, Eingaben unschädlich ausgegeben", ">eingeschaltet<" in seite and 'value="09:30"' in seite and "Hallo Erika Muster &lt;b&gt;" in seite and "<b>, " not in seite)
+        zu = [lt.ruf(x)[0] for x in ("/admin/shop/erinnerung", "/admin/shop/mengen", "/admin/shop/aktionen", "/admin/shop/verkaufsaktion", "/admin/shop/abgleich")]
         st, _, k = lt.ruf("/admin/shop/aktion", {"aktion": "tagesmenge_neu", "fuer": "g:torte", "menge": "1"})
         melde("R13", "ohne Anmeldung kein Zugriff", all(x in (302, 303, 401, 403) for x in zu) and sw.sql("SELECT menge FROM shop_tagesregeln WHERE typ='menge'") == [(20,)], (zu, st))
         st, oeff, _ = lt.ruf("/api/shop/katalog")
@@ -114,7 +122,7 @@ def main():
                     n, _, w = admin.partition("=")
                     c.add_cookies([{"name": n, "value": w.split(";")[0], "url": lt.BASIS}])
                     s = c.new_page()
-                    for datei, pfad in (("mengen", "/admin/shop/mengen"), ("aktion", "/admin/shop/verkaufsaktion?id=1"), ("abgleich", "/admin/shop/abgleich"), ("produkt", "/admin/shop/produkt?id=1")):
+                    for datei, pfad in (("mengen", "/admin/shop/mengen"), ("aktion", "/admin/shop/verkaufsaktion?id=1"), ("abgleich", "/admin/shop/abgleich"), ("erinnerung", "/admin/shop/erinnerung"), ("produkt", "/admin/shop/produkt?id=1")):
                         s.goto(lt.BASIS + pfad)
                         s.screenshot(path=f"{fotos}/{datei}-{name}.png", full_page=True)
                         ueber = s.evaluate("document.documentElement.scrollWidth - innerWidth")

@@ -14,6 +14,14 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 29.12.2026 – Abholerinnerung (Zweig `dev/phase3-wunschtermin-2026-12-29`)
+
+**Datenbank:** zwei neue Tabellen (`shop_erinnerung`, `shop_erinnerung_versand`), vorhandene bleiben unverändert. Nicht eingespielt. **Rückrollen:** Schalter aus oder vorigen Stand einspielen, die Tabellen stören nicht.
+
+- **Neu:** *Onlineshop → Abholerinnerung*: eine Mail am Tag vor der Abholung mit Schalter, Uhrzeit, Betreff, Text und Vorschau. **Ab Werk ausgeschaltet.**
+- **Neu:** Je Auftrag und Abholtag höchstens eine Mail; bei verschiedenen Abholtagen je Tag eine mit den passenden Artikeln. Verschobene, stornierte und abgeholte Bestellungen werden beachtet. Eine Terminänderung löst selbst keine Mail aus.
+- **Neu:** Der Absender ist unter *Mailkonten* wählbar. Die Erinnerung an die Rückgabe von Mietgeräten ist nicht enthalten.
+
 ### 29.12.2026 – Artikelpreise brutto (Zweig `dev/phase3-wunschtermin-2026-12-29`)
 
 **Datenbank:** keine Änderung. Nicht live. **Rückrollen:** Bestellübertragung 1.1.2.
