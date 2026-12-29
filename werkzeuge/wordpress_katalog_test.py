@@ -210,7 +210,7 @@ def main():
                     leer.append(g.locator(".opk, .opk-leiste").count() == 0 and g.locator("#bisher").count() == 1)
             pruefe("N1", "ab Werk, Aus, Vorschau für Fremde und ohne Schalter: Webseite unverändert", all(leer), leer)
             g.goto(neu("shop/", True, **alles, modus="verwalter"))
-            pruefe("N2", "Vorschau: Verwalter sehen die Bestellübersicht", g.locator("#opk-shop h1").inner_text() == "Bestellen & Mieten")
+            pruefe("N2", "Vorschau: Verwalter sehen die Bestellübersicht", g.locator("#opk-shop h1").text_content() == "Bestellen & Mieten")
             e = {**alles, "modus": "alle", "ausser": "522, x,-3", "torte_transport": "Erste <b>Zeile</b>\nZweite", "torte_aufbewahrung": "Kalt"}
             g.goto(neu("shop/", **e))
             namen = g.locator(".opk-kachel h3").all_inner_texts()
