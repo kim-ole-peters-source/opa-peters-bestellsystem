@@ -50,3 +50,4 @@ html.opw-offen { overflow: hidden; }
 /* Warenkorb- und Kassenseite in der Farbwelt der Startseite */
 body:is(.woocommerce-cart, .woocommerce-checkout) { background: #edf2f5 !important; }
 body:is(.woocommerce-cart, .woocommerce-checkout) :is(.cart_totals, .cart_totals h2, .shop_table thead, .shop_table thead th, #order_review, #payment, .woocommerce-info) { background-color: #fff !important; }
+.opw-laedt { opacity: .6; cursor: progress; }

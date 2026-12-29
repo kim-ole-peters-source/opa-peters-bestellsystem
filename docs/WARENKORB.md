@@ -1,9 +1,10 @@
 # Warenkorb mit Abholtermin (Phase 4)
 
-WordPress-Plugin `wordpress/opa-peters-warenkorb`, Version 0.1.7. **Nirgends installiert, ab Werk ausgeschaltet.** Braucht „Shop-Abgleich“ ab 0.1.2 mit geholten Regeln und das vorhandene Reservierungssystem 2.0.0. Fehlt etwas davon, gilt unverändert die bisherige Kasse.
+WordPress-Plugin `wordpress/opa-peters-warenkorb`, Version 0.1.8. **Live seit 29. Dezember 2026, ab Werk ausgeschaltet.** Braucht „Shop-Abgleich“ ab 0.1.2 mit geholten Regeln und das vorhandene Reservierungssystem 2.0.0. Fehlt etwas davon, gilt unverändert die bisherige Kasse.
 
 ## Was es tut
 - Seitlicher Warenkorb (am Telefon ganze Breite): Menge, Größe, Entfernen, Abholtag mit Monatskalender, Rabatt, Gesamtsumme. Ohne JavaScript bleibt die normale Warenkorbseite.
+- Jedes Kaufformular der Webseite (Produktseite, „Unsere Sorten“) legt ohne Neuladen ein und öffnet den seitlichen Warenkorb statt der Meldung „wurde deinem Warenkorb hinzugefügt“. Prüfen und Hinzufügen macht weiter WooCommerce; geht etwas nicht, wird das Formular normal abgeschickt und die Seite zeigt den Grund.
 - Einlegen belegt nichts. Beim Absenden prüft der Server Sperrtage, Vorlauf, Bestellschluss und Tagesmenge neu und merkt dann alles vor oder nichts. Erst danach entsteht die Bestellung.
 - Fehlt beim Bestätigen eine Vormerkung, gibt es keine Zusage und keine Bestätigungsmail; der Auftrag bekommt eine Notiz.
 - Doppelt abgeschickt ergibt eine Bestellung.

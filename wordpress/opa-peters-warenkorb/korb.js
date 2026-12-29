@@ -126,4 +126,31 @@
     });
     if (window.jQuery) { window.jQuery(document.body).on('added_to_cart', auf); } else { document.addEventListener('opk:hinzugefuegt', auf); }
     document.addEventListener('op-korb-geaendert', auf);                                    // vorhandene Bausteine der Webseite, die selbst in den Warenkorb legen
+
+    // Kaufformulare (Produktseiten, Sortenauswahl): ohne Neuladen hinzufügen und den Warenkorb öffnen
+    var schickt = false;
+    document.addEventListener('submit', function (e) {
+        var f = e.target, k = e.submitter;
+        if (e.defaultPrevented || d.contains(f) || !window.fetch) { return; }
+        var daten = new FormData(f);
+        if (k && k.name) { daten.set(k.name, k.value); }
+        if (!daten.get('add-to-cart')) { return; }
+        e.preventDefault();
+        if (schickt) { return; }
+        schickt = true;
+        daten.set('opw_direkt', '1');
+        if (k) { k.setAttribute('aria-busy', 'true'); k.classList.add('opw-laedt'); }
+        fetch(location.pathname, { method: 'POST', body: daten, credentials: 'same-origin' }).then(function (a) { return a.json(); }).then(function (a) {
+            if (a.rein) { auf(); return; }
+            if (k && k.name) { var i = document.createElement('input'); i.type = 'hidden'; i.name = k.name; i.value = k.value; f.appendChild(i); }
+            HTMLFormElement.prototype.submit.call(f);                                       // nicht möglich: normal abschicken, dann zeigt die Seite den Grund
+        }).catch(auf).then(function () {                                                    // ohne klare Antwort nie erneut senden: der Warenkorb zeigt, was wirklich drin ist
+            schickt = false;
+            if (k) { k.removeAttribute('aria-busy'); k.classList.remove('opw-laedt'); }
+        });
+    });
+    if (d.dataset.auf === '1') {                                                            // doch neu geladen (z. B. Link statt Formular): Warenkorb statt Meldung
+        document.querySelectorAll('.woocommerce-message').forEach(function (m) { if (m.querySelector('a[href="' + d.dataset.korb + '"]')) { m.remove(); } });
+        auf();
+    }
 })();

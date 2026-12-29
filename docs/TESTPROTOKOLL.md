@@ -9,6 +9,10 @@ seine Tests hier stehen.
 **Syntaxprüfungen sind kein Beleg für funktionierende Geschäftsprozesse.**
 Darum gibt es vier Stufen.
 
+## 29. Dezember 2026: seitlicher Warenkorb nach jedem Einlegen (Warenkorb 0.1.8)
+
+`wordpress_warenkorb_test.py --teil browser` **75/75** (14 neu, F1–F7 bei 1280 und 390 Pixeln: ohne Neuladen, genau einmal eingelegt, Fehlergrund bleibt sichtbar, Verbindungsabbruch sendet nicht doppelt).
+
 ## 29. Dezember 2026: Personenfilter entfernt (Produktübersicht 0.4.8)
 
 Auf Wunsch des Betreibers fehlt auf der Shopseite das Feld „Für wie viele Personen?“. Die Personenzahlen je Größe bleiben. `wordpress_katalog_test.py` **42/42** (vier Filterprüfungen durch eine ersetzt), `wordpress_warenkorb_test.py --teil browser` **61/61**.

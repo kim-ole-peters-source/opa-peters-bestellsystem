@@ -2,7 +2,7 @@
 /**
  * Plugin Name: OPA PETERS – Warenkorb mit Abholtermin
  * Description: Seitlicher Warenkorb mit Abholtermin, Tagesmengen, Bestellschluss und Mengenrabatt nach den Regeln der Zentrale. Ab Werk ausgeschaltet. Vitrinen und Eistonnen bleiben unverändert bei der vorhandenen Reservierung.
- * Version: 0.1.7
+ * Version: 0.1.8
  * Requires PHP: 7.4
  * Author: OPA PETERS
  */
@@ -20,7 +20,7 @@ if (!defined('ABSPATH')) { exit; }
  * Solange eingeschaltet, ersetzt das Plugin im Kassenvorgang für Produkte das Terminfeld des Reservierungssystems und dessen Prüfung.
  */
 final class OPW_Warenkorb {
-    const VERSION = '0.1.7';
+    const VERSION = '0.1.8';
     const MODUS = 'opw_modus';                    // aus | verwalter | alle
     const MEHRERE = 'opw_mehrere_tage';           // '1' = verschiedene Abholtage in einer Bestellung
     const GRUPPEN = array('torte' => 1, 'praline' => 2);
@@ -73,6 +73,8 @@ final class OPW_Warenkorb {
         add_action('wp_enqueue_scripts', array(__CLASS__, 'dateien'));
         add_action('wp_head', array(__CLASS__, 'alten_korb_entfernen'), 1);
         add_action('wp_footer', array(__CLASS__, 'geruest'));
+        add_action('woocommerce_add_to_cart', array(__CLASS__, 'gemerkt'), 99, 0);
+        add_action('wp_loaded', array(__CLASS__, 'direkt'), 21);                              // WooCommerce verarbeitet „add-to-cart“ bei 20
         foreach (array('stand', 'aendern', 'termin', 'tage', 'uebersicht') as $w) { add_action('wc_ajax_opw_' . $w, array(__CLASS__, 'ajax_' . $w)); }
     }
 
@@ -505,8 +507,25 @@ final class OPW_Warenkorb {
         echo "<script>new MutationObserver(function(l,b){var w=document.getElementById('opk-wurzel');if(w){w.remove();b.disconnect();}}).observe(document.documentElement,{childList:true,subtree:true});</script>\n";
     }
 
+    private static $rein = false;
+
+    /** Mit diesem Seitenaufruf wurde etwas in den Warenkorb gelegt (nicht über wc-ajax, dort öffnet das Skript selbst). */
+    public static function gemerkt() {
+        if (!isset($_REQUEST['add-to-cart'])) { return; }
+        self::$rein = true;
+        if (!defined('DONOTCACHEPAGE')) { define('DONOTCACHEPAGE', true); }                   // sonst sähen auch andere Besucher den geöffneten Warenkorb
+    }
+
+    /** Kaufformulare ohne Neuladen: Geprüft und hinzugefügt hat WooCommerce selbst, hier geht nur das Ergebnis zurück. */
+    public static function direkt() {
+        if (!isset($_POST['opw_direkt'], $_REQUEST['add-to-cart'])) { return; }
+        wc_clear_notices();                                                                   // Erfolg zeigt der Warenkorb; bei Fehlern schickt das Skript das Formular normal ab, dann erscheint die Meldung wie gewohnt
+        nocache_headers();
+        wp_send_json(array('rein' => self::$rein));
+    }
+
     public static function geruest() {
-        echo '<dialog class="opw" data-opw data-ajax="' . esc_url(WC_AJAX::get_endpoint('%%endpoint%%')) . '" data-kasse="' . esc_url(wc_get_checkout_url()) . '" data-korb="' . esc_url(wc_get_cart_url()) . '" data-ist-kasse="' . (is_checkout() ? 1 : 0) . '" aria-labelledby="opw-titel">'
+        echo '<dialog class="opw" data-opw data-ajax="' . esc_url(WC_AJAX::get_endpoint('%%endpoint%%')) . '" data-kasse="' . esc_url(wc_get_checkout_url()) . '" data-korb="' . esc_url(wc_get_cart_url()) . '" data-ist-kasse="' . (is_checkout() ? 1 : 0) . '"' . (self::$rein ? ' data-auf="1"' : '') . ' aria-labelledby="opw-titel">'
             . '<div class="opw-kopf"><h2 id="opw-titel" tabindex="-1">Dein Warenkorb</h2><button type="button" data-opw-zu aria-label="Warenkorb schließen">×</button></div>'
             . '<p class="opw-klein" data-opw-kurz></p><p class="opw-meldung" role="alert" data-opw-meldung></p><div class="opw-inhalt" data-opw-inhalt></div><div class="opw-fuss" data-opw-fuss></div></dialog>';
     }
