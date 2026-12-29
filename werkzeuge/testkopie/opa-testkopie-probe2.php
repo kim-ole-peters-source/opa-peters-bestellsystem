@@ -2,7 +2,7 @@
 /**
  * Plugin Name: OPA PETERS – Probe Shop (nur Testkopie)
  * Description: Prüfstand für Shop-Abgleich, Produktübersicht, Warenkorb und Bestelllink in echtem WordPress. Läuft nur auf der Testkopie und stellt die Zentrale nach.
- * Version: 1.1.0
+ * Version: 1.2.0
  * Requires PHP: 7.4
  * Author: OPA PETERS
  *
@@ -82,6 +82,10 @@ add_action('wp_ajax_tkp2', function () {
             'merkmale' => $o->is_type('variable') ? array_map(function ($i) { return wc_get_product($i)->get_variation_attributes(); }, $o->get_children()) : null); $aus[] = $k; }
     } elseif ($was === 'gemeldet') { $aus = get_option('tkp2_gemeldet');
     } elseif ($was === 'regeln') { update_option('tkp2_regeln', $p, false); delete_transient('opsa_laeuft'); $aus = OPSA_Abgleich::lauf();
+    } elseif ($was === 'aendern') {                                                                                // nachgestellte Zentrale: ein Produkt ändern, neue Fassung, holen
+        $r = get_option('tkp2_regeln'); $r['revision']++; $r['fingerabdruck'] = hash('sha256', $r['revision'] . wp_json_encode($p));
+        foreach ($r['regeln']['produkte'] as &$e) { if ((int) $e['wp_id'] === (int) $p['wp_id']) { $e = array_replace_recursive($e, $p['werte']); } } unset($e);
+        update_option('tkp2_regeln', $r, false); delete_transient('opsa_laeuft'); $aus = array('lauf' => OPSA_Abgleich::lauf(), 'stand' => OPSA_Abgleich::stand());
     } elseif ($was === 'zurueck') { $aus = OPSA_Abgleich::zurueckholen();
     } elseif ($was === 'stand') { $s = (array) get_option('tkp2_stand', array()); $s[(int) $p['id']] = $p['stand']; update_option('tkp2_stand', $s, false); delete_transient('opb_stand_' . (int) $p['id']);
     } elseif ($was === 'option') {
