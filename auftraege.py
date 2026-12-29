@@ -19,6 +19,7 @@ import uuid
 from datetime import date, datetime, timedelta
 
 import datenbank as dbk
+import suchhilfe
 from zoneinfo import ZoneInfo
 
 DB_PFAD = None
@@ -367,6 +368,23 @@ STATUS_NAMEN = {"offen": "Offen", "abgeholt": "Abgeholt", "erledigt": "Erledigt"
 ZAHL_NAMEN = {"offen": "Zahlung offen", "bezahlt": "Bei Abholung bezahlt", "bereits_bezahlt": "Bereits bezahlt"}
 
 
+# Was der Standort bei der Abholung angeben muss (genau eines): Schlüssel -> (Text, Zahlung, Rechnung gewünscht)
+VERMERKE = {
+    "bezahlt": ("Kunde hat bezahlt", "bezahlt", False),
+    "bereits_bezahlt": ("War schon vorher bezahlt", "bereits_bezahlt", False),
+    "rechnung": ("Kunde möchte eine Rechnung", "offen", True),
+    "bezahlt_rechnung": ("Hat bezahlt und möchte eine Rechnung", "bezahlt", True),
+}
+
+
+def vermerk_text(e):
+    """Zahlung und Rechnungswunsch in einem Satzteil – gleich für Standort und Verwaltung."""
+    teile = [ZAHL_NAMEN.get(e.get("zahl_bestaetigt"), "")] if e.get("zahl_bestaetigt") not in (None, "", "offen") else []
+    if e.get("rechnung_noetig"):
+        teile.append("Rechnung gewünscht")
+    return " · ".join(t for t in teile if t) or ZAHL_NAMEN["offen"]
+
+
 def uebersicht(filter=None, standort=None, mit_kontakt=True, grenze=500):
     """Alle Kundenaufträge des Unternehmens, gefiltert.
 
@@ -425,6 +443,61 @@ def uebersicht(filter=None, standort=None, mit_kontakt=True, grenze=500):
     return ergebnis
 
 
+MONATE = {"jan": 1, "feb": 2, "mär": 3, "maer": 3, "mar": 3, "apr": 4, "mai": 5, "jun": 6, "jul": 7, "aug": 8, "sep": 9, "okt": 10, "nov": 11, "dez": 12}
+_DATUM = re.compile(r"(?<![\w-])(?:(\d{4})-(\d{1,2})-(\d{1,2})|(\d{1,2})\s*[./]\s*(\d{1,2})(?:\s*[./]\s*(\d{4}|\d{2})|\.)?|(\d{1,2})\.?\s*([a-zäA-ZÄ]{3,9})\.?(?:\s+(\d{4}))?)(?![\w-])")
+
+
+def suche_zerlegen(text):
+    """Trennt ein Datum aus der Sucheingabe: „Anna 24.12.“ -> ("Anna", "2026-12-24"). Ohne Datum -> (Text, "").
+
+    Erkannt werden 24.12., 24.12.26, 24.12.2026, 2026-12-24, 24. Dezember, heute, morgen, gestern.
+    Fehlt das Jahr, gilt das nächstgelegene."""
+    text = (text or "").strip()
+    basis = date.fromisoformat(heute())
+    for wort, tage in (("heute", 0), ("morgen", 1), ("gestern", -1)):
+        if text.lower() == wort:
+            return "", (basis + timedelta(days=tage)).isoformat()
+    for m in _DATUM.finditer(text):
+        j1, m1, t1, t2, m2, j2, t3, m3, j3 = m.groups()
+        if m3:
+            namen = {"januar", "februar", "märz", "maerz", "april", "mai", "juni", "juli", "august", "september", "oktober", "november", "dezember"}
+            wort = m3.lower()
+            monat = next((z for k, z in MONATE.items() if wort.startswith(k)), 0) if wort in namen or wort in MONATE else 0
+        else:
+            monat = int(m1 or m2)
+        tag, jahr = int(t1 or t2 or t3), j1 or j2 or j3
+        jahre = [int(jahr) + (2000 if len(jahr) == 2 else 0)] if jahr else [basis.year - 1, basis.year, basis.year + 1]
+        moeglich = []
+        for j in jahre:
+            try:
+                moeglich.append(date(j, monat, tag))
+            except ValueError:
+                continue
+        if moeglich:
+            treffer = min(moeglich, key=lambda d: abs((d - basis).days))
+            return " ".join((text[:m.start()] + " " + text[m.end():]).split()), treffer.isoformat()
+    return text, ""
+
+
+def suche_standort(standort, text, tag=""):
+    """„Kundenauftrag suchen“: Vorname, Nachname, ein Teil davon, Datum oder Auftragsnummer genügt. Nur Aufträge des eigenen Standorts.
+
+    Reihenfolge: Treffer im Namen zuerst, darin kommende Abholungen vor vergangenen, jeweils die nächstgelegene zuerst."""
+    rest, erkannt = suche_zerlegen(text)
+    tag = tag or erkannt
+    liste = uebersicht({"suche": rest, "abhol_von": tag, "abhol_bis": tag}, standort=standort, mit_kontakt=False)
+    basis = date.fromisoformat(heute())
+
+    def folge(e):
+        try:
+            abstand = (date.fromisoformat((e.get("abholdatum") or "")[:10]) - basis).days
+        except ValueError:
+            abstand = -99999
+        im_namen = not rest or 0 <= suchhilfe.rang(e.get("kunde_name") or "", anfrage=rest) < 5
+        return (not im_namen, abstand < 0, abs(abstand), e.get("abholzeit") or "99:99", e["id"])
+    return sorted(liste, key=folge)
+
+
 def heutige_abholungen(standort, tag=None):
     """Abholungen eines Standorts für einen Tag, nach Uhrzeit sortiert (ohne Uhrzeit zuletzt)."""
     tag = tag or heute()
@@ -469,6 +542,8 @@ def abholung_bestaetigen(bestell_id, standort, pin, abgeholt=True, zahlung="offe
         raise Fehler("Diesen Auftrag gibt es an Ihrem Standort nicht.")
     if e["storniert"]:
         raise Fehler("Dieser Auftrag ist storniert.")
+    if abgeholt and zahlung == "offen" and not rechnung:
+        raise Fehler("Bitte angeben, ob der Kunde bezahlt hat oder eine Rechnung wünscht.")
     person = _person(pin, standort[0])                 # erst nach der Auftragsprüfung: falsche Aufträge zählen nicht als PIN-Versuch
     jetzt_ = zeitstempel()
     con = _con()

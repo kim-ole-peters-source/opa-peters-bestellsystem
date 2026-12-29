@@ -667,6 +667,24 @@ button.op-sendet, .button.op-sendet { opacity: .65; cursor: progress; }
 .abholung-zeit { flex: none; min-width: 56px; font-family: var(--kopfschrift); font-size: 22px; font-weight: 600; color: var(--op-primary); }
 .abholung-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .abholung-text small { color: var(--op-muted); font-size: 14px; }
+.abholung { border-top: 1px solid var(--op-border); }
+.abholung:first-child { border-top: 0; }
+.abholung > summary { border-top: 0; cursor: pointer; list-style: none; }
+.abholung > summary::-webkit-details-marker { display: none; }
+.abholung .vw-pfeil { transition: transform .15s; }
+.abholung[open] .vw-pfeil { transform: rotate(90deg); }
+.abholung.ist-abgeholt .abholung-zeit, .abholung.ist-abgeholt .abholung-text > b { color: var(--op-muted); }
+.abholung-inhalt { padding: 4px 4px 18px; }
+.abhol-formular { display: grid; gap: 14px; max-width: 460px; }
+.abhol-formular fieldset { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; }
+.abhol-formular legend { margin-bottom: 8px; font-weight: 700; }
+.abhol-wahl, .abhol-formular label.abhol-wahl { margin: 0; }
+.abholung-zeit small { display: block; font-family: inherit; font-size: 16px; }
+.abhol-wahl { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 14px; border: 1px solid var(--op-border); border-radius: var(--radius-md); background: var(--op-surface); font-weight: 600; cursor: pointer; }
+.abhol-wahl:has(input:checked) { border-color: var(--op-primary); background: var(--op-selected); }
+.abhol-wahl input { flex: none; width: 22px; height: 22px; min-height: 0; margin: 0; }
+.nachricht-hinweis .table-actions form { margin: 0; }
+.wunsch-text { color: var(--st-fehler-fg); font-weight: 700; font-size: 18px; white-space: pre-line; }
 .abholung-marken { display: flex; gap: 6px; flex-wrap: wrap; }
 .status-marke { display: inline-block; padding: 2px 9px; border-radius: 12px; background: var(--st-ok-bg); color: var(--st-ok-fg); font-size: 12.5px; font-weight: 700; }
 .status-marke.warn { background: var(--st-warn-bg); color: var(--st-warn-fg); }

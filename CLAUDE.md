@@ -153,6 +153,7 @@ iPad und Standort-Tablets.
 | `verwaltung_ap09.py` | AP09: Seiten `/admin/rechnungen*`, `/admin/kalkulation/auswirkungen`, Rechtetabelle der neuen Adressen |
 | `kundenbestellungen.py` | Kundenbestellungen, mandantengetrennt |
 | *(entfernt)* Buchhaltung | Am 29.12.2026 auf Auftrag des Betreibers entfernt (AP10). Der Datenbestand (`buchhaltung/` im Datenordner, Ablagebereich `buchhaltung`) bleibt unangetastet und in jeder Sicherung – **nie löschen**. Rolle und Recht heißen intern weiter `buchhaltung`/`buchhaltung.verwalten`, angezeigt als „Rechnungsprüfung“ (Lieferantenrechnungen, AP09) |
+| `standort_nachrichten.py` | Nachrichten am Standortgerät: Öffnen nur mit persönlicher PIN (jede Person sieht nur ihre), Antwort, Hinweisfenster nach dem Einstempeln |
 | `personal.py` | AP11: Stammdaten, verschlüsselter Vergütungsverlauf (`personal.key`), Übernahme, Urlaub, Abwesenheiten, Kalenderquelle, Personalprotokoll |
 | `zeiterfassung.py` | AP11: Standortgerät-Buchungen, Pausen, Rohbuchungen, Auffälligkeiten (nur Hinweise), Freigabe, Änderungsverlauf |
 | `lohnvorbereitung.py` | AP11: Arbeitszeitkonto, monatliche Lohnvorbereitung (keine Lohnabrechnung), Personalexport, Aufgabenstatistik, Kennzahlen |
@@ -216,6 +217,7 @@ prüft `update.sh pruefen` (Sicherung, Wiederherstellungsprobe, Migrationsprobe 
 | `werkzeuge/bestellabgleich_test.py`, `werkzeuge/wordpress_bestelluebertragung_test.php`, `werkzeuge/wordpress_bestelluebertragung_gegentest.py`, `werkzeuge/ressourcen_test.py` | Bestellabgleich (Ausfall, Neustart, 2.000 Bestellungen; `--menge`), Plugin-Prüfstand (PHP), Plugin gegen Zentrale, Ressourcenkoordination |
 | `werkzeuge/sicherungstest.py`, `werkzeuge/sicherheitstest.py` | gezielte Tests von Sicherung und Zugang |
 | `werkzeuge/sammelbearbeitung_web.py` | Sammelbearbeitung: alle Listen und Aktionen, Rechte, Unternehmen, Standorte, Löschregeln, Bedienung (`--fotos <Ordner>`) |
+| `werkzeuge/standortgeraet_web.py` | Standortgerät: Kundenauftrag suchen (Name, Teil des Namens, Datum), Nachrichten mit PIN, Kundenbestellungen heute mit Vermerk, Tagesaufgaben mit PIN (`--fotos <Ordner>`) |
 | `werkzeuge/uxtest_web.py` | UX: sieben Bereiche, Rollen, Übersicht, Standort-Abläufe, Leisten, Formularschutz (`<Fotoordner>`) |
 | `werkzeuge/oberflaechentest.py` | Browsertest der Oberfläche mit Bildschirmfotos (`--fotos <Ordner>`) |
 | `werkzeuge/lasttest.py` | Mehrbenutzertests mit realistischen Datenmengen, eigene Instanz, eigener Port |
@@ -239,7 +241,7 @@ python -m py_compile app.py kundenbestellungen.py \
   personal.py zeiterfassung.py lohnvorbereitung.py verwaltung_ap11.py \
   benachrichtigungen.py suche_global.py verwaltung_ap12.py zugriffsstandorte.py \
   sammelbearbeitung.py navigation.py startseite.py systemstand.py verwaltung_system.py verwaltung_mailkonten.py \
-  bestellabgleich.py verwaltung_bestellabgleich.py ressourcen.py werkzeuge/update_helfer.py werkzeuge/rueckroll_schutz.py \
+  bestellabgleich.py verwaltung_bestellabgleich.py ressourcen.py standort_nachrichten.py werkzeuge/update_helfer.py werkzeuge/rueckroll_schutz.py \
   werkzeuge/*.py
 bash -n update.sh
 bash -n testumgebung.sh

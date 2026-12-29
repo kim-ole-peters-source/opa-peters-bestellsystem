@@ -860,7 +860,7 @@ def standort_seite(ort, query):
     return _pin_seite(ort, _p(query, "msg"), _p(query, "error"), _p(query, "wunsch"))
 
 
-def _status_seite(ort, mid, meldung="", fehler="", orte=None, wunsch=""):
+def _status_seite(ort, mid, meldung="", fehler="", orte=None, wunsch="", eingestempelt=False):
     p = H["mitarbeiter"].nach_id(mid)
     if not p:
         return _pin_seite(ort, fehler="Bitte die PIN neu eingeben.")
@@ -897,7 +897,8 @@ def _status_seite(ort, mid, meldung="", fehler="", orte=None, wunsch=""):
         extra = f'<p>Bisher netto: <b>{esc(_st(s["netto_bisher_min"]))}</b>{pausen}</p>'
     else:
         extra = f'<p>Heute bereits gearbeitet: <b>{esc(_st(s["heute_netto_min"]))}</b></p>'
-    return (f'<meta http-equiv="refresh" content="{SITZUNG_SEKUNDEN};url=/standort/zeit"><section class="box"><h2>Hallo {esc(p["name"])}</h2>{m}{f}<p style="font-size:1.3rem"><b>{esc(s["text"])}</b></p>{f'<p class="zeit-lead">{esc(hinweis)}</p>' if hinweis else ''}{extra}'
+    fenster = H["nachricht_hinweis"](p["name"], sitz) if eingestempelt else ""
+    return (f'<meta http-equiv="refresh" content="{SITZUNG_SEKUNDEN};url=/standort/zeit">{fenster}<section class="box"><h2>Hallo {esc(p["name"])}</h2>{m}{f}<p style="font-size:1.3rem"><b>{esc(s["text"])}</b></p>{f'<p class="zeit-lead">{esc(hinweis)}</p>' if hinweis else ''}{extra}'
             f'<div class="vw-knopfreihe">{aktionen}</div>{bem}<p><a class="button" href="/standort/zeit">Fertig – nächste Person</a></p>'
             f'<p class="muted">Diese Seite kehrt nach {SITZUNG_SEKUNDEN // 60} Minuten von selbst zur PIN-Eingabe zurück.</p></section>')
 
@@ -916,7 +917,7 @@ def standort_post(ort, form):
     try:
         if a == "buchen":
             erg = zt.stempeln(mid, ort[0], ort[1], _w(form, "art"), "", _w(form, "token"))
-            return _status_seite(ort, mid, meldung=erg["meldung"] + (" (war schon gebucht)" if erg["doppelt"] else ""))
+            return _status_seite(ort, mid, meldung=erg["meldung"] + (" (war schon gebucht)" if erg["doppelt"] else ""), eingestempelt=_w(form, "art") == "beginn")
         if a == "bemerkung":
             zt.bemerkung_anfuegen(mid, ort[1], _w(form, "bemerkung"))
             return _status_seite(ort, mid, meldung="Bemerkung gespeichert.")

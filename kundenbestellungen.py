@@ -1044,9 +1044,10 @@ def seite_detail(bestell_id, query_text, akte=None):
         if offen:
             hinweis = ""
         elif akte.get("abgeholt"):
-            hinweis = '<p class="akte-hinweis ok">Abgeholt und erledigt.</p>'
+            hinweis = ""
         else:
             hinweis = '<p class="akte-hinweis ok">Dieser Auftrag ist erledigt.</p>'
+        hinweis += akte.get("abholvermerk", "")
         schritt = (f'{hinweis}<form method="post" action="/admin/kundenbestellung/status" class="akte-schritt">{verborgen}'
                    f'<input type="hidden" name="status" value="{naechster}">'
                    f'<button class="button{" primary" if offen else ""}" type="submit">{knopf_text}</button></form>')

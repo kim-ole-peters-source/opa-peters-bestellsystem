@@ -253,11 +253,11 @@ def standort_untenleiste_html(pfad, kann_zeit, kann_bestellen, ungelesen, invent
     e.append(a("/standort/auftraege", "Aufträge", "/meine-bestellungen", pfad.startswith("/standort/auftrag")))
     if kann_zeit:
         e.append(a("/standort/zeit", "Zeiten", "/time", pfad.startswith("/standort/zeit")))
-    rest = [("/meine-bestellungen", "Eigene Bestellungen"), ("/messages/select", "Nachrichten" + (f" ({ungelesen})" if ungelesen else ""))]
+    rest = [("/messages/select", "Nachrichten" + (f" ({ungelesen})" if ungelesen else ""))]
     if inventur_offen:
         rest.append(("/inventur", "Inventur"))
     rest += [("/standort/produktion", "Produktion"), ("/logout", "Abmelden")]
-    mehr_aktiv = pfad in ("/meine-bestellungen", "/inventur") or pfad.startswith(("/messages", "/standort/produktion"))
+    mehr_aktiv = pfad == "/inventur" or pfad.startswith(("/messages", "/standort/produktion"))
     blatt = "".join(f'<a href="{esc(h)}">{esc(t)}</a>' for h, t in rest)
     punkt = '<span class="nav-dot" aria-label="neue Nachrichten"></span>' if ungelesen else ""
     e.append(f'<details class="standort-mehr"><summary{" aria-current=page" if mehr_aktiv else ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span>Mehr</span>{punkt}</summary>'

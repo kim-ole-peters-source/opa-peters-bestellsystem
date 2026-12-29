@@ -9,6 +9,23 @@ seine Tests hier stehen.
 **Syntaxprüfungen sind kein Beleg für funktionierende Geschäftsprozesse.**
 Darum gibt es vier Stufen.
 
+## Standortgeräte und Kundenabholung (29.12.2026, Zweig `dev/standort-abholung-2026-12-29`)
+
+Entwicklungsrechner, künstliche Daten, Chromium. Neu: `werkzeuge/standortgeraet_web.py`. Angepasst an die gewollten Änderungen: `oberflaechentest` (O4, O5b, O6; O5d entfällt), `uxtest_web` (U22, U31), `design_pruefung` und `stammdatentest` (Adressen).
+
+| Test | Ergebnis |
+|---|---|
+| `standortgeraet_web`: Suche, roter Wunschtext, Nachrichten und Hinweisfenster, Abholung mit Vermerk, Tagesaufgaben, fremder Standort, fremdes Unternehmen, falsche PIN, doppeltes Senden, Handy/Tablet | 48/48 |
+| `uxtest_web` / `auftragstest_web` / `auftragsansicht_test` / `oberflaechentest` / `bestelltest --ohne-volumen` | 61/61 · 91/91 · bestanden · 15/15 · 118/118 |
+| `ap11test` / `ap11test_web` / `produktionstest_web` / `sammelbearbeitung_web` / `suchtest_web` / `abholtage_test` | 161/161 · 58/58 · 112/112 · 91/91 · 82/82 · 20/20 |
+| `ap13_schreibrechte_web` / `ap13_standortfilter_web` / `ap13_zugangspruefung` | 7/7 · 18/18 · bestanden |
+| `design_pruefung` (56 Seiten × 3 Breiten) | kein waagerechter Überlauf, Kontrast in Ordnung |
+| Mandantenbericht | 0 offene Abfragen |
+
+**Schlägt fehl, am Ausgangsstand `6c91614` auf demselben Rechner genauso:** `ap13test_web` 56/58 (A10, A16), `auftragstest` 66/68 (M1f, M1g), `ap13_ende_zu_ende` 56/62 (E1m, E3c–E3g).
+
+**Nicht ausgeführt:** `stammdatentest` (braucht einen Altbestand), `ap12test_web`, Shop-, Mail-, Sicherungs-, WordPress- und Update-Tests; keine echten Geräte, kein Safari, keine echten Daten, nichts auf dem Server.
+
 ## Sammelbearbeitung in allen Bereichen (29.12.2026, Zweig `dev/sammelbearbeitung-2026-12-29`)
 
 Entwicklungsrechner, künstliche Daten, Chromium. Neu: `werkzeuge/sammelbearbeitung_web.py`.

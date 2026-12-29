@@ -626,7 +626,7 @@ def main():
             if s == 200 and "Einkaufspreis" in t:
                 schlecht.append(pfad)
         _, shop, _ = lt.ruf("/", cookie=sz)
-        _, suche, _ = lt.ruf("/meine-bestellungen", cookie=sz)
+        _, suche, _ = lt.ruf("/standort/auftraege", cookie=sz)
         melde("R2", "Standortpersonal sieht keine Artikel-/Preisseiten und keine Einkaufspreise im Bestellbereich",
               not schlecht and "22,50" not in shop and "17,50" not in shop and "Einkaufspreis" not in shop and "Einkaufspreis" not in suche, "; ".join(schlecht))
         melde("R2b", "Der Bestellbereich des Standorts zeigt keinen für Büchen reservierten Artikel bei Schwarzenbek",

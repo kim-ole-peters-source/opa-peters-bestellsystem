@@ -1143,42 +1143,59 @@
     }
   });
 
+  /* Tagesaufgaben: abhaken und zurücknehmen nur mit persönlicher PIN */
   var taskModal = document.getElementById('taskCompleteModal');
-  var taskPersonSelect = document.getElementById('taskCompletePerson');
+  var taskPin = document.getElementById('taskCompletePin');
   var taskConfirm = document.getElementById('taskCompleteConfirm');
   var taskCancel = document.getElementById('taskCompleteCancel');
   var pendingTaskForm = null;
   document.addEventListener('submit', function (event) {
     var form = event.target;
     if (!form || !form.classList || !form.classList.contains('cockpit-task-form')) return;
-    var stateInput = form.querySelector('input[name="state"]');
-    if (!stateInput || stateInput.value !== 'done') return;
-    if (!taskModal || !taskPersonSelect || !taskConfirm) return;
+    if (!taskModal || !taskPin || !taskConfirm) return;
     event.preventDefault();
     pendingTaskForm = form;
-    if (taskPersonSelect.options.length) taskPersonSelect.selectedIndex = 0;
+    var zurueck = form.querySelector('input[name="state"]').value !== 'done';
+    var name = form.querySelector('strong');
+    document.getElementById('taskCompleteTitel').textContent = zurueck ? 'Aufgabe wieder öffnen' : 'Aufgabe abhaken';
+    document.getElementById('taskCompleteAufgabe').textContent = name ? name.textContent : '';
+    taskPin.value = '';
     taskModal.hidden = false;
-    taskPersonSelect.focus();
+    taskPin.focus();
   });
-  if (taskConfirm) {
-    taskConfirm.addEventListener('click', function () {
-      var pinVorab = document.getElementById('taskCompletePin');
-      if (!pendingTaskForm || !taskPersonSelect || (!taskPersonSelect.value && !(pinVorab && pinVorab.value))) return;
-      var input = pendingTaskForm.querySelector('input[name="completed_by"]');
-      if (input) input.value = taskPersonSelect.value;
-      var pinFeld = document.getElementById('taskCompletePin');
-      var pinInput = pendingTaskForm.querySelector('input[name="pin"]');
-      if (pinInput && pinFeld) { pinInput.value = pinFeld.value; pinFeld.value = ''; }
+  function aufgabeSenden() {
+    if (!pendingTaskForm || !taskPin.value) { if (taskPin) taskPin.focus(); return; }
+    pendingTaskForm.querySelector('input[name="pin"]').value = taskPin.value;
+    taskPin.value = '';
+    taskModal.hidden = true;
+    pendingTaskForm.submit();
+    pendingTaskForm = null;
+  }
+  if (taskConfirm) taskConfirm.addEventListener('click', aufgabeSenden);
+  if (taskPin) taskPin.addEventListener('keydown', function (event) { if (event.key === 'Enter') { event.preventDefault(); aufgabeSenden(); } });
+  if (taskCancel) {
+    taskCancel.addEventListener('click', function () {
+      taskPin.value = '';
       taskModal.hidden = true;
-      pendingTaskForm.submit();
       pendingTaskForm = null;
     });
   }
-  if (taskCancel) {
-    taskCancel.addEventListener('click', function () {
-      taskModal.hidden = true;
-      pendingTaskForm = null;
-    });
+
+  /* Hinweisfenster schließen (neue Nachricht nach dem Einstempeln) */
+  document.addEventListener('click', function (event) {
+    var zu = event.target.closest ? event.target.closest('[data-fenster-zu]') : null;
+    if (zu) zu.closest('.task-complete-modal').hidden = true;
+  });
+  /* Persönliche Seiten am Standortgerät kehren ohne Eingabe von selbst zur PIN zurück */
+  var ruhe = document.querySelector('[data-ruhe-ziel]');
+  if (ruhe) {
+    var ruheUhr = null;
+    var ruheNeu = function () {
+      clearTimeout(ruheUhr);
+      ruheUhr = setTimeout(function () { location.replace(ruhe.getAttribute('data-ruhe-ziel')); }, Number(ruhe.getAttribute('data-ruhe-sekunden')) * 1000);
+    };
+    ['input', 'click', 'touchstart', 'scroll'].forEach(function (art) { document.addEventListener(art, ruheNeu, { passive: true }); });
+    ruheNeu();
   }
 
   var productionStartModal = document.getElementById('productionStartModal');

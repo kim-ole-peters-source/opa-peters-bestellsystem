@@ -58,6 +58,7 @@ import personal as per  # AP11: Stammdaten, Vergütungsverlauf (verschlüsselt),
 import zeiterfassung as zt  # AP11: Zeiterfassung am Standortgerät, Freigaben, Änderungsverlauf
 import lohnvorbereitung as lvb  # AP11: Arbeitszeitkonto, Lohnvorbereitung, Personalexport, Aufgabenstatistik
 import verwaltung_ap11 as vap11  # AP11: Seiten der Personalverwaltung
+import standort_nachrichten as sna  # Nachrichten am Standortgerät (nur mit PIN)
 import benachrichtigungen as bn  # AP12: Benachrichtigungszentrale, Push je Person
 import zugriffsstandorte as zugs  # AP13: Standortzuordnung persönlicher Konten
 import suche_global as sg  # AP12: globale Suche (Index, Rechte, Anzeige live aus der Quelle)
@@ -248,7 +249,7 @@ DEFAULT_SETTINGS = {
 APP_NAME = "Opa Peters Bestellung"
 APP_SHORT_NAME = "OP Bestellung"
 THEME_COLOR = "#344B60"
-ASSET_VERSION = "2026-12-29-rezepte-lieferanten"
+ASSET_VERSION = "2026-12-29-rezepte-standort"
 BACKGROUND_COLOR = "#EDF2F5"
 MAX_FORM_BYTES = 12 * 1024 * 1024
 MAX_CART_DRAFT_BYTES = 220 * 1024
@@ -2130,18 +2131,6 @@ def unternehmen_jetzt():
     return int(getattr(_ANFRAGE, "unternehmen_id", mand.STAMM_UNTERNEHMEN) or mand.STAMM_UNTERNEHMEN)
 
 
-def get_cockpit_states(location_id):
-    if not location_id:
-        return {}
-    con = db()
-    rows = con.execute(
-        "SELECT item_type, item_id, state FROM cockpit_item_states WHERE location_id=? AND unternehmen_id=?",
-        (location_id, unternehmen_jetzt()),
-    ).fetchall()
-    con.close()
-    return {(row["item_type"], row["item_id"]): row["state"] for row in rows}
-
-
 def get_cockpit_state_details(location_id):
     if not location_id:
         return {}
@@ -2252,13 +2241,6 @@ def count_unread_messages(for_role, location_id=""):
         ).fetchone()
     con.close()
     return int(row["count"] or 0) if row else 0
-
-
-def unread_message_recipients(location_id):
-    return [
-        thread for thread in cockpit_message_threads(location_id)
-        if int(thread.get("unread_location") or 0) > 0
-    ]
 
 
 def cockpit_message_threads(location_id=""):
@@ -3439,7 +3421,7 @@ def standort_nav_html(buyer_key, location):
     eintraege = [("/cockpit", "Tagesübersicht", [])]
     if location_can_order(location):
         eintraege.append(("/", "Bestellen", []))
-    eintraege.append(("/meine-bestellungen", "Bestellsuche", []))
+    eintraege.append(("/standort/auftraege", "Kundenauftrag suchen", []))
     if location_can_time(location):
         eintraege.append(("/standort/zeit", "Zeiten", []))
     try:
@@ -3449,8 +3431,10 @@ def standort_nav_html(buyer_key, location):
         pass
     ungelesen = count_unread_messages("location", buyer_key)
     eintraege.append(("/messages/select", "Nachrichten", ["punkt"] if ungelesen else []))
+    passt = {"/standort/auftraege": "/standort/auftraege /standort/auftrag", "/messages/select": "/messages"}
+    bild = {"/standort/auftraege": "/meine-bestellungen"}
     return "".join(
-        f'<a href="{h}" data-match="{h}">{symbol(h)}<span>{esc(t)}</span>'
+        f'<a href="{h}" data-match="{passt.get(h, h)}">{symbol(bild.get(h, h))}<span>{esc(t)}</span>'
         + ('<span class="nav-dot" aria-label="neu"></span>' if "punkt" in f else "") + "</a>"
         for h, t, f in eintraege
     )
@@ -5171,7 +5155,7 @@ class App(BaseHTTPRequestHandler):
         if path == "/cockpit":
             return self.show_location_cockpit(query=parse_qs(parsed.query))
         if path == "/meine-bestellungen":
-            return self.show_location_orders(query=parse_qs(parsed.query))
+            return self.redirect("/standort/auftraege")      # die Bestellsuche entfällt (Betreiber, 29.12.2026); alte Lesezeichen landen bei „Kundenauftrag suchen“
         if path == "/inventur":
             return self.show_inventur(query=parse_qs(parsed.query))
         if path == "/admin/inventur":
@@ -5185,9 +5169,9 @@ class App(BaseHTTPRequestHandler):
         if path == "/admin/inventur/export.csv":
             return self.show_admin_inventur_csv(query=parse_qs(parsed.query))
         if path == "/messages/select":
-            return self.show_location_message_select(query=parse_qs(parsed.query))
-        if path == "/messages":
-            return self.show_location_messages(query=parse_qs(parsed.query))
+            return self.standort_nachrichten_seite()
+        if path in ("/messages", "/messages/open", "/messages/send"):      # nur noch mit PIN, nie mit Name in der Adresse
+            return self.redirect("/messages/select")
         if path == "/choose":
             return self.show_buyer_choice()
         if path == "/time":      # AP11: die alte Handeingabe ohne PIN ist abgelöst
@@ -5623,9 +5607,7 @@ class App(BaseHTTPRequestHandler):
             week_offset = int((query.get("week", ["0"])[0] or "0").strip())
         except ValueError:
             week_offset = 0
-        states = get_cockpit_states(buyer_key)
         state_details = get_cockpit_state_details(buyer_key)
-        employee_names = get_time_employee_names(True)
         laufende_inventur = inventur_offen_fuer(buyer_key)
         inventur_banner = ""
         if laufende_inventur:
@@ -5636,8 +5618,10 @@ class App(BaseHTTPRequestHandler):
             inventur_banner = (f'<a class="box inv-banner{" ist-fertig" if gemeldet else ""}" href="/inventur"><span>📋</span><span><b>{esc(laufende_inventur["titel"])}</b>'
                                f'<small>{("Fertig gemeldet von " + esc(gemeldet["von"]) + " – Änderungen sind noch möglich.") if gemeldet else "Bitte das Sortiment zählen. Jetzt starten ›"}</small></span></a>')
         msg_banner = f'<div class="success box narrow">{esc(msg)}</div>' if msg else ""
+        fehler_text = (query.get("error", [""])[0] or "").strip()
+        if fehler_text:
+            msg_banner += f'<div class="error box narrow" role="alert">{esc(fehler_text)}</div>'
         inventur_banner = msg_banner + inventur_banner
-        employee_options = "".join(f'<option value="{esc(name)}">{esc(name)}</option>' for name in employee_names)
         tasks = []
         for task in normalize_cockpit_tasks(location.get("cockpit_tasks", [])):
             if not task.get("active"):
@@ -5653,9 +5637,11 @@ class App(BaseHTTPRequestHandler):
                 if not item.get("active"):
                     continue
                 state_info = state_details.get(("order", item["id"]), {})
-                if state_info.get("state") == "paid_picked" and not cockpit_state_is_from_today(state_info):
+                if state_info.get("state") in ("paid_picked", "picked_invoice") and not cockpit_state_is_from_today(state_info):
                     continue
-                cockpit_orders.append(item)
+                if (item.get("pickup_date") or "") > berlin_now().strftime("%Y-%m-%d"):      # nur was heute ansteht (oder liegen geblieben ist)
+                    continue
+                cockpit_orders.append((item, state_info))
         task_cards = []
         for task in tasks:
             info = state_details.get(("task", task["id"]), {})
@@ -5667,102 +5653,12 @@ class App(BaseHTTPRequestHandler):
                 <form method="post" action="/cockpit/task" class="cockpit-item cockpit-task-form {'is-done' if done else ''}">
                     <input type="hidden" name="task_id" value="{esc(task['id'])}">
                     <input type="hidden" name="state" value="{'open' if done else 'done'}">
-                    <input type="hidden" name="completed_by" value="">
                     <input type="hidden" name="pin" value="">
-                    <button type="submit" class="cockpit-check" aria-label="Aufgabe abhaken">{'✓' if done else ''}</button>
+                    <button type="submit" class="cockpit-check" aria-label="{'Aufgabe wieder öffnen' if done else 'Aufgabe abhaken'}">{'✓' if done else ''}</button>
                     <div>{image}<strong>{esc(task['title'])}</strong>{f'<span>erledigt von {esc(completed_by)}</span>' if done and completed_by else ('<span>erledigt</span>' if done else '<span>offen</span>')}</div>
                 </form>
                 """
             )
-        order_section = ""
-        order_cards = []
-        def cockpit_order_card(item):
-            state = states.get(("order", item["id"]), "open")
-            image = f'<img class="cockpit-thumb" src="/uploads/{esc(item["image_filename"])}" alt="">' if item.get("image_filename") else ""
-            state_label = {
-                "paid_picked": "bezahlt & abgeholt",
-                "picked_invoice": "abgeholt & Rechnungsstellung",
-            }.get(state, "offen")
-            return f"""
-            <article class="cockpit-order {'is-done' if state != 'open' else ''}">
-                <div>
-                    {image}
-                    <strong>{esc(item['title'])}</strong>
-                    {f'<p class="cockpit-abholung">Abholung: {esc(format_iso_date(item["pickup_date"]))}</p>' if item.get("pickup_date") else ''}
-                    {f'<p>{esc(item["note"])}</p>' if item.get("note") else ''}
-                    <span class="cockpit-state">{esc(state_label)}</span>
-                </div>
-                <div class="cockpit-order-actions">
-                    <form method="post" action="/cockpit/order-state">
-                        <input type="hidden" name="order_id" value="{esc(item['id'])}">
-                        <input type="hidden" name="state" value="paid_picked">
-                        <button class="button" type="submit">bezahlt & abgeholt</button>
-                    </form>
-                    <form method="post" action="/cockpit/order-state">
-                        <input type="hidden" name="order_id" value="{esc(item['id'])}">
-                        <input type="hidden" name="state" value="picked_invoice">
-                        <button class="button" type="submit">abgeholt & Rechnungsstellung</button>
-                    </form>
-                    <form method="post" action="/cockpit/order-state">
-                        <input type="hidden" name="order_id" value="{esc(item['id'])}">
-                        <input type="hidden" name="state" value="open">
-                        <button class="button" type="submit">zurücksetzen</button>
-                    </form>
-                </div>
-            </article>
-            """
-        if is_schwarzenbek_location(location):
-            for item in cockpit_orders:
-                order_cards.append(cockpit_order_card(item))
-            today_iso = berlin_now().date().strftime("%Y-%m-%d")
-            production_states = {}
-            for source_location in get_locations():
-                if normalize_production_jobs(source_location.get("production_jobs", [])):
-                    production_states.update(get_cockpit_states(source_location["id"]))
-            today_jobs = [
-                job for job in ohne_uebernommene_jobs(production_jobs_from_all_locations())
-                if job.get("active") and job["section"] in ["eisvitrinen", "eistorten"] and job["due_date"] == today_iso
-            ]
-            for job in sorted(today_jobs, key=lambda item: (item["section"], item["title"].lower())):
-                job_state = production_states.get(("production_job", job["id"]), "open")
-                done = job_state == "done"
-                image = f'<img class="cockpit-thumb" src="/uploads/{esc(job["image_filename"])}" alt="">' if job.get("image_filename") else ""
-                order_cards.append(
-                    f"""
-                    <form method="post" action="/cockpit/production-job" class="cockpit-order production-job {'is-done' if done else ''}">
-                        <input type="hidden" name="job_id" value="{esc(job['id'])}">
-                        <input type="hidden" name="state" value="{'open' if done else 'done'}">
-                        <button type="submit" class="cockpit-check" aria-label="Auftrag abhaken">{'✓' if done else ''}</button>
-                        <div>
-                            {image}
-                            <strong>{esc(PRODUCTION_SECTIONS.get(job['section'], job['section']))}: {esc(job.get('customer_name') or job['title'])}</strong>
-                            {f'<p>{esc(job.get("order_text", ""))}</p>' if job.get("order_text") else ''}
-                            {f'<p>{esc(job["note"])}</p>' if job.get("note") else ''}
-                            <span class="cockpit-state">{'fertiggestellt' if done else ('angefangen' if job_state == 'started' else 'heute')}</span>
-                        </div>
-                    </form>
-                    """
-                )
-            order_section = f"""
-            <section class="box cockpit-panel">
-                <div class="section-head"><div><h2>Kundenabholungen und Aufträge</h2><p class="muted">Hinterlegte Abholungen und heute fällige Eisvitrinen/Eistorten.</p></div><span class="pill">{len(order_cards)}</span></div>
-                <div class="cockpit-list">{''.join(order_cards) if order_cards else '<p class="muted">Für diesen Standort sind aktuell keine Bestellungen hinterlegt.</p>'}</div>
-            </section>
-            """
-        elif cockpit_orders:
-            for item in cockpit_orders:
-                order_cards.append(cockpit_order_card(item))
-            order_section = f"""
-            <section class="box cockpit-panel">
-                <div class="section-head"><div><h2>Kundenabholungen</h2><p class="muted">Status für hinterlegte Abholungen setzen.</p></div><span class="pill">{len(cockpit_orders)}</span></div>
-                <div class="cockpit-list">{''.join(order_cards)}</div>
-            </section>
-            """
-        quick_actions = []
-        if location_can_order(location):
-            quick_actions.append('<a class="button primary" href="/">Shop öffnen</a>')
-        if location_can_time(location):
-            quick_actions.append('<a class="button primary" href="/standort/zeit">Zeiterfassung öffnen</a>')
         info_cards = []
         for info_item in cockpit_infos:
             image = f'<img class="cockpit-thumb" src="/uploads/{esc(info_item["image_filename"])}" alt="">' if info_item.get("image_filename") else ""
@@ -5866,8 +5762,6 @@ class App(BaseHTTPRequestHandler):
                 </details>
             </section>
             """
-        heute_iso_text = berlin_now().date().strftime("%Y-%m-%d")
-        abholungen_heute = [i for i in cockpit_orders if i.get("pickup_date") == heute_iso_text]
         aufgaben_erledigt = sum(1 for t in tasks if state_details.get(("task", t["id"]), {}).get("state") == "done")
         wochentag = WOCHENTAGE_KURZ[berlin_now().weekday()]
         try:
@@ -5876,36 +5770,17 @@ class App(BaseHTTPRequestHandler):
             _inv_offen = False
         _ungelesen = count_unread_messages("location", buyer_key)
         kacheln_html = nav8.standort_kacheln_html(location_can_time(location), location_can_order(location), _ungelesen, _inv_offen, symbol)
-        try:
-            _ort = (location["id"], location["name"])
-            _heute_liste = aut.heutige_abholungen(_ort)
-        except Exception:
-            _heute_liste = []
-        _zeilen = []
-        for e in _heute_liste[:12]:
-            produkt = "; ".join((str(int(p["menge"])) + "× " if p.get("menge") else "") + str(p["produkt"]) for p in e["posten"][:2])
-            zahl = aut.ZAHL_NAMEN.get(e["zahl_bestaetigt"], "")
-            rechnung = '<span class="status-marke warn">Rechnung gewünscht</span>' if e.get("rechnung_noetig") else ""
-            zeit = esc(e["abholzeit"]) if e.get("abholzeit") else "–"
-            _zeilen.append(
-                f'<a class="abholung-zeile" href="/standort/auftrag?id={e["id"]}"><b class="abholung-zeit">{zeit}</b>'
-                f'<span class="abholung-text"><b>{esc(e["kunde_name"])}</b><small>{esc(produkt)}</small>'
-                f'<span class="abholung-marken">{f"<span class=status-marke>{esc(zahl)}</span>" if zahl else ""}{rechnung}</span></span>'
-                '<span class="vw-pfeil" aria-hidden="true">›</span></a>')
-        abholungen_html = (f'<section class="box cockpit-panel abholungen-heute"><div class="section-head"><div><h2>Heutige Abholungen</h2>'
-                           f'<p class="muted">Antippen zum Bearbeiten: bezahlt, bereits bezahlt oder Rechnung gewünscht.</p></div><span class="pill">{len(_heute_liste)}</span></div>'
-                           f'<div class="abholung-liste">{"".join(_zeilen) if _zeilen else "<p class=muted>Heute stehen keine Abholungen an.</p>"}</div></section>')
+        abholungen_html = vau.abholungen_heute((location["id"], location["name"]), cockpit_orders, query)
         _prozent = round(100 * aufgaben_erledigt / len(tasks)) if tasks else 0
         tag_kopf = f"""
         <div class="tag-kopf"><div><h2>Tagesübersicht</h2><p>{esc(location['name'])} · {wochentag}, {berlin_now().strftime('%d.%m.%Y')}</p></div></div>
         {kacheln_html}"""
         body = f"""
-        {f'<div class="success box narrow">{esc(msg)}</div>' if msg else ''}
         <div class="task-complete-modal" id="taskCompleteModal" hidden>
             <div class="task-complete-card">
-                <h2>Wer hat die Aufgabe erledigt?</h2>
-                <label>Personal<select id="taskCompletePerson" size="6">{employee_options}</select></label>
-                <label>Persönliche PIN<input id="taskCompletePin" type="password" inputmode="numeric" autocomplete="off" placeholder="{'Pflicht' if bw.pflicht_aktiv() else 'sobald vergeben'}"></label>
+                <h2 id="taskCompleteTitel">Aufgabe abhaken</h2>
+                <p id="taskCompleteAufgabe"></p>
+                <label>Persönliche PIN<input id="taskCompletePin" class="pin-eingabe" type="password" inputmode="numeric" autocomplete="off"></label>
                 <div class="table-actions">
                     <button class="button" type="button" id="taskCompleteCancel">Abbrechen</button>
                     <button class="primary" type="button" id="taskCompleteConfirm">Speichern</button>
@@ -5931,148 +5806,24 @@ class App(BaseHTTPRequestHandler):
                 <div class="cockpit-list">{''.join(task_cards) if task_cards else '<p class="muted">Für diesen Standort sind aktuell keine Tagesaufgaben hinterlegt.</p>'}</div>
             </section>
             {abholungen_html}
-            {order_section}
             {info_section}
         </section>
         {production_section}
         """
         self.send_html(page("Cockpit", body, buyer_key=buyer_key))
 
-    def show_location_orders(self, query=None):
-        """Bestellsuche für den Standort: nur die eigenen internen Bestellungen.
+    def standort_nachrichten_seite(self):
+        ort = self.ap07_standort()
+        if not ort:
+            return self.redirect("/login")
+        return self.send_html(page("Nachrichten", sna.pin_seite(ort), buyer_key=ort[0]))
 
-        Bewusst ohne Händler, Preise und Einkaufsdaten – der Standort sieht,
-        was bestellt wurde und ob es erledigt ist, mehr nicht.
-        """
-        buyer_key = self.current_buyer_key()
-        location = find_location(buyer_key) if buyer_key else None
-        if not location:
+    def standort_nachrichten_post(self, path):
+        ort = self.ap07_standort()
+        if not ort:
             return self.redirect("/login")
-        query = query or {}
-        suche = self.query_text(query, "q")
-        eigene = [o for o in get_orders() if o["location"] in (location["name"], location["id"])]
-        zeilen = []
-        for order in eigene[:200]:
-            posten = get_order_items(order["id"])
-            text = " ".join(
-                [str(order["ordered_by"] or ""), str(order["note"] or ""), str(order["order_number"] or "")]
-                + [p["product_name"] for p in posten]
-            )
-            if suche and not suche_passt(text, suche):
-                continue
-            erledigt = bool(order["completed_at"])
-            liste = "".join(
-                f'<li>{p["quantity"]} × {esc(p["product_name"])} <small>{esc(p["package_size"])}</small></li>'
-                for p in posten
-            ) or "<li class='muted'>Keine Positionen</li>"
-            notiz = f'<p class="muted">„{esc(order["note"])}“</p>' if order["note"] else ""
-            zeilen.append(
-                f'<article class="box"><div class="section-head"><div><h3>{esc(freundliches_datum(order["created_at"]))}</h3>'
-                f'<p class="muted">{esc(order["ordered_by"] or "")} · {len(posten)} Positionen</p></div>'
-                f'<span class="status {"ok" if erledigt else "offen"}">{"erledigt" if erledigt else "offen"}</span></div>'
-                f'{notiz}<ul>{liste}</ul></article>'
-            )
-        body = f"""
-        <div class="tag-kopf"><div><h2>Bestellsuche</h2><p>Eure letzten 200 Bestellungen · Suche nach Artikel, Name oder Notiz</p></div></div>
-        <form method="get" action="/meine-bestellungen" class="box" style="display:flex;gap:10px;flex-wrap:wrap">
-            <input type="search" name="q" value="{esc(suche)}" placeholder="Zum Beispiel Vanille oder Name" style="flex:1 1 240px">
-            <button class="primary" type="submit">Suchen</button>
-            {'<a class="button" href="/meine-bestellungen">Zurücksetzen</a>' if suche else ''}
-        </form>
-        {''.join(zeilen) if zeilen else '<p class="muted box">Keine passenden Bestellungen gefunden.</p>'}
-        """
-        self.send_html(page("Bestellsuche", body, buyer_key=buyer_key))
-
-    def show_location_message_select(self, query=None):
-        buyer_key = self.current_buyer_key()
-        if not buyer_key:
-            return self.redirect("/login")
-        location = find_location(buyer_key)
-        if not location:
-            return self.redirect("/login")
-        employees = get_time_employee_names(True)
-        unread_threads = unread_message_recipients(buyer_key)
-        unread_names = [
-            f"<span>{esc(thread['recipient_name'])} <b>{int(thread.get('unread_location') or 0)}</b></span>"
-            for thread in unread_threads
-        ]
-        employee_buttons = [
-            f'<a class="button message-person-button" href="/messages?recipient={quote_plus(name)}#messageChat">{esc(name)}</a>'
-            for name in employees
-        ]
-        body = f"""
-        <div class="task-complete-modal message-select-modal">
-            <div class="task-complete-card message-select-card">
-                <h2>Wer möchte Nachrichten öffnen?</h2>
-                <p class="muted">Bitte wähle zuerst den Namen aus. Danach werden nur die Nachrichten dieser Person angezeigt.</p>
-                <div class="message-unread-box">
-                    <strong>Ungelesene Nachrichten</strong>
-                    <div>{''.join(unread_names) if unread_names else '<span>Keine ungelesenen Nachrichten.</span>'}</div>
-                </div>
-                <div class="message-person-grid">{''.join(employee_buttons) if employee_buttons else '<p class="error">Es sind noch keine Personen angelegt.</p>'}</div>
-                <a class="button" href="/cockpit">Zurück zum Cockpit</a>
-            </div>
-        </div>
-        """
-        self.send_html(page("Nachrichten auswählen", body, buyer_key=buyer_key))
-
-    def show_location_messages(self, query=None):
-        buyer_key = self.current_buyer_key()
-        if not buyer_key:
-            return self.redirect("/login")
-        location = find_location(buyer_key)
-        if not location:
-            return self.redirect("/login")
-        query = query or {}
-        msg = (query.get("msg", [""])[0] or "").strip()
-        error = (query.get("error", [""])[0] or "").strip()
-        selected_recipient = (query.get("recipient", [""])[0] or "").strip()
-        employees = get_time_employee_names(True)
-        if not selected_recipient or selected_recipient not in employees:
-            return self.redirect("/messages/select")
-        messages = get_cockpit_messages(buyer_key, selected_recipient, mark_read_for="location")
-        chat_rows = []
-        for message in messages:
-            own = message["sender_role"] == "location"
-            chat_rows.append(
-                f"""
-                <article class="chat-message {'own' if own else 'other'}">
-                    <strong>{esc(message['sender_name'])}</strong>
-                    <p>{esc(message['message'])}</p>
-                    <span>{esc(message['created_at'])}</span>
-                </article>
-                """
-            )
-        reply_form = ""
-        if selected_recipient:
-            reply_form = f"""
-            <form method="post" action="/messages/send" class="message-compose" data-preserve-scroll>
-                <input type="hidden" name="recipient_name" value="{esc(selected_recipient)}">
-                <label>Nachricht<textarea name="message" rows="4" required placeholder="Nachricht schreiben"></textarea></label>
-                <button class="primary" type="submit">Senden</button>
-            </form>
-            """
-        body = f"""
-        {f'<div class="success box narrow">{esc(msg)}</div>' if msg else ''}
-        {f'<div class="error box narrow">{esc(error)}</div>' if error else ''}
-        <section class="box">
-            <div class="section-head">
-                <div><h2>Nachrichten für {esc(selected_recipient)}</h2><p class="muted">Hier werden nur Nachrichten von oder für diese Person angezeigt.</p></div>
-                <div class="table-actions">
-                    <a class="button" href="/messages/select">Person wechseln</a>
-                    <a class="button" href="/cockpit">Zurück zum Cockpit</a>
-                </div>
-            </div>
-        </section>
-        <section class="message-layout message-layout-single" id="messageChat">
-            <div class="box message-chat">
-                <h2>{esc(selected_recipient) if selected_recipient else 'Chat'}</h2>
-                <div class="chat-list">{''.join(chat_rows) if chat_rows else '<p class="muted">Noch keine Nachrichten für diese Person.</p>'}</div>
-                {reply_form}
-            </div>
-        </section>
-        """
-        self.send_html(page("Nachrichten", body, buyer_key=buyer_key))
+        koerper = sna.post(ort, path, self.read_form())      # zuerst: danach stimmt der Punkt für Ungelesenes in der Leiste
+        return self.send_html(page("Nachrichten", koerper, buyer_key=ort[0]))
 
     def show_time_form(self, error="", query=None):
         buyer_key = self.current_buyer_key()
@@ -8942,6 +8693,8 @@ class App(BaseHTTPRequestHandler):
                 "paid_picked": '<span class="vw-marke gruen">bezahlt &amp; abgeholt</span>',
                 "picked_invoice": '<span class="vw-marke rot">abgeholt – Rechnung offen</span>',
             }.get(zustand, '<span class="vw-marke blau">offen</span>')
+            if zustand in ("paid_picked", "picked_invoice") and info.get("completed_by"):
+                marke += f' <span class="vw-klein">bestätigt von {esc(info["completed_by"])}, {esc(info["updated_at"])}</span>'
         elif art == "produktion":
             marke = {"started": '<span class="vw-marke honig">in Arbeit</span>', "done": '<span class="vw-marke gruen">fertig</span>'}.get(zustand, '<span class="vw-marke blau">offen</span>')
         else:
@@ -11095,8 +10848,8 @@ class App(BaseHTTPRequestHandler):
                 return self.handle_cockpit_order_state()
             if path == "/cockpit/production-job":
                 return self.handle_cockpit_production_job_state()
-            if path == "/messages/send":
-                return self.handle_location_message_send()
+            if path in ("/messages/open", "/messages/send"):
+                return self.standort_nachrichten_post(path)
             if path == "/api/production-job":
                 return self.handle_api_production_job()
             if path == "/api/webshop-bestellung":
@@ -11299,23 +11052,14 @@ class App(BaseHTTPRequestHandler):
         form = self.read_form()
         task_id = self.form_value(form, "task_id").strip()
         state = self.form_value(form, "state", "open").strip()
-        completed_by = self.form_value(form, "completed_by").strip()
         valid_ids = {task["id"] for task in normalize_cockpit_tasks((location or {}).get("cockpit_tasks", []))}
         if task_id not in valid_ids:
             return self.redirect("/cockpit?msg=" + quote_plus("Aufgabe wurde nicht gefunden."))
-        person_id = ""
-        pin = self.form_value(form, "pin").strip()
-        if state == "done" and (pin or bw.pflicht_aktiv()):
-            # AP07 §12: Erledigen mit persönlicher PIN – gespeichert wird die dauerhafte Personenkennung
-            person, fehler, _ = bw.pin_zuordnen(pin, buyer_key)
-            if not person:
-                return self.redirect("/cockpit?msg=" + quote_plus(fehler or "Die PIN stimmt nicht."))
-            completed_by, person_id = person["name"], person["id"]
-        elif state == "done" and completed_by not in get_time_employee_names(True):
-            return self.redirect("/cockpit?msg=" + quote_plus("Bitte auswählen, wer die Aufgabe erledigt hat."))
-        elif state == "done":
-            person_id = mit.id_zu_name(completed_by) or ""
-        set_cockpit_state(buyer_key, "task", task_id, state, completed_by if state == "done" else "", person_id)
+        # Abhaken und Zurücknehmen nur mit persönlicher PIN; gespeichert wird die dauerhafte Personenkennung (Betreiber, 29.12.2026)
+        person, fehler, _ = bw.pin_zuordnen(self.form_value(form, "pin"), buyer_key)
+        if not person:
+            return self.redirect("/cockpit?error=" + quote_plus(fehler or "Die PIN stimmt nicht."))
+        set_cockpit_state(buyer_key, "task", task_id, state, person["name"], person["id"])
         return self.redirect("/cockpit")
 
     def handle_cockpit_order_state(self):
@@ -11325,35 +11069,18 @@ class App(BaseHTTPRequestHandler):
         location = find_location(buyer_key)
         form = self.read_form()
         order_id = self.form_value(form, "order_id").strip()
-        state = self.form_value(form, "state", "open").strip()
+        vermerk = self.form_value(form, "vermerk").strip()
         valid_ids = {item["id"] for item in normalize_cockpit_orders((location or {}).get("cockpit_orders", []))}
         if order_id not in valid_ids:
             return self.redirect("/cockpit?msg=" + quote_plus("Bestellinformation wurde nicht gefunden."))
-        set_cockpit_state(buyer_key, "order", order_id, state)
+        zustaende = {"bezahlt": "paid_picked", "rechnung": "picked_invoice", "zuruecksetzen": "open"}
+        person, fehler = None, "Bitte angeben, ob der Kunde bezahlt hat oder eine Rechnung wünscht."
+        if vermerk in zustaende:
+            person, fehler, _ = bw.pin_zuordnen(self.form_value(form, "pin"), buyer_key)
+        if not person:
+            return self.redirect(f"/cockpit?offen={quote_plus(order_id)}&vermerk={quote_plus(vermerk)}&error=" + quote_plus(fehler) + "#abholungen")
+        set_cockpit_state(buyer_key, "order", order_id, zustaende[vermerk], person["name"], person["id"])
         return self.redirect("/cockpit")
-
-    def handle_location_message_send(self):
-        buyer_key = self.current_buyer_key()
-        if not buyer_key:
-            return self.redirect("/login")
-        location = find_location(buyer_key)
-        if not location:
-            return self.redirect("/login")
-        form = self.read_form()
-        recipient_name = self.form_value(form, "recipient_name").strip()
-        message = self.form_value(form, "message").strip()
-        if recipient_name not in get_time_employee_names(True):
-            return self.redirect("/messages/select")
-        if not message:
-            return self.redirect("/messages?recipient=" + quote_plus(recipient_name) + "&error=" + quote_plus("Bitte eine Nachricht eingeben."))
-        create_cockpit_message(location["id"], recipient_name, "location", location["name"], message)
-        send_push_notification({
-            "title": "Neue Nachricht",
-            "body": f"{location['name']} an {recipient_name}: {message[:90]}",
-            "url": "/admin/messages",
-            "tag": f"message-{location['id']}-{normalize_text_key(recipient_name)}",
-        })
-        return self.redirect("/messages?recipient=" + quote_plus(recipient_name) + "&msg=" + quote_plus("Nachricht wurde gesendet."))
 
     def handle_admin_message_gelesen(self):
         """Ein Gespräch als gelesen markieren – dasselbe, was beim Öffnen geschieht."""
@@ -13215,8 +12942,11 @@ def main():
     lpr.init(DB_PATH)                                    # nur vorgegebene Lieferanten beobachten (zwei zusätzliche Spalten)
     mab.rechnungs_filter_anschluss(rechnungs_absender_filter)
     vap11.init({"esc": esc, "admin_kopf": admin_kopf, "admin_meldungen": admin_meldungen, "get_locations": get_locations, "standort_name": location_label,
-                "geheimnis": APP_SECRET, "pin_zuordnen": bw.pin_zuordnen, "mitarbeiter": mit,
+                "geheimnis": APP_SECRET, "pin_zuordnen": bw.pin_zuordnen, "mitarbeiter": mit, "nachricht_hinweis": sna.hinweisfenster,
                 "pins": bw, "sich": sich, "unternehmen": unternehmen_jetzt, "wer": lambda h: h.ap02_wer()})
+    sna.init({"db_pfad": DB_PATH, "unternehmen": unternehmen_jetzt, "mitarbeiter": mit, "pin_zuordnen": bw.pin_zuordnen, "find_location": find_location,
+              "senden": create_cockpit_message, "vorgang": bw.neue_vorgang_id, "zeit": lambda: berlin_now().strftime("%d.%m.%Y %H:%M"),
+              "sitzung_zeichen": vap11._sitzung_zeichen, "sitzung_pruefen": vap11._sitzung_pruefen})
     bn.init(DB_PATH, DATA_DIR, {"unternehmen_setzen": unternehmen_setzen_kontext, "aufgaben_offen": aut.aufgaben_offen, "unternehmen_liste": lambda: [u["id"] for u in mand.liste()],
                                 "benutzer": sich.benutzer, "rechte_von": rechte_mit_standort, "push_konfig": push_konfig, "sicherung_status": lambda: sic.status(),
                                 "gebremst": sich.gebremst})        # AP12: Benachrichtigungszentrale (additive Tabellen bn_*)

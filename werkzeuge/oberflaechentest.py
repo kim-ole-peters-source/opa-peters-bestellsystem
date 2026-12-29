@@ -93,7 +93,7 @@ def main():
         melde("O3e", "Startseite „Heute“ mit „Zu erledigen“ und Tagesstand vorhanden", 'class="heute-tun"' in text and "Zu erledigen" in text and "Tagesstand" in text)
 
         # 2 Standort
-        seiten_s = ["/cockpit", "/meine-bestellungen", "/meine-bestellungen?q=Last", "/messages/select", "/standort/zeit", "/"]
+        seiten_s = ["/cockpit", "/standort/auftraege", "/standort/auftraege?suche=Last", "/messages/select", "/standort/zeit", "/"]
         schlecht = []
         for s in seiten_s:
             status, text, _ = lt.ruf(s, cookie=sz)
@@ -101,8 +101,8 @@ def main():
                 schlecht.append(f"{s}: HTTP {status}")
         melde("O4", "Standortseiten laden im Standortrahmen ohne Verwaltungsmenü", not schlecht, "; ".join(schlecht[:4]) or "alle in Ordnung")
         _, cock, _ = lt.ruf("/cockpit", cookie=sz)
-        melde("O4b", "Tagesübersicht zeigt Tagesaufgaben, Kundenabholungen und Infos", all(
-            x in cock for x in ("Tagesübersicht", "Tagesaufgaben", "Kundenabholungen", "Betriebliche Informationen")))
+        melde("O4b", "Tagesübersicht zeigt Tagesaufgaben, Kundenbestellungen und Infos", all(
+            x in cock for x in ("Tagesübersicht", "Tagesaufgaben", "Kundenbestellungen heute", "Betriebliche Informationen")))
         gesperrt = []
         for s in ("/admin", "/admin/orders", "/admin/settings", "/admin/benutzer",
                   "/admin/sicherung", "/admin/rezepte", "/admin/locations", "/admin/protokoll"):
@@ -110,21 +110,12 @@ def main():
             if status == 200 and 'class="seite-nav"' in text:
                 gesperrt.append(s)
         melde("O5", "Der Standort kommt in keine Verwaltungsseite", not gesperrt, ", ".join(gesperrt[:4]) or "9 Seiten geprüft")
-        _, best, _ = lt.ruf("/meine-bestellungen", cookie=sz)
-        verboten = [w for w in ("Backring", "Transgourmet", "Amazon", "Einkaufspreis", "einkaufspreis") if w in best]
-        melde("O5b", "Bestellsuche zeigt keine Händler und keine Preise", not verboten, ", ".join(verboten))
-        _, eigene_b, _ = lt.ruf("/meine-bestellungen", cookie=bu)
-        import sqlite3
-        c = sqlite3.connect(os.path.join(DATEN, "bestellsystem.db"))
-        c.execute("UPDATE orders SET ordered_by='Nur-Schwarzenbek-Marke' WHERE location='schwarzenbek'")
-        c.commit(); c.close()
-        _, eigene_s, _ = lt.ruf("/meine-bestellungen?q=Nur-Schwarzenbek-Marke", cookie=sz)
-        _, eigene_b, _ = lt.ruf("/meine-bestellungen?q=Nur-Schwarzenbek-Marke", cookie=bu)
-        melde("O5d", "Schwarzenbek findet seine Bestellung, Büchen findet sie nicht",
-              "Keine passenden" not in eigene_s and "Keine passenden" in eigene_b)
+        # Die Bestellsuche am Standort entfällt seit 29.12.2026; die alte Adresse führt zu „Kundenauftrag suchen“
+        status, _, kopf = lt.ruf("/meine-bestellungen", cookie=sz)
+        melde("O5b", "Alte Bestellsuche führt zu „Kundenauftrag suchen“", status in (302, 303) and kopf.get("Location") == "/standort/auftraege", f"HTTP {status}")
         # 3 Ohne Anmeldung
-        status, _, _ = lt.ruf("/meine-bestellungen")
-        melde("O6", "Ohne Anmeldung keine Bestellsuche", status in (200, 302, 303) and "Bestellsuche" not in lt.ruf("/meine-bestellungen")[1])
+        status, text, _ = lt.ruf("/standort/auftraege")
+        melde("O6", "Ohne Anmeldung keine Auftragssuche", status in (302, 303) and "Kundenauftrag suchen" not in text)
 
         if fotos:
             os.makedirs(fotos, exist_ok=True)
@@ -154,7 +145,7 @@ def main():
                      vorher=lambda pg: pg.click(".glocke > summary"))
                 foto("standort_tagesuebersicht_ipad.png", "/cockpit", "buyer", sz, 1024, 768)
                 foto("standort_tagesuebersicht_iphone.png", "/cockpit", "buyer", sz, 390, 844)
-                foto("standort_bestellsuche_ipad.png", "/meine-bestellungen", "buyer", sz, 1024, 768)
+                foto("standort_auftragssuche_ipad.png", "/standort/auftraege", "buyer", sz, 1024, 768)
                 foto("anmeldung_iphone.png", "/login", "", "", 390, 844)
                 b.close()
             print(f"Bildschirmfotos in {fotos}")

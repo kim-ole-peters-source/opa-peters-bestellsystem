@@ -489,3 +489,10 @@ Stammdaten, Übernahme mit Vorschau, Vergütungsverlauf (verschlüsselt), Zeiter
 
 ### AP12 – Umsetzungsstand (14.12.2026)
 AP12-1 bis AP12-12 umgesetzt und mit künstlichen Daten getestet (`werkzeuge/ap12test_web.py`). Offen bleibt der praktische Push-Test auf echten Geräten und die VAPID-Einrichtung auf dem Server. Siehe `docs/AP12_ABSCHLUSS.md`.
+
+### Standortgeräte – Entscheidungen des Betreibers (29.12.2026)
+- Zu AP03-9/AP03-14: Am Standort gibt es nur noch „Kundenauftrag suchen“; „Bestellsuche“ entfällt. Ein Name, ein Teil des Namens (z. B. nur der Vorname) oder das Datum genügt.
+- Zu AP03-10/AP03-13: Tagesaufgaben nur per persönlicher PIN, keine Namensauswahl.
+- Zu AP07-4: Die Tagesübersicht zeigt die Kundenbestellungen des Tages (keine internen). Bei der Abholung ist die Angabe bezahlt oder Rechnung Pflicht; der Vermerk steht im Auftrag der Verwaltung.
+- Neu: Der Text eines Änderungswunsches vom Standort erscheint in der Verwaltung fett und rot.
+- Neu: Nachrichten am Standort öffnen erst nach PIN; beim Einstempeln weist ein Fenster auf ungelesene Nachrichten der Verwaltung hin.

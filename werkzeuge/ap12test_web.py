@@ -211,8 +211,8 @@ def seed():
     # Echte Preisfrage (seit 29.12.2026): vorgegebener Lieferant, zugeordneter Artikel, neuer Preis
     lid = sql("SELECT id FROM stamm_lieferanten WHERE schluessel='baeckerei-grossmann'")[0]["id"]
     aid = sql("SELECT id FROM products WHERE artikelnummer='4711'")[0]["id"]
-    sql("UPDATE stamm_lieferanten SET rechnung_abruf=1 WHERE id=?", (lid,))
-    sql("UPDATE rg_rechnungen SET lieferant_id=? WHERE id=?", (lid, rid))
+    sql_w("UPDATE stamm_lieferanten SET rechnung_abruf=1 WHERE id=?", lid)
+    sql_w("UPDATE rg_rechnungen SET lieferant_id=? WHERE id=?", lid, rid)
     bz = ins("produkt_haendler", product_id=aid, unternehmen_id=1, lieferant_id=lid, haendler="Bäckerei Großmann", einkaufspreis=20.0, aktiv=1)
     ins("rg_positionen", rechnung_id=rid, unternehmen_id=1, art="artikel", status="bereit", beschreibung="Mehl", product_id=aid, bezug_id=bz, alter_preis=20.0, neuer_preis=22.0, blockiert=0)
     ins("mail_nachrichten", unternehmen_id=1, konto="auftrag", message_id="<m1@test>", richtung="ein", bereich="auftrag", absender="kunde@kunde.invalid", empfaenger="auftrag@opapeters.invalid", betreff="Frage zur Torte Hochzeit", text="Bitte Himbeer-Füllung geheimwort", bestellung_id=1, importiert_am=h + " 09:00:00", datum=h)
