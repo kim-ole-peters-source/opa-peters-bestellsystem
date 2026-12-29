@@ -14,7 +14,7 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
-- **Neu:** Produktübersicht 0.4.0: Bestellübersicht auf `/shop/`, vier Direktkacheln für die Startseite, Angaben automatisch auf den Produktseiten, Leiste auf Telefonen. Einzeln schaltbar unter WooCommerce > Produktübersicht, ab Werk aus. Nicht freigegeben, live nicht installiert.
+- **Neu:** Produktübersicht 0.4.1: Bestellübersicht auf `/shop/`, vier Direktkacheln für die Startseite, Angaben automatisch auf den Produktseiten, Leiste auf Telefonen. Einzeln schaltbar unter WooCommerce > Produktübersicht, ab Werk aus. Nicht freigegeben, live nicht installiert.
 
 ### 29.12.2026 – Abholerinnerung (Zweig `dev/phase3-wunschtermin-2026-12-29`)
 

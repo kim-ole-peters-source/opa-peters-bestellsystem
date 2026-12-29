@@ -2,7 +2,7 @@
 /**
  * Plugin Name: OPA PETERS – Produktübersicht mit Schnellauswahl
  * Description: Stellt den Kurzbefehl [opa_katalog kategorie="eistorten"] bereit: alle Produkte einer Kategorie, Größe und Menge ohne Seitenwechsel wählen, freiwilliger Filter nach Personenzahl. Zeigt außerdem Verkaufsaktionen der Zentrale: [opa_aktionen platz="start"] und Seiten unter /aktion/NAME/. Unter WooCommerce > Produktübersicht lassen sich die Bestellübersicht auf der Shopseite, Direktkacheln, Angaben auf Produktseiten und die Leiste am Telefon einschalten. Ab Werk ist alles aus.
- * Version: 0.4.0
+ * Version: 0.4.1
  * Requires PHP: 7.4
  * Author: OPA PETERS
  */
@@ -21,7 +21,7 @@ if (!defined('ABSPATH')) { exit; }
  * Nach dem Hinzufügen meldet die Seite die WooCommerce-Ereignisse „added_to_cart“; ein seitlicher Warenkorb kann sich daran öffnen.
  */
 final class OPK_Katalog {
-    const VERSION = '0.4.0';
+    const VERSION = '0.4.1';
     const WEGE = array('eistorten' => array('Eistorten', '/eistorten/'), 'eispralinen' => array('Eispralinen', '/eispralinen/'), 'eisvitrinen' => array('Eisvitrinen', '/eisvitrinen/'), 'eistonnen' => array('Eistonnen', '/eistonne/'));
     const KACHELTEXT = array('eistorten' => 'Direkt zum Sortiment', 'eispralinen' => 'Boxen und Sorten', 'eisvitrinen' => 'Direkt zur Reservierung', 'eistonnen' => 'Individuell anfragen');
     const MAX_MENGE = 999;
@@ -422,7 +422,7 @@ final class OPK_Katalog {
 
     // ------------------------------------------------------------------ Verwaltung
 
-    public static function menue() { add_submenu_page('woocommerce', 'Produktübersicht', 'Produktübersicht', 'manage_woocommerce', 'opk', array(__CLASS__, 'verwaltung')); }
+    public static function menue() { add_submenu_page('woocommerce', 'Produktübersicht', 'Produktübersicht', 'manage_woocommerce', 'opk-einstellungen', array(__CLASS__, 'verwaltung')); }
 
     public static function verwaltung() {
         if (!current_user_can('manage_woocommerce')) { return; }
@@ -441,7 +441,7 @@ final class OPK_Katalog {
         if (!current_user_can('manage_woocommerce')) { wp_die('Keine Berechtigung.'); }
         check_admin_referer('opk_speichern');
         update_option(self::EINSTELLUNGEN, self::bereinigt(wp_unslash($_POST)), true);
-        wp_safe_redirect(admin_url('admin.php?page=opk'));
+        wp_safe_redirect(admin_url('admin.php?page=opk-einstellungen'));
         exit;
     }
 
