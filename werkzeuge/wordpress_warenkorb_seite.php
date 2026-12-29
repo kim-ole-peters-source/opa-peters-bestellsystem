@@ -78,7 +78,9 @@ final class OPR2_Plugin {
     function checkout_pickup_field() { echo 'ALTES FELD'; } function validate_checkout($d, $e) { $e->add('alt', 'ALTE PRUEFUNG'); } function save_pickup_date() {} function confirm_woo_capacity() {}
 }
 OPR2_Plugin::instance();
-class OPBM_Central_Booking { static function settings() { global $TEST; return array('product_blocked' => $TEST['wp_sperren']); } }
+class OPBM_Central_Booking { static function settings() { global $TEST; return array('product_blocked' => $TEST['wp_sperren']); } static function checkout_field() { echo 'ALTES FELD'; } static function checkout_validate($d, $e) { $e->add('alt', 'ALTE PRUEFUNG'); } }
+remove_action('woocommerce_after_order_notes', array(OPR2_Plugin::instance(), 'checkout_pickup_field')); remove_action('woocommerce_after_checkout_validation', array(OPR2_Plugin::instance(), 'validate_checkout'), 20);    // wie im echten Shop
+add_action('woocommerce_after_order_notes', array('OPBM_Central_Booking', 'checkout_field')); add_action('woocommerce_after_checkout_validation', array('OPBM_Central_Booking', 'checkout_validate'), 20, 2);
 class OPSA_Abgleich { static function regeln() { global $TEST; return $TEST['daten'] ? array('revision' => 5, 'geholt' => time() - $TEST['alter'], 'daten' => $TEST['daten']) : null; } }
 
 class Produkt {

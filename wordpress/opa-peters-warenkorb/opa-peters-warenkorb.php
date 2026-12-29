@@ -2,7 +2,7 @@
 /**
  * Plugin Name: OPA PETERS – Warenkorb mit Abholtermin
  * Description: Seitlicher Warenkorb mit Abholtermin, Tagesmengen, Bestellschluss und Mengenrabatt nach den Regeln der Zentrale. Ab Werk ausgeschaltet. Vitrinen und Eistonnen bleiben unverändert bei der vorhandenen Reservierung.
- * Version: 0.1.5
+ * Version: 0.1.6
  * Requires PHP: 7.4
  * Author: OPA PETERS
  */
@@ -20,7 +20,7 @@ if (!defined('ABSPATH')) { exit; }
  * Solange eingeschaltet, ersetzt das Plugin im Kassenvorgang für Produkte das Terminfeld des Reservierungssystems und dessen Prüfung.
  */
 final class OPW_Warenkorb {
-    const VERSION = '0.1.5';
+    const VERSION = '0.1.6';
     const MODUS = 'opw_modus';                    // aus | verwalter | alle
     const MEHRERE = 'opw_mehrere_tage';           // '1' = verschiedene Abholtage in einer Bestellung
     const GRUPPEN = array('torte' => 1, 'praline' => 2);
@@ -58,6 +58,9 @@ final class OPW_Warenkorb {
             remove_action('woocommerce_checkout_create_order', array($alt, 'save_pickup_date'), 20);
             remove_action('woocommerce_checkout_order_processed', array($alt, 'confirm_woo_capacity'), 20);
         }
+        // Die zentrale Buchungsverwaltung (Snippet 165) hängt an deren Stelle ein eigenes Terminfeld samt Prüfung ein. Mit dem Warenkorb gibt es nur einen Termin; Sperrtage von dort gelten weiter (siehe daten()).
+        remove_action('woocommerce_after_order_notes', array('OPBM_Central_Booking', 'checkout_field'));
+        remove_action('woocommerce_after_checkout_validation', array('OPBM_Central_Booking', 'checkout_validate'), 20);
         add_filter('woocommerce_add_cart_item_data', array(__CLASS__, 'termin_erben'), 20);
         add_action('woocommerce_cart_calculate_fees', array(__CLASS__, 'rabatt'), 99);
         add_action('woocommerce_after_order_notes', array(__CLASS__, 'kasse_termine'));

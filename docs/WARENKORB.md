@@ -1,6 +1,6 @@
 # Warenkorb mit Abholtermin (Phase 4)
 
-WordPress-Plugin `wordpress/opa-peters-warenkorb`, Version 0.1.5. **Nirgends installiert, ab Werk ausgeschaltet.** Braucht „Shop-Abgleich“ ab 0.1.2 mit geholten Regeln und das vorhandene Reservierungssystem 2.0.0. Fehlt etwas davon, gilt unverändert die bisherige Kasse.
+WordPress-Plugin `wordpress/opa-peters-warenkorb`, Version 0.1.6. **Nirgends installiert, ab Werk ausgeschaltet.** Braucht „Shop-Abgleich“ ab 0.1.2 mit geholten Regeln und das vorhandene Reservierungssystem 2.0.0. Fehlt etwas davon, gilt unverändert die bisherige Kasse.
 
 ## Was es tut
 - Seitlicher Warenkorb (am Telefon ganze Breite): Menge, Größe, Entfernen, Abholtag mit Monatskalender, Rabatt, Gesamtsumme. Ohne JavaScript bleibt die normale Warenkorbseite.
