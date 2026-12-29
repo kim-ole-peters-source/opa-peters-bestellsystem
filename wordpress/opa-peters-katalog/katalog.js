@@ -1,4 +1,4 @@
-/* Schnellauswahl, Personenfilter und Wunschtermin. Abholtage kommen fertig vom Server (Warenkorb-Plugin). Ohne JavaScript führen alle Knöpfe zur Produktseite. */
+/* Schnellauswahl und Wunschtermin. Abholtage kommen fertig vom Server (Warenkorb-Plugin). Ohne JavaScript führen alle Knöpfe zur Produktseite. */
 (function () {
     'use strict';
     var euro = function (cent) { return (cent / 100).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €'; };
@@ -8,34 +8,26 @@
 
     function einrichten(wurzel) {
         var q = function (s) { return wurzel.querySelector(s); };
-        var dialog = q('dialog'), status = q('[data-opkat-status]'), feld = q('[data-opkat-personen]'), zurueck = q('[data-opkat-zurueck]');
+        var dialog = q('dialog'), status = q('[data-opkat-status]');
         var menge = q('[data-opkat-menge]'), kaufen = q('[data-opkat-kaufen]'), fehler = q('[data-opkat-fehler]');
         var kacheln = Array.prototype.map.call(wurzel.querySelectorAll('[data-opkat-produkt]'), function (k) { return { el: k, p: JSON.parse(k.dataset.opkatProdukt) }; });
         var produkt = null, groesse = null, laeuft = false, ausloeser = null;
         var termin = null, tagfeld = q('[data-opkat-tag]'), abfrage = 0;                       // termin: Antwort des Servers oder null
-        var passt = function (g, n) { return g.von > 0 && n >= g.von && n <= g.bis; };
 
         function filtern(meldung) {
-            var n = feld ? parseInt(feld.value, 10) || 0 : 0, wunsch = termin ? termin.wunsch : '', treffer = 0;
+            var wunsch = termin ? termin.wunsch : '', treffer = 0;
             kacheln.forEach(function (k) {
-                var passend = n > 0 ? k.p.groessen.filter(function (g) { return passt(g, n); }) : [];
-                var text = k.el.querySelector('[data-opkat-passt]'), frueh = k.el.querySelector('[data-opkat-frueh]');
+                var frueh = k.el.querySelector('[data-opkat-frueh]');
                 var tag = termin && !wunsch ? termin.frueh[k.p.id] : undefined;
-                k.el.hidden = (n > 0 && !passend.length) || (wunsch !== '' && termin.frei.indexOf(k.p.id) < 0);
-                text.hidden = !passend.length;
-                text.textContent = passend.length ? 'Passt für ' + n + ': ' + passend.map(function (g) { return g.name || k.p.name; }).join(', ') : '';
+                k.el.hidden = wunsch !== '' && termin.frei.indexOf(k.p.id) < 0;
                 frueh.hidden = tag === undefined || !k.el.querySelector('.opkat-knopf');
                 frueh.textContent = frueh.hidden ? '' : tag ? 'Frühestens abholbar: ' + kurz(tag) : 'Zurzeit kein freier Abholtag';
                 if (!k.el.hidden) { treffer++; }
             });
-            if (zurueck) { zurueck.hidden = !n; }
             var t = '';
             if (wunsch) {
-                t = treffer ? treffer + (treffer === 1 ? ' Produkt' : ' Produkte') + ' am ' + kurz(wunsch) + ' abholbar' + (n ? ' und mit passender Größe' : '') + '.' + (treffer < kacheln.length ? ' Die übrigen sind ausgeblendet.' : '')
-                    : 'Am ' + kurz(wunsch) + ' ist hier nichts ' + (n ? 'Passendes ' : '') + 'abholbar. Wähle einen anderen Tag oder lösche den Wunschtermin.';
-            } else if (n) {
-                t = treffer ? treffer + (treffer === 1 ? ' Produkt' : ' Produkte') + ' mit passender Größe. Du kannst den Filter jederzeit zurücksetzen.'
-                    : 'Für diese Personenzahl gibt es keine einzelne passende Größe. Setze den Filter zurück, um alle Produkte zu sehen.';
+                t = treffer ? treffer + (treffer === 1 ? ' Produkt' : ' Produkte') + ' am ' + kurz(wunsch) + ' abholbar.' + (treffer < kacheln.length ? ' Die übrigen sind ausgeblendet.' : '')
+                    : 'Am ' + kurz(wunsch) + ' ist hier nichts abholbar. Wähle einen anderen Tag oder lösche den Wunschtermin.';
             }
             status.textContent = (typeof meldung === 'string' && meldung ? meldung + ' ' : '') + t;
         }
@@ -79,7 +71,6 @@
             produkt = k.p;
             ausloeser = document.activeElement;
             var da = produkt.groessen.filter(function (g) { return g.da; }), gruppe = q('[data-opkat-groessen]'), kasten = gruppe.querySelector('div');
-            var wunsch = feld ? parseInt(feld.value, 10) || 0 : 0, vorschlag = da.filter(function (g) { return passt(g, wunsch); });
             groesse = da.length === 1 ? da[0] : null;                                  // Größe nie ungefragt festlegen
             q('[data-opkat-name]').textContent = produkt.name;
             q('[data-opkat-details]').href = produkt.link;
@@ -92,7 +83,7 @@
                 i.type = 'radio'; i.name = 'opkat-groesse'; i.value = g.id; i.disabled = !g.da; i.checked = g === groesse;
                 i.addEventListener('change', function () { groesse = g; grenzen(); });
                 l.appendChild(i);
-                [['strong', g.name], ['span', personen(g)], ['b', euro(g.cent)], ['em', !g.da ? 'nicht verfügbar' : vorschlag.indexOf(g) >= 0 ? 'passt für ' + wunsch : '']].forEach(function (t) {
+                [['strong', g.name], ['span', personen(g)], ['b', euro(g.cent)], ['em', g.da ? '' : 'nicht verfügbar']].forEach(function (t) {
                     if (t[1]) { var e = document.createElement(t[0]); e.textContent = t[1]; l.appendChild(e); }
                 });
                 return l;
@@ -162,11 +153,6 @@
                 anzeigen();
             });
         });
-        if (feld) {
-            q('[data-opkat-personenfeld]').hidden = false;
-            feld.addEventListener('input', function () { filtern(); });
-            zurueck.addEventListener('click', function () { feld.value = ''; filtern(); feld.focus(); });
-        }
         if (tagfeld) {
             var warten = 0;
             var setzen = function () { clearTimeout(warten); if (termin && tagfeld.value !== termin.wunsch) { terminHolen(tagfeld.value); } };

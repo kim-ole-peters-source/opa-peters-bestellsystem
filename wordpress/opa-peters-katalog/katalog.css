@@ -26,7 +26,6 @@
 .opkat .opkat-text h3 a:hover { text-decoration: underline; }
 .opkat-text p { margin: 0 0 4px; color: var(--opkat-leise); }
 .opkat-text .opkat-preis { color: var(--opkat-text); font-weight: 600; }
-.opkat-text .opkat-passt { color: var(--opkat-gruen); font-weight: 600; }
 .opkat .opkat-knopf { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 48px; margin-top: auto; padding: 10px 16px; border: 0; border-radius: 40px; background: var(--opkat-dunkel); color: #fff; font: inherit; font-weight: 700; text-align: center; text-decoration: none !important; box-shadow: none !important; cursor: pointer; }
 .opkat .opkat-knopf:hover { background: #46596f; }
 .opkat .opkat-knopf:disabled { background: #dbe3ea; color: #4f5d6b; cursor: not-allowed; }

@@ -1,12 +1,12 @@
 # Produktübersicht mit Schnellauswahl (Phase 3)
 
-**Stand:** 29. Dezember 2026, Version 0.4.7, Zweig `dev/phase3-wunschtermin-2026-12-29`. Nicht freigegeben, nirgends installiert.
+**Stand:** 29. Dezember 2026, Version 0.4.8, Zweig `dev/phase3-wunschtermin-2026-12-29`. Live für alle Kunden seit 29. Dezember 2026.
 
 Das Plugin `wordpress/opa-peters-katalog` stellt den Kurzbefehl `[opa_katalog kategorie="eistorten" titel="Unsere Eistorten" ausser="NUMMER"]` bereit. Dazu kommen die Verkaufsaktionen (unten). Ohne Kurzbefehl und ohne freigegebene Aktion ändert sich nichts.
 
 - Zeigt alle sichtbaren, kaufbaren Produkte der Kategorie (keine Grenze bei 12). Hochzeitstorte über `ausser` herausnehmen.
 - Größe und Menge im Fenster über der Seite, Preis und Prüfungen aus WooCommerce. Pralinen mit `schnell="0"`: Knopf führt zur Produktseite mit der vorhandenen Sortenwahl.
-- Personenzahlen und Filter nur mit Angaben aus der Zentrale (Plugin „Shop-Abgleich“).
+- Personenzahlen je Größe nur mit Angaben aus der Zentrale (Plugin „Shop-Abgleich“).
 - Nach dem Hinzufügen kommt das WooCommerce-Ereignis `added_to_cart`, an das sich der seitliche Warenkorb hängen kann.
 
 ## Wunschtermin und frühester Abholtag
