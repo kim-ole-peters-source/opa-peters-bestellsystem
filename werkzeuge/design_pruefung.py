@@ -21,12 +21,12 @@ DATEN = "/tmp/op-design"
 PW = "Kornfeld-Tulpe-5Q!Marzipan"
 VERWALTUNG = ["/admin", "/admin?standort=schwarzenbek", "/admin/orders", "/admin/kundenbestellungen", "/admin/messages", "/admin/products",
               "/admin/personal/zeiten", "/admin/personal", "/admin/personal/freigaben", "/admin/personal/lohn", "/admin/aufgaben", "/admin/kalkulation",
-              "/admin/rezepte", "/admin/buchhaltung", "/admin/locations", "/admin/inventur", "/admin/sicherung", "/admin/benutzer", "/admin/unternehmen",
+              "/admin/rezepte", "/admin/locations", "/admin/inventur", "/admin/sicherung", "/admin/benutzer", "/admin/unternehmen",
               "/admin/protokoll", "/admin/settings", "/admin/einkauf", "/admin/categories", "/admin/import", "/admin/zwei-faktor", "/admin/mehr",
               "/admin/kalender", "/admin/produktion", "/admin/auftraege", "/admin/rechnungen", "/admin/benachrichtigungen",
               "/admin/benachrichtigungen/einstellungen", "/admin/shop", "/admin/system", "/admin/sitzungen", "/admin/seite-gibt-es-nicht",
-              "/admin/bereich?b=bestellungen", "/admin/bereich?b=personal", "/admin/personal/urlaub", "/admin/personal/konto", "/admin/personal/statistik", "/admin/buchhaltung/fehlend",
-              "/admin/buchhaltung/export", "/admin/buchhaltung/auszuege", "/admin/lieferanten", "/admin/artikel", "/admin/offene-punkte", "/admin/produktion/rueckgaben",
+              "/admin/bereich?b=bestellungen", "/admin/bereich?b=personal", "/admin/personal/urlaub", "/admin/personal/konto", "/admin/personal/statistik",
+              "/admin/lieferanten", "/admin/artikel", "/admin/offene-punkte", "/admin/produktion/rueckgaben",
               "/admin/geraete", "/admin/kundenbestellungen/kalender", "/admin/kalkulation/rezept"]
 STANDORT = ["/cockpit", "/meine-bestellungen", "/messages/select", "/standort/zeit", "/", "/inventur", "/standort/auftraege", "/standort/produktion"]
 OFFEN = ["/admin/login", "/login"]

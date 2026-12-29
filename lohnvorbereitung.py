@@ -552,6 +552,28 @@ def _cent(c):
     return "" if c is None else f"{c / 100:.2f}".replace(".", ",")
 
 
+def _pdf_liste(titel, unterzeile, kopf, zeilen, breiten):
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4, landscape
+    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+    from reportlab.lib.units import mm
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    puffer = io.BytesIO()
+    doc = SimpleDocTemplate(puffer, pagesize=landscape(A4), leftMargin=12 * mm, rightMargin=12 * mm, topMargin=12 * mm, bottomMargin=12 * mm)
+    stile = getSampleStyleSheet()
+    klein = ParagraphStyle("k", parent=stile["BodyText"], fontSize=8.5, leading=10.5)
+    fett = ParagraphStyle("f", parent=klein, fontName="Helvetica-Bold")
+    from xml.sax.saxutils import escape
+    daten = [[Paragraph(escape(str(k)), fett) for k in kopf]] + [[Paragraph(escape(str(z)), klein) for z in zeile] for zeile in zeilen]
+    if not zeilen:
+        daten.append([Paragraph("Keine Einträge – alles vollständig.", klein)] + [""] * (len(kopf) - 1))
+    tabelle = Table(daten, colWidths=[b * mm for b in breiten], repeatRows=1)
+    tabelle.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#E8E2D9")), ("GRID", (0, 0), (-1, -1), 0.25, colors.grey),
+                                 ("VALIGN", (0, 0), (-1, -1), "TOP")]))
+    doc.build([Paragraph(escape(titel), stile["Title"]), Paragraph(escape(unterzeile), stile["Normal"]), Spacer(1, 5 * mm), tabelle])
+    return puffer.getvalue()
+
+
 def export_erstellen(monat, benutzer, mit_verguetung=False):
     """Erzeugt einen neuen, nachvollziehbaren Exportstand (ZIP). Ein vorläufiger Export ist möglich, wird aber als solcher gekennzeichnet."""
     monat = monat_pruefen(monat)
@@ -611,7 +633,6 @@ def export_erstellen(monat, benutzer, mit_verguetung=False):
                                "" if a["tage_manuell"] is None else f"{a['tage_manuell']:g}", a["tage_grund"]])
     csv_abw = _csv_bytes(["Name", "Mitarbeiter-ID", "Art", "Von", "Bis", "Status", "Tage (von Hand bestätigt)", "Begründung"], abw_zeilen)
     # PDF
-    import buchhaltung as bh
     pdf_kopf = ["Name", "Art / Modell", "Bestät. Std.", "Unbest. Std.", "Urlaub", "Krank", "Unbezahlt", "Offen", "Konto bestät.", "Konto vorl.", "Status / Hinweise"]
     pdf_breiten = [32, 32, 18, 18, 16, 16, 16, 12, 20, 24, 70]
     if mit_verguetung:
@@ -633,7 +654,7 @@ def export_erstellen(monat, benutzer, mit_verguetung=False):
             pdf_zeilen.append([z["name"], f"{dict(per.BESCHAEFTIGUNGSARTEN).get(z['art'], z['art'])} / {dict(per.VERGUETUNGSMODELLE).get(z['modell'], z['modell'])}", per.stunden_text(z["minuten"]), per.stunden_text(unb),
                                f"{a.get('urlaub', {}).get('tage', 0):g} Tg.", f"{a.get('krank', {}).get('tage', 0):g} Tg.",
                                f"{a.get('unbezahlt', {}).get('tage', 0):g} Tg.", z["offen"] + z["unvollstaendig"], kb, kv, stat])
-    pdf = bh._pdf_liste(f"{markierung}Lohnvorbereitung {monat} ({stand})",
+    pdf = _pdf_liste(f"{markierung}Lohnvorbereitung {monat} ({stand})",
                         f"Vorbereitung für den Steuerberater – KEINE Lohnabrechnung. Erstellt {erstellt.strftime('%d.%m.%Y %H:%M')} von {benutzer}."
                         + ("" if mit_verguetung else " Ohne Vergütungsangaben.") + ("" if vollst else " Dieser Stand ist unvollständig."),
                         pdf_kopf, pdf_zeilen, pdf_breiten)

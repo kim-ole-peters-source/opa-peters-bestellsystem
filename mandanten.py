@@ -51,7 +51,7 @@ MANDANTEN_TABELLEN = [
     "kb_bestellungen", "kb_posten", "kb_dokumente", "kb_geloescht",
 ]
 
-# Tabellen der Buchhaltungsdatenbank
+# Tabellen der Buchhaltungsdatenbank (Bereich am 29.12.2026 entfernt, Datenbestand bleibt)
 MANDANTEN_TABELLEN_BUCHHALTUNG = [
     "buchungen", "belege", "zuordnung", "positionen", "positionen_gelesen",
     "konten", "lieferanten", "quellen", "quellen_gesehen", "quellen_versuche",
@@ -205,6 +205,7 @@ def anlegen(name, kurz="", design=None):
                 f"{offen} Abfragen in den Altmodulen filtern noch nicht nach "
                 "Unternehmen (Arbeit läuft in AP03 bis AP11)"
             )
+        gruende.extend(OFFENE_LUECKEN)
         if not freigabe:
             gruende.append(
                 "die ausdrückliche Freigabe des Betreibers fehlt "
@@ -372,7 +373,7 @@ def offene_abfragen(dateien=None):
     if dateien is None:
         hier = os.path.dirname(os.path.abspath(__file__))
         dateien = [os.path.join(hier, n) for n in
-                   ("app.py", "buchhaltung.py", "kundenbestellungen.py")]
+                   ("app.py", "kundenbestellungen.py")]
     alle = set(MANDANTEN_TABELLEN) | set(MANDANTEN_TABELLEN_BUCHHALTUNG)
     je_datei = {}
     gesamt = 0
@@ -396,6 +397,13 @@ def offene_abfragen(dateien=None):
     return gesamt, je_datei
 
 
+# Bekannte Lücken der Unternehmenstrennung, die der Abfragen-Zähler nicht sieht. Solange hier etwas steht, bleibt ein weiteres
+# Unternehmen gesperrt. (Bis 29.12.2026 hielten die Abfragen der Buchhaltung den Zähler über null; mit deren Entfernung fiele diese Bremse sonst weg.)
+OFFENE_LUECKEN = [
+    "der von Hand gestartete Bestellabgleich ist nicht an OPA PETERS Eis gebunden",
+]
+
+
 def freigabe_erteilt():
     """Hat der Betreiber die Freischaltung ausdrücklich erteilt?
 
@@ -410,10 +418,11 @@ def freigabe_erteilt():
 def bereit_fuer_zweites():
     """Darf ein zweites Unternehmen angelegt werden?
 
-    Zwei Bedingungen, beide nötig:
+    Drei Bedingungen, alle nötig:
 
     1. Keine Abfrage filtert mehr ohne Unternehmensbezug (Zähler auf null).
-    2. Der Betreiber hat ausdrücklich freigegeben.
+    2. Keine bekannte Lücke ist offen (``OFFENE_LUECKEN``).
+    3. Der Betreiber hat ausdrücklich freigegeben.
 
     Der Zähler allein genügt nicht: er ist eine Hilfszahl aus einer
     Textsuche im Programm, kein Sicherheitsnachweis. Vor der Freigabe müssen
@@ -423,4 +432,4 @@ def bereit_fuer_zweites():
     """
     offen, _ = offene_abfragen()
     freigabe = freigabe_erteilt()
-    return (offen == 0 and freigabe), offen, freigabe
+    return (offen == 0 and not OFFENE_LUECKEN and freigabe), offen, freigabe

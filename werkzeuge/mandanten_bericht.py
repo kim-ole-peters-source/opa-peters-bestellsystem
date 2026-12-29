@@ -29,14 +29,10 @@ sys.path.insert(0, HIER)
 
 import mandanten as mand  # noqa: E402
 
-DATEIEN = ["app.py", "buchhaltung.py", "kundenbestellungen.py", "belegabgleich.py"]
+DATEIEN = ["app.py", "kundenbestellungen.py"]
 
-# AP10: Die Buchhaltung hat eine eigene Datenbankdatei, die genau einem Unternehmen gehört (Einstellung ``mandant_id`` in der Buchhaltungsdatenbank).
-# Jede Seite, jeder Download, jeder Export und jede Aktion unter /admin/buchhaltung wird zentral gesperrt, wenn das aktive Unternehmen ein anderes ist
-# (verwaltung_ap10.gesperrt, geprüft in app.py vor allem anderen); Hintergrundläufe laufen nur für diese Datei. Das ist KEIN Zeilenfilter je Abfrage –
-# die Abfragen bleiben deshalb in der Liste, tragen aber den Stand „zentral abgesichert“. Ein zweites Unternehmen bekommt keine Buchhaltung,
-# bis die Trennung vollständig umgesetzt ist. VERBINDLICHER FREIGABEBLOCKER B-6 (docs/FORTSCHRITT.md) – das ist keine erledigte Mandantentrennung.
-ZENTRAL_ABGESICHERT = {"AP10"}
+# Der Bereich Buchhaltung (AP10) wurde am 29.12.2026 entfernt. Seine Datenbankdatei bleibt liegen, das Programm fragt sie nicht mehr ab.
+ZENTRAL_ABGESICHERT = set()
 
 # Welches Arbeitspaket welche Tabellen absichert. Quelle: docs/FAHRPLAN.md.
 PAKET_JE_TABELLE = {
@@ -149,8 +145,7 @@ def bericht_schreiben(treffer):
         "# Mandantenbezug der Abfragen – verbindliche Liste",
         "",
         f"**Stand:** {datetime.now().strftime('%d.%m.%Y %H:%M')} · "
-        f"**Offene Abfragen:** {sum(1 for t in treffer if t['stand'] == 'offen')} "
-        f"(zusätzlich {sum(1 for t in treffer if t['stand'] != 'offen')} Buchhaltungs-Abfragen, die zentral über die Mandantenbindung abgesichert sind)",
+        f"**Offene Abfragen:** {sum(1 for t in treffer if t['stand'] == 'offen')}",
         "",
         "Automatisch erzeugt mit `python3 werkzeuge/mandanten_bericht.py`.",
         "Nach jedem Arbeitspaket neu erzeugen, dann stimmt der Stand.",
@@ -166,7 +161,6 @@ def bericht_schreiben(treffer):
         "`unternehmen_id` erwähnt.",
         "",
         "**Bearbeitungsstand:** `offen` = noch nicht abgesichert · "
-        "`zentral abgesichert` = **nur** eine zentrale Sperre, KEINE erledigte Mandantentrennung (Freigabeblocker B-6): die Buchhaltungsdatei gehört genau einem Unternehmen, jede Adresse und jeder Hintergrundlauf wird für andere Unternehmen gesperrt (kein Zeilenfilter in der Abfrage; getestet in `werkzeuge/ap10test_web.py`, Gruppe T) · "
         "`erledigt` = abgesichert und getestet.",
         "Eine abgesicherte Abfrage verschwindet beim nächsten Erzeugen von",
         "selbst aus der Liste.",

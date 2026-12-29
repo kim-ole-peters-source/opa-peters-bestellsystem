@@ -732,7 +732,11 @@ jeweils letzten Eintrags. Der Verlust ist damit vor der Entscheidung bekannt.
 
 ---
 
-## Ergänzung AP10 – Buchhaltung und Belegabgleich (12.12.2026)
+## Buchhaltung entfernt (29.12.2026)
+
+`buchhaltung.py`, `belegabgleich.py` und `verwaltung_ap10.py` gibt es nicht mehr; keine Adresse, kein Hintergrundlauf. Alle früheren Beschreibungen der Buchhaltung in diesem Dokument sind Vergangenheit. Es bleiben: `buchhaltung/` im Datenordner (nur Sicherung liest ihn), der Ablagebereich `buchhaltung` in `doc_ablage`/Mails für Lieferantenrechnungen (`rechnungen.py`), Rolle `buchhaltung` und Recht `buchhaltung.verwalten` als interne Schlüssel (Anzeige „Rechnungsprüfung“). Die PDF-Liste der Lohnvorbereitung liegt jetzt in `lohnvorbereitung._pdf_liste`. `mandanten.OFFENE_LUECKEN` nennt bekannte Lücken, die ein zweites Unternehmen sperren.
+
+## Ergänzung AP10 – Buchhaltung und Belegabgleich (12.12.2026) – entfernt am 29.12.2026
 
 **Aufbau.** `buchhaltung.py` bleibt die Buchhaltungsdatenbank (eigene Datei `buchhaltung/buchhaltung.db`, in der verschlüsselten Sicherung). Neu: `belegabgleich.py` (Fachlogik) und `verwaltung_ap10.py` (Seiten, Aktionen, Downloads, Rechte). Die alten Funktionen in `buchhaltung.py` rufen die neue Logik auf; die alten Rümpfe bleiben als `_…_alt` erhalten.
 

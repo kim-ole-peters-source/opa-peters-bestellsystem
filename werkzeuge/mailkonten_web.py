@@ -43,15 +43,15 @@ def main():
         svc = T.anmelden("service@example.invalid")[0]
 
         st, t, _ = lt.ruf("/admin/mailkonten", cookie=chef)
-        arten = ("Kundenkommunikation", "Tageszusammenfassung Bestellungen", "Zeiterfassung Monats-Export", "Monatserinnerung Buchhaltung",
-                 "Beleg anfordern", "Kundenmails", "Lieferantenrechnungen")
+        arten = ("Kundenkommunikation", "Tageszusammenfassung Bestellungen", "Zeiterfassung Monats-Export",
+                 "Kundenmails", "Lieferantenrechnungen")
         melde("W1", "Seite zeigt jede Mailart mit Von/An und die Konten", st == 200 and all(a in t for a in arten) and "rechnung@example.invalid" in t
-              and "<div>Von</div>" in t and "<div>An</div>" in t and t.count('aria-label="Konto"') == 7 and t.count('aria-label="An"') == 3,
+              and "<div>Von</div>" in t and "<div>An</div>" in t and t.count('aria-label="Konto"') == 5 and t.count('aria-label="An"') == 2,
               [a for a in arten if a not in t])
         melde("W2", "keine Passwörter und keine Serveradressen auf der Seite", "GEHEIM-TEST" not in t and "imap.example.invalid" not in t and "smtp.example.invalid" not in t)
         melde("W3", "Anleitung zum Hinzufügen eines Kontos (nur auf dem Server)", "mailkonten_einrichten.sh" in t)
-        melde("W4", "bisheriger Absender als Wahl „wie bisher“, Rechnungen anfangs „nicht abholen“, Verweis Buchhaltung",
-              "wie bisher (absender@example.invalid)" in t and 'href="/admin/buchhaltung/einstellungen"' in t
+        melde("W4", "bisheriger Absender als Wahl „wie bisher“, Rechnungen anfangs „nicht abholen“, kein Verweis auf die entfernte Buchhaltung",
+              "wie bisher (absender@example.invalid)" in t and '/admin/buchhaltung' not in t
               and '<select name="rechnungen_abruf" aria-label="Konto"><option value="">– nicht abholen –</option><option value="kunden">' in t)
         st, ort, _ = T.senden(chef, "/admin/mailkonten/speichern", {"kunden_abruf": "kunden", "kunden_senden": "kunden", "rechnungen_abruf": "kunden"},
                               "/admin/mailkonten")
@@ -63,7 +63,7 @@ def main():
         melde("W5b", "unvollständige Empfängeradresse wird abgelehnt", "sieht unvollständig aus" in t, ort)
         st, ort, _ = T.senden(chef, "/admin/mailkonten/speichern", {"kunden_abruf": "kunden", "kunden_senden": "kunden", "rechnungen_abruf": "rechnung",
                                                                     "tagesmail": "kunden", "an_tagesmail": "chef@example.invalid",
-                                                                    "an_zeiten_export": "lohn@example.invalid", "an_bh_erinnerung": "buchhaltung@example.invalid"},
+                                                                    "an_zeiten_export": "lohn@example.invalid"},
                               "/admin/mailkonten")
         _, t, _ = lt.ruf(ort or "/admin/mailkonten", cookie=chef)
         con = sqlite3.connect(T.DB)
@@ -72,14 +72,11 @@ def main():
             if con.execute("SELECT 1 FROM sqlite_master WHERE name='sich_protokoll'").fetchone() else -1
         con.close()
         einst = json.load(open(DATEN + "/settings.json", encoding="utf-8")) if os.path.exists(DATEN + "/settings.json") else {}
-        bhcon = sqlite3.connect(T.BH)
-        erinn = (bhcon.execute("SELECT wert FROM einstellungen WHERE schluessel='erinnerung_an'").fetchone() or [""])[0]
-        bhcon.close()
         melde("W6", "Zuordnung gespeichert und angezeigt", {k: gesp.get(k) for k in ("kunden_abruf", "kunden_senden", "rechnungen_abruf", "tagesmail", "zeiten_export")}
               == {"kunden_abruf": "kunden", "kunden_senden": "kunden", "rechnungen_abruf": "rechnung", "tagesmail": "kunden", "zeiten_export": ""}
               and "Gespeichert" in t, gesp)
-        melde("W6b", "Empfänger an den bisherigen Stellen gespeichert (Einstellungen, Buchhaltung)", einst.get("order_email_to") == "chef@example.invalid"
-              and einst.get("time_export_email") == "lohn@example.invalid" and erinn == "buchhaltung@example.invalid", (einst.get("order_email_to"), erinn))
+        melde("W6b", "Empfänger an den bisherigen Stellen gespeichert (Einstellungen)", einst.get("order_email_to") == "chef@example.invalid"
+              and einst.get("time_export_email") == "lohn@example.invalid", einst.get("order_email_to"))
         st, ort, _ = T.senden(chef, "/admin/settings", {"whatsapp_number": "0151"}, "/admin/settings")
         einst = json.load(open(DATEN + "/settings.json", encoding="utf-8"))
         _, t, _ = lt.ruf("/admin/settings", cookie=chef)

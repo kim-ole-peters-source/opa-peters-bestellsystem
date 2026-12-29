@@ -1,6 +1,6 @@
 # Testprotokoll
 
-**Letzte Aktualisierung:** 16. Dezember 2026 (Designüberarbeitung)
+**Letzte Aktualisierung:** 29. Dezember 2026 (Buchhaltung entfernt)
 
 Jeder Test wird hier festgehalten: was geprüft wurde, womit, was herauskam –
 und was **nicht** geprüft wurde. Ein Arbeitspaket gilt erst als fertig, wenn
@@ -8,6 +8,26 @@ seine Tests hier stehen.
 
 **Syntaxprüfungen sind kein Beleg für funktionierende Geschäftsprozesse.**
 Darum gibt es vier Stufen.
+
+## Bereich Buchhaltung entfernt (29.12.2026, Zweig `dev/buchhaltung-entfernen-2026-12-29`)
+
+Entwicklungsrechner, nur künstliche Daten. „Vorher“ = Produktivstand `f356911`, gleiche Programme, gleiche Umgebung.
+
+| Test | Ergebnis |
+|---|---|
+| `buchhaltung_entfernt_test.py` (17 alte Adressen weg, alte Aktionen abgewiesen, Buchhaltungsdatenbank und Dateien unverändert, Sicherung und Wiederherstellung enthalten sie, Rückweg zeigt alle Belege wieder, Neuinstallation) | **15/15** |
+| `ap09test` / `ap09test_web` / `ap09nachbesserungstest` (Lieferantenrechnungen, Kalkulation, Inventur) | 85/85 · 119/119 · 42/42, wie vorher |
+| `ap11test` / `ap11test_web` (Zeiten, Lohnvorbereitung) | 161/161 · 58/58, wie vorher |
+| `auftragstest_web` / `shoptest_web` | 91/91 · 71/71, wie vorher |
+| `ap13_zugangspruefung`, `ap13_standortfilter_web`, `ap13_system_web`, `ressourcen_test`, `sicherung_web_test` | bestanden, wie vorher |
+| `ap13_schreibrechte_web`, `mailversand_test`, `kundenmail_aus_test` | 7/7 · 7/7 (ein Buchhaltungsfall entfallen) · 15/15 |
+| `sicherheitstest` | 31/31 (P20/P21 schlugen zunächst fehl, weil eine Sperre für ein zweites Unternehmen weggefallen wäre; behoben) |
+| `update_test.py /tmp/ap12code` / `bestellabgleich_test` / `bestelltest --ohne-volumen` | 16/16 · 35/35 · 118/118 |
+| Bildschirmprüfung, 8 Seiten (Computer, Handy, Standort) | keine Skriptfehler, kein Verweis auf Buchhaltung |
+
+**Schlägt fehl, aber genauso im Produktivstand (nicht durch diese Änderung):** `ap12test_web` 105/106 (Suchtempo; vorher 104/106), `ap13test_web` 56/58, `mailkonten_web` 11/16, `mailabruf_test` 30/42, `auftragstest` 66/68, `ap13_ende_zu_ende` bricht bei E1d ab (mit übersprungenem Abbruch dieselben 8 Fehlschläge wie vorher), `produktionstest_web` bricht ab, `uxtest_web` U5/U6/U8 und Zeitüberschreitung (ab U9 nicht gelaufen). Diese Testprogramme sind seit den Änderungen vom Dezember nicht nachgeführt oder zeigen echte Mängel – **noch nicht untersucht**.
+
+**Nicht ausgeführt:** `sicherungstest` (bricht schon im Produktivstand ab), `stammdatentest`, `update_skript_test`, `oberflaechentest`, `design_pruefung`; nichts mit echten Daten, nichts auf dem Server, keine echten Geräte. `ap10test*` sind mit dem Bereich entfallen.
 
 ## Bestellabgleich und Serverstabilität (21.12.2026, Zweig `fix/bestellabgleich-serverstabilitaet-2026-12-21`)
 

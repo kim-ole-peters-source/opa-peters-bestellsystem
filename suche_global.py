@@ -13,7 +13,6 @@ Aufbau (keine zweite Datenhaltung):
 """
 import hashlib
 import re
-import sqlite3
 import threading
 import time
 from datetime import datetime
@@ -22,7 +21,6 @@ import datenbank as dbk
 import zugriffsstandorte as zs
 
 DB = ""
-BH_DB = ""
 H = {}
 _SPERRE = threading.Lock()
 _LAUF = {"gestartet": False, "letzter": 0.0, "laeuft": False, "fehler": ""}
@@ -81,12 +79,6 @@ def levenshtein(a, b, maximum):
 
 def _con():
     return dbk.verbinden(DB)
-
-
-def _bh_con():
-    c = sqlite3.connect(BH_DB, timeout=10)
-    c.row_factory = sqlite3.Row
-    return c
 
 
 # ------------------------------------------------------------------ Bereiche
@@ -256,24 +248,6 @@ def _a_rechnungen(con, uid, ids):
             for z in con.execute(f"SELECT id, lieferant_name, rechnungsnummer, rechnungsdatum FROM rg_rechnungen WHERE unternehmen_id=? AND id IN ({','.join('?' * len(ids))})", [uid] + [int(i) for i in ids])}
 
 
-def _b_belege(uid):
-    bh = _bh_con()
-    try:
-        for z in bh.execute("SELECT id, lieferant, rechnungsnr, datum, mail_betreff, original_name, art FROM belege WHERE unternehmen_id=?", (uid,)):
-            yield str(z["id"]), _text(z["lieferant"], z["rechnungsnr"], z["mail_betreff"], z["original_name"], z["art"], _dazu_datum(z["datum"]))
-    finally:
-        bh.close()
-
-
-def _a_belege(uid, ids):
-    bh = _bh_con()
-    try:
-        return {str(z["id"]): (f"Beleg {z['rechnungsnr'] or z['original_name'] or z['id']}", f"{z['lieferant'] or ''} · {_datum_de(z['datum'])}", f"/admin/buchhaltung/belegdetail?id={z['id']}")
-                for z in bh.execute(f"SELECT id, lieferant, rechnungsnr, datum, original_name FROM belege WHERE unternehmen_id=? AND id IN ({','.join('?' * len(ids))})", [uid] + [int(i) for i in ids])}
-    finally:
-        bh.close()
-
-
 def _b_mails(con, uid):
     for z in con.execute("SELECT id, absender, empfaenger, betreff, text, datum FROM mail_nachrichten WHERE unternehmen_id=? AND bereich='auftrag'", (uid,)):
         yield str(z["id"]), _text(z["absender"], z["empfaenger"], z["betreff"], (z["text"] or "")[:1500], _dazu_datum(str(z["datum"] or "")[:10]))
@@ -285,23 +259,22 @@ def _a_mails(con, uid, ids):
             for z in con.execute(f"SELECT id, betreff, datum, bestellung_id FROM mail_nachrichten WHERE unternehmen_id=? AND bereich='auftrag' AND id IN ({','.join('?' * len(ids))})", [uid] + [int(i) for i in ids])}
 
 
-KB, SORT_, PROD, PERS, BUCH = "kundenauftraege.verwalten", "sortiment.verwalten", "produktion.verwalten", "personal", "buchhaltung"
-# (Schlüssel, Titel, Gruppe, nötige Rechte, Erzeuger, Anzeige, Quelle ist die Buchhaltungsdatenbank?)
+KB, SORT_, PROD, PERS = "kundenauftraege.verwalten", "sortiment.verwalten", "produktion.verwalten", "personal"
+# (Schlüssel, Titel, Gruppe, nötige Rechte, Erzeuger, Anzeige)
 BEREICHE = [
-    ("kunden", "Kunden", "Verkauf", (KB,), _b_kunden, _a_kunden, False),
-    ("kundenbestellungen", "Kundenbestellungen", "Verkauf", (KB,), _b_kundenbestellungen, _a_kundenbestellungen, False),
-    ("intern", "Interne Bestellungen", "Einkauf", ("bestellungen.verwalten",), _b_intern, _a_intern, False),
-    ("artikel", "Artikel", "Sortiment", (SORT_,), _b_artikel, _a_artikel, False),
-    ("lieferanten", "Lieferanten", "Einkauf", (SORT_,), _b_lieferanten, _a_lieferanten, False),
-    ("shopprodukte", "Shop-Produkte", "Sortiment", (SORT_,), _b_shopprodukte, _a_shopprodukte, False),
-    ("rezepte", "Rezepturen", "Kalkulation", ("kalkulation.verwalten", "einkaufspreise.sehen"), _b_rezepte, _a_rezepte, False),
-    ("produktion", "Produktionsaufgaben", "Produktion", (PROD,), _b_produktion, _a_produktion, False),
-    ("kalender", "Kalendertermine", "Produktion", (PROD,), _b_kalender, _a_kalender, False),
-    ("abwesenheiten", "Urlaub und Abwesenheiten", "Personal", ("personal.urlaub",), _b_abwesenheiten, _a_abwesenheiten, False),
-    ("mitarbeiter", "Mitarbeiter", "Personal", ("personal.stammdaten",), _b_mitarbeiter, _a_mitarbeiter, False),
-    ("zeiten", "Arbeitszeiten", "Personal", ("personal.zeiten",), _b_zeiten, _a_zeiten, False),
-    ("rechnungen", "Rechnungen", "Buchhaltung", ("buchhaltung.verwalten", "einkaufspreise.sehen"), _b_rechnungen, _a_rechnungen, False),
-    ("belege", "Belege", "Buchhaltung", ("buchhaltung.verwalten",), _b_belege, _a_belege, True),
+    ("kunden", "Kunden", "Verkauf", (KB,), _b_kunden, _a_kunden),
+    ("kundenbestellungen", "Kundenbestellungen", "Verkauf", (KB,), _b_kundenbestellungen, _a_kundenbestellungen),
+    ("intern", "Interne Bestellungen", "Einkauf", ("bestellungen.verwalten",), _b_intern, _a_intern),
+    ("artikel", "Artikel", "Sortiment", (SORT_,), _b_artikel, _a_artikel),
+    ("lieferanten", "Lieferanten", "Einkauf", (SORT_,), _b_lieferanten, _a_lieferanten),
+    ("shopprodukte", "Shop-Produkte", "Sortiment", (SORT_,), _b_shopprodukte, _a_shopprodukte),
+    ("rezepte", "Rezepturen", "Kalkulation", ("kalkulation.verwalten", "einkaufspreise.sehen"), _b_rezepte, _a_rezepte),
+    ("produktion", "Produktionsaufgaben", "Produktion", (PROD,), _b_produktion, _a_produktion),
+    ("kalender", "Kalendertermine", "Produktion", (PROD,), _b_kalender, _a_kalender),
+    ("abwesenheiten", "Urlaub und Abwesenheiten", "Personal", ("personal.urlaub",), _b_abwesenheiten, _a_abwesenheiten),
+    ("mitarbeiter", "Mitarbeiter", "Personal", ("personal.stammdaten",), _b_mitarbeiter, _a_mitarbeiter),
+    ("zeiten", "Arbeitszeiten", "Personal", ("personal.zeiten",), _b_zeiten, _a_zeiten),
+    ("rechnungen", "Rechnungen", "Einkauf", ("buchhaltung.verwalten", "einkaufspreise.sehen"), _b_rechnungen, _a_rechnungen),
 ]
 BEREICH = {b[0]: b for b in BEREICHE}
 
@@ -373,12 +346,10 @@ OHNE_STANDORTBEZUG_GESPERRT = {"kunden"}
 
 
 def erlaubte_bereiche(rechte, uid):
-    """Nur Bereiche, für die ALLE nötigen Rechte vorliegen (und – bei Belegen – das Unternehmen der Buchhaltung gehört)."""
+    """Nur Bereiche, für die ALLE nötigen Rechte vorliegen."""
     erg = []
     for b in BEREICHE:
         if not all(r in rechte for r in b[3]):
-            continue
-        if b[6] and not H["buchhaltung_erlaubt"](uid):
             continue
         if b[0] in OHNE_STANDORTBEZUG_GESPERRT and zs.erlaubte(rechte) is not None:
             continue
@@ -388,9 +359,9 @@ def erlaubte_bereiche(rechte, uid):
 
 # ------------------------------------------------------------------ Index
 
-def init(db_pfad, bh_pfad, helfer):
-    global DB, BH_DB
-    DB, BH_DB = db_pfad, bh_pfad
+def init(db_pfad, helfer):
+    global DB
+    DB = db_pfad
     H.clear()
     H.update(helfer)
     con = _con()
@@ -408,8 +379,8 @@ def init(db_pfad, bh_pfad, helfer):
 
 
 def _bereich_aktualisieren(con, uid, b):
-    schl, _t, _g, _r, erzeuger, _a, bh = b
-    quelle = list(erzeuger(uid)) if bh else list(erzeuger(con, uid))
+    schl, _t, _g, _r, erzeuger, _a = b
+    quelle = list(erzeuger(con, uid))
     neu = {oid: (hashlib.md5(t.encode()).hexdigest(), t) for oid, t in quelle}
     vorhanden = {z["obj_id"]: (z["id"], z["hash"]) for z in con.execute("SELECT id, obj_id, hash FROM such_dokumente WHERE unternehmen_id=? AND bereich=?", (uid, schl))}
     stand = {"neu": 0, "geaendert": 0, "entfernt": 0}
@@ -434,6 +405,16 @@ def _bereich_aktualisieren(con, uid, b):
     return stand
 
 
+def _entfallene_bereiche_leeren(con):
+    """Nimmt Suchtexte von Bereichen aus dem Index, die es nicht mehr gibt (z. B. Belege der entfernten Buchhaltung). Betrifft nur den Index, keine Daten."""
+    platz = ",".join("?" * len(BEREICHE))
+    schluessel = [b[0] for b in BEREICHE]
+    if con.execute(f"SELECT 1 FROM such_dokumente WHERE bereich NOT IN ({platz}) LIMIT 1", schluessel).fetchone():
+        with dbk.transaktion(con):
+            con.execute(f"DELETE FROM such_fts WHERE rowid IN (SELECT id FROM such_dokumente WHERE bereich NOT IN ({platz}))", schluessel)
+            con.execute(f"DELETE FROM such_dokumente WHERE bereich NOT IN ({platz})", schluessel)
+
+
 def aktualisieren(uid=None, bereiche=None):
     """Führt den Index nach (neu / geändert / entfernt). Jeder Bereich für sich; ein Fehler in einem Bereich stoppt die anderen nicht."""
     gesamt = {"neu": 0, "geaendert": 0, "entfernt": 0, "fehler": []}
@@ -441,6 +422,7 @@ def aktualisieren(uid=None, bereiche=None):
         _LAUF["laeuft"] = True
         con = _con()
         try:
+            _entfallene_bereiche_leeren(con)
             for u in ([uid] if uid else H["unternehmen_liste"]()):
                 for b in BEREICHE:
                     if bereiche and b[0] not in bereiche:
@@ -626,7 +608,7 @@ def suchen(uid, rechte, q, je_bereich=JE_BEREICH_KURZ, nur_bereich=""):
             if not ids:
                 continue
             with H["unternehmen_setzen"](uid):
-                live = b[5](uid, ids) if b[6] else b[5](con, uid, ids)
+                live = b[5](con, uid, ids)
             treffer = [{"titel": live[i][0], "untertitel": live[i][1], "link": live[i][2]} for i in ids if i in live]
             treffer.sort(key=lambda t: (rang(t["titel"], t["untertitel"], woerter), falten(t["titel"])))   # Relevanz, dann alphabetisch
             if not treffer:

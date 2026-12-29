@@ -30,7 +30,7 @@ SEITEN = [
     ("Kundenbestellungen", "/admin/kundenbestellungen"), ("Kundenbestellungen: Kalender", "/admin/kundenbestellungen/kalender"),
     ("Aufträge", "/admin/auftraege"), ("Produktion", "/admin/produktion"), ("Firmenkalender", "/admin/kalender"),
     ("Artikelverwaltung", "/admin/artikel"), ("Lieferanten", "/admin/lieferanten"), ("Rezepte", "/admin/rezepte"),
-    ("Inventur", "/admin/inventur"), ("Rechnungen", "/admin/rechnungen"), ("Buchhaltungsassistent", "/admin/buchhaltung"),
+    ("Inventur", "/admin/inventur"), ("Rechnungen", "/admin/rechnungen"),
     ("Personal", "/admin/personal"), ("Zeitfreigaben", "/admin/personal/freigaben"), ("Globale Suche", "/api/suche?q=Kundschaft"),
     ("Meldungen", "/admin/benachrichtigungen"), ("Öffentlicher Shop", "/shop"),
 ]

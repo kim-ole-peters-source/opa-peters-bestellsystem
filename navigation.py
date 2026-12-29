@@ -1,4 +1,4 @@
-"""Navigation der Verwaltung: die acht Hauptbereiche (UX-Auftrag vom 16.12.2026).
+"""Navigation der Verwaltung: die sieben Hauptbereiche (UX-Auftrag vom 16.12.2026; der Bereich Buchhaltung wurde am 29.12.2026 entfernt).
 
 Dieses Modul legt nur fest, WELCHE Seite zu WELCHEM Bereich gehört und baut daraus
 Seitenleiste, untere Leiste (iPhone/iPad hochkant), Bereichsleiste und die Bereichsübersicht.
@@ -28,10 +28,11 @@ BEREICHE = [
     ("artikel", "Artikel & Rezepturen", "Sortiment, Lieferanten, Kalkulation, Inventur", "/admin/products", "/admin/products",
      [("/admin/products", "Sortiment", "Produkte, Warengruppen, Import"),
       ("/admin/lieferanten", "Lieferanten", "Bezugsquellen und Artikelnummern"),
+      ("/admin/rechnungen", "Lieferantenrechnungen", "Rechnungen lesen, Einkaufspreise prüfen"),
       ("/admin/kalkulation", "Kalkulation", "Einkaufspreise, Zielmarge, Mindestpreise"),
       ("/admin/rezepte", "Rezepte", "Zutaten, Chargen, Rezeptblatt"),
       ("/admin/inventur", "Inventur", "Zählen je Standort, Inventurdokument")],
-     ["/admin/edit-product", "/admin/categories", "/admin/import", "/admin/preisliste", "/admin/artikel", "/admin/stammdaten", "/admin/kalkulation", "/admin/rezepte", "/admin/inventur"]),
+     ["/admin/edit-product", "/admin/categories", "/admin/import", "/admin/preisliste", "/admin/artikel", "/admin/stammdaten", "/admin/kalkulation", "/admin/rezepte", "/admin/inventur", "/admin/rechnungen"]),
     ("personal", "Personal", "Mitarbeiter, Arbeitszeiten, Urlaub, Lohnvorbereitung", "/admin/personal", "/admin/personal",
      [("/admin/personal", "Mitarbeiter", "Stammdaten und Konten"),
       ("/admin/personal/freigaben", "Zeiten und Freigaben", "Arbeitszeiten bestätigen"),
@@ -40,12 +41,6 @@ BEREICHE = [
       ("/admin/personal/lohn", "Lohnvorbereitung", "Monatsdaten (keine Lohnabrechnung)"),
       ("/admin/personal/statistik", "Aufgabenstatistik", "Erledigte Tagesaufgaben")],
      ["/admin/personal", "/admin/time", "/admin/employees", "/admin/task-report"]),
-    ("buchhaltung", "Buchhaltung", "Rechnungen, Kontoauszüge, Belege, Steuerberater", "/admin/kalkulation", "/admin/buchhaltung",
-     [("/admin/buchhaltung", "Buchhaltung", "Kontoauszüge, Zuordnung, Monatsstand"),
-      ("/admin/buchhaltung/fehlend", "Fehlende Belege", "Buchungen ohne Beleg"),
-      ("/admin/rechnungen", "Lieferantenrechnungen", "Rechnungen lesen, Einkaufspreise prüfen"),
-      ("/admin/buchhaltung/export", "Steuerberater-Export", "Unterlagen zusammenstellen")],
-     ["/admin/buchhaltung", "/admin/rechnungen"]),
     ("kommunikation", "Kommunikation", "Nachrichten, Benachrichtigungen", "/admin/messages", "/admin/messages",
      [("/admin/messages", "Nachrichten", "Mit den Standorten schreiben"),
       ("/admin/benachrichtigungen", "Benachrichtigungen", "Meldungen und Geräte")],
@@ -125,7 +120,7 @@ def _aktiv_unterpunkt(pfad, punkte):
 
 
 def seitenleiste_html(pfad, erlaubt, zaehler, symbol):
-    """Seitenleiste: die acht Bereiche, der aktuelle Bereich klappt seine Unterpunkte auf."""
+    """Seitenleiste: die sieben Bereiche, der aktuelle Bereich klappt seine Unterpunkte auf."""
     aktuell = bereich_fuer(pfad)
     teile = []
     for b, punkte in sichtbare_bereiche(erlaubt):
@@ -243,7 +238,6 @@ def standort_kacheln_html(kann_zeit, kann_bestellen, ungelesen, inventur_offen, 
     k.append(("/messages/select", "Nachrichten", "/messages/select", "", ungelesen))
     if inventur_offen:
         k.append(("/inventur", "Inventur", "/inventur", "", 0))
-    k.append(("/beleg", "Beleg fotografieren", "/inventur", "", 0))
     teile = []
     for href, text, icon, klasse, zahl in k:
         punkt = f'<i class="aktion-zahl">{zahl}</i>' if zahl else ""
@@ -266,8 +260,8 @@ def standort_untenleiste_html(pfad, kann_zeit, kann_bestellen, ungelesen, invent
     rest = [("/meine-bestellungen", "Eigene Bestellungen"), ("/messages/select", "Nachrichten" + (f" ({ungelesen})" if ungelesen else ""))]
     if inventur_offen:
         rest.append(("/inventur", "Inventur"))
-    rest += [("/beleg", "Beleg fotografieren"), ("/standort/produktion", "Produktion"), ("/logout", "Abmelden")]
-    mehr_aktiv = pfad in ("/meine-bestellungen", "/inventur", "/beleg") or pfad.startswith(("/messages", "/standort/produktion"))
+    rest += [("/standort/produktion", "Produktion"), ("/logout", "Abmelden")]
+    mehr_aktiv = pfad in ("/meine-bestellungen", "/inventur") or pfad.startswith(("/messages", "/standort/produktion"))
     blatt = "".join(f'<a href="{esc(h)}">{esc(t)}</a>' for h, t in rest)
     punkt = '<span class="nav-dot" aria-label="neue Nachrichten"></span>' if ungelesen else ""
     e.append(f'<details class="standort-mehr"><summary{" aria-current=page" if mehr_aktiv else ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span>Mehr</span>{punkt}</summary>'

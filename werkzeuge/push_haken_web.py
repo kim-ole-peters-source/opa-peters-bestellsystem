@@ -197,7 +197,7 @@ def main():
 
             # Alle Kästchen und Auswahlkreise im Verwaltungssystem
             seiten = ["/admin", "/admin/benachrichtigungen", "/admin/benachrichtigungen/einstellungen", "/admin/orders", "/admin/auftraege", "/admin/produktion", "/admin/kalender",
-                      "/admin/rechnungen", "/admin/buchhaltung", "/admin/personal", "/admin/stammdaten", "/admin/artikel", "/admin/lieferanten", "/admin/shop", "/admin/shop/produkte",
+                      "/admin/rechnungen", "/admin/personal", "/admin/stammdaten", "/admin/artikel", "/admin/lieferanten", "/admin/shop", "/admin/shop/produkte",
                       "/admin/sicherheit", "/admin/benutzer", "/admin/system", "/admin/kalkulation", "/admin/inventur", "/admin/kunden", "/admin/mails", "/admin/einstellungen"]
             schlecht, gesamt, besucht = [], 0, 0
             for pf in seiten:

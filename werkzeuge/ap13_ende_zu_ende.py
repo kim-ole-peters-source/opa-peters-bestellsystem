@@ -5,7 +5,7 @@
   E2 Vitrine: Reservierung -> Produktionsaufgabe -> Rückgabe erfassen
   E3 Änderungswunsch am Standort -> Genehmigung in der Verwaltung -> Auftrag und Produktionsaufgabe zeigen den neuen Termin
   E4 Lieferantenrechnung -> Einkaufspreis -> Rezeptkosten -> Auswirkung -> bewusste Übernahme des Verkaufspreises
-  E5 Kontoauszug -> Abgleich mit Belegen -> Steuerberaterpaket (ZIP mit Beleg und Bankbewegung)
+  E5 entfallen (Bereich Buchhaltung am 29.12.2026 entfernt, siehe buchhaltung_entfernt_test.py)
   E6 Arbeitszeit am Standortgerät -> Freigabe -> Lohnvorbereitung (verschlüsselter Lohn)
   E7 Datensicherung + getrennte Schlüsselsicherung -> neue leere Instanz -> alles wieder da, Lohn entschlüsselbar
 
@@ -305,8 +305,6 @@ def main():
 
 
 def weiter(chef, bh, sz, bu, laufend):
-    import buchhaltung as bhm
-    import belegabgleich as bga
     import datenbank as dbk2
     mab.init(DB, os.path.join(DATEN, "ablage"), {"unternehmen": lambda: 1})
     kalk.init(DB)
@@ -359,52 +357,6 @@ def weiter(chef, bh, sz, bu, laufend):
           and sql("SELECT COUNT(*) c FROM kalk_vk_historie WHERE rezept_id=?", r1)[0]["c"] == 1 and not sql("SELECT 1 FROM kalk_auswirkungen WHERE status='offen' AND rezept_id=?", r1))
     con.close()
 
-    # ================================================================ E5 Kontoauszug -> Steuerberaterpaket
-    print("\nE5 Kontoauszug -> Abgleich -> Steuerberater-Paket")
-    bhm.BASIS = os.path.join(DATEN, "buchhaltung")
-    bhm.ARCHIV = os.path.join(bhm.BASIS, "archiv")
-    bhm.DB_PFAD = BHDB
-    csv1 = ("Buchungstag;Valuta;Name Zahlungsbeteiligter;Verwendungszweck;Betrag;Waehrung;Kundenreferenz\n"
-            "02.11.2026;03.11.2026;Metro Cash und Carry;Rechnung RE-2026-1001 vom 28.10.2026;-119,00;EUR;REF1\n"
-            "03.11.2026;03.11.2026;Milchhof Nord;Rg 4711 Milch;-250,00;EUR;REF2\n"
-            "06.11.2026;06.11.2026;Kunde Schmidt;Eistorte;180,00;EUR;\n"
-            "07.11.2026;07.11.2026;Kontoführung;Gebühr;-4,90;EUR;\n").encode("utf-8")
-    st, ort = hochladen(bh, "/admin/buchhaltung/konto/upload", {"konto_neu": "Sparkasse Geschäft"}, [("nov.csv", csv1)], "/admin/buchhaltung/auszuege")
-    melde("E5a", "Kontoauszug (CSV) importiert: 4 Buchungen", len(sql("SELECT 1 FROM buchungen", db=BHDB)) == 4, ort)
-    st2, ort2 = hochladen(bh, "/admin/buchhaltung/konto/upload", {"konto_neu": "Sparkasse Geschäft"}, [("nov.csv", csv1)], "/admin/buchhaltung/auszuege")
-    melde("E5b", "Derselbe Auszug nochmals: keine Doppelbuchungen", len(sql("SELECT 1 FROM buchungen", db=BHDB)) == 4)
-
-    def beleg(lieferant, nr, datum, cent):
-        inhalt = rd.test_beleg_pdf(lieferant, nr, datum, cent, "ER")
-        doc_id, _n = mab.dokument_ablegen("buchhaltung", inhalt, f"{nr}.pdf", "application/pdf")
-        c = sqlite3.connect(BHDB, timeout=30)
-        c.execute("INSERT INTO belege (sha256, art, lieferant, rechnungsnr, datum, betrag, status, erstellt, doc_id, datei, original_name) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                  (hashlib.sha256(inhalt).hexdigest(), "ER", lieferant, nr, datum, cent, "geprueft", "2026-12-01", doc_id, f"doc:{doc_id}.pdf", f"{nr}.pdf"))
-        c.commit()
-        c.close()
-    beleg("Metro Cash und Carry", "RE-2026-1001", "2026-10-28", 11900)
-    beleg("Milchhof Nord", "4711", "2026-10-25", 25000)
-    bga.abgleichen()
-    bu_ = {r["gegenpartei"]: r for r in sql("SELECT * FROM buchungen", db=BHDB)}
-    melde("E5c", "Abgleich: Metro und Milchhof eindeutig zugeordnet, Rest offen", bu_["Metro Cash und Carry"]["status"] == "zugeordnet" and bu_["Milchhof Nord"]["status"] == "zugeordnet" and bu_["Kunde Schmidt"]["status"] != "zugeordnet")
-    for r in sql("SELECT id FROM buchungen WHERE status IN ('offen','vorschlag')", db=BHDB):
-        senden(bh, "/admin/buchhaltung/buchung/kein-beleg", {"buchung_id": r["id"], "grund": "Kein Beleg nötig (Test)"}, f"/admin/buchhaltung/buchung?id={r['id']}")
-    senden(bh, "/admin/buchhaltung/monat/markieren", {"monat": "2026-11", "wert": "vollstaendig"}, "/admin/buchhaltung/export?monat=2026-11")
-    melde("E5d", "Monat als vollständig markiert", (sql("SELECT markiert FROM monate WHERE monat='2026-11'", db=BHDB) or [{"markiert": ""}])[0]["markiert"] == "vollstaendig")
-    senden(bh, "/admin/buchhaltung/monat/markieren", {"monat": "2026-11", "wert": "uebergeben"}, "/admin/buchhaltung/export?monat=2026-11")
-    senden(bh, "/admin/buchhaltung/export/erstellen", {"monat": "2026-11"}, "/admin/buchhaltung/export?monat=2026-11")
-    ver = sql("SELECT * FROM export_staende WHERE monat='2026-11' ORDER BY id", db=BHDB)
-    melde("E5e", "Export-Version erstellt, vollständig, mit Prüfsumme", len(ver) >= 1 and ver[-1]["vollstaendig"] == 1 and ver[-1]["sha256"])
-    st, daten = roh(bh, f"/admin/buchhaltung/export/version?id={ver[-1]['id']}") if ver else (0, b"")
-    z = zipfile.ZipFile(io.BytesIO(daten)) if daten[:2] == b"PK" else None
-    namen = z.namelist() if z else []
-    melde("E5f", "ZIP enthält die fünf Ordner, beide Belege als PDF und die Bankbewegungen",
-          bool(z) and all(any(f"/{o}/" in n for n in namen) for o in ("01_Kontoauszuege", "02_Bankbewegungen", "03_Zugeordnete_Belege", "04_Zuordnungsuebersicht", "05_Fehlende_Belege"))
-          and sum(1 for n in namen if "03_Zugeordnete_Belege" in n and n.endswith(".pdf")) == 2, namen[:12])
-    bank = b" ".join(z.read(n) for n in namen if "02_Bankbewegungen" in n) if z else b""
-    melde("E5g", "Bankbewegungen im Paket enthalten die Beträge der Originalbuchungen", b"Metro" in bank and (b"119,00" in bank or b"119.00" in bank or b"11900" in bank), bank[:200])
-    
-
     # ================================================================ E6 Arbeitszeit -> Lohnvorbereitung
     print("\nE6 Arbeitszeit am Standortgerät -> Freigabe -> Lohnvorbereitung")
     senden(chef, "/admin/personal/aktion/uebernahme", {}, "/admin/personal/uebernahme")
@@ -446,7 +398,7 @@ def weiter(chef, bh, sz, bu, laufend):
     st, ort, _ = senden(chef, "/admin/sicherung/erzeugen", {"art": "manuell"}, "/admin/sicherung")
     pakete = sorted(os.listdir(os.path.join(DATEN, "sicherungen", "pakete"))) if os.path.isdir(os.path.join(DATEN, "sicherungen", "pakete")) else []
     melde("E7a", "Datensicherung erstellt (verschlüsselt)", len(pakete) >= 1, ort)
-    schl = {"personal.key": os.path.join(DATEN, "personal.key"), "app_secret": os.path.join(DATEN, "app_secret"), "zugang.key": os.path.join(DATEN, "buchhaltung", "zugang.key"),
+    schl = {"personal.key": os.path.join(DATEN, "personal.key"), "app_secret": os.path.join(DATEN, "app_secret"),
             "push_private.pem": os.path.join(KONF, "push_private.pem"), "push_public.pem": os.path.join(KONF, "push_public.pem")}
     sk, skname, gef = sic.schluessel_sicherung(STARK, [v for v in schl.values()])
     melde("E7b2", "Schlüsselpaket enthält auch die Push-Schlüssel (liegen außerhalb des Datenordners)", "push_private.pem" in gef and "push_public.pem" in gef, gef)
@@ -458,7 +410,7 @@ def weiter(chef, bh, sz, bu, laufend):
     import tarfile
     stand_vorher = {
         "auftraege": len(sql("SELECT 1 FROM kb_bestellungen")), "aufgaben": len(sql("SELECT 1 FROM prod_aufgaben")), "rech": len(sql("SELECT 1 FROM rg_rechnungen")),
-        "buch": len(sql("SELECT 1 FROM buchungen", db=BHDB)), "zeit": len(sql("SELECT 1 FROM time_entries")), "verg": len(sql("SELECT 1 FROM pers_verguetung"))}
+        "zeit": len(sql("SELECT 1 FROM time_entries")), "verg": len(sql("SELECT 1 FROM pers_verguetung"))}
     laufend[0].send_signal(signal.SIGTERM)
     laufend[0].wait(30)
     shutil.rmtree(NEU, ignore_errors=True)
@@ -470,12 +422,10 @@ def weiter(chef, bh, sz, bu, laufend):
     quelle = os.path.join(ausp, "daten") if os.path.isdir(os.path.join(ausp, "daten")) else ausp
     ziel = os.path.join(NEU, "daten")
     shutil.copytree(quelle, ziel)
-    os.makedirs(os.path.join(ziel, "buchhaltung"), exist_ok=True)
     # Die Datenbanken liegen im Paket im Ordner „datenbanken“ und gehören an ihren Platz im Datenordner (so steht es in docs/WIEDERHERSTELLUNG.md)
     shutil.copy(os.path.join(ausp, "datenbanken", "bestellsystem.db"), os.path.join(ziel, "bestellsystem.db"))
-    shutil.copy(os.path.join(ausp, "datenbanken", "buchhaltung.db"), os.path.join(ziel, "buchhaltung", "buchhaltung.db"))
     melde("E7d", "Paket ausgepackt: Datenbanken vorhanden, Schlüsseldateien fehlen wie vorgesehen", os.path.isfile(os.path.join(ziel, "bestellsystem.db")) and not os.path.exists(os.path.join(ziel, "personal.key")), os.listdir(ziel))
-    pz = {"personal.key": os.path.join(ziel, "personal.key"), "app_secret": os.path.join(ziel, "app_secret"), "zugang.key": os.path.join(ziel, "buchhaltung", "zugang.key")}
+    pz = {"personal.key": os.path.join(ziel, "personal.key"), "app_secret": os.path.join(ziel, "app_secret")}
     os.makedirs(os.path.join(NEU, "konfig"), exist_ok=True)
     pz["push_private.pem"] = os.path.join(NEU, "konfig", "push_private.pem")
     pz["push_public.pem"] = os.path.join(NEU, "konfig", "push_public.pem")
@@ -491,7 +441,6 @@ def weiter(chef, bh, sz, bu, laufend):
     melde("E7g", "Aufträge, Produktionsaufgaben, Rechnungen und Arbeitszeiten sind vollständig da",
           len(cn("SELECT 1 FROM kb_bestellungen")) == stand_vorher["auftraege"] and len(cn("SELECT 1 FROM prod_aufgaben")) == stand_vorher["aufgaben"]
           and len(cn("SELECT 1 FROM rg_rechnungen")) == stand_vorher["rech"] and len(cn("SELECT 1 FROM time_entries")) == stand_vorher["zeit"], stand_vorher)
-    melde("E7h", "Buchungen und Belege der Buchhaltung sind da", len(sql("SELECT 1 FROM buchungen", db=os.path.join(ziel, "buchhaltung", "buchhaltung.db"))) == stand_vorher["buch"])
     _, t, _ = lt.ruf(f"/admin/personal/lohn?monat={monat}", cookie=chef2)
     tt = text_von(t)
     melde("E7i", "Vergütungsdaten sind mit dem zurückgespielten Schlüssel wieder lesbar (Lohnvorbereitung zeigt 12,50 € / 50,00 €)", "12,50" in tt or "50,00" in tt, tt[:300])

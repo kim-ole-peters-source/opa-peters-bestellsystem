@@ -54,8 +54,6 @@ def main():
         os.chmod(os.environ["OP_MAIL_KONTEN_DATEI"], 0o600)
         dbk.einrichten(app.DB_PATH)
         mb.init(app.DB_PATH, os.path.join(ORDNER, "ablage"), {"unternehmen": lambda: 1})
-        app.bh.init(ORDNER)
-        dbk.einrichten(app.BH_DB_PATH)
         app.smtp_oeffnen = FalscheVerbindung
         app.sich.protokollieren = lambda *a, **k: None   # Änderungsprotokoll prüft mailkonten_web.py im laufenden Programm
 
@@ -68,28 +66,22 @@ def main():
 
         g = senden("tagesmail")
         pruefe("V1", "noch nichts gespeichert: Tagesmail wie bisher über den Server-Versand", g["host"] == "server.example" and g["from"] == "server@example.org", g)
-        mb.zuordnung_speichern(1, {"kunden_abruf": "kunden", "kunden_senden": "kunden", "tagesmail": "buero", "beleg_anfordern": "buero"}, "Test")
+        mb.zuordnung_speichern(1, {"kunden_abruf": "kunden", "kunden_senden": "kunden", "tagesmail": "buero"}, "Test")
         g = senden("tagesmail")
         pruefe("V2", "Tagesmail über das gewählte Konto, Absender dieses Kontos", g["host"] == "smtp.buero.example" and g["port"] == 465
                and g["user"] == "buero@example.org" and "buero@example.org" in g["from"], g)
         g = senden("zeiten_export")
         pruefe("V3", "Zeiten-Export ohne Auswahl: Server-Versand", g["host"] == "server.example", g)
-        ok, fehler = app.mail_senden("lieferant@example.org", "Beleg fehlt", "Bitte senden", "beleg_anfordern")
-        g = FalscheVerbindung.gesendet[-1]
-        pruefe("V4", "Beleg anfordern über das gewählte Konto an die eingetragene Adresse", ok and g["host"] == "smtp.buero.example"
-               and g["to"] == "lieferant@example.org", (ok, fehler, g))
-        ok, _ = app.mail_senden("chef@example.org", "Erinnerung", "x", "bh_erinnerung")
-        pruefe("V5", "Monatserinnerung ohne Auswahl: Server-Versand", ok and FalscheVerbindung.gesendet[-1]["host"] == "server.example")
         for k in ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD"):
             os.environ.pop(k)
         pruefe("V6", "ohne Server-Versand: Tagesmail geht trotzdem über das gewählte Konto", app.versand_bereit("tagesmail")
                and senden("tagesmail")["host"] == "smtp.buero.example")
-        ok, fehler = app.mail_senden("x@example.org", "x", "x", "bh_erinnerung")
-        pruefe("V7", "ohne Server-Versand und ohne Konto: verständliche Meldung, nichts gesendet", not ok and "nicht eingerichtet" in fehler, fehler)
-        app.mail_empfaenger_speichern({"tagesmail": "a@example.org", "zeiten_export": "", "bh_erinnerung": "b@example.org"}, "Test")
+        pruefe("V7", "ohne Server-Versand und ohne Konto: Zeiten-Export gilt als nicht eingerichtet", not app.versand_bereit("zeiten_export"))
+        pruefe("V9", "Mailarten der entfernten Buchhaltung gibt es nicht mehr", not {"bh_erinnerung", "beleg_anfordern"} & {z[0] for z in mb.ZWECKE})
+        app.mail_empfaenger_speichern({"tagesmail": "a@example.org", "zeiten_export": ""}, "Test")
         e = app.mail_empfaenger_lesen()
         pruefe("V8", "Empfänger landen an den bisherigen Stellen (leerer Zeiten-Export = info@opapeters.de wie bisher)",
-               e == {"tagesmail": "a@example.org", "zeiten_export": "info@opapeters.de", "bh_erinnerung": "b@example.org"}, e)
+               e == {"tagesmail": "a@example.org", "zeiten_export": "info@opapeters.de"}, e)
     finally:
         shutil.rmtree(ORDNER, ignore_errors=True)
     print(f"\n{sum(ERG)} von {len(ERG)} Prüfungen bestanden.")

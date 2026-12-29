@@ -351,7 +351,7 @@ def main():
               len(erlaubt) == 3, "; ".join(verboten) if verboten else "3 Seiten offen")
 
         gesperrt, durchgelassen = [], []
-        for seite in ("/admin/orders", "/admin/buchhaltung/", "/admin/settings",
+        for seite in ("/admin/orders", "/admin/rechnungen", "/admin/settings",
                       "/admin/produkte", "/admin/unternehmen", "/admin/zeiten"):
             status, _, _ = ruf(seite, cookie=not_cookie)
             (gesperrt if status != 200 else durchgelassen).append(f"{seite} ({status})")
@@ -403,15 +403,15 @@ def main():
               bool(fehler), fehler[:90])
         os.environ[mand.FREIGABE_VARIABLE] = "ja"
         bereit2, offen2, freigabe2 = mand.bereit_fuer_zweites()
-        melde("P20", "Freigabe allein genügt nicht – die offenen Abfragen zählen auch",
+        melde("P20", "Freigabe allein genügt nicht – offene Abfragen und bekannte Lücken zählen auch",
               freigabe2 and not bereit2,
-              f"Freigabe {freigabe2}, aber {offen2} Abfragen offen")
+              f"Freigabe {freigabe2}, {offen2} Abfragen offen, {len(mand.OFFENE_LUECKEN)} bekannte Lücke(n)")
         fehler2 = ""
         try:
             mand.anlegen("Fremdfirma", ["Irgendwo"])
         except Exception as f:
             fehler2 = str(f)
-        melde("P21", "Auch mit Freigabe bleibt es verweigert, solange Abfragen offen sind",
+        melde("P21", "Auch mit Freigabe bleibt es verweigert, solange Abfragen oder Lücken offen sind",
               bool(fehler2), fehler2[:90])
         os.environ.pop(mand.FREIGABE_VARIABLE, None)
     finally:

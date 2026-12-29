@@ -27,7 +27,6 @@ import sicherheit as sich  # noqa: E402
 
 DATEN = "/tmp/op-ap12-web"
 DB = os.path.join(DATEN, "bestellsystem.db")
-BH = os.path.join(DATEN, "buchhaltung", "buchhaltung.db")
 PW = "Kornfeld-Tulpe-5Q!Marzipan"
 ERG = []
 OHNE_VOLUMEN = "--ohne-volumen" in sys.argv
@@ -215,8 +214,6 @@ def seed():
     ins("auf_aufgaben", unternehmen_id=1, art="neue_bestellung", bezug_id=1, titel="Neuer Auftrag", erstellt_am=h + " 07:00:00")
     ins("auf_aufgaben", unternehmen_id=1, art="rechnung", bezug_id=2, titel="Rechnung", erstellt_am=h + " 07:05:00")
     ins("kalk_auswirkungen", unternehmen_id=1, rezept_id=1, rezept_name="Erdbeereis Rezeptur", erzeugt=h, status="offen", unter_ziel=1)
-    ins("belege", db=BH, sha256="a" * 64, art="rechnung", lieferant="Mühle Hartmann", rechnungsnr="RE-2026-777", datum=h, betrag=999.99, unternehmen_id=1, mail_betreff="Rechnung Mehl", original_name="beleg777.pdf", erstellt=h + " 10:00:00", geaendert=h + " 10:00:00", status="neu")
-    ins("belege", db=BH, sha256="b" * 64, art="rechnung", lieferant="Fremdlieferant Nordlicht", rechnungsnr="RE-NORD", datum=h, betrag=1.0, unternehmen_id=2, original_name="nord.pdf", erstellt=h + " 10:00:00", geaendert=h + " 10:00:00", status="neu")
 
 
 def main():
@@ -254,9 +251,9 @@ def main():
         melde("S6", "Telefonnummer und E-Mail finden den Kunden (mit Recht)", "Müller Feinkost" in treffer_titel(chef, "555123", "kunden") and "Schäfer Catering" in treffer_titel(chef, "schaefer@kunde", "kunden"))
         erwartet = {"kunden": "Müller", "kundenbestellungen": "KB-2026-0041", "intern": "B-2026-0101", "artikel": "Weizenmehl", "lieferanten": "Großmann", "shopprodukte": "Vanille",
                     "rezepte": "Erdbeereis", "produktion": "Eistorte", "kalender": "KB-2026-0041", "abwesenheiten": "Beispielfrau", "mitarbeiter": "Beispielfrau", "zeiten": "Ohneende",
-                    "rechnungen": "RE-2026-777", "belege": "RE-2026-777"}
+                    "rechnungen": "RE-2026-777"}
         fehlt = [b for b, q in erwartet.items() if not warte(lambda b=b, q=q: gruppen(chef, q).get(b), 20)]
-        melde("S7", "Alle 14 aktiven Bereiche liefern für die Geschäftsführung Treffer (Kunden … Belege)", not fehlt, fehlt)
+        melde("S7", "Alle 13 aktiven Bereiche liefern für die Geschäftsführung Treffer (Kunden … Rechnungen)", not fehlt, fehlt)
         st, d = api(chef, "Weizenmehl")
         link = d["gruppen"][0]["treffer"][0]["link"] if d.get("gruppen") else ""
         st2, _, _ = lt.ruf(link, cookie=chef) if link else (0, 0, 0)
@@ -269,9 +266,9 @@ def main():
         def bereiche(cookie, q):
             return set(gruppen(cookie, q))
         verw = {b for q in erwartet.values() for b in bereiche(ck["verwaltung"], q)}
-        melde("S9", "Verwaltung: keine Buchhaltung (Rechnungen, Belege), kein Personal ohne Recht gesperrt", "belege" not in verw and "rechnungen" not in verw and "kunden" in verw and "mitarbeiter" in verw, sorted(verw))
+        melde("S9", "Verwaltung: keine Rechnungen, kein Personal ohne Recht gesperrt", "belege" not in verw and "rechnungen" not in verw and "kunden" in verw and "mitarbeiter" in verw, sorted(verw))
         buch = {b for q in erwartet.values() for b in bereiche(ck["buchhaltung"], q)}
-        melde("S10", "Buchhaltung: nur Rechnungen und Belege", buch == {"rechnungen", "belege"}, sorted(buch))
+        melde("S10", "Rechnungsprüfung: nur Rechnungen", buch == {"rechnungen"}, sorted(buch))
         prod = {b for q in erwartet.values() for b in bereiche(ck["produktion"], q)}
         melde("S11", "Produktion: nur interne Bestellungen, Produktionsaufgaben, Kalender", prod <= {"intern", "produktion", "kalender"} and {"intern", "produktion"} <= prod, sorted(prod))
         svc = [api(ck["service"], q) for q in list(erwartet.values()) + ["555123", "mueller@kunde"]]
@@ -322,7 +319,7 @@ def main():
 
         # ================================================================ MELDUNGEN
         import sicherung as sic0
-        sic0.init(DATEN, {"bestellsystem": DB, "buchhaltung": BH})
+        sic0.init(DATEN, {"bestellsystem": DB})
         sic0._historie_ergaenzen({"id": "test-fehler", "zeit": (datetime.now() + timedelta(minutes=5)).isoformat(), "nr": 99, "art": "manuell", "durch": "Test", "erfolg": False, "fehler": "Test: Platte voll", "extern_status": "nicht_eingerichtet"})
         warte(lambda: ereignis("kundenbestellung_neu"), 20)
         abgleichen(chef)
@@ -576,7 +573,7 @@ def main():
         sw = open(os.path.join(HIER, "static", "service-worker.js"), encoding="utf-8").read()
         melde("P39", "Service Worker speichert keine Verwaltungsseiten und keine Schnittstellen zwischen", "nurZwischenspeichern" in sw and "p.startsWith('/static/')" in sw and "'/admin" not in sw.split("function nurZwischenspeichern")[1].split("}")[0])
         st, t, kopf = lt.ruf("/static/service-worker.js")
-        melde("P40", "Service Worker wird ausgeliefert", st == 200 and re.search(r"opa-peters-bestellung-v\d+-(?:ap1[23]|design|suche|ux|mailkonten)", t))
+        melde("P40", "Service Worker wird ausgeliefert", st == 200 and re.search(r"opa-peters-bestellung-v\d+-(?:ap1[23]|design|suche|ux|mailkonten|bestellabgleich|ohne-buchhaltung)", t))
 
         # ================================================================ NEUSTART
         zw = sql("SELECT id, status FROM bn_zustellung WHERE geraet_id=?", g_fail)
@@ -595,7 +592,7 @@ def main():
         # ================================================================ SICHERUNG
         import sicherung as sic
         sic.KENNWORT_AUF_PLATTE = "Sorbet-Waffel-7Q!Kugelzeit"
-        sic.init(DATEN, {"bestellsystem": DB, "buchhaltung": BH})
+        sic.init(DATEN, {"bestellsystem": DB})
         e = sic.erzeugen("test", "ap12")
         melde("B1", "Datensicherung enthält die neuen Tabellen (Meldungen, Geräte, Zustellung, Suchindex) und ist lesbar", e and e.get("erfolg"), e)
         if e and e.get("erfolg"):

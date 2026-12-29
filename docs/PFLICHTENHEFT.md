@@ -270,6 +270,8 @@ gilt der Masterauftrag.
 
 ### AP10 – Buchhaltungsassistent und Steuerberaterexport
 
+> **Aufgehoben durch Entscheidung des Betreibers vom 29.12.2026** („entferne den Bereich Buchhaltung aus dem System“). Die Anforderungen AP10-1 bis AP10-15 gelten nicht mehr; sie bleiben hier nur zur Nachvollziehbarkeit stehen. **Widerspruch zum Masterauftrag:** Dort ist AP10 weiter beschrieben; sein Wortlaut wurde nicht geändert. Erhalten bleiben alle gespeicherten Daten, die Lieferantenrechnungen (AP09) und die Lohnvorbereitung (AP11).
+
 | Nr. | Anforderung |
 |---|---|
 | AP10-1 | Vorhandenen Buchhaltungsassistenten erweitern, keine vollständige Finanzbuchhaltung. |

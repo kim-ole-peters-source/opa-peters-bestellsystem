@@ -127,7 +127,7 @@ iPad und Standort-Tablets.
 | `geheimnisse.py` | Stärkeprüfung für Notfallzugang und Sicherungskennwörter |
 | `verwaltung_sicherheit.py` | die Verwaltungsseiten aus AP02 |
 | `suchhilfe.py`, `static/suche.js` | **Suche**: ein Regelwerk (Teilwort, Umlaute, Tippfehler, Relevanz), SQL-Funktion `op_passt`, durchsuchbare Auswahl – kein `LIKE '%…%'` in neuem Code, Standard in `docs/SUCHE.md` |
-| `navigation.py` | die acht Hauptbereiche: Seitenleiste, untere Leiste, Reiterleiste, Mehr, Bereichsseiten, Standort-Kacheln und -Leiste – neue Seiten nur hier eintragen (`docs/UX_KONZEPT.md`) |
+| `navigation.py` | die sieben Hauptbereiche: Seitenleiste, untere Leiste, Reiterleiste, Mehr, Bereichsseiten, Standort-Kacheln und -Leiste – neue Seiten nur hier eintragen (`docs/UX_KONZEPT.md`) |
 | `static/bedienung.js` | Formularschutz (Doppelklick, ungespeicherte Änderungen, Entwurf), Zifferntastatur, Tabellen als Karten |
 | `static/design.css` | das gesamte Firmendesign (nach `style.css` geladen) |
 | `mitarbeiter.py` | dauerhafte Personenkennung je Unternehmen – Grundlage für alle personenbezogenen Funktionen |
@@ -146,9 +146,8 @@ iPad und Standort-Tablets.
 | `rechnungen.py` | AP09: Lieferantenrechnungen lesen, zuordnen, Doppelschutz, Übernahme über die zentrale Preisfunktion |
 | `inventur.py` | AP09: Festschreiben, Abschlussprüfung, Gebinde + lose Menge |
 | `verwaltung_ap09.py` | AP09: Seiten `/admin/rechnungen*`, `/admin/kalkulation/auswirkungen`, Rechtetabelle der neuen Adressen |
-| `buchhaltung.py`, `kundenbestellungen.py` | Kundenbestellungen jetzt mandantengetrennt; Buchhaltung: Belege in der gemeinsamen Ablage, Import und Zuordnung ruft `belegabgleich.py` |
-| `belegabgleich.py` | AP10: Kontoauszugsimport (CSV/CAMT), Belegabgleich in fünf Klassen, Zuordnen/Lösen/Bestätigen, Fehlende Belege, Monatsstatus, Steuerberaterpaket, Änderungsprotokoll |
-| `verwaltung_ap10.py` | AP10: Seiten `/admin/buchhaltung*`, Downloads, Aktionen, Rechtetabelle und Mandantensperre der Buchhaltung |
+| `kundenbestellungen.py` | Kundenbestellungen, mandantengetrennt |
+| *(entfernt)* Buchhaltung | Am 29.12.2026 auf Auftrag des Betreibers entfernt (AP10). Der Datenbestand (`buchhaltung/` im Datenordner, Ablagebereich `buchhaltung`) bleibt unangetastet und in jeder Sicherung – **nie löschen**. Rolle und Recht heißen intern weiter `buchhaltung`/`buchhaltung.verwalten`, angezeigt als „Rechnungsprüfung“ (Lieferantenrechnungen, AP09) |
 | `personal.py` | AP11: Stammdaten, verschlüsselter Vergütungsverlauf (`personal.key`), Übernahme, Urlaub, Abwesenheiten, Kalenderquelle, Personalprotokoll |
 | `zeiterfassung.py` | AP11: Standortgerät-Buchungen, Pausen, Rohbuchungen, Auffälligkeiten (nur Hinweise), Freigabe, Änderungsverlauf |
 | `lohnvorbereitung.py` | AP11: Arbeitszeitkonto, monatliche Lohnvorbereitung (keine Lohnabrechnung), Personalexport, Aufgabenstatistik, Kennzahlen |
@@ -194,7 +193,7 @@ prüft `update.sh pruefen` (Sicherung, Wiederherstellungsprobe, Migrationsprobe 
 | `werkzeuge/nachbesserungstest.py` | AP07-Nachbesserungen: Gleichzeitigkeit, Warteschlange, Mailversand |
 | `werkzeuge/mailabruf_test.py`, `werkzeuge/mailkonten_web.py`, `werkzeuge/mailversand_test.py`, `werkzeuge/mailkonten_skript_test.py` | Mailkonten je Zweck und automatischer Abruf (simuliert); Seite Mailkonten im laufenden Programm; Versand der Server-Mails über das gewählte Konto |
 | `werkzeuge/ap09test.py`, `werkzeuge/ap09test_web.py`, `werkzeuge/rechnungsdateien.py` | AP09: Kalkulation, Rechnungslesen, Inventur, Rechte, Mandanten (`--fotos <Ordner>`); künstliche Testrechnungen |
-| `werkzeuge/ap10test.py`, `werkzeuge/ap10test_web.py` | AP10: Import, Abgleich, Sonderfälle, Export, Rechte, Mandantensperre (`--fotos <Ordner> --beispiel <Ordner>`) |
+| `werkzeuge/buchhaltung_entfernt_test.py <alter Stand>` | prüft: Buchhaltung weg, Datenbestand unverändert, Sicherung enthält ihn, Rückweg zeigt alles wieder |
 | `werkzeuge/ap11test.py`, `werkzeuge/ap11test_web.py` | AP11: Übernahme, Zeiterfassung, Freigaben, Konto, Urlaub, Lohnvorbereitung, Export, Rechte, Standortgerät (`--fotos <Ordner> --beispiel <Ordner>`) |
 | `werkzeuge/ap12test_web.py`, `werkzeuge/ap12_bildschirmfotos.py` | AP12: Suche, Meldungen, Push (simuliert), Geräte, Rechte, Mandanten, Datenmenge, Neustart, Sicherung; Bildschirmfotos (`<Zielordner>`) |
 | `werkzeuge/ap13test_web.py`, `werkzeuge/ap13_zugangspruefung.py`, `werkzeuge/ap13_messung.py`, `werkzeuge/vapid_schluessel_erzeugen.py` | AP13: Standortrechte, Push, Eingabeprüfung; alle Adressen ohne/mit unzureichendem Konto; Vorher/Nachher-Messung (`--code <Ordner>`); Push-Schlüssel auf dem Server erzeugen |
@@ -211,7 +210,7 @@ prüft `update.sh pruefen` (Sicherung, Wiederherstellungsprobe, Migrationsprobe 
 | `werkzeuge/suchtest_regeln.py`, `werkzeuge/suchtest_web.py`, `werkzeuge/suche_inventur.py` | Suche: Regeln (Browser = Server), Oberflächentest (`<Ordner>` für Bildschirmfotos), Bestandsaufnahme der Suchfelder |
 | `werkzeuge/bestellabgleich_test.py`, `werkzeuge/wordpress_bestelluebertragung_test.php`, `werkzeuge/wordpress_bestelluebertragung_gegentest.py`, `werkzeuge/ressourcen_test.py` | Bestellabgleich (Ausfall, Neustart, 2.000 Bestellungen; `--menge`), Plugin-Prüfstand (PHP), Plugin gegen Zentrale, Ressourcenkoordination |
 | `werkzeuge/sicherungstest.py`, `werkzeuge/sicherheitstest.py` | gezielte Tests von Sicherung und Zugang |
-| `werkzeuge/uxtest_web.py` | UX: acht Bereiche, Rollen, Übersicht, Standort-Abläufe, Leisten, Formularschutz (`<Fotoordner>`) |
+| `werkzeuge/uxtest_web.py` | UX: sieben Bereiche, Rollen, Übersicht, Standort-Abläufe, Leisten, Formularschutz (`<Fotoordner>`) |
 | `werkzeuge/oberflaechentest.py` | Browsertest der Oberfläche mit Bildschirmfotos (`--fotos <Ordner>`) |
 | `werkzeuge/lasttest.py` | Mehrbenutzertests mit realistischen Datenmengen, eigene Instanz, eigener Port |
 | `werkzeuge/zugaenge_zurueck.py` | holt beim Rückrollen die Anmeldedaten in das alte Format zurück |
@@ -224,12 +223,12 @@ Rückrollen noch funktioniert. Ein Rückrollen darf niemanden aussperren.
 ## 9. Prüfen vor dem Abgeben
 
 ```bash
-python -m py_compile app.py buchhaltung.py kundenbestellungen.py \
+python -m py_compile app.py kundenbestellungen.py \
   datenbank.py sicherheit.py sicherung.py mandanten.py verwaltung_sicherheit.py geheimnisse.py \
   stammdaten.py verwaltung_stammdaten.py bestellwesen.py verwaltung_bestellungen.py mitarbeiter.py \
   termine.py onlineshop.py verwaltung_onlineshop.py shop_oeffentlich.py \
   auftraege.py mailbasis.py verwaltung_auftraege.py produktion.py verwaltung_produktion.py \
-  kalkulation.py rechnungen.py inventur.py verwaltung_ap09.py belegabgleich.py verwaltung_ap10.py \
+  kalkulation.py rechnungen.py inventur.py verwaltung_ap09.py \
   personal.py zeiterfassung.py lohnvorbereitung.py verwaltung_ap11.py \
   benachrichtigungen.py suche_global.py verwaltung_ap12.py zugriffsstandorte.py \
   navigation.py systemstand.py verwaltung_system.py verwaltung_mailkonten.py \

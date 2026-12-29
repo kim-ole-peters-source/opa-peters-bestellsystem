@@ -3,7 +3,7 @@
 **Zweig:** `design-manufaktur-premium` · Basis: Commit `076b84b` · Keine Datenbankänderung, nichts auf dem Produktivserver eingespielt.
 Maßgeblich bleibt `docs/MASTERAUFTRAG.md`; Designregeln stehen in `docs/DESIGNSYSTEM.md`, Suche in `docs/SUCHE.md`.
 
-## 1. Die acht Hauptbereiche (`navigation.py`)
+## 1. Die sieben Hauptbereiche (`navigation.py`; Buchhaltung am 29.12.2026 entfernt)
 
 Eine zentrale Liste (`BEREICHE`) bestimmt Seitenleiste, untere Leiste, „Mehr“-Liste, Bereichsübersichten und Reiterleiste. Neue Seiten werden nur dort eingetragen.
 
@@ -12,9 +12,8 @@ Eine zentrale Liste (`BEREICHE`) bestimmt Seitenleiste, untere Leiste, „Mehr�
 | Übersicht | `/admin` | Übersicht, Tagesaufgaben |
 | Bestellungen | `/admin/kundenbestellungen` | Kundenaufträge, offene Punkte, interne Bestellungen, Einkauf, Onlineshop |
 | Produktion & Kalender | `/admin/produktion` | Produktion, Kalender, Rückgaben |
-| Artikel & Rezepturen | `/admin/products` | Sortiment, Lieferanten, Kalkulation, Rezepte, Inventur |
+| Artikel & Rezepturen | `/admin/products` | Sortiment, Lieferanten, Lieferantenrechnungen, Kalkulation, Rezepte, Inventur |
 | Personal | `/admin/personal` | Mitarbeiter, Zeiten und Freigaben, Urlaub, Arbeitszeitkonten, Lohnvorbereitung, Statistik |
-| Buchhaltung | `/admin/buchhaltung` | Belegabgleich, Fehlende Belege, Rechnungen, Steuerberater-Export |
 | Kommunikation | `/admin/messages` | Nachrichten, Benachrichtigungen |
 | Einstellungen | `/admin/locations` | Standorte, Einstellungen, Benutzer und Rechte, Sicherung, Geräte, Protokoll, System |
 
@@ -24,10 +23,10 @@ Alle bisherigen Adressen bleiben unverändert erreichbar (keine Umleitungen nöt
 
 | Gerät | Navigation |
 |---|---|
-| Computer / MacBook (ab 1100 px) | einklappbare Bordeaux-Seitenleiste mit den acht Bereichen; der aktive Bereich klappt seine Unterpunkte auf |
+| Computer / MacBook (ab 1100 px) | einklappbare Bordeaux-Seitenleiste mit den sieben Bereichen; der aktive Bereich klappt seine Unterpunkte auf |
 | iPad (bis 960 px) | untere Leiste mit vier Bereichen + „Mehr“, Reiterleiste mit den Unterpunkten des Bereichs, Menüknopf öffnet die Seitenleiste von links; Berührungsflächen mindestens 44 px |
 | iPhone | wie iPad; Tabellen werden zu Karten (nur wo es die Seite zulässt, siehe 5) |
-| Standortgerät Handy/iPad | große Aktionsflächen (Einstempeln, Ausstempeln, Pause, Bestellung aufgeben, Kundenauftrag suchen, Nachrichten, Beleg), untere Leiste Heute · Bestellen · Aufträge · Zeiten · Mehr |
+| Standortgerät Handy/iPad | große Aktionsflächen (Einstempeln, Ausstempeln, Pause, Bestellung aufgeben, Kundenauftrag suchen, Nachrichten), untere Leiste Heute · Bestellen · Aufträge · Zeiten · Mehr |
 
 ## 3. Wichtige Neuerungen im Ablauf
 
@@ -57,7 +56,7 @@ Abgeleitet aus dem Seitenaufbau und im Test nachgespielt (`uxtest_web.py`); **ke
 - §9 Rezept-Assistent in Schritten mit laufender Berechnung (Rezeptseite unverändert, nur durchsuchbare Auswahl aus der Suchoptimierung).
 - §10 Inventur-Schnellerfassung (große Mengenfelder, automatisch zum nächsten Feld, nur Ungezähltes) – Inventurseite unverändert.
 - §12 Kalender: Tages-/Agendaansicht als Handy-Standard; Wochenplanung unverändert.
-- §13 Buchhaltung: Arbeitsablauf-Führung und eingeklappte Buchungsdetails am Handy.
+- §13 Buchhaltung: Arbeitsablauf-Führung und eingeklappte Buchungsdetails am Handy. *(entfallen seit 29.12.2026)*
 - §16 Seitenweise Audit: für die Hauptseiten unten, nicht für jede Unterseite einzeln.
 - Echte Prüfung auf iPhone/iPad/Safari: **nicht möglich in dieser Umgebung** (kein WebKit). Chromium-Geräteabbildung ist kein Ersatz.
 

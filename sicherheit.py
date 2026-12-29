@@ -46,7 +46,7 @@ ROLLEN = [
     ("standortleitung", "Standortleitung"),
     ("service", "Standortmitarbeiter / Service"),
     ("produktion", "Produktion"),
-    ("buchhaltung", "Buchhaltung"),
+    ("buchhaltung", "Rechnungsprüfung"),      # hieß bis 29.12.2026 „Buchhaltung“; der Schlüssel bleibt, damit bestehende Konten und das Zurückrollen funktionieren
 ]
 ROLLEN_SCHLUESSEL = {k for k, _ in ROLLEN}
 
@@ -64,7 +64,7 @@ RECHTE = [
     ("produktion.verwalten", "Produktionsaufgaben und Kalender"),
     ("inventur.verwalten", "Inventuren anlegen und abschließen"),
     ("kalkulation.verwalten", "Rezepte und Kalkulation"),
-    ("buchhaltung.verwalten", "Buchhaltung und Export"),
+    ("buchhaltung.verwalten", "Lieferantenrechnungen prüfen"),      # Schlüssel unverändert (siehe Rolle)
     ("personal.verwalten", "Mitarbeiter und Arbeitszeiten (alt – ersetzt durch die sieben Personalrechte)"),
     ("personal.stammdaten", "Mitarbeiterstammdaten verwalten"),
     ("personal.zeiten", "Arbeitszeiten freigeben und bearbeiten"),

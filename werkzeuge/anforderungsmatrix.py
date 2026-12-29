@@ -25,7 +25,7 @@ SUITEN = {
     "AP07": "auftragstest, auftragstest_web, nachbesserungstest, ap13_ende_zu_ende (E1, E3)",
     "AP08": "produktionstest, produktionstest_web, ap13_ende_zu_ende (E1–E3)",
     "AP09": "ap09test, ap09test_web, ap09nachbesserungstest, ap13_ende_zu_ende (E4)",
-    "AP10": "ap10test, ap10test_web, ap13_ende_zu_ende (E5)",
+    "AP10": "buchhaltung_entfernt_test",
     "AP11": "ap11test, ap11test_web, ap13_ende_zu_ende (E6, E7)",
     "AP12": "ap12test_web, ap13test_web, ap13_standortfilter_web",
     "AP13": "ap13test_web, ap13_standortfilter_web, ap13_system_web, ap13_ende_zu_ende, ap13_rueckrollen, ap13_zugangspruefung",
@@ -40,7 +40,7 @@ EINZEL = {
     "AP13-9": ("OFFEN – Freigabe", "Wird erst mit Ihrer Freigabe und Serverzugang ausgeführt; Voraussetzungen siehe AP13_ABSCHLUSS.md (Freigabe-Checkliste)"),
     "AP13-8": ("umgesetzt + Test", "ap13_rueckrollen (Programm zurück, Datenbank bleibt, 23 Prüfungen) und Rückroll-Plan in docs/WIEDERHERSTELLUNG.md"),
     "AP13-7": ("umgesetzt + Test", "stammdatentest (Zählstände vor/nach), Zählstände je Migration in docs/AP13_ABSCHLUSS.md; echte Daten nie gesehen"),
-    "AP13-2": ("umgesetzt + Test", "ap13_ende_zu_ende E1–E7 (68 Prüfungen); die Szenarien „E-Mail-Zuordnung“ laufen nur mit künstlichen Mails"),
+    "AP13-2": ("umgesetzt + Test", "ap13_ende_zu_ende E1–E4, E6, E7 (E5 Buchhaltung entfallen); die Szenarien „E-Mail-Zuordnung“ laufen nur mit künstlichen Mails"),
     "AP13-4": ("eingehalten", "alle Tests nur mit künstlichen Daten (Marken, anonymisierung_pruefen.py)"),
     "AP13-10": ("umgesetzt", "Anleitungen in docs/ (Bedienung, Standort, Betrieb, Wiederherstellung, Testumgebung)"),
     "AP13-11": ("umgesetzt", "docs/AP13_ABSCHLUSS.md und docs/TESTPROTOKOLL.md"),
@@ -65,17 +65,19 @@ def bewerte(nr, text):
     if nr.startswith("AP"):
         ap = nr[:4]
         suite = SUITEN.get(ap, "")
+        if ap == "AP10":
+            return ("aufgehoben (Betreiber, 29.12.2026)", f"{suite}; Bereich entfernt, Datenbestand bleibt erhalten")
         if ap == "AP12" and re.search(r"Push|Zustell|Gerät", text):
             return AP12_PUSH
         if ap == "AP06" and re.search(r"WordPress|Reservier|Vitrine|Preis|Bestand|Gerät", text):
             return AP06_WP
         if GERAET.search(text) and ap in ("AP03", "AP05", "AP13"):
             return ("umgesetzt + Test; Sichtprüfung durch Sie", f"{suite}; Aussehen, Druck und Bedienung auf echten Geräten kann nur der Betreiber beurteilen")
-        if SERVER.search(text) and ap in ("AP13", "AP10", "AP02"):
+        if SERVER.search(text) and ap in ("AP13", "AP02"):
             return ("teilweise – echte Umgebung fehlt", f"{suite}; mit echtem Server/echten Daten nie ausgeführt")
         return ("umgesetzt + Test", suite)
     if nr.startswith("A") and nr[1:].isdigit():
-        return ("erhalten (Regressionstest)", "bestelltest, ap09test, ap10test, ap11test, auftragstest, produktionstest, stammdatentest; Altbestand bleibt in den Tabellen")
+        return ("erhalten (Regressionstest)", "bestelltest, ap09test, ap11test, auftragstest, produktionstest, stammdatentest; Altbestand bleibt in den Tabellen")
     if nr.startswith("N") and nr[1:].isdigit():
         return ("bewusst NICHT gebaut", "kein Modul, keine Seite; Stichwortsuche im Code und AP13_ABSCHLUSS.md (Konsolidierung)")
     if nr.startswith("NB"):

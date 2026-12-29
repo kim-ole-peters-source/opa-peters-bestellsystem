@@ -561,6 +561,8 @@ def seite_unternehmen(handler, query):
             )
         else:
             punkte.append("Alle Abfragen filtern nach Unternehmen.")
+        for luecke in mand.OFFENE_LUECKEN:
+            punkte.append(f"Noch offen: {esc(luecke)}.")
         if not freigabe:
             punkte.append(
                 "Die <b>ausdrückliche Freigabe</b> fehlt. Sie wird nicht hier "

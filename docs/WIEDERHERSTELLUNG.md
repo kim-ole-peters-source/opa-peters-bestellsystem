@@ -272,6 +272,8 @@ Die neuen Tabellen (`kalk_*`, `rg_*`) und Spalten liegen in `bestellsystem.db` u
 
 ## 7. Ergänzung AP10 – Buchhaltungsdaten (12.12.2026)
 
+> **Seit 29.12.2026:** Der Bereich Buchhaltung ist entfernt, seine Daten bleiben auf dem Server und in jeder Sicherung. Ansehen lassen sie sich im Programm nur, wenn mit `opa-update zurueck` der vorherige Programmstand läuft. „Buchhaltung öffnet Belege“ entfällt als Prüfpunkt nach einer Wiederherstellung. `zugang.key` trotzdem weiter aufbewahren. Den Ordner `buchhaltung/` nicht löschen (Aufbewahrungsfristen mit dem Steuerberater klären).
+
 * Die verschlüsselte Sicherung enthält die Buchhaltungsdatenbank (mit den neuen Tabellen für Bankdateien, Zuordnungsprotokoll, verworfene Paare und Exportstände), die Dokumentenablage (Belege, Kontoauszüge im Original) und den Ordner `buchhaltung/export` (alle erzeugten Steuerberaterpakete). Die Verknüpfung Beleg ↔ Dokument (`belege.doc_id`) steckt in der Datenbank und kommt mit zurück (`sicherungstest.py`, S14).
 * Die Schlüsseldatei `zugang.key` ist **nicht** in der Sicherung; sie muss wie bisher getrennt aufbewahrt werden (siehe `ZUGANGSDATEN.md`).
 * **Aufbewahrung:** Die Software löscht Belege und Kontoauszüge nie selbst, auch nicht beim Lösen einer Zuordnung. Wie lange welche Unterlagen aufbewahrt werden müssen und ob die Ablage steuerrechtlich ausreicht (GoBD), ist **nicht geprüft** – bitte mit dem Steuerberater klären. Exportpakete sind Arbeitskopien für den Steuerberater, keine Archivierungslösung.

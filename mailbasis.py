@@ -3,7 +3,7 @@
 
 * Ein Mail-Bestand (``mail_nachrichten``), ein Dokumentbestand (``doc_ablage``): jede Nachricht (Message-ID) und jede Datei
   (Prüfsumme) wird genau einmal gespeichert, auch wenn sie mehrfach abgeholt wird.
-* Zwei getrennte Bereiche: ``auftrag`` (Kundenkommunikation zu Aufträgen) und ``buchhaltung`` (vertrauliche Belege). Jeder
+* Zwei getrennte Bereiche: ``auftrag`` (Kundenkommunikation zu Aufträgen) und ``buchhaltung`` (vertrauliche Lieferantenrechnungen; der Name stammt aus dem am 29.12.2026 entfernten Bereich). Jeder
   Zugriff prüft Bereich und Recht; Aufträge sehen nie Buchhaltungsbelege und umgekehrt.
 * Zugangsdaten stehen NIE im Programm oder in Git: nur in einer geschützten Datei außerhalb des Repositorys
   (Umgebungsvariable ``OP_MAIL_KONTEN_DATEI``, JSON, Rechte 600) oder direkt in Umgebungsvariablen.
@@ -847,8 +847,6 @@ AUSGANG = (
     ("kunden_senden", "Kundenkommunikation", "Antworten aus der Auftragsakte", "Kundin / Kunde des Auftrags"),
     ("tagesmail", "Tageszusammenfassung Bestellungen", "täglich 6 Uhr, Bestellungen vom Vortag (auch die Test-Mail)", None),
     ("zeiten_export", "Zeiterfassung Monats-Export", "am Monatsanfang", None),
-    ("bh_erinnerung", "Monatserinnerung Buchhaltung", "am 3. jedes Monats", None),
-    ("beleg_anfordern", "Beleg anfordern", "wenn Sie einen fehlenden Beleg anfordern", "Adresse, die Sie beim Anfordern eintragen"),
 )
 ZWECKE = EINGANG + tuple((z[0], z[1], z[2]) for z in AUSGANG)
 ZWECK_NAMEN = {z[0]: z[1] for z in ZWECKE}
@@ -856,7 +854,7 @@ INAKTIVE_KUNDENZWECKE = ("kunden_abruf", "kunden_senden")
 ABRUF_ZWECKE = ("rechnungen_abruf",)
 # Nur diese drei benutzten früher das erste Konto der Datei; alle übrigen Mails gingen über den Server-Versand (mail.env)
 ALTE_ZWECKE = ("kunden_abruf", "kunden_senden", "rechnungen_abruf")
-SERVER_VERSAND = ("tagesmail", "zeiten_export", "bh_erinnerung", "beleg_anfordern")
+SERVER_VERSAND = ("tagesmail", "zeiten_export")
 
 
 def konten_uebersicht():

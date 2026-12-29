@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Verwaltungsseite „Mailkonten“: jede Mail, die das Programm verschickt, mit „Von“ (welches Konto) und „An“ (wohin), dazu die
 Postfächer, aus denen Mails abgeholt werden. Je Unternehmen gespeichert in ``mail_zuordnung`` (nur Kontennamen); die Empfänger
-stehen an ihren bisherigen Stellen (Einstellungen bzw. Buchhaltung) und werden hier nur bearbeitet – keine zweite Datenhaltung.
+stehen an ihren bisherigen Stellen (Einstellungen) und werden hier nur bearbeitet – keine zweite Datenhaltung.
 Zugangsdaten werden weder angezeigt noch gespeichert; sie bleiben in der geschützten Datei auf dem Server.
 Recht: einstellungen.verwalten (zentral in zugriffsstandorte.ALTSEITEN_RECHTE)."""
 import html
@@ -86,7 +86,7 @@ def seite(h, query):
             an = f'<span class="mk-fest">{esc(fest)}</span>'
         else:
             an = (f'<input type="email" name="an_{esc(zweck)}" aria-label="An" value="{esc(empfaenger.get(zweck, ""))}" '
-                  f'placeholder="{"wie Zeiten-Export" if zweck == "bh_erinnerung" else "name@opapeters.de"}">')
+                  f'placeholder="name@opapeters.de">')
         zeilen.append(zeile(titel, wann, von(zweck), an, "Von", "An"))
     teile.append('<section class="vw-karte"><h2>Verschicken</h2><div class="mk-liste">' + "".join(zeilen) + '</div></section>')
 
@@ -101,8 +101,7 @@ def seite(h, query):
             else ("Automatischer Abruf ist ausgeschaltet." if not st.get("minuten") else esc(st.get("meldung", ""))))
     teile.append('<section class="vw-karte"><h2>Abholen</h2><div class="mk-liste">' + "".join(zeilen) + '</div>'
                  f'<p class="vw-klein{" fehler" if st.get("fehler") else " muted"}">{auto}</p>'
-                 '<p class="vw-klein muted">Kundenmails werden nicht mehr abgerufen. Belege für die Buchhaltung: '
-                 '<a href="/admin/buchhaltung/einstellungen">Buchhaltung → Postfächer</a>.</p></section>')
+                 '<p class="vw-klein muted">Kundenmails werden nicht mehr abgerufen.</p></section>')
 
     return (H["admin_kopf"]("Mailkonten", "Welche Mail über welches Konto läuft", "")
             + H["admin_meldungen"](_p(query, "msg"), _p(query, "error"))

@@ -129,6 +129,8 @@ Falls etwas schiefgeht, kommen Sie damit zurück.
 
 ## 4. Diese Woche: Mailzugang
 
+> **Seit 29.12.2026:** Die Seite *Buchhaltung → Mailzugänge* gibt es nicht mehr, Schritt 2 entfällt. Mailkonten werden auf dem Server mit `mailkonten_einrichten.sh` gepflegt.
+
 Betrifft das STRATO-Postfach, aus dem die Buchhaltung Belege abholt, und das
 Postfach, über das die Tagesmail verschickt wird.
 

@@ -23,7 +23,7 @@ ist keine Freigabe zur produktiven Veröffentlichung.
 | AP07 | Kundenaufträge, Abholung, Änderungswünsche und E-Mail | offen | AP02, AP06; Dokument-/Mail-Grundlage mit AP09/AP10 |
 | AP08 | Produktionsplanung und Unternehmenskalender | **umgesetzt, wartet auf Abnahme** (Branch `ap08-produktion`) | AP07 |
 | AP09 | Rezepturen, Kalkulation, Einkaufspreise und Inventur | offen | AP04; Dokument-/Mail-Grundlage mit AP07/AP10 |
-| AP10 | Buchhaltungsassistent und Steuerberaterexport | offen | AP09 (gemeinsame Dokumentenablage) |
+| AP10 | Buchhaltungsassistent und Steuerberaterexport | **aufgehoben** (Betreiber, 29.12.2026; Bereich entfernt) | AP09 (gemeinsame Dokumentenablage) |
 | AP11 | Mitarbeiterverwaltung, Zeiterfassung, Urlaub und Lohnvorbereitung | zur Abnahme (12.12.2026, Branch `ap11-personalverwaltung`) | AP02 |
 | AP12 | Globale Suche, Benachrichtigungszentrale und Push | zur Abnahme | AP04–AP11 (durchsucht und meldet deren Daten) |
 | AP13 | Gesamttests, Performance und kontrollierter Produktivbetrieb | offen | alle |
@@ -308,6 +308,8 @@ mit – dieselbe Originalrechnung wird später in AP10 verwendet.
 ---
 
 ## AP10 – Buchhaltungsassistent und Steuerberaterexport
+
+> **Aufgehoben am 29.12.2026 durch den Betreiber.** War umgesetzt, wurde wieder entfernt; der Datenbestand bleibt erhalten.
 
 **Ziel** Der Monatsordner für den Steuerberater entsteht praktisch von selbst.
 

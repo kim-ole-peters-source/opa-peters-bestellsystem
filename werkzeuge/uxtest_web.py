@@ -123,7 +123,7 @@ def main():
             s.on("pageerror", lambda e: fehler.append(str(e)[:120]))
             s.goto(lt.BASIS + "/admin/personal/freigaben", wait_until="load")
             bereiche = s.locator(".seite-nav .nav-bereich-link").all_inner_texts()
-            melde("U1", "Seitenleiste zeigt genau die acht Hauptbereiche in fester Reihenfolge", [x.strip() for x in bereiche] == ["Übersicht", "Bestellungen", "Produktion & Kalender", "Artikel & Rezepturen", "Personal", "Buchhaltung", "Kommunikation", "Einstellungen"], bereiche)
+            melde("U1", "Seitenleiste zeigt genau die sieben Hauptbereiche in fester Reihenfolge", [x.strip() for x in bereiche] == ["Übersicht", "Bestellungen", "Produktion & Kalender", "Artikel & Rezepturen", "Personal", "Kommunikation", "Einstellungen"], bereiche)
             akt = s.locator(".seite-nav .nav-bereich-link[aria-current=page]")
             melde("U2", "Aktueller Hauptbereich (Personal) ist markiert, Unterpunkt „Zeiten und Freigaben“ ebenfalls", akt.count() == 1 and akt.get_attribute("data-bereich") == "personal"
                   and s.locator(".nav-unter a[aria-current=page]").all_inner_texts() == ["Zeiten und Freigaben"], akt.count())
@@ -148,12 +148,12 @@ def main():
             melde("U8", "Standortfilter: Hinweis und Kennzeichnung „alle Standorte“ bei nicht filternden Karten", s.locator(".vw-filterhinweis").count() == 1 and s.locator(".kz-alle").count() >= 4, s.locator(".kz-alle").count())
             c.close()
 
-            # ---------------- Rolle: Buchhaltung sieht nur ihre Bereiche
+            # ---------------- Rolle: Rechnungsprüfung (Schlüssel „buchhaltung“) sieht nur ihre Bereiche
             c = ctx(1440, wert=buch)
             s = c.new_page()
-            s.goto(lt.BASIS + "/admin/buchhaltung", wait_until="load")
+            s.goto(lt.BASIS + "/admin/rechnungen", wait_until="load")
             br = [x.strip() for x in s.locator(".seite-nav .nav-bereich-link").all_inner_texts()]
-            melde("U9", "Rollenabhängige Navigation: Buchhaltung ohne Personal und ohne Einstellungen", "Buchhaltung" in br and "Personal" not in br and "Einstellungen" not in br, br)
+            melde("U9", "Rollenabhängige Navigation: Rechnungsprüfung ohne Personal und ohne Einstellungen", "Artikel & Rezepturen" in br and "Buchhaltung" not in br and "Personal" not in br and "Einstellungen" not in br, br)
             c.close()
 
             # jede Rolle: kein Menüpunkt (Seitenleiste, Mehr, Bereichsseiten) führt zu „kein Zugriff“

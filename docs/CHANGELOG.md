@@ -1,6 +1,6 @@
 # Änderungsverzeichnis
 
-**Letzte Aktualisierung:** 16. Dezember 2026
+**Letzte Aktualisierung:** 29. Dezember 2026
 
 Alle Änderungen am System, neueste zuerst. Ab dem 8. Dezember 2026 wird jede
 Änderung beim Entstehen eingetragen; der Teil davor ist aus dem
@@ -13,6 +13,16 @@ Versionsverlauf des Repositorys zusammengestellt.
 ---
 
 ## Unveröffentlicht
+
+### 29.12.2026 – Bereich Buchhaltung entfernt (Zweig `dev/buchhaltung-entfernen-2026-12-29`)
+
+**Datenbank:** keine Migration, kein Datensatz geändert oder gelöscht; nur der Suchindex verliert die Belegeinträge (er wird jederzeit neu aufgebaut). **Rückrollen:** nur Programm (`opa-update zurueck`), danach ist die Buchhaltung mit allen Daten wieder da. **Kosten:** keine. **Nichts eingespielt.**
+
+- **Entfernt:** Hauptbereich *Buchhaltung* mit allen Seiten (Belegabgleich, Kontoauszüge, fehlende Belege, Lieferantenzuordnung, Postfächer und Belegquellen, Steuerberater-Export), „Beleg fotografieren“ am Standort, Belege in der Suche, Monatserinnerung, nächtlicher Abruf der Belegpostfächer und des Lieferantenportals. Dateien `buchhaltung.py`, `belegabgleich.py`, `verwaltung_ap10.py`, `werkzeuge/ap10test*.py`.
+- **Folge:** Rechnungen, die nur über die Belegpostfächer oder das Lieferantenportal (z. B. Backring Nord) kamen, werden nicht mehr automatisch geholt. Der Abruf für *Lieferantenrechnungen* unter *Einstellungen → Mailkonten* läuft weiter.
+- **Geändert:** *Lieferantenrechnungen* stehen jetzt unter *Artikel & Rezepturen*. Die Rolle „Buchhaltung“ heißt „Rechnungsprüfung“; bestehende Konten und Rechte bleiben gültig. Im Profilmenü stehen Rollen jetzt mit ihrem richtigen Namen (z. B. „Geschäftsführung“ statt „Geschaeftsfuehrung“).
+- **Erhalten:** Ordner `buchhaltung/` samt Datenbank, Belegen und Exportpaketen; er bleibt in jeder Datensicherung.
+- **Sicherheit:** Die Sperre für ein zweites Unternehmen hing auch an den ungefilterten Buchhaltungsabfragen. Sie bleibt über eine ausdrückliche Liste bekannter Lücken (`mandanten.OFFENE_LUECKEN`) bestehen.
 
 ### 21.12.2026 (nachmittags) – Zentrale nach dem Update blockiert: Rechnungserkennung und Mailabruf entschärft
 

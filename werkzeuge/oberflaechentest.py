@@ -58,7 +58,7 @@ def main():
         # 1 Verwaltungsseiten
         seiten = ["/admin", "/admin?standort=schwarzenbek", "/admin/orders", "/admin/kundenbestellungen",
                   "/admin/messages", "/admin/products", "/admin/personal/zeiten", "/admin/personal", "/admin/personal/freigaben", "/admin/personal/lohn",
-                  "/admin/aufgaben", "/admin/kalkulation", "/admin/rezepte", "/admin/buchhaltung",
+                  "/admin/aufgaben", "/admin/kalkulation", "/admin/rezepte",
                   "/admin/locations", "/admin/inventur", "/admin/sicherung", "/admin/benutzer",
                   "/admin/unternehmen", "/admin/protokoll", "/admin/settings", "/admin/einkauf",
                   "/admin/categories", "/admin/import", "/admin/zwei-faktor", "/admin/mehr"]
@@ -104,7 +104,7 @@ def main():
         melde("O4b", "Tagesübersicht zeigt Tagesaufgaben, Kundenabholungen und Infos", all(
             x in cock for x in ("Tagesübersicht", "Tagesaufgaben", "Kundenabholungen", "Betriebliche Informationen")))
         gesperrt = []
-        for s in ("/admin", "/admin/orders", "/admin/buchhaltung", "/admin/settings", "/admin/benutzer",
+        for s in ("/admin", "/admin/orders", "/admin/settings", "/admin/benutzer",
                   "/admin/sicherung", "/admin/kalkulation", "/admin/locations", "/admin/protokoll"):
             status, text, kopf = lt.ruf(s, cookie=sz)
             if status == 200 and 'class="seite-nav"' in text:

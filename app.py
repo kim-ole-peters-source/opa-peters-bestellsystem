@@ -11,7 +11,6 @@ import uuid
 import json
 import hmac
 import base64
-import hashlib
 import sqlite3
 import smtplib
 import threading
@@ -21,7 +20,6 @@ from email.message import EmailMessage
 from http import cookies
 from contextlib import contextmanager
 from urllib.parse import parse_qs, urlparse, quote, quote_plus, urlencode, unquote
-import buchhaltung as bh
 import kundenbestellungen as kb
 import datenbank as dbk          # AP02: Verbindungen, WAL, Transaktionen
 import sicherheit as sich        # AP02: Sitzungen, PINs, CSRF, 2FA, Geräte
@@ -41,11 +39,9 @@ import kalkulation as kalk  # AP09: Rezepte, Neuberechnung, Preisvorschläge
 import inventur as invm  # AP09: Inventur festschreiben, Prüfung vor dem Abschluss
 import rechnungen as rg  # AP09: Lieferantenrechnungen lesen und prüfen
 import verwaltung_ap09 as vap  # AP09: Seiten Rechnungen, Preisauswirkungen
-import verwaltung_ap10 as vap10  # AP10: Seiten der Buchhaltung (Zuordnung, fehlende Belege, Steuerberaterexport)
-import belegabgleich as bga  # AP10
 import verwaltung_auftraege as vau  # AP07: Seiten der Auftragsverwaltung
 import suchhilfe as such  # durchsuchbare Auswahlfelder (static/suche.js)
-import navigation as nav8  # die acht Hauptbereiche der Verwaltung
+import navigation as nav8  # die sieben Hauptbereiche der Verwaltung
 import push_schluessel as psl  # Push: Prüfung des Schlüsselpaars (ändert nichts)
 import produktion as prod  # AP08: automatische Produktionsplanung (Logik)
 import verwaltung_produktion as vpr  # AP08: Seiten Produktion und Unternehmenskalender
@@ -67,7 +63,6 @@ import ressourcen as ress  # Serverstabilität: eine schwere Arbeit zur Zeit, W�
 from difflib import SequenceMatcher
 from email.parser import BytesParser
 from email.policy import default as email_policy
-from email.utils import parseaddr
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 try:
     from zoneinfo import ZoneInfo
@@ -95,7 +90,7 @@ ORDER_DIR = os.path.join(DATA_DIR, "orders")
 ORDER_IMAGE_DIR = os.path.join(DATA_DIR, "order_images")
 TIME_EXPORT_DIR = os.path.join(DATA_DIR, "time_exports")
 SETTINGS_PATH = os.path.join(DATA_DIR, "settings.json")
-BH_DB_PATH = os.path.join(DATA_DIR, "buchhaltung", "buchhaltung.db")  # AP02: für Sicherung und Mandanten
+BH_DB_PATH = os.path.join(DATA_DIR, "buchhaltung", "buchhaltung.db")  # Datenbestand der am 29.12.2026 entfernten Buchhaltung (nur noch Sicherung)
 
 # AP02, Festlegung FB5: Testbetrieb. Dieselbe Software, eigenes
 # Datenverzeichnis, eigener Port – aber ohne Mailversand, ohne Push und ohne
@@ -245,7 +240,7 @@ DEFAULT_SETTINGS = {
 APP_NAME = "Opa Peters Bestellung"
 APP_SHORT_NAME = "OP Bestellung"
 THEME_COLOR = "#702E35"
-ASSET_VERSION = "2026-12-27-ux7-abholtage2"
+ASSET_VERSION = "2026-12-29-ohne-buchhaltung"
 BACKGROUND_COLOR = "#F8F5F0"
 MAX_FORM_BYTES = 12 * 1024 * 1024
 MAX_CART_DRAFT_BYTES = 220 * 1024
@@ -264,10 +259,6 @@ ORDERS_PRO_SEITE = 40  # AP05: Bestellungen je Seite in der Verwaltung
 # abgearbeitet.
 SCHREIB_SPERRE = threading.RLock()
 WEBSHOP_SPERRE_WARTEN = 5     # Sekunden; danach wird eine Webseiten-Bestellung zwischengespeichert statt zu warten
-# Diese Adressen schreiben nur in die Buchhaltungsdatenbank, nicht in die
-# Einstellungen, und können lange laufen (Belegabholung, Monatsexport).
-# Sie laufen außerhalb der Sperre, abgesichert über Transaktionen.
-SPERRE_AUSNAHMEN = ("/admin/buchhaltung/",)
 BERLIN_TZ = ZoneInfo("Europe/Berlin") if ZoneInfo else None
 COCKPIT_API_TOKEN = os.environ.get("COCKPIT_API_TOKEN", "").strip()
 PRODUCTION_SECTIONS = {
@@ -2713,14 +2704,9 @@ def versand_zugang(art):
 
 
 def mail_empfaenger_lesen():
-    """Empfänger der Server-Mails, an ihren bisherigen Speicherorten (Einstellungen bzw. Buchhaltung)."""
+    """Empfänger der Server-Mails, an ihrem bisherigen Speicherort (Einstellungen)."""
     settings = load_settings()
-    con = bh.db()
-    try:
-        erinnerung = bh.einstellung(con, "erinnerung_an")
-    finally:
-        con.close()
-    return {"tagesmail": settings.get("order_email_to", ""), "zeiten_export": settings.get("time_export_email", ""), "bh_erinnerung": erinnerung}
+    return {"tagesmail": settings.get("order_email_to", ""), "zeiten_export": settings.get("time_export_email", "")}
 
 
 def mail_empfaenger_speichern(werte, wer=""):
@@ -2732,13 +2718,6 @@ def mail_empfaenger_speichern(werte, wer=""):
     if "zeiten_export" in werte:
         settings["time_export_email"] = werte["zeiten_export"] or "info@opapeters.de"
     save_settings(settings)
-    if "bh_erinnerung" in werte:
-        con = bh.db()
-        try:
-            bh.setze_einstellung(con, "erinnerung_an", werte["bh_erinnerung"])
-            con.commit()
-        finally:
-            con.close()
     nachher = mail_empfaenger_lesen()
     if nachher != vorher:
         sich.protokollieren(wer, "mailkonten", "empfaenger", "Empfänger der Mails geändert", json.dumps(vorher, ensure_ascii=False),
@@ -3157,18 +3136,17 @@ ADMIN_NAV = [
     ("/admin/personal", "Personal", "👥", ["/admin/personal", "/admin/personal/person", "/admin/personal/uebernahme", "/admin/personal/freigaben", "/admin/personal/zeit", "/admin/personal/zeiten", "/admin/personal/urlaub", "/admin/personal/konto", "/admin/personal/lohn", "/admin/personal/export", "/admin/personal/statistik", "/admin/time", "/admin/employees", "/admin/task-report"], False),
     ("/admin/aufgaben", "Aufgaben", "✅", ["/admin/aufgaben", "/admin/cockpit-content"], False),
     ("/admin/kalkulation", "Kalkulation", "🧮", ["/admin/kalkulation", "/admin/kalkulation/rezept", "/admin/kalkulation/preise", "/admin/kalkulation/auswirkungen", "/admin/rezepte", "/admin/rezepte/blatt", "/admin/rechnungen"], True),
-    ("/admin/buchhaltung", "Buchhaltung", "📒", ["/admin/buchhaltung"], True),
     ("/admin/locations", "Standorte", "📍", ["/admin/locations", "/admin/location", "/admin/visibility", "/admin/inventur"], True),
     ("/admin/sicherung", "Sicherheit", "🔒", ["/admin/sicherung", "/admin/benutzer", "/admin/geraete", "/admin/sitzungen", "/admin/unternehmen", "/admin/protokoll", "/admin/zwei-faktor"], True),
     ("/admin/benachrichtigungen", "Benachrichtigungen", "🔔", ["/admin/benachrichtigungen"], False),
     ("/admin/settings", "Einstellungen", "⚙️", ["/admin/settings", "/admin/mehr"], True),
-    ("/admin/mehr", "Mehr", "☰", ["/admin/mehr", "/admin/kalkulation", "/admin/kalkulation/rezept", "/admin/kalkulation/preise", "/admin/kalkulation/auswirkungen", "/admin/rezepte", "/admin/rezepte/blatt", "/admin/rechnungen", "/admin/buchhaltung", "/admin/products", "/admin/edit-product", "/admin/categories", "/admin/import", "/admin/locations", "/admin/location", "/admin/inventur", "/admin/settings", "/admin/sicherung", "/admin/benutzer", "/admin/geraete", "/admin/sitzungen", "/admin/unternehmen", "/admin/protokoll"], None),
+    ("/admin/mehr", "Mehr", "☰", ["/admin/mehr", "/admin/kalkulation", "/admin/kalkulation/rezept", "/admin/kalkulation/preise", "/admin/kalkulation/auswirkungen", "/admin/rezepte", "/admin/rezepte/blatt", "/admin/rechnungen", "/admin/products", "/admin/edit-product", "/admin/categories", "/admin/import", "/admin/locations", "/admin/location", "/admin/inventur", "/admin/settings", "/admin/sicherung", "/admin/benutzer", "/admin/geraete", "/admin/sitzungen", "/admin/unternehmen", "/admin/protokoll"], None),
 ]
 
 
 NAV_GRUPPEN = [
     ("Tagesgeschäft", ["/admin", "/admin/kundenbestellungen", "/admin/orders", "/admin/produktion", "/admin/kalender", "/admin/aufgaben", "/admin/messages"]),
-    ("Unternehmen", ["/admin/shop", "/admin/products", "/admin/kalkulation", "/admin/personal", "/admin/buchhaltung", "/admin/locations"]),
+    ("Unternehmen", ["/admin/shop", "/admin/products", "/admin/kalkulation", "/admin/personal", "/admin/locations"]),
     ("Verwaltung", ["/admin/benachrichtigungen", "/admin/settings", "/admin/sicherung"]),
 ]
 
@@ -3313,7 +3291,6 @@ ICONS = {
     "/admin/products": "M12 3l9 5v8l-9 5-9-5V8zM3 8l9 5 9-5M12 13v8",
     "/admin/time": "M9 11a3 3 0 100-6 3 3 0 000 6zM3 20c0-3 3-5 6-5s6 2 6 5M16 5a3 3 0 010 6M18 15c2 .5 3 2.200 3 5",
     "/admin/kalkulation": "M6 3h12v18H6zM9 7h6M9 12h2M13 12h2M9 16h2M13 16h2",
-    "/admin/buchhaltung": "M5 3h11a3 3 0 013 3v15H8a3 3 0 01-3-3zM9 8h6M9 12h6",
     "/admin/locations": "M12 21s7-6 7-12a7 7 0 10-14 0c0 6 7 12 7 12zM12 11a2.500 2.500 0 100-5 2.500 2.500 0 000 5z",
     "/admin/sicherung": "M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6zM9 12l2 2 4-4",
     "/admin/settings": "M12 15a3 3 0 100-6 3 3 0 000 6zM19 12a7 7 0 00-.1-1.200l2-1.500-2-3.400-2.300 1a7 7 0 00-2-1.200L14.300 3h-4l-.3 2.700a7 7 0 00-2 1.200l-2.300-1-2 3.400 2 1.500A7 7 0 005 12a7 7 0 00.1 1.200l-2 1.500 2 3.400 2.300-1a7 7 0 002 1.200l.3 2.700h4l.3-2.700a7 7 0 002-1.200l2.300 1 2-3.400-2-1.500c.1-.4.100-.8.100-1.200z",
@@ -3384,7 +3361,7 @@ def nav_erlaubt(href):
 
 
 def admin_nav_html():
-    """Seitenleiste: die acht Hauptbereiche (navigation.py); der aktuelle Bereich zeigt seine Unterpunkte."""
+    """Seitenleiste: die sieben Hauptbereiche (navigation.py); der aktuelle Bereich zeigt seine Unterpunkte."""
     return nav8.seitenleiste_html(getattr(_ANFRAGE, "pfad", ""), nav_erlaubt, admin_zaehler(), symbol)
 
 
@@ -3599,94 +3576,6 @@ def _altes_admin_menu():
     """.format(links=links)
 
 
-
-# ---------------------------------------------------------------- Buchhaltung: Mail + Monatserinnerung
-def mail_senden(an, betreff, text, art="bh_erinnerung"):
-    """Einfache Text-Mail über das für ``art`` gewählte Konto (Einstellungen → Mailkonten). -> (ok, fehlertext)"""
-    if TEST_MODUS:
-        return False, "Testbetrieb: es werden keine echten E-Mails verschickt."
-    if not versand_bereit(art):
-        return False, "E-Mail-Versand ist auf dem Server nicht eingerichtet."
-    msg = EmailMessage()
-    msg["Subject"] = betreff
-    msg["To"] = an
-    msg.set_content(text)
-    try:
-        mail_verschicken(art, msg)
-        return True, ""
-    except Exception as fehler:
-        return False, str(fehler)[:200]
-
-
-MONATSNAMEN = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"]
-
-
-def bh_erinnerung_text(monat):
-    """Kurzer Stand eines Monats für die Erinnerung -> (betreff, zeilen, alles_gut)"""
-    z = dict(bh.monats_zahlen(monat))
-    con = bh.db()
-    z["belege_neu"] = con.execute("SELECT COUNT(*) FROM belege WHERE substr(datum,1,7)=? AND status='neu'", (monat,)).fetchone()[0]
-    z["unsicher"] = con.execute("SELECT COUNT(*) FROM belege WHERE status='unsicher'").fetchone()[0]
-    z["portal"] = con.execute("SELECT COUNT(*) FROM belege WHERE substr(datum,1,7)=? AND status='portal'", (monat,)).fetchone()[0]
-    con.close()
-    name = f"{MONATSNAMEN[int(monat[5:]) - 1]} {monat[:4]}"
-    zeilen = []
-    if not z.get("gesamt"):
-        zeilen.append("• Der Kontoauszug fehlt noch – bitte hochladen (Buchhaltung → Kontoauszüge).")
-    if z.get("offen"):
-        zeilen.append(f"• {z['offen']} Zahlung(en) ohne Beleg.")
-    if z.get("vorschlag"):
-        zeilen.append(f"• {z['vorschlag']} Vorschlag/Vorschläge warten auf ein kurzes OK.")
-    if z.get("belege_neu"):
-        zeilen.append(f"• {z['belege_neu']} neue Belege noch nicht geprüft.")
-    if z.get("unsicher"):
-        zeilen.append(f"• Bei {z['unsicher']} Dokument(en) ist unklar, ob es eine Rechnung ist – bitte kurz ansehen.")
-    if z.get("portal"):
-        zeilen.append(f"• {z['portal']} Rechnung(en) liegen nur im Kundenportal und müssen heruntergeladen werden.")
-    alles_gut = not zeilen
-    betreff = f"Buchhaltung {name}: " + ("alles bereit für den Export ✓" if alles_gut else f"{len(zeilen)} Punkt(e) offen")
-    return betreff, zeilen, alles_gut
-
-
-def bh_monatserinnerung():
-    """Läuft einmal am Tag. Ab dem 3. des Monats einmalig Mail + Push für den Vormonat."""
-    heute = bh.jetzt()
-    if heute.day < 3:
-        return
-    vormonat = (heute.replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
-    con = bh.db()
-    schon = bh.einstellung(con, f"erinnerung_{vormonat}")
-    abgeschlossen = con.execute("SELECT 1 FROM monate WHERE monat=? AND abgeschlossen_am IS NOT NULL AND abgeschlossen_am != ''", (vormonat,)).fetchone()
-    hat_daten = con.execute("SELECT 1 FROM belege WHERE substr(datum,1,7)=? UNION SELECT 1 FROM buchungen WHERE substr(datum,1,7)=? LIMIT 1", (vormonat, vormonat)).fetchone()
-    if schon or abgeschlossen or not hat_daten:
-        con.close()
-        return
-    bh.setze_einstellung(con, f"erinnerung_{vormonat}", bh.jetzt_text())
-    con.commit()
-    con.close()
-    betreff, zeilen, alles_gut = bh_erinnerung_text(vormonat)
-    basis = os.environ.get("PUBLIC_BASE_URL", "https://bestellung.opapeters.de").rstrip("/")
-    link = f"{basis}/admin/buchhaltung/export?monat={vormonat}" if alles_gut else f"{basis}/admin/buchhaltung?monat={vormonat}"
-    text = ("Hallo,\n\n" + ("alle Zahlungen haben einen Beleg. Der Monat kann exportiert werden."
-                          if alles_gut else "für den letzten Monat ist noch Folgendes offen:\n\n" + "\n".join(zeilen))
-            + f"\n\nDirekt hier weitermachen:\n{link}\n\nDein Bestellsystem")
-    con = bh.db()
-    an = (bh.einstellung(con, "erinnerung_an") or load_settings().get("time_export_email") or "").strip()
-    con.close()
-    if an and email_sieht_gueltig_aus(an):
-        ok, fehler = mail_senden(an, betreff, text, "bh_erinnerung")
-        con = bh.db()
-        bh.protokolliere(con, "erinnerung", f"{vormonat}: Mail an {an} " + ("gesendet" if ok else f"fehlgeschlagen ({fehler})"))
-        if not ok:
-            bh.setze_einstellung(con, f"erinnerung_{vormonat}", "")  # morgen nochmal versuchen
-        con.commit()
-        con.close()
-    try:
-        send_push_notification({"title": betreff, "body": " ".join(z.lstrip("• ") for z in zeilen)[:180] or "Bereit für den Export.",
-                                "url": link.replace(basis, ""), "tag": f"buchhaltung-{vormonat}",
-                                "icon": "/static/icons/icon-192.png", "badge": "/static/icons/icon-192.png"})
-    except Exception:
-        pass
 
 # ---------------------------------------------------------------- Bestellungen: eine Sammel-Mail am Tag
 TAGESMAIL_STUNDE = 6
@@ -4953,7 +4842,8 @@ class App(BaseHTTPRequestHandler):
             if person:
                 _ANFRAGE.person_name = person.get("name") or person.get("email") or ""
                 if person.get("rollen"):
-                    _ANFRAGE.person_rolle = str(person["rollen"][0].get("rolle", "")).replace("_", " ").capitalize()
+                    _rolle = str(person["rollen"][0].get("rolle", ""))
+                    _ANFRAGE.person_rolle = dict(sich.ROLLEN).get(_rolle) or _rolle.replace("_", " ").capitalize()
             elif self.is_admin():
                 _ANFRAGE.person_name = "Verwaltung"
                 _ANFRAGE.person_rolle = "gemeinsamer Zugang"
@@ -5382,40 +5272,6 @@ class App(BaseHTTPRequestHandler):
             except (per.Fehler, OSError):
                 return self.redirect("/admin/personal/export?error=" + quote_plus("Die Datei ist nicht verfügbar."))
             return self.send_bytes(daten, typ, name, inline=False)
-        if path in vap10.SEITEN:      # AP10 (Rechte und Unternehmen sind oben zentral geprüft)
-            if not self.is_admin():
-                return self.redirect("/admin/login")
-            return self.send_html(page(vap10.TITEL.get(path, "Buchhaltung"), vap10.SEITEN[path](self, parse_qs(parsed.query)), admin=True))
-        if path in vap10.UMGELEITET_GET:
-            return self.redirect(vap10.UMGELEITET_GET[path])
-        if path in vap10.DOWNLOADS:   # AP10: Bankoriginal und Exportversionen – immer als Download
-            if not self.is_admin():
-                return self.redirect("/admin/login")
-            try:
-                daten, name, typ = vap10.download(self, path, parse_qs(parsed.query))
-            except (bga.AbgleichFehler, OSError):
-                return self.redirect("/admin/buchhaltung?error=" + quote_plus("Die Datei ist nicht verfügbar."))
-            return self.send_bytes(daten, typ, name, inline=False)
-        if path == "/admin/buchhaltung/status":
-            return self.show_bh_status(query=parse_qs(parsed.query))
-        if path in ("/admin/buchhaltung/quellen", "/admin/buchhaltung/einstellungen"):
-            return self.show_bh_einstellungen(query=parse_qs(parsed.query))
-        if path == "/admin/buchhaltung/uebersprungen/datei":
-            return self.show_bh_uebersprungen_datei(query=parse_qs(parsed.query))
-        if path == "/admin/buchhaltung/protokoll":
-            return self.show_bh_protokoll(query=parse_qs(parsed.query))
-        if path == "/admin/buchhaltung/vorschau":
-            return self.show_bh_vorschau(query=parse_qs(parsed.query))
-        if path == "/admin/buchhaltung/lieferanten":
-            return self.show_bh_lieferanten(query=parse_qs(parsed.query))
-        if path == "/admin/buchhaltung/belege":
-            return self.show_bh_belege(query=parse_qs(parsed.query))
-        if path == "/admin/buchhaltung/beleg":
-            return self.show_bh_beleg(query=parse_qs(parsed.query))
-        if path == "/admin/buchhaltung/datei":
-            return self.show_bh_datei(query=parse_qs(parsed.query))
-        if path == "/beleg":
-            return self.show_beleg_foto(query=parse_qs(parsed.query))
         benoetigt = self.ap05_recht_fuer(path)
         if benoetigt and self.is_admin() and not self.darf(benoetigt):
             return self.send_html(page(
@@ -5508,8 +5364,6 @@ class App(BaseHTTPRequestHandler):
             return self.show_import(query=parse_qs(parsed.query))
         if path == "/admin/kalkulation/preise/vorlage.csv":
             return self.serve_preis_vorlage()
-        if path == "/admin/buchhaltung/bank/vorlage.csv":
-            return self.serve_auszug_vorlage()
         if path == "/admin/import-template.csv":
             return self.serve_import_template()
         if path == "/admin/settings":
@@ -5674,15 +5528,6 @@ class App(BaseHTTPRequestHandler):
             "000100;Konditor Schlagsahne 33%;5 KG;14,05",
             "000409;H-Milch 3,5% 12x1L;12 ST;9,00",
             ";Zimt gemahlen Cassia;1 KG;6,49",
-        ])
-
-    def serve_auszug_vorlage(self):
-        if not self.is_admin():
-            return self.redirect("/admin/login")
-        self.sende_vorlage("musterdatei_kontoauszug.csv", [
-            "Buchungstag;Betrag;Beguenstigter/Zahlungspflichtiger;IBAN;Verwendungszweck",
-            "02.01.2026;-248,35;Hefe van Haag GmbH & Co. KG;DE12500105170648489890;Rechnung 123456",
-            "03.01.2026;1.420,00;Kartenzahlung;;Gutschrift Kasse Schwarzenbek",
         ])
 
     def serve_import_template(self):
@@ -5893,7 +5738,6 @@ class App(BaseHTTPRequestHandler):
             quick_actions.append('<a class="button primary" href="/">Shop öffnen</a>')
         if location_can_time(location):
             quick_actions.append('<a class="button primary" href="/standort/zeit">Zeiterfassung öffnen</a>')
-        quick_actions.append('<a class="button" href="/beleg">📷 Beleg fotografieren</a>')
         info_cards = []
         for info_item in cockpit_infos:
             image = f'<img class="cockpit-thumb" src="/uploads/{esc(info_item["image_filename"])}" alt="">' if info_item.get("image_filename") else ""
@@ -6253,9 +6097,7 @@ class App(BaseHTTPRequestHandler):
         """AP09: Alle Rechte, die diese Adresse verlangt (z. B. Kalkulation UND Einkaufspreise) – hier vor allen anderen Wegen geprüft."""
         if not self.is_admin():
             return False
-        if vap10.gesperrt(path, unternehmen_jetzt()):       # AP10: die Buchhaltung gehört genau einem Unternehmen
-            return True
-        verlangt = vap.rechte_fuer(path) or vap10.rechte_fuer(path) or vap11.rechte_fuer(path)
+        verlangt = vap.rechte_fuer(path) or vap11.rechte_fuer(path)
         if not verlangt:
             # AP13 (Zugangsprüfung F-2): ältere Seiten ohne eigene Rechteprüfung – bisher genügte jede Anmeldung (auch ohne jedes Recht)
             verlangt = zugs.altseiten_recht(path)
@@ -6264,7 +6106,7 @@ class App(BaseHTTPRequestHandler):
         return not all(self.darf(r) for r in verlangt)
 
     def ap05_recht_fuer(self, path):
-        verlangt = vap.rechte_fuer(path) or vap10.rechte_fuer(path) or vap11.rechte_fuer(path)
+        verlangt = vap.rechte_fuer(path) or vap11.rechte_fuer(path)
         if verlangt:
             return verlangt[0]
         if path in vpr.SEITEN or path in vpr.AKTIONEN:
@@ -9564,31 +9406,6 @@ class App(BaseHTTPRequestHandler):
             return self.redirect("/admin/settings?error=" + quote_plus(f"Test-Mail ging nicht raus: {exc}"))
         self.redirect("/admin/settings?msg=" + quote_plus(f"Test-Mail an {empfaenger} verschickt."))
 
-    # =================================================================
-    #   BUCHHALTUNG
-    # =================================================================
-    def bh_lauf_html(self):
-        if bh.LAUF.get("laeuft"):
-            return '<div class="vw-meldung ok bh-lauf" data-bh-lauf>Belege werden gerade abgeholt … Die Seite aktualisiert sich von selbst.</div>'
-        return ""
-
-    def bh_abholen_knopf(self, quelle_id=None, text="Jetzt Belege abholen", klasse="primary"):
-        versteckt = f'<input type="hidden" name="quelle_id" value="{quelle_id}">' if quelle_id else ""
-        return f'<form method="post" action="/admin/buchhaltung/abholen" class="vw-inline-form">{versteckt}<button class="{klasse}" type="submit" {"disabled" if bh.LAUF.get("laeuft") else ""}>⟳ {esc(text)}</button></form>'
-
-    def bh_monat(self, query):
-        monat = self.query_text(query, "monat")
-        return monat if re.match(r"^\d{4}-\d{2}$", monat or "") else bh.jetzt().strftime("%Y-%m")
-
-    def bh_monat_leiste(self, pfad, monat, extra=""):
-        jahr, mon = int(monat[:4]), int(monat[5:])
-        vorher = f"{jahr - (mon == 1)}-{12 if mon == 1 else mon - 1:02d}"
-        nachher = f"{jahr + (mon == 12)}-{1 if mon == 12 else mon + 1:02d}"
-        namen = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"]
-        trenner = "&" if "?" in pfad else "?"
-        return (f'<div class="vw-monat"><a class="button vw-rund" href="{pfad}{trenner}monat={vorher}{extra}" aria-label="Monat davor">‹</a>'
-                f'<b>{namen[mon - 1]} {jahr}</b><a class="button vw-rund" href="{pfad}{trenner}monat={nachher}{extra}" aria-label="Monat danach">›</a></div>')
-
     def send_bytes(self, daten, content_type, dateiname="", inline=True):
         self.send_response(200)
         self.send_header("Content-Type", content_type)
@@ -9599,826 +9416,6 @@ class App(BaseHTTPRequestHandler):
             self.send_header("Content-Disposition", f"{art}; filename=\"{dateiname.encode('ascii', 'replace').decode()}\"; filename*=UTF-8''{quote(dateiname)}")
         self.end_headers()
         self.wfile.write(daten)
-
-    # ---------------------------------------------------------- Übersicht
-    def show_bh_status(self, query=None):
-        if not self.is_admin():
-            return self.send_json({"ok": False}, 403)
-        return self.send_json({"laeuft": bool(bh.LAUF.get("laeuft")), "meldung": bh.LAUF.get("meldung", "")})
-
-    def handle_bh_abholen(self):
-        if not self.is_admin():
-            return self.redirect("/admin/login")
-        form = self.read_form()
-        qid = self.form_value(form, "quelle_id").strip()
-        zurueck = "/admin/buchhaltung/einstellungen" if qid else "/admin/buchhaltung"
-        if bh.alle_abholen(int(qid) if qid.isdigit() else None):
-            return self.redirect(zurueck + "?msg=" + quote_plus("Abholen gestartet. Das dauert je nach Postfach ein paar Minuten."))
-        self.redirect(zurueck + "?msg=" + quote_plus("Es läuft gerade schon ein Abholvorgang – dein Auftrag ist eingereiht und kommt direkt danach dran."))
-
-    # ---------------------------------------------------------- Quellen
-    def bh_quelle_formular(self, q=None):
-        q = q or {}
-        anbieter = "".join(
-            f'<option value="{k}" data-host="{esc(v[1])}" data-port="{v[2]}" {"selected" if k == (q.get("anbieter") or "strato") else ""}>{esc(v[0])}</option>'
-            for k, v in bh.ANBIETER.items()
-        )
-        richtung = "".join(
-            f'<option value="{k}" {"selected" if k == (q.get("richtung") or "auto") else ""}>{v}</option>'
-            for k, v in (("auto", "automatisch erkennen"), ("eingang", "nur Eingangsrechnungen"), ("ausgang", "nur Ausgangsrechnungen"))
-        )
-        start = q.get("start_datum") or (bh.jetzt().replace(day=1).date().isoformat())
-        return f"""
-            <input type="hidden" name="quelle_id" value="{q.get('id', '')}">
-            <label>Name *<input name="name" required value="{esc(q.get('name', ''))}" placeholder="z. B. belege@opapeters.de oder Postfach info@"></label>
-            <div class="vw-zwei">
-                <label>Anbieter<select name="anbieter" data-bh-anbieter>{anbieter}</select></label>
-                <label>Abholen ab<input type="date" name="start_datum" value="{esc(start)}"></label>
-            </div>
-            <div class="vw-zwei bh-host" {'hidden' if (q.get('anbieter') or 'strato') != 'andere' else ''}>
-                <label>Server (IMAP)<input name="host" value="{esc(q.get('host', ''))}" placeholder="imap.beispiel.de"></label>
-                <label>Port<input name="port" inputmode="numeric" value="{esc(q.get('port') or 993)}"></label>
-            </div>
-            <div class="vw-zwei">
-                <label>E-Mail-Adresse / Benutzer *<input name="benutzer" required autocomplete="off" value="{esc(q.get('benutzer', ''))}"></label>
-                <label>Passwort {'(leer lassen = unverändert)' if q.get('id') else '*'}<span class="password-wrap"><input class="password-field" type="password" name="passwort" autocomplete="new-password" {'required' if not q.get('id') else ''}><button type="button" class="password-toggle">Anzeigen</button></span></label>
-            </div>
-            <label>Ordner<input name="ordner" value="{esc(q.get('ordner') or '*')}"><small class="vw-klein-block"><b>*</b> = alle Ordner (Posteingang, Unterordner, Gesendet – ohne Papierkorb, Spam und Entwürfe). Nur bestimmte Ordner: Namen mit Komma, z. B. „INBOX, Rechnungen“. „Verbindung testen“ zeigt, welche Ordner durchsucht werden.</small></label>
-            <div class="vw-zwei">
-                <label>Was ist es?<select name="richtung">{richtung}</select></label>
-                <label class="vw-schalter bh-schalter"><input type="checkbox" name="alles_ist_beleg" value="1" {'checked' if q.get('alles_ist_beleg') else ''}><span>Eigenes Belege-Postfach: jeder Anhang ist ein Beleg</span></label>
-            </div>"""
-
-    def bh_portal_formular(self, q=None):
-        q = q or {}
-        portale = "".join(f'<option value="{k}" {"selected" if k == (q.get("art") or "backring") else ""}>{esc(v["name"])}</option>' for k, v in bh.PORTALE.items())
-        start = q.get("start_datum") or (bh.jetzt().replace(day=1).date().isoformat())
-        ident = q.get("ordner") if q.get("ordner") not in (None, "*", "INBOX") else ""
-        return f"""
-            <input type="hidden" name="quelle_id" value="{q.get('id', '')}"><input type="hidden" name="portal" value="1">
-            <div class="vw-zwei">
-                <label>Portal<select name="portal_art">{portale}</select></label>
-                <label>Rechnungen holen ab<input type="date" name="start_datum" value="{esc(start)}"></label>
-            </div>
-            <div class="vw-zwei">
-                <label>Kundennummer *<input name="benutzer" required autocomplete="off" value="{esc(q.get('benutzer', ''))}"></label>
-                <label>Ident (optional)<input name="ident" autocomplete="off" value="{esc(ident)}" placeholder="meist leer lassen"></label>
-            </div>
-            <label>Passwort {'(leer lassen = unverändert)' if q.get('id') else '*'}<span class="password-wrap"><input class="password-field" type="password" name="passwort" autocomplete="new-password" {'required' if not q.get('id') else ''}><button type="button" class="password-toggle">Anzeigen</button></span></label>
-            <p class="vw-klein">Das System meldet sich jede Nacht im Portal an und lädt neue Rechnungen herunter (nur Rechnungen, keine Lieferscheine). Im Portal wird nichts verändert. Das Passwort wird verschlüsselt gespeichert.</p>"""
-
-    def handle_bh_quelle(self, aktion):
-        if not self.is_admin():
-            return self.redirect("/admin/login")
-        form = self.read_form()
-        qid = self.form_value(form, "quelle_id").strip()
-        zurueck = "/admin/buchhaltung/einstellungen"
-        con = bh.db()
-        try:
-            if aktion == "speichern" and self.form_value(form, "portal"):
-                art = self.form_value(form, "portal_art", "backring")
-                if art not in bh.PORTALE:
-                    return self.redirect(zurueck)
-                werte = {
-                    "name": f"{bh.PORTALE[art]['name']} Kundenportal", "anbieter": art, "host": bh.PORTALE[art]["basis"], "port": 443,
-                    "benutzer": self.form_value(form, "benutzer").strip(), "ordner": self.form_value(form, "ident").strip(),
-                    "alles_ist_beleg": 1, "richtung": "eingang", "start_datum": bh.datum_iso(self.form_value(form, "start_datum")),
-                }
-                if not werte["benutzer"]:
-                    return self.redirect(zurueck + "?error=" + quote_plus("Bitte die Kundennummer eingeben."))
-                passwort = self.form_value(form, "passwort")
-                if qid.isdigit():
-                    setze = ", ".join(f"{k}=?" for k in werte)
-                    con.execute(f"UPDATE quellen SET {setze}, art=?, letzter_lauf='' WHERE id=?", (*werte.values(), art, int(qid)))
-                    if passwort:
-                        con.execute("UPDATE quellen SET geheim=?, letzter_fehler=0 WHERE id=?", (bh.verschluesseln(passwort), int(qid)))
-                    neue_id = int(qid)
-                else:
-                    if not passwort:
-                        return self.redirect(zurueck + "?error=" + quote_plus("Bitte das Passwort eingeben."))
-                    neue_id = con.execute(
-                        f"INSERT INTO quellen ({', '.join(werte)}, art, geheim, erstellt) VALUES ({', '.join('?' for _ in werte)}, ?, ?, ?)",
-                        (*werte.values(), art, bh.verschluesseln(passwort), bh.jetzt_text())).lastrowid
-                bh.protokolliere(con, "quelle", f"Portal {neue_id} gespeichert: {werte['name']}")
-                con.commit()
-                con.close()
-                con = None
-                ok, text = bh.quelle_testen(neue_id)
-                if ok:
-                    bh.alle_abholen(neue_id)
-                return self.redirect(zurueck + ("?msg=" if ok else "?error=") + quote_plus(("Gespeichert. " if ok else "Gespeichert, aber: ") + text) + f"#q-{neue_id}")
-            if aktion == "speichern":
-                anbieter = self.form_value(form, "anbieter", "strato").strip()
-                host, port = bh.ANBIETER.get(anbieter, ("", "", 993))[1:]
-                if anbieter == "andere":
-                    host = self.form_value(form, "host").strip()
-                    port = int(self.form_value(form, "port", "993").strip() or 993)
-                werte = {
-                    "name": self.form_value(form, "name").strip()[:80], "anbieter": anbieter, "host": host, "port": port,
-                    "benutzer": self.form_value(form, "benutzer").strip(), "ordner": self.form_value(form, "ordner", "INBOX").strip() or "INBOX",
-                    "alles_ist_beleg": 1 if self.form_value(form, "alles_ist_beleg") else 0,
-                    "richtung": self.form_value(form, "richtung", "auto"), "start_datum": bh.datum_iso(self.form_value(form, "start_datum")),
-                }
-                if not werte["name"] or not werte["benutzer"] or not werte["host"]:
-                    return self.redirect(zurueck + "?error=" + quote_plus("Bitte Name, Benutzer und Server ausfüllen."))
-                passwort = self.form_value(form, "passwort")
-                if qid.isdigit():
-                    setze = ", ".join(f"{k}=?" for k in werte)
-                    con.execute(f"UPDATE quellen SET {setze}, letzter_lauf='' WHERE id=?", (*werte.values(), int(qid)))
-                    if passwort:
-                        con.execute("UPDATE quellen SET geheim=?, letzter_fehler=0 WHERE id=?", (bh.verschluesseln(passwort), int(qid)))
-                    neue_id = int(qid)
-                else:
-                    if not passwort:
-                        return self.redirect(zurueck + "?error=" + quote_plus("Bitte das Passwort eingeben."))
-                    neue_id = con.execute(
-                        f"INSERT INTO quellen ({', '.join(werte)}, art, geheim, erstellt) VALUES ({', '.join('?' for _ in werte)}, 'imap', ?, ?)",
-                        (*werte.values(), bh.verschluesseln(passwort), bh.jetzt_text())).lastrowid
-                bh.protokolliere(con, "quelle", f"Quelle {neue_id} gespeichert: {werte['name']}")
-                con.commit()
-                con.close()
-                con = None
-                ok, text = bh.quelle_testen(neue_id)
-                return self.redirect(zurueck + ("?msg=" if ok else "?error=") + quote_plus(("Gespeichert. " if ok else "Gespeichert, aber: ") + text) + f"#q-{neue_id}")
-            if not qid.isdigit():
-                return self.redirect(zurueck)
-            if aktion == "testen":
-                con.close()
-                con = None
-                ok, text = bh.quelle_testen(int(qid))
-                return self.redirect(zurueck + ("?msg=" if ok else "?error=") + quote_plus(text) + f"#q-{qid}")
-            if aktion == "aktiv":
-                con.execute("UPDATE quellen SET aktiv = 1 - aktiv WHERE id=?", (int(qid),))
-                con.commit()
-                return self.redirect(zurueck + f"#q-{qid}")
-            if aktion == "loeschen":
-                con.execute("DELETE FROM quellen WHERE id=?", (int(qid),))
-                bh.protokolliere(con, "quelle", f"Quelle {qid} entfernt")
-                con.commit()
-                return self.redirect(zurueck + "?msg=" + quote_plus("Quelle entfernt. Die gefundenen Belege bleiben erhalten."))
-        finally:
-            if con:
-                con.close()
-        self.redirect(zurueck)
-
-    def handle_bh_einstellungen(self):
-        if not self.is_admin():
-            return self.redirect("/admin/login")
-        form = self.read_form()
-        con = bh.db()
-        bh.setze_einstellung(con, "eigene_namen", self.form_value(form, "eigene_namen").strip())
-        bh.setze_einstellung(con, "eigene_domains", self.form_value(form, "eigene_domains").strip().replace("@", ""))
-        for feld in ("belege_adresse", "erinnerung_an"):
-            if feld not in form:              # erinnerung_an wird seit „Mailkonten“ dort gepflegt
-                continue
-            wert = self.form_value(form, feld).strip()
-            bh.setze_einstellung(con, feld, wert if email_sieht_gueltig_aus(wert) else "")
-        con.commit()
-        con.close()
-        self.redirect("/admin/buchhaltung/einstellungen?msg=" + quote_plus("Gespeichert."))
-
-    # ---------------------------------------------------------- Belege
-    def bh_upload_dialog(self, buchung_id=""):
-        return f"""
-        <dialog class="vw-dialog" id="belegHochladen">
-            <div class="vw-dialog-kopf"><h3>Beleg hochladen</h3><button type="button" class="vw-zu" data-schliessen aria-label="Schließen">×</button></div>
-            <form method="post" action="/admin/buchhaltung/beleg/upload" enctype="multipart/form-data" class="vw-formular" data-bh-upload>
-                <input type="hidden" name="buchung_id" value="{buchung_id}">
-                <label>PDF, XML oder Foto (mehrere möglich)<input type="file" name="datei" accept=".pdf,.xml,image/*" multiple></label>
-                <label>Oder mit dem Handy fotografieren<input type="file" name="foto" accept="image/*" capture="environment"></label>
-                <div class="vw-zwei"><label>Art<select name="art"><option value="">automatisch</option><option value="ER">Eingangsrechnung</option><option value="AR">Ausgangsrechnung</option><option value="GS">Gutschrift</option></select></label>
-                <label class="vw-schalter bh-schalter"><input type="checkbox" name="bar" value="1"><span>Bar bezahlt (steht auf keinem Kontoauszug)</span></label></div>
-                <p class="vw-klein" data-bh-upload-status></p>
-                <div class="vw-dialog-fuss"><button class="primary" type="submit">Hochladen</button></div>
-            </form>
-        </dialog>"""
-
-    def show_bh_beleg(self, query=None):
-        if not self.is_admin():
-            return self.redirect("/admin/login")
-        query = query or {}
-        bid = self.query_text(query, "id")
-        con = bh.db()
-        b = con.execute("SELECT * FROM belege WHERE id=?", (bid,)).fetchone() if bid.isdigit() else None
-        if not b:
-            con.close()
-            return self.send_html(b'<p class="vw-leer">Beleg nicht gefunden.</p>', 404)
-        buchungen = con.execute("SELECT bu.* FROM zuordnung z JOIN buchungen bu ON bu.id=z.buchung_id WHERE z.beleg_id=?", (b["id"],)).fetchall()
-        con.close()
-        if b["datei"]:
-            ist_bild = (b["mime"] or "").startswith("image/") or b["datei"].lower().endswith((".jpg", ".jpeg", ".png", ".heic", ".webp"))
-            if ist_bild:
-                vorschau = f'<img class="bh-vorschau-bild" src="/admin/buchhaltung/datei?id={b["id"]}" alt="Beleg">'
-            elif b["datei"].lower().endswith(".xml"):
-                vorschau = '<p class="vw-klein">Reine E-Rechnung (XML) – die Angaben unten wurden daraus gelesen.</p>'
-            else:
-                vorschau = f'<iframe class="bh-vorschau" src="/admin/buchhaltung/datei?id={b["id"]}" title="Beleg"></iframe>'
-            vorschau += f'<p class="vw-klein"><a href="/admin/buchhaltung/datei?id={b["id"]}" target="_blank" rel="noopener">In neuem Fenster öffnen</a>{" · <a href=/admin/buchhaltung/datei?id=" + str(b["id"]) + "&xml=1>E-Rechnung (XML)</a>" if b["xml_datei"] else ""} · Dateiname im Export: <code>{esc(bh.beleg_dateiname(b))}</code></p>'
-        else:
-            vorschau = f'<div class="vw-status warn">Diese Rechnung liegt nur im Kundenportal. <a href="{esc(b["portal_link"])}" target="_blank" rel="noopener">Portal öffnen</a>, PDF herunterladen und hier hochladen – dann ersetzt es diesen Hinweis.</div>'
-        absender = parseaddr(b["mail_von"] or "")[1]
-        frage = ""
-        if b["status"] == "unsicher":
-            frage = f"""
-        <form method="post" action="/admin/buchhaltung/beleg/urteil" class="bh-frage">
-            <input type="hidden" name="id" value="{b['id']}">
-            <b>Ist das eine Rechnung?</b><small>{esc(b['notiz'] or '')}</small>
-            {f'<label class="vw-schalter bh-schalter"><input type="checkbox" name="ganzer_absender" value="1"><span>Gilt für alles von {esc(absender)}</span></label>' if absender else ''}
-            <div class="vw-knopfreihe"><button class="primary" type="submit" name="urteil" value="ja">Ja, Rechnung</button>
-                <button class="button" type="submit" name="urteil" value="nein">Keine Rechnung</button></div>
-        </form>"""
-        herkunft = f'{esc(b["quelle"])}' + (f' · Mail von {esc(b["mail_von"])} „{esc(b["mail_betreff"])}“ ({esc(b["mail_datum"])})' if b["mail_von"] else "")
-        arten = "".join(f'<option value="{k}" {"selected" if b["art"] == k else ""}>{v}</option>' for k, v in bh.ARTEN.items())
-        zuord = "".join(f'<li>{esc(bh.datum_de(bu["datum"]))} · {esc(bh.betrag_text(bu["betrag"]))} · {esc(bu["gegenpartei"])}</li>' for bu in buchungen)
-        betrag = "" if b["betrag"] is None else bh.betrag_text(b["betrag"], "EUR").replace(" €", "")
-        portal_upload = ""
-        if b["status"] == "portal":
-            portal_upload = f"""<form method="post" action="/admin/buchhaltung/beleg/upload" enctype="multipart/form-data" class="vw-knopfreihe">
-                <input type="hidden" name="ersetzt" value="{b['id']}"><input type="file" name="datei" accept=".pdf,.xml,image/*" required><button class="primary" type="submit">PDF hochladen</button></form>"""
-        html_text = f"""
-        <div class="vw-dialog-kopf"><h3>{esc(b['lieferant'] or 'Beleg')}</h3><button type="button" class="vw-zu" data-schliessen aria-label="Schließen">×</button></div>
-        {frage}<div class="bh-vorschau-wrap">{vorschau}{portal_upload}</div>
-        <form method="post" action="/admin/buchhaltung/beleg/speichern" class="vw-formular">
-            <input type="hidden" name="id" value="{b['id']}">
-            <div class="vw-zwei"><label>Art<select name="art">{arten}</select></label><label>Lieferant / Kunde<input name="lieferant" value="{esc(b['lieferant'])}"></label></div>
-            <div class="vw-drei"><label>Rechnungsdatum<input type="date" name="datum" value="{esc(b['datum'])}"></label>
-                <label>Rechnungsnummer<input name="rechnungsnr" value="{esc(b['rechnungsnr'])}"></label>
-                <label>Betrag brutto (€)<input name="betrag" inputmode="decimal" value="{esc(betrag)}" placeholder="z. B. 412,35"></label></div>
-            <div class="vw-zwei"><label class="vw-schalter bh-schalter"><input type="checkbox" name="bar" value="1" {'checked' if b['bar'] else ''}><span>Bar bezahlt</span></label>
-                <label class="vw-schalter bh-schalter"><input type="checkbox" name="dauer" value="1" {'checked' if b['dauer'] else ''} data-bh-dauer><span>Dauerbeleg (Vertrag, jeden Monat)</span></label></div>
-            <label class="bh-dauer-muster" {'hidden' if not b['dauer'] else ''}>Erkennen an diesem Text auf dem Kontoauszug<input name="dauer_muster" value="{esc(b['dauer_muster'])}" placeholder="z. B. Miete Lager Schwarzenbek"></label>
-            <label>Notiz<input name="notiz" value="{esc(b['notiz'])}"></label>
-            <p class="vw-klein">Herkunft: {herkunft}{'<br>Zugeordnet zu: <ul>' + zuord + '</ul>' if zuord else ''}</p>
-            <div class="vw-dialog-fuss"><button class="primary" type="submit" name="status" value="geprueft">Speichern &amp; geprüft</button></div>
-        </form>
-        <form method="post" action="/admin/buchhaltung/beleg/speichern" class="vw-gefahrzone">
-            <input type="hidden" name="id" value="{b['id']}">
-            <span>{'Keine Rechnung (z. B. BWA, Werbung, AGB)' if b['status'] not in ('ignoriert', 'doppelt') else 'Aussortiert – wieder aufnehmen?'}
-                {f'<label class="vw-schalter bh-schalter"><input type="checkbox" name="ganzer_absender" value="1"><span>Alles von {esc(absender)} künftig überspringen</span></label>' if absender and b['status'] not in ('ignoriert', 'doppelt') else ''}</span>
-            <button class="{'danger' if b['status'] not in ('ignoriert', 'doppelt') else 'button'}" type="submit" name="status" value="{'ignoriert' if b['status'] not in ('ignoriert', 'doppelt') else 'neu'}">{'Aussortieren' if b['status'] not in ('ignoriert', 'doppelt') else 'Wieder aufnehmen'}</button>
-        </form>"""
-        if self.query_text(query, "embed"):
-            return self.send_html(html_text.encode("utf-8"))
-        body = f'{self.bh_kopf("belege")}<section class="vw-karte vw-schmal">{html_text}</section><script src="/static/verwaltung.js?v={ASSET_VERSION}" defer></script>'
-        self.admin_seite("Beleg", body)
-
-    def show_bh_datei(self, query=None):
-        if not self.is_admin():
-            return self.redirect("/admin/login")
-        query = query or {}
-        bid = self.query_text(query, "id")
-        con = bh.db()
-        b = con.execute("SELECT * FROM belege WHERE id=?", (bid,)).fetchone() if bid.isdigit() else None
-        con.close()
-        if not b:
-            return self.send_error(404)
-        xml = bool(self.query_text(query, "xml"))
-        pfad = bh.beleg_pfad(b, xml=xml)
-        if not pfad or not os.path.exists(pfad):
-            return self.send_error(404)
-        endung = os.path.splitext(pfad)[1].lower()
-        typ = {".pdf": "application/pdf", ".xml": "application/xml", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".heic": "image/heic"}.get(endung, "application/octet-stream")
-        with open(pfad, "rb") as f:
-            daten = f.read()
-        self.send_bytes(daten, typ, bh.beleg_dateiname(b, endung), inline=True)
-
-    def bh_upload_verarbeiten(self, form, quelle="Upload Verwaltung", vorgaben=None):
-        dateien = [v for k, v in form.items() if k in ("datei", "foto") and isinstance(v, UploadedFile) and v.content]
-        ids = []
-        for datei in dateien:
-            if len(datei.content) > 11 * 1024 * 1024:
-                continue
-            name = datei.filename or "beleg.pdf"
-            endung = os.path.splitext(name)[1].lower()
-            mime = {".pdf": "application/pdf", ".xml": "application/xml", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".heic": "image/heic", ".webp": "image/webp"}.get(endung, "")
-            if not mime:
-                continue
-            beleg_id, neu, _ = bh.beleg_anlegen(datei.content, name, mime, quelle, None, None, "auto", True, vorgaben={**(vorgaben or {}), "ohne_pruefung": True})
-            if beleg_id:
-                ids.append((beleg_id, neu))
-        return ids
-
-    def handle_bh_beleg_upload(self):
-        if not self.is_admin():
-            return self.redirect("/admin/login")
-        form = self.read_form()
-        vorgaben = {"bar": bool(self.form_value(form, "bar"))}
-        if self.form_value(form, "art") in bh.ARTEN:
-            vorgaben["art"] = self.form_value(form, "art")
-        ids = self.bh_upload_verarbeiten(form, vorgaben=vorgaben)
-        ist_fetch = self.headers.get("X-Requested-With") == "fetch"
-        if not ids:
-            if ist_fetch:
-                return self.send_json({"ok": False, "fehler": "Datei nicht erkannt (erlaubt: PDF, XML, Foto)."}, 400)
-            return self.redirect("/admin/buchhaltung/belege?error=" + quote_plus("Keine passende Datei gefunden (PDF, XML oder Foto)."))
-        ersetzt = self.form_value(form, "ersetzt").strip()
-        if ersetzt.isdigit():
-            alt = bh.db().execute("SELECT * FROM belege WHERE id=?", (int(ersetzt),)).fetchone()
-            if alt and alt["status"] == "portal":
-                bh.beleg_aendern(int(ersetzt), {"status": "ignoriert", "notiz": f"ersetzt durch Beleg {ids[0][0]}"})
-                bh.beleg_aendern(ids[0][0], {"lieferant": alt["lieferant"]} if alt["lieferant"] else {})
-        buchung_id = self.form_value(form, "buchung_id").strip()
-        if buchung_id.isdigit():
-            bh.zuordnen(int(buchung_id), [i for i, _ in ids])
-        else:
-            bh.abgleichen()
-        if ist_fetch:
-            return self.send_json({"ok": True, "ids": [i for i, _ in ids], "neu": sum(1 for _, n in ids if n)})
-        neu = sum(1 for _, n in ids if n)
-        text = f"{neu} Beleg(e) hochgeladen." + ("" if neu == len(ids) else f" {len(ids) - neu} gab es schon.")
-        if buchung_id.isdigit():
-            return self.redirect(self.bh_zurueck_bank() + "msg=" + quote_plus(text + " Und zugeordnet."))
-        self.redirect("/admin/buchhaltung/belege?filter=neu&msg=" + quote_plus(text) + f"#b-{ids[0][0]}")
-
-    def handle_bh_beleg_speichern(self):
-        if not self.is_admin():
-            return self.redirect("/admin/login")
-        form = self.read_form()
-        bid = self.form_value(form, "id").strip()
-        if not bid.isdigit():
-            return self.redirect("/admin/buchhaltung/belege")
-        felder = {"status": self.form_value(form, "status") or "geprueft"}
-        if "art" in form:
-            betrag = self.form_value(form, "betrag").strip()
-            felder.update({
-                "art": self.form_value(form, "art") if self.form_value(form, "art") in bh.ARTEN else "ER",
-                "lieferant": self.form_value(form, "lieferant").strip()[:80],
-                "rechnungsnr": self.form_value(form, "rechnungsnr").strip()[:60],
-                "datum": bh.datum_iso(self.form_value(form, "datum")),
-                "betrag": bh.cent(betrag) if betrag else None,
-                "bar": 1 if self.form_value(form, "bar") else 0,
-                "dauer": 1 if self.form_value(form, "dauer") else 0,
-                "dauer_muster": self.form_value(form, "dauer_muster").strip()[:120],
-                "notiz": self.form_value(form, "notiz").strip()[:300],
-            })
-        con = bh.db()
-        vorher = con.execute("SELECT status FROM belege WHERE id=?", (int(bid),)).fetchone()
-        con.close()
-        bh.beleg_aendern(int(bid), felder)
-        ganz = bool(self.form_value(form, "ganzer_absender"))
-        if felder["status"] == "ignoriert":
-            bh.lernen(int(bid), "nein", ganz)
-        elif vorher and vorher["status"] in ("ignoriert", "unsicher"):
-            bh.lernen(int(bid), "ja")
-        bh.abgleichen()
-        text = ("Aussortiert. Ähnliche Dokumente werden künftig übersprungen." if felder["status"] == "ignoriert" else "Gespeichert.")
-        self.redirect("/admin/buchhaltung/belege?filter=neu&msg=" + quote_plus(text))
-
-    def handle_bh_beleg_urteil(self):
-        if not self.is_admin():
-            return self.redirect("/admin/login")
-        form = self.read_form()
-        bid = self.form_value(form, "id").strip()
-        urteil = self.form_value(form, "urteil")
-        if not bid.isdigit() or urteil not in ("ja", "nein"):
-            return self.redirect("/admin/buchhaltung/belege")
-        bh.beleg_aendern(int(bid), {"status": "neu" if urteil == "ja" else "ignoriert", "notiz": "" if urteil == "ja" else "Keine Rechnung (von dir aussortiert)"})
-        bh.lernen(int(bid), urteil, bool(self.form_value(form, "ganzer_absender")))
-        bh.abgleichen()
-        text = "Als Rechnung übernommen." if urteil == "ja" else "Aussortiert."
-        self.redirect("/admin/buchhaltung/belege?msg=" + quote_plus(text + " Gemerkt für ähnliche Dokumente."))
-
-    def handle_bh_erkennung(self, aktion):
-        if not self.is_admin():
-            return self.redirect("/admin/login")
-        form = self.read_form()
-        if aktion == "neu-pruefen":
-            e = bh.belege_neu_pruefen()
-            return self.redirect("/admin/buchhaltung/belege?msg=" + quote_plus(
-                f"{e['geprueft']} Belege neu geprüft: {e['aussortiert']} aussortiert, {e['unsicher']} zum Ansehen markiert."))
-        if aktion == "regel-loeschen":
-            con = bh.db()
-            con.execute("DELETE FROM gelernt WHERE absender=? AND titel=?", (self.form_value(form, "absender"), self.form_value(form, "titel")))
-            con.commit()
-            con.close()
-            return self.redirect("/admin/buchhaltung/einstellungen?msg=" + quote_plus("Gelernte Regel entfernt.") + "#gelernt")
-        self.redirect("/admin/buchhaltung/einstellungen")
-
-    # ---------------------------------------------------------- Kontoauszüge & Abgleich
-    def show_bh_buchung(self, query=None):
-        if not self.is_admin():
-            return self.redirect("/admin/login")
-        query = query or {}
-        bid = self.query_text(query, "id")
-        suche = self.query_text(query, "suche")
-        con = bh.db()
-        bu = con.execute("SELECT * FROM buchungen WHERE id=?", (bid,)).fetchone() if bid.isdigit() else None
-        if not bu:
-            con.close()
-            return self.send_html(b'<p class="vw-leer">Buchung nicht gefunden.</p>', 404)
-        belege = con.execute("SELECT b.* FROM zuordnung z JOIN belege b ON b.id=z.beleg_id WHERE z.buchung_id=?", (bu["id"],)).fetchall()
-        kand = bh.kandidaten(con, bu, limit=10, suche=suche,
-                             passt=(lambda text: suche_passt(text, suche)) if suche else None)
-        konto = con.execute("SELECT name FROM konten WHERE id=?", (bu["konto_id"],)).fetchone()
-        con.close()
-        monat = (bu["datum"] or "")[:7]
-        zugeordnet = "".join(
-            f'<li><a href="/admin/buchhaltung/datei?id={b["id"]}" target="_blank" rel="noopener" data-bh-ansehen="{b["id"]}">{esc(bh.beleg_dateiname(b))}</a>'
-            f'<form method="post" action="/admin/buchhaltung/buchung/loesen" class="vw-inline-form"><input type="hidden" name="buchung_id" value="{bu["id"]}"><input type="hidden" name="beleg_id" value="{b["id"]}"><input type="hidden" name="monat" value="{monat}"><button class="vw-leise" type="submit">lösen</button></form></li>'
-            for b in belege
-        )
-        kand_html = "".join(
-            f'<div class="bh-kandidat-zeile">'
-            f'<button type="button" class="bh-kandidat-bild" data-bh-ansehen="{b["id"]}" aria-label="Dokument ansehen">'
-            + (f'<img src="/admin/buchhaltung/vorschau?id={b["id"]}" alt="" loading="lazy">' if not (b["datei"] or "").endswith(".xml") else '<span>XML</span>')
-            + f'</button>'
-            f'<label class="bh-kandidat"><input type="checkbox" name="beleg_{b["id"]}" value="1"><span><b>{esc(b["lieferant"] or "Unbekannt")}</b> · {esc(bh.betrag_text(b["betrag"], b["waehrung"])) if b["betrag"] is not None else "Betrag unbekannt"}<small>{esc(bh.datum_de(b["datum"]))} · {esc(b["rechnungsnr"] or "ohne Nr.")} · {esc(bh.ARTEN.get(b["art"], ""))}</small></span>'
-            + (f'<span class="vw-marke {"gruen" if p >= 80 else "honig"}">{"passt gut" if p >= 80 else "möglich"}</span>' if p >= 40 else "") + '</label>'
-            f'<button type="button" class="button bh-klein" data-bh-ansehen="{b["id"]}">Ansehen</button></div>'
-            for p, b in kand
-        )
-        vorschlag_muster = (bu["gegenpartei"] or "").strip()[:60]
-        html_text = f"""
-        <div class="vw-dialog-kopf"><h3>{esc(bh.betrag_text(bu['betrag']))}</h3><button type="button" class="vw-zu" data-schliessen aria-label="Schließen">×</button></div>
-        <div class="bh-buchung-info">
-            <p><b>{esc(bu['gegenpartei'] or '–')}</b><br><span class="vw-klein">{esc(bh.datum_de(bu['datum']))} · {esc(konto['name'] if konto else '')}{(' · IBAN ' + esc(bu['iban_gegen'])) if bu['iban_gegen'] else ''}</span></p>
-            <p class="vw-klein">{esc(bu['zweck'])}</p>
-        </div>
-        {f'<h4 class="vw-zwischentitel">Zugeordnete Belege</h4><ul class="bh-zugeordnet">{zugeordnet}</ul>' if zugeordnet else ''}
-        <h4 class="vw-zwischentitel">Passenden Beleg wählen</h4>
-        <form method="get" action="/admin/buchhaltung/buchung" class="vw-inline-form bh-suche" data-bh-suche><input type="hidden" name="id" value="{bu['id']}"><input type="hidden" name="embed" value="1">
-            <input name="suche" value="{esc(suche)}" placeholder="Lieferant, Nummer oder Betrag suchen …" class="vw-wachsen"><button class="button" type="submit">Suchen</button></form>
-        <form method="post" action="/admin/buchhaltung/buchung/zuordnen" class="vw-formular">
-            <input type="hidden" name="buchung_id" value="{bu['id']}"><input type="hidden" name="monat" value="{monat}">
-            <div class="bh-kandidaten">{kand_html or '<p class="vw-leer">Kein passender Beleg gefunden. Suche oben nach einem anderen oder lade ihn hoch.</p>'}</div>
-            <p class="vw-klein">Mehrere ankreuzen, wenn eine Überweisung mehrere Rechnungen bezahlt.</p>
-            <div class="vw-knopfreihe"><button class="primary" type="submit">Ausgewählte zuordnen</button>
-                <button type="button" class="button" data-dialog="belegHochladen" data-bh-fuer-buchung="{bu['id']}">Beleg hochladen</button></div>
-        </form>
-        <h4 class="vw-zwischentitel">Oder: kein Beleg nötig</h4>
-        <form method="post" action="/admin/buchhaltung/buchung/kein-beleg" class="vw-formular">
-            <input type="hidden" name="buchung_id" value="{bu['id']}"><input type="hidden" name="monat" value="{monat}">
-            <label class="vw-schalter bh-schalter"><input type="checkbox" name="immer" value="1" data-bh-immer><span>Immer bei diesem Empfänger (Regel anlegen)</span></label>
-            <label class="bh-regel-muster" hidden>Erkennen an<input name="muster" value="{esc(vorschlag_muster)}"></label>
-            <div class="vw-knopfreihe"><button class="button" type="submit">Kein Beleg nötig</button></div>
-        </form>{self.bh_anfordern_html(bu)}"""
-        if self.query_text(query, "embed"):
-            return self.send_html(html_text.encode("utf-8"))
-        body = f'{self.bh_kopf("bank")}<section class="vw-karte vw-schmal">{html_text}</section>{self.bh_upload_dialog(bu["id"])}<script src="/static/verwaltung.js?v={ASSET_VERSION}" defer></script>'
-        self.admin_seite("Buchung", body)
-
-    def bh_zurueck_bank(self, monat=""):
-        """Zurück genau auf die Bank-Ansicht, von der man kam (gleicher Filter, gleiche Suche) – ohne alte Meldungen."""
-        from urllib.parse import urlparse, parse_qsl, urlencode
-        ref = urlparse(self.headers.get("Referer") or "")
-        if ref.path == "/admin/buchhaltung/bank":
-            teile = [(k, v) for k, v in parse_qsl(ref.query) if k not in ("msg", "error")]
-            return "/admin/buchhaltung/bank?" + urlencode(teile) + ("&" if teile else "")
-        return "/admin/buchhaltung/bank?" + (f"monat={quote_plus(monat)}&" if re.match(r"^\d{4}-\d{2}$", monat or "") else "")
-
-    def handle_bh_buchung(self, aktion):
-        if not self.is_admin():
-            return self.redirect("/admin/login")
-        form = self.read_form()
-        monat = self.form_value(form, "monat").strip()
-        zurueck = self.bh_zurueck_bank(monat) + "v=1"
-        if aktion == "regel-neu":
-            muster = self.form_value(form, "muster").strip()
-            if muster:
-                con = bh.db()
-                con.execute("INSERT INTO regeln (name, muster, erstellt) VALUES (?, ?, ?)", (muster, muster, bh.jetzt_text()))
-                con.commit()
-                con.close()
-                bh.abgleichen()
-            return self.redirect(zurueck + "&msg=" + quote_plus("Regel angelegt."))
-        if aktion == "regel-loeschen":
-            rid = self.form_value(form, "regel_id")
-            if rid.isdigit():
-                bh.regel_loeschen(int(rid))
-            return self.redirect(zurueck + "&msg=" + quote_plus("Regel gelöscht."))
-        bid = self.form_value(form, "buchung_id").strip()
-        if not bid.isdigit():
-            return self.redirect(zurueck)
-        if aktion == "zuordnen":
-            belege = [int(k[6:]) for k, v in form.items() if k.startswith("beleg_") and k[6:].isdigit() and v]
-            if not belege:
-                return self.redirect(zurueck + "&error=" + quote_plus("Bitte mindestens einen Beleg ankreuzen."))
-            bh.zuordnen(int(bid), belege)
-            return self.redirect(zurueck + "&msg=" + quote_plus("Zugeordnet."))
-        if aktion == "loesen":
-            beleg = self.form_value(form, "beleg_id")
-            bh.zuordnung_loesen(int(bid), int(beleg) if beleg.isdigit() else None)
-            return self.redirect(zurueck + "&msg=" + quote_plus("Zuordnung gelöst."))
-        if aktion == "kein-beleg":
-            muster = self.form_value(form, "muster").strip() if self.form_value(form, "immer") else ""
-            bh.kein_beleg(int(bid), muster)
-            return self.redirect(zurueck + "&msg=" + quote_plus("Als „kein Beleg nötig“ markiert." + (f" Regel „{muster}“ angelegt." if muster else "")))
-        self.redirect(zurueck)
-
-    def handle_bh_konto_upload(self):
-        if not self.is_admin():
-            return self.redirect("/admin/login")
-        form = self.read_form()
-        datei = form.get("datei")
-        if not isinstance(datei, UploadedFile) or not datei.content:
-            return self.redirect("/admin/buchhaltung/bank?error=" + quote_plus("Bitte eine Datei auswählen."))
-        konto = (self.form_value(form, "konto_neu").strip() or self.form_value(form, "konto").strip())[:60]
-        try:
-            ergebnis = bh.kontoauszug_importieren(datei.content, datei.filename or "auszug", konto)
-        except Exception as exc:
-            return self.redirect("/admin/buchhaltung/bank?error=" + quote_plus(f"Die Datei konnte nicht gelesen werden: {exc}"))
-        z = bh.db()
-        letzter = z.execute("SELECT MAX(datum) FROM buchungen WHERE import_id=(SELECT MAX(id) FROM importe)").fetchone()[0]
-        z.close()
-        monat = (letzter or "")[:7] or bh.jetzt().strftime("%Y-%m")
-        self.redirect(f"/admin/buchhaltung/bank?monat={monat}&msg=" + quote_plus(f"{ergebnis['neu']} neue Buchungen übernommen, {ergebnis['doppelt']} waren schon da. Abgleich ist gelaufen."))
-
-    # ---------------------------------------------------------- Monatsexport
-    def show_bh_export_zip(self, query=None):
-        if not self.is_admin():
-            return self.redirect("/admin/login")
-        monat = self.bh_monat(query or {})
-        daten, name, _z, _e = bh.monatsexport(monat)
-        self.send_bytes(daten, "application/zip", name, inline=False)
-
-    def handle_bh_monat(self, aktion):
-        if not self.is_admin():
-            return self.redirect("/admin/login")
-        form = self.read_form()
-        monat = self.form_value(form, "monat").strip()
-        if not re.match(r"^\d{4}-\d{2}$", monat):
-            return self.redirect("/admin/buchhaltung/export")
-        if aktion == "abschliessen":
-            bh.monat_abschliessen(monat)
-            text = f"Monat {monat[5:]}/{monat[:4]} abgeschlossen."
-        else:
-            bh.monat_wieder_oeffnen(monat)
-            text = f"Monat {monat[5:]}/{monat[:4]} ist wieder offen."
-        self.redirect(f"/admin/buchhaltung/export?monat={monat}&msg=" + quote_plus(text))
-
-    # ---------------------------------------------------------- Filiale: Beleg fotografieren
-    def show_beleg_foto(self, query=None):
-        buyer = self.current_buyer_key()
-        if not buyer:
-            return self.redirect("/login")
-        query = query or {}
-        location = find_location(buyer)
-        body = f"""
-        {admin_meldungen(self.query_text(query, 'msg'), self.query_text(query, 'error'))}
-        <section class="vw-karte vw-schmal bh-foto">
-            <h2>Beleg fotografieren</h2>
-            <p>Kassenbon oder Rechnung, die du bar oder privat bezahlt hast? Foto machen, kurz Betrag eintragen, fertig.</p>
-            <form method="post" action="/beleg" enctype="multipart/form-data" class="vw-formular">
-                <label class="bh-foto-knopf">📷 Foto aufnehmen oder Datei wählen<input type="file" name="foto" accept="image/*,.pdf" capture="environment" required></label>
-                <div class="vw-zwei"><label>Betrag (€)<input name="betrag" inputmode="decimal" placeholder="z. B. 23,90"></label>
-                <label>Wofür?<input name="notiz" placeholder="z. B. Milch beim Edeka"></label></div>
-                <label>Dein Name<input name="name" placeholder="optional"></label>
-                <label class="vw-schalter bh-schalter"><input type="checkbox" name="bar" value="1" checked><span>Bar bezahlt</span></label>
-                <div class="vw-dialog-fuss"><button class="primary" type="submit">Beleg abschicken</button></div>
-            </form>
-        </section>"""
-        self.send_html(page("Beleg fotografieren", body, buyer_key=buyer))
-
-    def handle_beleg_foto(self):
-        buyer = self.current_buyer_key()
-        if not buyer:
-            return self.redirect("/login")
-        form = self.read_form()
-        location = find_location(buyer)
-        ort = location["name"] if location else buyer
-        betrag = self.form_value(form, "betrag").strip()
-        notiz = " · ".join(x for x in (self.form_value(form, "notiz").strip(), self.form_value(form, "name").strip()) if x)
-        wofuer = self.form_value(form, "notiz").strip()
-        vorgaben = {"bar": bool(self.form_value(form, "bar")), "notiz": f"Von {ort}: {notiz}"[:300], "lieferant": (wofuer or f"Barbeleg {ort}")[:60]}
-        if betrag and bh.cent(betrag) is not None:
-            vorgaben["betrag"] = abs(bh.cent(betrag))
-        ids = self.bh_upload_verarbeiten(form, quelle=f"Foto {ort}", vorgaben=vorgaben)
-        if not ids:
-            return self.redirect("/beleg?error=" + quote_plus("Das Foto konnte nicht gespeichert werden. Bitte noch einmal versuchen."))
-        self.redirect("/beleg?msg=" + quote_plus("Danke! Der Beleg ist angekommen."))
-
-    # =================================================================
-    #   BUCHHALTUNG: Anfordern · Einkauf prüfen
-    # =================================================================
-    def bh_adresse_raten(self, buchung):
-        """Mail-Adresse des Lieferanten aus früheren Rechnungs-Mails ableiten."""
-        con = bh.db()
-        try:
-            woerter = bh._woerter(buchung["gegenpartei"] + " " + buchung["zweck"])
-            for b in con.execute("SELECT lieferant, mail_von FROM belege WHERE mail_von != '' ORDER BY id DESC").fetchall():
-                if woerter & bh._woerter(b["lieferant"] + " " + b["mail_von"]):
-                    adresse = parseaddr(b["mail_von"])[1]
-                    if adresse and not re.search(r"no-?reply|donotreply|nicht-antworten", adresse, re.I):
-                        return adresse
-            for r in con.execute("SELECT * FROM lieferanten WHERE muster LIKE '%@%'").fetchall():
-                if woerter & bh._woerter(r["name"]):
-                    return r["muster"]
-        finally:
-            con.close()
-        return ""
-
-    def bh_anfordern_text(self, buchung):
-        con = bh.db()
-        belege_adresse = bh.einstellung(con, "belege_adresse") or ""
-        firma = (bh.einstellung(con, "eigene_namen") or "Opa Peters").split(",")[0].strip()
-        con.close()
-        betreff = f"Rechnung fehlt: Zahlung über {bh.betrag_text(abs(buchung['betrag']))} vom {bh.datum_de(buchung['datum'])}"
-        hinweis = (f"Bitte senden Sie uns die Rechnung an {belege_adresse} – gern auch künftig alle Rechnungen direkt an diese Adresse."
-                   if belege_adresse else "Bitte senden Sie uns die Rechnung als PDF per E-Mail.")
-        text = (f"Guten Tag,\n\nfür die folgende Zahlung liegt uns leider noch keine Rechnung vor:\n\n"
-                f"Datum: {bh.datum_de(buchung['datum'])}\nBetrag: {bh.betrag_text(abs(buchung['betrag']))}\n"
-                f"Verwendungszweck: {buchung['zweck'] or '–'}\n\n{hinweis}\n\nVielen Dank und freundliche Grüße\n{firma}")
-        return betreff, text
-
-    def bh_anfordern_html(self, bu):
-        if bu["betrag"] >= 0 or bu["status"] not in ("offen", "vorschlag"):
-            return ""
-        con = bh.db()
-        bisher = con.execute("SELECT * FROM anforderungen WHERE buchung_id=? ORDER BY id DESC", (bu["id"],)).fetchall()
-        con.close()
-        an = self.bh_adresse_raten(bu)
-        betreff, text = self.bh_anfordern_text(bu)
-        mailto = f"mailto:{quote(an)}?subject={quote(betreff)}&body={quote(text)}"
-        verlauf = "".join(f'<li>{esc(a["zeit"][:16])} an {esc(a["an"])} ({esc(a["weg"])})</li>' for a in bisher)
-        return f"""
-        <h4 class="vw-zwischentitel">Rechnung beim Lieferanten anfordern</h4>
-        {f'<ul class="bh-importe">{verlauf}</ul>' if verlauf else ''}
-        <form method="post" action="/admin/buchhaltung/buchung/anfordern" class="vw-formular">
-            <input type="hidden" name="buchung_id" value="{bu['id']}"><input type="hidden" name="monat" value="{esc((bu['datum'] or '')[:7])}">
-            <label>An<input type="email" name="an" value="{esc(an)}" placeholder="rechnung@lieferant.de" required></label>
-            <label>Betreff<input name="betreff" value="{esc(betreff)}"></label>
-            <label>Text<textarea name="text" rows="9">{esc(text)}</textarea></label>
-            <div class="vw-knopfreihe">
-                <button class="primary" type="submit" {'disabled title="E-Mail-Versand ist auf dem Server nicht eingerichtet"' if not versand_bereit("beleg_anfordern") else ''}>Anfordern</button>
-                <a class="button" href="{esc(mailto)}" data-bh-mailto>Im eigenen Mail-Programm öffnen</a>
-            </div>
-        </form>"""
-
-    def handle_bh_anfordern(self):
-        if not self.is_admin():
-            return self.redirect("/admin/login")
-        form = self.read_form()
-        bid = self.form_value(form, "buchung_id").strip()
-        monat = self.form_value(form, "monat").strip()
-        zurueck = self.bh_zurueck_bank(monat) + "v=1"
-        an = self.form_value(form, "an").strip()
-        if not bid.isdigit() or not email_sieht_gueltig_aus(an):
-            return self.redirect(zurueck + "&error=" + quote_plus("Bitte eine gültige E-Mail-Adresse eintragen."))
-        ok, fehler = mail_senden(an, self.form_value(form, "betreff").strip()[:200], self.form_value(form, "text")[:5000], "beleg_anfordern")
-        if not ok:
-            return self.redirect(zurueck + "&error=" + quote_plus(f"Mail ging nicht raus: {fehler}"))
-        con = bh.db()
-        con.execute("INSERT INTO anforderungen (buchung_id, an, zeit, weg) VALUES (?, ?, ?, 'Mail')", (int(bid), an, bh.jetzt_text()))
-        bh.protokolliere(con, "anforderung", f"Buchung {bid}: Rechnung angefordert bei {an}")
-        con.commit()
-        con.close()
-        self.redirect(zurueck + "&msg=" + quote_plus(f"Rechnung bei {an} angefordert."))
-
-    # ---------------------------------------------------------- Einkauf prüfen
-    def bh_einkauf_pruefen(self, beleg):
-        """Vergleicht eine Eingangsrechnung mit den Bestellungen beim selben Lieferanten."""
-        if beleg["art"] != "ER" or not beleg["lieferant"] or not beleg["datum"]:
-            return None
-        con = db()
-        quellen = [r[0] for r in con.execute("SELECT DISTINCT source FROM order_items WHERE deleted_at IS NULL AND source != '' AND unternehmen_id=?", (unternehmen_jetzt(),))]
-        con.close()
-        passend = [q for q in quellen if bh.gleicher_lieferant(q, beleg["lieferant"])]
-        if not passend:
-            return None
-        try:
-            rechnungstag = datetime.strptime(beleg["datum"], "%Y-%m-%d")
-        except ValueError:
-            return None
-        von, bis = rechnungstag - timedelta(days=21), rechnungstag + timedelta(days=3)
-        con = db()
-        alle = con.execute("SELECT id, location, created_at FROM orders WHERE unternehmen_id=?", (unternehmen_jetzt(),)).fetchall()
-        con.close()
-        orders = [o for o in alle if von <= parse_order_created_at(o["created_at"]) <= bis]
-        bestellt = {}
-        for item in bestell_positionen([o["id"] for o in orders], nur_offene=False):
-            if item["source"] not in passend:
-                continue
-            key = (item["product_name"] or "", item["package_size"] or "")
-            e = bestellt.setdefault(key, {"name": key[0], "gebinde": key[1], "menge": 0, "orte": {}})
-            e["menge"] += int(item["quantity"] or 0)
-            ort = next((o["location"] for o in orders if o["id"] == item["order_id"]), "")
-            e["orte"][ort] = e["orte"].get(ort, 0) + int(item["quantity"] or 0)
-        posten, herkunft = bh.positionen(beleg["id"])
-        preise = {(bh.schluessel_text(a["artikel"])): a for a in bh.preisentwicklung(beleg["lieferant"]) if a["beleg_id"] == beleg["id"]}
-        # bestes Paar je Bestellposition suchen (gierig nach Ähnlichkeit)
-        paare = sorted(((bh.namens_aehnlichkeit(b["name"] + " " + b["gebinde"], p["name"]), bi, pi)
-                        for bi, b in enumerate(bestellt.values()) for pi, p in enumerate(posten)), reverse=True)
-        b_frei, p_frei, zuordnung = set(range(len(bestellt))), set(range(len(posten))), {}
-        for wert, bi, pi in paare:
-            if wert < 0.5:
-                break
-            if bi in b_frei and pi in p_frei:
-                zuordnung[bi] = pi
-                b_frei.discard(bi)
-                p_frei.discard(pi)
-        zeilen = []
-        liste_b = list(bestellt.values())
-        for bi, b in enumerate(liste_b):
-            p = posten[zuordnung[bi]] if bi in zuordnung else None
-            if p is None:
-                status = "fehlt" if posten else "unbekannt"
-            elif abs((p["menge"] or 0) - b["menge"]) < 0.01:
-                status = "ok"
-            else:
-                status = "menge"
-            preis = preise.get(bh.schluessel_text(p["name"])) if p else None
-            zeilen.append({"bestellt": b, "position": p, "status": status, "preis": preis})
-        extra = [posten[pi] for pi in sorted(p_frei)]
-        abweichungen = sum(1 for z in zeilen if z["status"] in ("fehlt", "menge")) + len(extra)
-        erhoehungen = [a for a in preise.values() if a["prozent"] > 0]
-        return {"quelle": passend[0], "orders": orders, "zeilen": zeilen, "extra": extra, "herkunft": herkunft,
-                "posten": posten, "abweichungen": abweichungen, "erhoehungen": erhoehungen, "bestellt": bool(bestellt)}
-
-    def bh_pruef_marke(self, ergebnis):
-        if ergebnis is None:
-            return ""
-        if not ergebnis["posten"]:
-            return '<span class="vw-marke grau">Positionen nicht lesbar</span>'
-        if not ergebnis["bestellt"]:
-            return '<span class="vw-marke grau">keine Bestellung gefunden</span>'
-        teile = []
-        if ergebnis["abweichungen"]:
-            teile.append(f'<span class="vw-marke rot">⚠ {ergebnis["abweichungen"]} Abweichung(en)</span>')
-        else:
-            teile.append('<span class="vw-marke gruen">✓ passt zur Bestellung</span>')
-        if ergebnis["erhoehungen"]:
-            teile.append(f'<span class="vw-marke honig">↑ {len(ergebnis["erhoehungen"])} Preis(e) gestiegen</span>')
-        return " ".join(teile)
-
-    def bh_pruef_tabelle(self, beleg, ergebnis):
-        if ergebnis is None:
-            return ""
-        if not ergebnis["bestellt"]:
-            return f'<p class="vw-klein">Im Bestellsystem gibt es rund um den {esc(bh.datum_de(beleg["datum"]))} keine Bestellungen bei {esc(ergebnis["quelle"])}.</p>'
-        zeilen = []
-        for z in ergebnis["zeilen"]:
-            b, p = z["bestellt"], z["position"]
-            marke = {"ok": '<span class="vw-marke gruen">✓</span>', "menge": '<span class="vw-marke rot">Menge anders</span>',
-                     "fehlt": '<span class="vw-marke rot">nicht berechnet</span>', "unbekannt": '<span class="vw-marke grau">?</span>'}[z["status"]]
-            preis = ""
-            if z["preis"]:
-                a = z["preis"]
-                preis = f'<small class="vw-klein-block {"minus" if a["prozent"] > 0 else "plus"}">{"↑" if a["prozent"] > 0 else "↓"} {str(a["prozent"]).replace(".", ",")} % (vorher {esc(bh.betrag_text(a["alt"]))})</small>'
-            orte = ", ".join(f"{o} {m}" for o, m in b["orte"].items())
-            zeilen.append(
-                f'<tr><td><b>{esc(b["name"])}</b><small class="vw-klein-block">{esc(b["gebinde"])} · {esc(orte)}</small></td>'
-                f'<td class="zahl">{b["menge"]}</td>'
-                f'<td>{esc(p["name"]) if p else "–"}</td>'
-                f'<td class="zahl">{(("%g" % p["menge"]) + " " + esc(p["einheit"] or "")) if p else "–"}</td>'
-                f'<td class="zahl">{esc(bh.betrag_text(p["einzelpreis"])) if p and p["einzelpreis"] is not None else "–"}{preis}</td>'
-                f'<td>{marke}</td></tr>'
-            )
-        for p in ergebnis["extra"]:
-            zeilen.append(
-                f'<tr class="bh-extra"><td>–</td><td class="zahl">–</td><td><b>{esc(p["name"])}</b></td>'
-                f'<td class="zahl">{"%g" % (p["menge"] or 0)} {esc(p["einheit"] or "")}</td><td class="zahl">{esc(bh.betrag_text(p["einzelpreis"]))}</td>'
-                f'<td><span class="vw-marke rot">nicht bestellt</span></td></tr>'
-            )
-        hinweis = ""
-        if ergebnis["posten"] and ergebnis["herkunft"] == "PDF-Text":
-            hinweis = '<p class="vw-klein">Positionen aus dem PDF-Text gelesen – bei ungewöhnlichem Rechnungslayout kann eine Zeile fehlen. E-Rechnungen (ZUGFeRD/XRechnung) werden genau gelesen.</p>'
-        elif not ergebnis["posten"]:
-            hinweis = '<p class="vw-klein">Die Positionen dieser Rechnung konnten nicht gelesen werden (z. B. Scan oder ungewöhnliches Layout). Die Bestellung steht trotzdem zum Vergleich da.</p>'
-        return f"""
-        <p class="vw-klein">Verglichen mit Bestellungen bei <b>{esc(ergebnis['quelle'])}</b> vom {esc(bh.datum_de((datetime.strptime(beleg['datum'], '%Y-%m-%d') - timedelta(days=21)).date().isoformat()))} bis zum Rechnungsdatum.</p>
-        <div class="vw-tabelle-wrap"><table class="vw-tabelle bh-pruef">
-            <tr><th>Bestellt</th><th class="zahl">Menge</th><th>Auf der Rechnung</th><th class="zahl">Menge</th><th class="zahl">Einzelpreis</th><th></th></tr>
-            {''.join(zeilen)}
-        </table></div>{hinweis}"""
-
-    def show_bh_einkauf(self, query=None):
-        if not self.is_admin():
-            return self.redirect("/admin/login")
-        query = query or {}
-        tage = 120
-        grenze = (bh.jetzt() - timedelta(days=tage)).date().isoformat()
-        con = bh.db()
-        belege = con.execute("SELECT * FROM belege WHERE art='ER' AND status NOT IN ('ignoriert','doppelt','portal') AND datum >= ? ORDER BY datum DESC", (grenze,)).fetchall()
-        con.close()
-        karten = []
-        for b in belege:
-            ergebnis = self.bh_einkauf_pruefen(b)
-            if ergebnis is None:
-                continue
-            karten.append(f"""
-            <details class="vw-karte bh-pruef-karte" id="e-{b['id']}" {'open' if ergebnis['abweichungen'] or ergebnis['erhoehungen'] else ''}>
-                <summary><span><b>{esc(b['lieferant'])}</b> · {esc(bh.datum_de(b['datum']))} · {esc(b['rechnungsnr'] or 'ohne Nr.')} · {esc(bh.betrag_text(b['betrag']))}</span><span>{self.bh_pruef_marke(ergebnis)}</span></summary>
-                {self.bh_pruef_tabelle(b, ergebnis)}
-                <p class="vw-klein"><a href="/admin/buchhaltung/datei?id={b['id']}" target="_blank" rel="noopener">Rechnung ansehen</a></p>
-            </details>""")
-        erhoehungen = [a for a in bh.preisentwicklung() if a["prozent"] > 0][:30]
-        preis_zeilen = "".join(
-            f'<tr><td>{esc(bh.datum_de(a["datum_neu"]))}</td><td>{esc(a["lieferant"])}</td><td><b>{esc(a["artikel"])}</b></td>'
-            f'<td class="zahl">{esc(bh.betrag_text(a["alt"]))}</td><td class="zahl"><b>{esc(bh.betrag_text(a["neu"]))}</b></td><td class="zahl minus">+{str(a["prozent"]).replace(".", ",")} %</td></tr>'
-            for a in erhoehungen
-        )
-        body = f"""
-        {admin_meldungen(self.query_text(query, 'msg'), self.query_text(query, 'error'))}
-        {self.bh_kopf('einkauf', 'Stimmt die Rechnung mit dem überein, was bestellt wurde? Und sind Preise gestiegen?')}
-        <section class="vw-karte">
-            <div class="vw-karte-kopf"><h3>Preiserhöhungen</h3><span class="vw-zahl {'rot' if erhoehungen else ''}">{len(erhoehungen)}</span></div>
-            {f'<div class="vw-tabelle-wrap vw-ohne-rand"><table class="vw-tabelle"><tr><th>Seit</th><th>Lieferant</th><th>Artikel</th><th class="zahl">vorher</th><th class="zahl">jetzt</th><th class="zahl">Plus</th></tr>{preis_zeilen}</table></div>' if erhoehungen else '<p class="vw-leer">Keine Preiserhöhungen gefunden. Preise werden erkannt, sobald von einem Lieferanten mindestens zwei Rechnungen mit lesbaren Positionen da sind.</p>'}
-        </section>
-        <h3 class="vw-tag">Rechnungen der letzten {tage} Tage von Lieferanten aus dem Bestellsystem</h3>
-        {''.join(karten) or '<p class="vw-leer">Noch keine Rechnungen von Lieferanten, bei denen über das Bestellsystem bestellt wird. Der Abgleich klappt, wenn der Lieferantenname auf der Rechnung zur „Bezugsquelle“ im Sortiment passt.</p>'}
-        <script src="/static/verwaltung.js?v={ASSET_VERSION}" defer></script>"""
-        self.admin_seite("Einkauf prüfen", body)
-
 
     # =================================================================
     #   KALKULATION: Preise · Rezepte · Zielmarge
@@ -11326,936 +10323,6 @@ class App(BaseHTTPRequestHandler):
                    f"{angelegt} Produkte angelegt" + (f", {uebersprungen} übersprungen" if uebersprungen else "") + ".")
         self.redirect("/admin/products?msg=" + quote_plus(meldung))
 
-    # =================================================================
-    #   BUCHHALTUNG (neu): Übersicht · Bank · Belege · Lieferanten · Export · Einstellungen
-    # =================================================================
-    def bh_kopf(self, aktiv, unter="", aktionen="", monat=None):
-        m = f"?monat={monat}" if monat else ""
-        reiter = [
-            ("uebersicht", "Übersicht", f"/admin/buchhaltung{m}"),
-            ("auszuege", "Kontoauszüge", "/admin/buchhaltung/auszuege"),
-            ("bank", "Bankbewegungen", f"/admin/buchhaltung/bank{m}"),
-            ("belege", "Belege", f"/admin/buchhaltung/belege{m}"),
-            ("vorschlaege", "Zuordnungsvorschläge", f"/admin/buchhaltung/vorschlaege{m}"),
-            ("fehlend", "Fehlende Belege", f"/admin/buchhaltung/fehlend{m}"),
-            ("lieferanten", "Lieferanten", f"/admin/buchhaltung/lieferanten{m}"),
-            ("ablage", "Belegablage", "/admin/buchhaltung/ablage"),
-            ("export", "Steuerberaterexport", f"/admin/buchhaltung/export{m}"),
-        ]
-        zahnrad = ('<a class="button bh-zahnrad" href="/admin/buchhaltung/einstellungen" aria-label="Einstellungen und Postfächer" title="Postfächer und Einstellungen">'
-                   '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg></a>')
-        leiste = self.bh_monat_leiste(self.path.split("?")[0], monat) if monat else ""
-        return admin_kopf("Buchhaltung", unter, f'<div class="bh-kopf-rechts">{leiste}{aktionen}{zahnrad}</div>', reiter, aktiv)
-
-    def bh_vormonat(self, monat):
-        j, m = int(monat[:4]), int(monat[5:])
-        return f"{j - (m == 1)}-{12 if m == 1 else m - 1:02d}"
-
-    def bh_summen(self, monat):
-        con = bh.db()
-        r = con.execute("SELECT COALESCE(SUM(CASE WHEN betrag<0 THEN -betrag END),0) aus, COALESCE(SUM(CASE WHEN betrag>0 THEN betrag END),0) ein FROM buchungen WHERE substr(datum,1,7)=?", (monat,)).fetchone()
-        con.close()
-        return r["aus"], r["ein"]
-
-    def bh_veraenderung(self, jetzt_wert, vorher, mehr_ist_gut):
-        if not vorher or not jetzt_wert:
-            return '<span class="bh-trend">noch kein Vergleich</span>'
-        p = round((jetzt_wert / vorher - 1) * 100)
-        gut = (p >= 0) == mehr_ist_gut
-        return f'<span class="bh-trend {"gut" if gut else "schlecht"}">{p:+d} % zum Vormonat</span>'
-
-    def bh_pruefpunkte(self, monat):
-        """Die Liste „Das solltest du dir ansehen“: (farbe, titel, unterzeile, link, knopf)"""
-        punkte = []
-        con = bh.db()
-        offen = con.execute("SELECT * FROM buchungen WHERE substr(datum,1,7)=? AND status='offen' ORDER BY ABS(betrag) DESC", (monat,)).fetchall()
-        vorschlag = con.execute("SELECT COUNT(*) FROM buchungen WHERE substr(datum,1,7)=? AND status='vorschlag'", (monat,)).fetchone()[0]
-        unsicher = con.execute("SELECT * FROM belege WHERE status='unsicher' ORDER BY id DESC").fetchall()
-        portal = con.execute("SELECT COUNT(*) FROM belege WHERE status='portal'").fetchone()[0]
-        neu = con.execute("SELECT COUNT(*) FROM belege WHERE status='neu' AND sicher=0 AND substr(datum,1,7)=?", (monat,)).fetchone()[0]
-        konten = con.execute("SELECT k.name, MAX(b.datum) bis FROM konten k LEFT JOIN buchungen b ON b.konto_id=k.id GROUP BY k.id").fetchall()
-        # Ausgaben je Gegenpartei: dieser Monat gegen die 3 Monate davor
-        m1 = self.bh_vormonat(monat)
-        m2 = self.bh_vormonat(m1)
-        m3 = self.bh_vormonat(m2)
-        summen = {}
-        for r in con.execute("SELECT gegenpartei, substr(datum,1,7) m, -SUM(betrag) s FROM buchungen WHERE betrag<0 AND substr(datum,1,7) IN (?,?,?,?) GROUP BY gegenpartei, m", (monat, m1, m2, m3)):
-            summen.setdefault(bh.schluessel_text(r["gegenpartei"]), {"name": r["gegenpartei"], "m": {}})["m"][r["m"]] = r["s"]
-        frueher = {bh.schluessel_text(r[0]) for r in con.execute("SELECT DISTINCT gegenpartei FROM buchungen WHERE substr(datum,1,7) < ?", (monat,))}
-        hat_vormonate = con.execute("SELECT 1 FROM buchungen WHERE substr(datum,1,7) < ? LIMIT 1", (monat,)).fetchone()
-        neue = con.execute("SELECT gegenpartei, MIN(datum) d, SUM(betrag) s FROM buchungen WHERE substr(datum,1,7)=? AND betrag<0 GROUP BY gegenpartei", (monat,)).fetchall()
-        con.close()
-        if offen:
-            namen = " · ".join(f"{b['gegenpartei'] or 'Unbekannt'} {bh.betrag_text(abs(b['betrag']))}" for b in offen[:3]) + (" …" if len(offen) > 3 else "")
-            punkte.append(("rot", f"{len(offen)} Zahlung(en) ohne Beleg", namen, f"/admin/buchhaltung/bank?monat={monat}&filter=offen", "Belege nachreichen", True))
-        if vorschlag:
-            punkte.append(("honig", f"{vorschlag} Vorschlag/Vorschläge kurz bestätigen", "Das System hat einen passenden Beleg gefunden, ist sich aber nicht ganz sicher.", f"/admin/buchhaltung/bank?monat={monat}&filter=vorschlag", "Bestätigen", False))
-        if unsicher:
-            namen = " · ".join(f"„{(b['original_name'] or b['lieferant'] or 'Dokument')[:40]}“" for b in unsicher[:2])
-            punkte.append(("honig", f"{len(unsicher)} Dokument(e) – ist das eine Rechnung?", namen, "/admin/buchhaltung/belege#rechnung-frage", "Ansehen", False))
-        if neu:
-            punkte.append(("honig", f"{neu} Beleg(e) mit unvollständigen Angaben", "Betrag oder Datum konnte nicht sicher gelesen werden.", f"/admin/buchhaltung/belege?monat={monat}&filter=ergaenzen", "Ergänzen", False))
-        if portal:
-            punkte.append(("honig", f"{portal} Rechnung(en) liegen nur im Kundenportal", "Dort herunterladen und hier hochladen.", "/admin/buchhaltung/belege?filter=portal", "Ansehen", False))
-        for eintrag in summen.values():
-            jetzt_s = eintrag["m"].get(monat, 0)
-            vorher = [eintrag["m"][x] for x in (m1, m2, m3) if x in eintrag["m"]]
-            if jetzt_s >= 10000 and len(vorher) >= 2:
-                schnitt = sum(vorher) / len(vorher)
-                if jetzt_s > 1.6 * schnitt:
-                    punkte.append(("blau", f"Ungewöhnlich hoch: {eintrag['name']}", f"{bh.betrag_text(jetzt_s)} in diesem Monat – sonst im Schnitt {bh.betrag_text(round(schnitt))}",
-                                   f"/admin/buchhaltung/lieferanten?monat={monat}&l={quote_plus(bh.schluessel_text(eintrag['name']))}", "Ansehen", False))
-        if hat_vormonate:
-            for r in neue:
-                if r["gegenpartei"] and bh.schluessel_text(r["gegenpartei"]) not in frueher:
-                    punkte.append(("blau", f"Neuer Empfänger: {r['gegenpartei']}", f"Erste Zahlung am {bh.datum_de(r['d'])} über {bh.betrag_text(abs(r['s']))}",
-                                   f"/admin/buchhaltung/bank?monat={monat}&q={quote_plus(r['gegenpartei'])}", "Ansehen", False))
-        ende = (datetime.strptime(monat + "-01", "%Y-%m-%d") + timedelta(days=32)).replace(day=1) - timedelta(days=1)
-        heute = bh.jetzt().date()
-        soll_bis = min(ende.date(), heute - timedelta(days=1))
-        if not konten:
-            punkte.append(("blau", "Noch kein Kontoauszug hochgeladen", "Ohne Kontoauszug weiß das System nicht, welche Belege fehlen.", "/admin/buchhaltung/bank", "Kontoauszug hochladen", False))
-        for k in konten:
-            if k["bis"] and k["bis"] < soll_bis.isoformat() and k["bis"][:7] <= monat:
-                punkte.append(("blau", f"Kontoauszug {k['name']} fehlt ab {bh.datum_de((datetime.strptime(k['bis'], '%Y-%m-%d') + timedelta(days=1)).date().isoformat())}",
-                               f"Letzte Buchung im System: {bh.datum_de(k['bis'])}", "/admin/buchhaltung/bank#auszug", "Kontoauszug hochladen", False))
-        return punkte
-
-    # ---------------------------------------------------------- Übersicht
-    def show_bh_uebersicht(self, query=None):
-        if not self.is_admin():
-            return self.redirect("/admin/login")
-        query = query or {}
-        monat = self.bh_monat(query)
-        z = bh.monats_zahlen(monat)
-        con = bh.db()
-        quellen = con.execute("SELECT * FROM quellen ORDER BY name").fetchall()
-        letzter = bh.einstellung(con, "letzter_lauf")
-        adresse = bh.einstellung(con, "belege_adresse")
-        abschluss = con.execute("SELECT * FROM monate WHERE monat=?", (monat,)).fetchone()
-        belege_monat = con.execute("SELECT COUNT(*) FROM belege WHERE substr(datum,1,7)=? AND status NOT IN ('ignoriert','doppelt','unsicher')", (monat,)).fetchone()[0]
-        eingang = con.execute("SELECT * FROM belege WHERE status NOT IN ('ignoriert','doppelt') ORDER BY id DESC LIMIT 6").fetchall()
-        auto = con.execute("SELECT COUNT(DISTINCT z.buchung_id) FROM zuordnung z JOIN buchungen b ON b.id=z.buchung_id WHERE substr(b.datum,1,7)=? AND z.art IN ('auto','dauer')", (monat,)).fetchone()[0]
-        con.close()
-        aus, ein = self.bh_summen(monat)
-        aus_v, ein_v = self.bh_summen(self.bh_vormonat(monat))
-        erledigt = z["zugeordnet"] + z["kein_beleg"]
-        punkte = self.bh_pruefpunkte(monat)
-        offen_anzahl = len(punkte)
-        auto_quote = round(100 * auto / z["zugeordnet"]) if z["zugeordnet"] else None
-        prozent = round(100 * erledigt / z["gesamt"]) if z["gesamt"] else 0
-        # Die drei Schritte
-        s1_ok = bool(quellen) and belege_monat > 0
-        s2_ok = z["gesamt"] > 0 and not (z["offen"] or z["vorschlag"])
-        s3_ok = bool(abschluss)
-        jetzt_dran = 1 if not s1_ok else (2 if not s2_ok else (3 if not s3_ok else 0))
-
-        def schritt(nr, titel, text, ok, balken=""):
-            klasse = "ok" if ok else ("dran" if nr == jetzt_dran else "")
-            zusatz = " ✓" if ok else (" – jetzt dran" if nr == jetzt_dran else "")
-            return f'<div class="bh-schritt {klasse}"><b>{nr} · {esc(titel)}{zusatz}</b><span>{text}</span>{balken}</div>'
-        quellen_text = f"{len(quellen)} Postfach/Postfächer" if quellen else '<a href="/admin/buchhaltung/einstellungen">Postfach verbinden</a>'
-        s1 = schritt(1, "Belege sammeln", f"{belege_monat} Belege · {quellen_text}, Uploads und Fotos", s1_ok)
-        s2 = schritt(2, "Zuordnen", (f"{erledigt} von {z['gesamt']} Zahlungen erledigt" if z["gesamt"] else "Kontoauszug hochladen"), s2_ok,
-                     f'<span class="vw-balken"><span style="width:{prozent}%"></span></span>' if z["gesamt"] else "")
-        s3 = schritt(3, "Abschließen", (f"Abgeschlossen am {esc(abschluss['abgeschlossen_am'][:10])}" if abschluss else "Export für DATEV, dann Monat sperren"), s3_ok)
-        if s3_ok:
-            ueberschrift = "Dieser Monat ist abgeschlossen"
-            unter = "Später gefundene Belege landen automatisch in den Nachträgen."
-        elif not z["gesamt"] and not belege_monat:
-            ueberschrift = "Noch nichts da"
-            unter = "Verbinde ein Postfach und lade den Kontoauszug hoch – dann geht es los."
-        elif offen_anzahl:
-            ueberschrift = "Fast fertig" if prozent >= 80 else "Es gibt etwas zu tun"
-            unter = f"Noch {offen_anzahl} Punkt(e), dann kann der Monat zu DATEV"
-        else:
-            ueberschrift = "Alles erledigt"
-            unter = "Der Monat kann exportiert werden."
-        punkte_html = "".join(
-            f'<div class="bh-punkt"><span class="bh-punkt-farbe {f}"></span><div class="bh-punkt-text"><b>{esc(t)}</b><small>{esc(u)}</small></div>'
-            f'<a class="button{" primary" if haupt else ""}" href="{esc(l)}">{esc(k)}</a></div>'
-            for f, t, u, l, k, haupt in punkte
-        ) or '<p class="vw-leer">Nichts zu tun – alles andere hat das System erledigt. 👍</p>'
-        quellen_status = ""
-        if quellen:
-            fehler = [q for q in quellen if q["letzter_fehler"]]
-            quellen_status = (f'Zuletzt abgeholt: {esc(letzter[:16]) if letzter else "noch nie"}'
-                              + "".join(f'<span class="bh-quelle-status {"minus" if q["letzter_fehler"] else ""}"><b>{esc(q["name"])}</b>: {esc(q["letzter_status"] or "noch nie abgeholt")}</span>' for q in quellen))
-        else:
-            quellen_status = "Noch kein Postfach verbunden."
-        body = f"""
-        {admin_meldungen(self.query_text(query, 'msg'), self.query_text(query, 'error'))}
-        {self.bh_lauf_html()}
-        {self.bh_kopf('uebersicht', '', '', monat)}
-        <section class="vw-karte bh-fortschritt">
-            <div class="bh-fortschritt-kopf"><h3>{esc(ueberschrift)}</h3><span>{esc(unter)}</span></div>
-            <div class="bh-schritte">{s1}{s2}{s3}</div>
-        </section>
-        <div class="vw-kennzahlen">
-            <div><small>Ausgaben</small><b>{esc(bh.betrag_text(aus))}</b>{self.bh_veraenderung(aus, aus_v, False)}</div>
-            <div><small>Einnahmen</small><b>{esc(bh.betrag_text(ein))}</b>{self.bh_veraenderung(ein, ein_v, True)}</div>
-            <div><small>Automatisch zugeordnet</small><b>{f"{auto_quote} %" if auto_quote is not None else "–"}</b><span class="bh-trend">{auto} von {z['zugeordnet']} ohne Klick</span></div>
-            <div><small>Zu prüfen</small><b class="{'minus' if offen_anzahl else ''}">{offen_anzahl}</b><span class="bh-trend">{'Punkte unten' if offen_anzahl else 'nichts offen'}</span></div>
-        </div>
-        <div class="bh-zwei">
-            <section class="vw-karte bh-haupt">
-                <div class="vw-karte-kopf"><h3>Das solltest du dir ansehen</h3></div>
-                <div class="bh-punkte">{punkte_html}</div>
-            </section>
-            <aside class="bh-seite">
-                <section class="vw-karte bh-adresse">
-                    <small>Deine Belegadresse</small>
-                    <b>{esc(adresse) if adresse else '<a href="/admin/buchhaltung/einstellungen#einstellungen">festlegen</a>'}</b>
-                    <span>Lieferanten, Team und du schicken Rechnungen einfach hierhin. Fotos gehen über „Beleg fotografieren“ in der App.</span>
-                </section>
-                <section class="vw-karte">
-                    <div class="vw-karte-kopf"><h3>Beleg hinzufügen</h3></div>
-                    <button type="button" class="bh-ablage" data-dialog="belegHochladen">PDF oder Foto hochladen</button>
-                </section>
-                <section class="vw-karte">
-                    <div class="vw-karte-kopf"><h3>Zuletzt eingegangen</h3><a class="vw-leise" href="/admin/buchhaltung/belege?filter=zuletzt">alle</a></div>
-                    <div class="vw-liste">{''.join(f'<button type="button" class="vw-zeile bh-zeile-knopf" data-bh-ansehen="{b["id"]}"><span><b>{esc(b["lieferant"] or "Unbekannt")}</b><small>{esc(bh.datum_de(b["datum"]) or "ohne Datum")} · {"Rechnung?" if b["status"] == "unsicher" else ("Portal" if b["status"] == "portal" else esc(bh.ARTEN.get(b["art"], "")))}</small></span><b>{esc(bh.betrag_text(b["betrag"])) if b["betrag"] is not None else ""}</b></button>' for b in eingang) or '<p class="vw-leer">Noch nichts.</p>'}</div>
-                </section>
-                <section class="vw-karte">
-                    <div class="vw-karte-kopf"><h3>Postfächer</h3><a class="vw-leise" href="/admin/buchhaltung/einstellungen">verwalten</a></div>
-                    <p class="vw-klein">{quellen_status}</p>
-                    {self.bh_abholen_knopf(None, 'Jetzt abholen', 'button') if quellen else '<a class="button" href="/admin/buchhaltung/einstellungen">+ Postfach verbinden</a>'}
-                </section>
-            </aside>
-        </div>
-        {self.bh_upload_dialog()}
-        <script src="/static/verwaltung.js?v={ASSET_VERSION}" defer></script>"""
-        self.admin_seite("Buchhaltung", body)
-
-    # ---------------------------------------------------------- Bank
-    def show_bh_bank(self, query=None):
-        if not self.is_admin():
-            return self.redirect("/admin/login")
-        query = query or {}
-        monat = self.bh_monat(query)
-        filt = self.query_text(query, "filter") or "alle"
-        suche = self.query_text(query, "q")
-        con = bh.db()
-        konten = con.execute("SELECT k.*, MAX(b.datum) bis FROM konten k LEFT JOIN buchungen b ON b.konto_id=k.id GROUP BY k.id ORDER BY k.name").fetchall()
-        konto_namen = {k["id"]: k["name"] for k in konten}
-        buchungen = con.execute("SELECT * FROM buchungen WHERE substr(datum,1,7)=? ORDER BY datum DESC, id DESC", (monat,)).fetchall()
-        zuord = {}
-        for r in con.execute("SELECT z.buchung_id, b.id, b.lieferant, b.rechnungsnr, b.art, b.bar, b.dauer FROM zuordnung z JOIN belege b ON b.id=z.beleg_id"):
-            zuord.setdefault(r["buchung_id"], []).append(r)
-        vorschlaege = {r["id"]: r for r in con.execute("SELECT * FROM belege WHERE id IN (SELECT vorschlag_id FROM buchungen WHERE vorschlag_id IS NOT NULL)")}
-        con.close()
-        if suche:
-            buchungen = suche_filter(buchungen, suche,
-                                     lambda b: f"{b['gegenpartei']} {b['zweck']} {bh.betrag_text(b['betrag'])}")
-        z = {"alle": len(buchungen)}
-        for bu in buchungen:
-            z[bu["status"]] = z.get(bu["status"], 0) + 1
-        if filt != "alle":
-            buchungen = [bu for bu in buchungen if bu["status"] == filt]
-        chips = [("alle", f"Alle {z['alle']}"), ("offen", f"Fehlt {z.get('offen', 0)}")]
-        if z.get("vorschlag"):
-            chips.append(("vorschlag", f"Bitte bestätigen {z['vorschlag']}"))
-        chips += [("zugeordnet", f"Beleg da {z.get('zugeordnet', 0)}"), ("kein_beleg", f"Kein Beleg nötig {z.get('kein_beleg', 0)}")]
-        q_teil = f"&q={quote_plus(suche)}" if suche else ""
-        chips_html = "".join(f'<a class="vw-chip" aria-pressed="{"true" if k == filt else "false"}" href="/admin/buchhaltung/bank?monat={monat}&filter={k}{q_teil}">{esc(t)}</a>' for k, t in chips)
-        zeilen = []
-        for bu in buchungen:
-            waehlbar = bu["status"] != "zugeordnet"
-            haken = (f'<input type="checkbox" name="b_{bu["id"]}" value="1" form="bhSammel" data-sammel-haken aria-label="Zahlung auswählen">' if waehlbar else "")
-            if bu["status"] == "zugeordnet":
-                b0 = zuord.get(bu["id"], [])
-                info = '<span class="bh-status da">✓ ' + esc(", ".join((b["rechnungsnr"] or b["lieferant"] or "Beleg") for b in b0)[:40]) + "</span>"
-            elif bu["status"] == "vorschlag" and bu["vorschlag_id"] in vorschlaege:
-                v = vorschlaege[bu["vorschlag_id"]]
-                info = (f'<span class="bh-status frage">Passt {esc(v["rechnungsnr"] or v["lieferant"])}?</span>'
-                        f'<form method="post" action="/admin/buchhaltung/buchung/zuordnen" class="vw-inline-form"><input type="hidden" name="buchung_id" value="{bu["id"]}"><input type="hidden" name="beleg_{v["id"]}" value="1"><input type="hidden" name="monat" value="{monat}"><button class="button bh-klein" type="submit">Ja</button></form>')
-            elif bu["status"] == "kein_beleg":
-                info = '<span class="bh-status grau">kein Beleg nötig</span>'
-            else:
-                info = '<span class="bh-status fehlt">fehlt</span>'
-            zeilen.append(f"""
-            <tr class="vw-klickzeile" data-bh-buchung="{bu['id']}">
-                <td class="bh-haken">{haken}</td>
-                <td>{esc(bh.datum_de(bu['datum'])[:6])}<small class="vw-klein-block">{esc(konto_namen.get(bu['konto_id'], ''))}</small></td>
-                <td><b>{esc(bu['gegenpartei'] or '–')}</b><small class="vw-klein-block">{esc(bu['zweck'][:90])}</small></td>
-                <td class="zahl {'minus' if bu['betrag'] < 0 else 'plus'}"><b>{esc(bh.betrag_text(bu['betrag']))}</b></td>
-                <td class="bh-info">{info}</td>
-            </tr>""")
-        konten_text = " · ".join(f"{k['name']} bis {bh.datum_de(k['bis'])}" for k in konten if k["bis"]) or "Noch kein Kontoauszug hochgeladen"
-        konto_optionen = '<option value="">automatisch (aus der Datei)</option>' + "".join(f'<option value="{esc(k["name"])}">{esc(k["name"])}</option>' for k in konten)
-        leer = ("Keine Zahlungen in diesem Monat. Lade oben rechts einen Kontoauszug hoch." if not z["alle"] and not suche
-                else "Hier ist nichts – prima." if filt == "offen" else "Keine Treffer.")
-        body = f"""
-        {admin_meldungen(self.query_text(query, 'msg'), self.query_text(query, 'error'))}
-        {self.bh_kopf('bank', esc(konten_text), '<button type="button" class="primary" data-dialog="auszugHochladen" id="auszug">Kontoauszug hochladen</button>', monat)}
-        <form method="get" action="/admin/buchhaltung/bank" class="vw-werkzeug bh-filterleiste"><input type="hidden" name="monat" value="{monat}"><input type="hidden" name="filter" value="{esc(filt)}">
-            <div class="vw-chips">{chips_html}</div>
-            <label class="vw-suche"><span class="sr-only">Suchen</span><input type="search" name="q" value="{esc(suche)}" placeholder="Name oder Betrag"></label></form>
-        <div class="vw-tabelle-wrap"><table class="vw-tabelle bh-buchungen">
-            <tr><th class="bh-haken"><input type="checkbox" data-sammel-alle aria-label="Alle auswählen"></th><th>Datum</th><th>Empfänger / Zahler</th><th class="zahl">Betrag</th><th>Beleg</th></tr>
-            {''.join(zeilen) or f'<tr><td colspan="5" class="vw-leer">{leer}</td></tr>'}
-        </table></div>
-        <p class="vw-klein">Klick auf eine Zahlung: Beleg zuordnen oder hochladen, beim Lieferanten anfordern oder „kein Beleg nötig“. Mit den Häkchen links kannst du mehrere Zahlungen auf einmal bearbeiten.</p>
-        <form method="post" action="/admin/buchhaltung/buchung/sammel" id="bhSammel" class="bh-sammelleiste" data-sammel-leiste hidden>
-            <input type="hidden" name="monat" value="{monat}"><input type="hidden" name="filter" value="{esc(filt)}">
-            <b><span data-sammel-zahl>0</span> ausgewählt</b>
-            <label class="bh-sammel-immer"><input type="checkbox" name="immer" value="1"> Für diese Empfänger immer</label>
-            <button class="primary" type="submit" name="aktion" value="kein">Kein Beleg nötig</button>
-            <button class="button" type="submit" name="aktion" value="offen">Wieder als fehlend</button>
-            <button class="vw-leise" type="button" data-sammel-aufheben>Auswahl aufheben</button>
-        </form>
-        <dialog class="vw-dialog" id="auszugHochladen">
-            <div class="vw-dialog-kopf"><h3>Kontoauszug hochladen</h3><button type="button" class="vw-zu" data-schliessen aria-label="Schließen">×</button></div>
-            <form method="post" action="/admin/buchhaltung/konto/upload" enctype="multipart/form-data" class="vw-formular">
-                <label>Datei aus dem Online-Banking<input type="file" name="datei" accept=".xml,.zip,.csv,.txt" required></label>
-                <p><a class="button" href="/admin/buchhaltung/bank/vorlage.csv">⬇ Musterdatei herunterladen</a></p>
-                <p class="vw-klein">Am besten im Format <b>CAMT.053</b> (XML oder ZIP). CSV geht auch – auch die Abrechnung von PayPal oder der Kreditkarte. Doppelte Zahlungen werden erkannt, überlappende Zeiträume sind also kein Problem.</p>
-                <label>Zu welchem Konto?<select name="konto">{konto_optionen}</select></label>
-                <label>… oder neues Konto anlegen<input name="konto_neu" placeholder="z. B. PayPal oder Kreditkarte"></label>
-                <div class="vw-dialog-fuss"><button class="primary" type="submit">Hochladen und abgleichen</button></div>
-            </form>
-        </dialog>
-        {self.bh_upload_dialog()}
-        <dialog class="vw-dialog vw-seitenfenster bh-panel" id="bhBuchungPanel"><div id="bhBuchungPanelInhalt"></div></dialog>
-        <script src="/static/verwaltung.js?v={ASSET_VERSION}" defer></script>"""
-        self.admin_seite("Bank", body)
-
-    # ---------------------------------------------------------- Belege
-    def show_bh_belege(self, query=None):
-        if not self.is_admin():
-            return self.redirect("/admin/login")
-        query = query or {}
-        monat = self.bh_monat(query)
-        filt = self.query_text(query, "filter") or "alle"
-        suche = self.query_text(query, "q")
-        con = bh.db()
-        belegt = {r["beleg_id"] for r in con.execute("SELECT beleg_id FROM zuordnung")}
-        unsicher = con.execute("SELECT * FROM belege WHERE status='unsicher' ORDER BY id DESC").fetchall()
-        portal = con.execute("SELECT * FROM belege WHERE status='portal' ORDER BY id DESC").fetchall()
-        im_monat = con.execute("SELECT * FROM belege WHERE substr(COALESCE(NULLIF(datum,''), erstellt),1,7)=? AND status NOT IN ('unsicher','portal') ORDER BY COALESCE(NULLIF(datum,''), erstellt) DESC, id DESC", (monat,)).fetchall()
-        aussortiert_alle = con.execute("SELECT * FROM belege WHERE status IN ('ignoriert','doppelt') ORDER BY id DESC LIMIT 300").fetchall()
-        zuletzt = con.execute("SELECT * FROM belege WHERE status NOT IN ('ignoriert','doppelt') ORDER BY id DESC LIMIT 40").fetchall()
-        uebersprungen = con.execute("SELECT * FROM uebersprungen WHERE uebernommen=0 ORDER BY id DESC LIMIT 200").fetchall() if filt == "ignoriert" else []  # Sonderansicht Aussortiert
-        con.close()
-        gueltig = [b for b in im_monat if b["status"] not in ("ignoriert", "doppelt")]
-        # Zwei einfache Filter: Art (alle/eingang/ausgang) und Stand (alle/zugeordnet/offen)
-        alt_filter = {"eingang": ("eingang", "alle"), "ausgang": ("ausgang", "alle"), "ohne": ("alle", "offen"), "neu": ("alle", "alle")}
-        art_f = self.query_text(query, "art") or alt_filter.get(filt, ("alle",))[0]
-        stand_f = self.query_text(query, "stand") or (alt_filter.get(filt, ("", "alle"))[1])
-        if art_f not in ("alle", "eingang", "ausgang"):
-            art_f = "alle"
-        if stand_f not in ("alle", "zugeordnet", "offen"):
-            stand_f = "alle"
-        sonder = filt if filt in ("portal", "ignoriert", "ergaenzen", "zuletzt") else ""
-
-        def ist_zugeordnet(b):
-            return b["id"] in belegt or bool(b["bar"])
-
-        def nach_art(liste, a):
-            if a == "eingang":
-                return [b for b in liste if b["art"] in ("ER", "GS")]
-            if a == "ausgang":
-                return [b for b in liste if b["art"] == "AR"]
-            return list(liste)
-
-        def nach_stand(liste, st):
-            if st == "zugeordnet":
-                return [b for b in liste if ist_zugeordnet(b)]
-            if st == "offen":
-                return [b for b in liste if not ist_zugeordnet(b)]
-            return list(liste)
-
-        ergaenzen = [b for b in gueltig if b["status"] == "neu" and not b["sicher"]]
-        if sonder == "portal":
-            zeilen = list(portal)
-        elif sonder == "ignoriert":
-            zeilen = list(aussortiert_alle)
-        elif sonder == "ergaenzen":
-            zeilen = ergaenzen
-        elif sonder == "zuletzt":
-            zeilen = [b for b in zuletzt if b["status"] != "unsicher"]
-        else:
-            zeilen = nach_stand(nach_art(gueltig, art_f), stand_f)
-        if suche:
-            zeilen = suche_filter(zeilen, suche, lambda b: " ".join(
-                [b["lieferant"], b["rechnungsnr"], b["original_name"], b["mail_betreff"], bh.betrag_text(b["betrag"])]))
-
-        def link(a=None, st=None):
-            return f"/admin/buchhaltung/belege?monat={monat}&art={a or art_f}&stand={st or stand_f}"
-
-        def knopf(text, zahl, href, an):
-            return f'<a class="bh-seg-knopf" aria-pressed="{"true" if an else "false"}" href="{href}">{esc(text)} <span>{zahl}</span></a>'
-
-        basis_stand = nach_art(gueltig, art_f)
-        art_reihe = "".join([
-            knopf("Alle Belege", len(nach_stand(gueltig, stand_f)), link("alle"), not sonder and art_f == "alle"),
-            knopf("Eingang", len(nach_stand(nach_art(gueltig, "eingang"), stand_f)), link("eingang"), not sonder and art_f == "eingang"),
-            knopf("Ausgang", len(nach_stand(nach_art(gueltig, "ausgang"), stand_f)), link("ausgang"), not sonder and art_f == "ausgang"),
-        ])
-        stand_reihe = "".join([
-            knopf("Alle", len(basis_stand), link(st="alle"), not sonder and stand_f == "alle"),
-            knopf("✓ Zugeordnet", len(nach_stand(basis_stand, "zugeordnet")), link(st="zugeordnet"), not sonder and stand_f == "zugeordnet"),
-            knopf("Ohne Zahlung", len(nach_stand(basis_stand, "offen")), link(st="offen"), not sonder and stand_f == "offen"),
-        ])
-        hinweise = []
-        if ergaenzen:
-            hinweise.append(f'<a href="/admin/buchhaltung/belege?monat={monat}&filter=ergaenzen"><b>{len(ergaenzen)}</b> Beleg(e) unvollständig – bitte Betrag oder Datum ergänzen ›</a>')
-        if portal:
-            hinweise.append(f'<a href="/admin/buchhaltung/belege?monat={monat}&filter=portal"><b>{len(portal)}</b> Rechnung(en) liegen nur im Kundenportal – dort herunterladen ›</a>')
-        hinweise_html = f'<div class="bh-hinweise">{"".join(hinweise)}</div>' if hinweise and not sonder else ""
-        sonder_titel = {"portal": "Rechnungen, die nur im Kundenportal liegen", "ignoriert": "Aussortiert – keine Rechnungen",
-                        "ergaenzen": "Unvollständige Belege – bitte ergänzen", "zuletzt": "Zuletzt eingegangen (alle Monate)"}.get(sonder, "")
-        filter_html = (f'<div class="bh-sonder"><a class="button" href="/admin/buchhaltung/belege?monat={monat}">‹ Alle Belege</a><b>{esc(sonder_titel)}</b></div>' if sonder else
-                       f'<div class="bh-segmente"><div class="bh-seg" role="group" aria-label="Art">{art_reihe}</div><div class="bh-seg" role="group" aria-label="Zahlung">{stand_reihe}</div></div>')
-        frage_html = ""
-        if unsicher:
-            fragen = "".join(
-                f"""<div class="bh-punkt bh-frage-zeile"><label class="bh-haken"><input type="checkbox" name="b_{b['id']}" value="1" form="bhFrageSammel" data-sammel-haken aria-label="Dokument auswählen"></label><div class="bh-punkt-text"><b>{esc(b['original_name'] or 'Dokument')}</b> · {esc(b['lieferant'] or parseaddr(b['mail_von'] or '')[1] or '')}{(' · ' + esc(bh.betrag_text(b['betrag']))) if b['betrag'] is not None else ''}<small>{esc(b['notiz'] or '')}</small></div>
-                <button type="button" class="button" data-bh-beleg="{b['id']}">Ansehen</button>
-                <form method="post" action="/admin/buchhaltung/beleg/urteil" class="vw-inline-form"><input type="hidden" name="id" value="{b['id']}">
-                <button class="primary" type="submit" name="urteil" value="ja">Ja, Rechnung</button><button class="button" type="submit" name="urteil" value="nein">Keine Rechnung</button></form></div>"""
-                for b in unsicher)
-            frage_html = f"""<section class="vw-karte bh-frage-karte" id="rechnung-frage"><div class="vw-karte-kopf"><h3>Ist das eine Rechnung? ({len(unsicher)})</h3></div>
-                <div class="bh-frage-alle"><label class="bh-haken"><input type="checkbox" data-sammel-alle aria-label="Alle auswählen"> Alle auswählen</label>
-                <p class="vw-klein">Deine Antwort merkt sich das System für ähnliche Dokumente vom selben Absender. Mit den Häkchen kannst du mehrere auf einmal beantworten.</p></div>{fragen}
-                <form method="post" action="/admin/buchhaltung/beleg/urteil-sammel" id="bhFrageSammel" class="bh-sammelleiste" data-sammel-leiste hidden>
-                    <b><span data-sammel-zahl>0</span> ausgewählt</b>
-                    <button class="primary" type="submit" name="urteil" value="ja">Ja, alles Rechnungen</button>
-                    <button class="button" type="submit" name="urteil" value="nein">Keine Rechnungen</button>
-                    <button class="vw-leise" type="button" data-sammel-aufheben>Auswahl aufheben</button>
-                </form></section>"""
-        kacheln = []
-        for b in zeilen:
-            if b["status"] == "portal":
-                status = f'<a class="bh-status frage" href="{esc(b["portal_link"])}" target="_blank" rel="noopener">im Portal öffnen</a>'
-            elif b["status"] in ("ignoriert", "doppelt"):
-                status = f'<span class="bh-status grau">{esc(bh.STATUS_TEXT.get(b["status"], b["status"]))}</span>'
-            elif b["id"] in belegt:
-                status = '<span class="bh-status da">✓ Zahlung</span>'
-            elif b["bar"]:
-                status = '<span class="bh-status da">✓ bar bezahlt</span>'
-            elif b["status"] == "neu" and not b["sicher"]:
-                status = '<span class="bh-status frage">bitte ergänzen</span>'
-            else:
-                status = '<span class="bh-status frage">ohne Zahlung</span>'
-            endung = os.path.splitext(b["datei"] or "")[1].lower().lstrip(".") or "pdf"
-            if endung == "xml":
-                bild = '<span class="bh-kachel-ersatz">E-Rechnung<br>(XML)</span>'
-            else:
-                bild = f'<img src="/admin/buchhaltung/vorschau?id={b["id"]}" alt="" loading="lazy">'
-            kacheln.append(f"""
-            <button type="button" class="bh-kachel" data-bh-beleg="{b['id']}">
-                <span class="bh-kachel-bild">{bild}</span>
-                <b class="bh-kachel-name">{esc(b['lieferant'] or 'Unbekannt')}</b>
-                <span class="bh-art-text {b['art']}">{esc(bh.ARTEN.get(b['art'], b['art']))}{' · Foto' if endung in ('jpg', 'jpeg', 'png', 'webp', 'heic') else ''}</span>
-                <small>{esc(bh.datum_de(b['datum']) or 'ohne Datum')} · {esc(b['rechnungsnr'] or 'ohne Nr.')}{(' · eingegangen ' + esc(bh.datum_de(b['erstellt'][:10]))) if sonder == 'zuletzt' else ''}</small>
-                <span class="bh-kachel-fuss"><b>{esc(bh.betrag_text(b['betrag'], b['waehrung']))}</b>{status}</span>
-            </button>""")
-        anzahl = len(gueltig)
-        if sonder == "zuletzt":
-            kacheln_hinweis = '<p class="vw-klein">Die 40 zuletzt eingegangenen Belege – egal aus welchem Monat. Eine Rechnung vom Oktober, die erst im November kommt, steht sonst unter Oktober.</p>'
-        else:
-            kacheln_hinweis = ""
-        body = f"""
-        {admin_meldungen(self.query_text(query, 'msg'), self.query_text(query, 'error'))}
-        {self.bh_lauf_html()}
-        {self.bh_kopf('belege', f'{anzahl} Belege in diesem Monat · automatisch benannt (Datum_Art_Lieferant_Nummer_Betrag)', '<button type="button" class="primary" data-dialog="belegHochladen">Beleg hochladen</button>', monat)}
-        {frage_html}
-        <form method="get" action="/admin/buchhaltung/belege" class="vw-werkzeug bh-filterleiste"><input type="hidden" name="monat" value="{monat}"><input type="hidden" name="art" value="{art_f}"><input type="hidden" name="stand" value="{stand_f}">{f'<input type="hidden" name="filter" value="{sonder}">' if sonder else ''}
-            {filter_html}
-            <label class="vw-suche"><span class="sr-only">Suchen</span><input type="search" name="q" value="{esc(suche)}" placeholder="Lieferant, Nummer, Betrag"></label></form>
-        {hinweise_html}
-        {'<p class="vw-klein">Alles, was keine Rechnung ist – automatisch oder von dir aussortiert. Nichts wird gelöscht; ein Klick auf das Dokument und „Wieder aufnehmen“ holt es zurück.</p>' if sonder == 'ignoriert' else ''}
-        {self.bh_uebersprungen_html(uebersprungen) if sonder == 'ignoriert' else ''}
-        {kacheln_hinweis}
-        <div class="bh-kacheln">{''.join(kacheln) or '<p class="vw-leer">Hier ist gerade nichts.</p>'}</div>
-        {'' if sonder else f'<p class="bh-fusslinks"><a href="/admin/buchhaltung/belege?filter=zuletzt">Zuletzt eingegangen (alle Monate)</a> · <a href="/admin/buchhaltung/belege?monat={monat}&filter=ignoriert">Aussortiert ansehen</a></p>'}
-        {self.bh_upload_dialog()}
-        <dialog class="vw-dialog vw-seitenfenster bh-panel" id="bhBelegPanel"><div id="bhBelegPanelInhalt"></div></dialog>
-        <script src="/static/verwaltung.js?v={ASSET_VERSION}" defer></script>"""
-        self.admin_seite("Belege", body)
-
-    # ---------------------------------------------------------- Lieferanten
-    def bh_lieferanten_daten(self, jahr):
-        con = bh.db()
-        belege = con.execute("SELECT * FROM belege WHERE art IN ('ER','GS') AND status NOT IN ('ignoriert','doppelt','unsicher','portal') AND substr(datum,1,4)=?", (jahr,)).fetchall()
-        offen = con.execute("SELECT * FROM buchungen WHERE status='offen' AND betrag<0 AND substr(datum,1,4)=?", (jahr,)).fetchall()
-        belegt = {r["beleg_id"] for r in con.execute("SELECT beleg_id FROM zuordnung")}
-        gelernt = {r["absender"]: r["urteil"] for r in con.execute("SELECT * FROM gelernt WHERE titel='*'")}
-        con.close()
-        liste = {}
-        for b in belege:
-            key = bh.schluessel_text(b["lieferant"] or "unbekannt") or "unbekannt"
-            e = liste.setdefault(key, {"key": key, "name": b["lieferant"] or "Unbekannt", "belege": [], "summe": 0, "monate": {}, "fehlt": [], "ohne_zahlung": 0, "mail": ""})
-            e["belege"].append(b)
-            betrag = b["betrag"] or 0
-            e["summe"] += -betrag if b["art"] == "GS" else betrag
-            e["monate"][(b["datum"] or "")[:7]] = e["monate"].get((b["datum"] or "")[:7], 0) + betrag
-            if b["id"] not in belegt and not b["bar"]:
-                e["ohne_zahlung"] += 1
-            if not e["mail"] and b["mail_von"]:
-                e["mail"] = parseaddr(b["mail_von"])[1]
-        for bu in offen:
-            treffer = next((e for e in liste.values() if bh.gleicher_lieferant(e["name"], bu["gegenpartei"])), None)
-            if treffer is None:
-                key = bh.schluessel_text(bu["gegenpartei"] or "unbekannt") or "unbekannt"
-                treffer = liste.setdefault(key, {"key": key, "name": bu["gegenpartei"] or "Unbekannt", "belege": [], "summe": 0, "monate": {}, "fehlt": [], "ohne_zahlung": 0, "mail": ""})
-            treffer["fehlt"].append(bu)
-        for e in liste.values():
-            e["immer"] = bool(e["mail"]) and gelernt.get(e["mail"].lower()) == "ja"
-        return sorted(liste.values(), key=lambda e: -e["summe"])
-
-    def show_bh_lieferanten(self, query=None):
-        if not self.is_admin():
-            return self.redirect("/admin/login")
-        query = query or {}
-        monat = self.bh_monat(query)
-        jahr = monat[:4]
-        suche = self.query_text(query, "q")
-        alle = self.bh_lieferanten_daten(jahr)
-        liste = suche_filter(alle, suche, lambda e: f"{e['name']} {e['key']}")
-        gewaehlt = self.query_text(query, "l") or (liste[0]["key"] if liste else "")
-        e = next((x for x in alle if x["key"] == gewaehlt), None)
-        zeilen = []
-        for x in liste:
-            if x["fehlt"]:
-                stand = f'<span class="bh-status fehlt">{len(x["fehlt"])} Beleg(e) fehlen</span>'
-            elif x["ohne_zahlung"]:
-                stand = f'<span class="bh-status frage">{x["ohne_zahlung"]} Zahlung(en) offen</span>'
-            else:
-                stand = '<span class="bh-status da">✓ alles da</span>'
-            zeilen.append(f"""<tr class="vw-klickzeile {'ist-aktiv' if e and x['key'] == e['key'] else ''}" data-href="/admin/buchhaltung/lieferanten?monat={monat}&l={quote_plus(x['key'])}{('&q=' + quote_plus(suche)) if suche else ''}">
-                <td><b>{esc(x['name'])}</b></td><td class="zahl">{len(x['belege'])}</td><td class="zahl"><b>{esc(bh.betrag_text(x['summe']))}</b></td><td>{stand}</td></tr>""")
-        detail = '<p class="vw-leer">Noch keine Lieferanten. Sie entstehen automatisch aus deinen Belegen und Zahlungen.</p>'
-        if e:
-            namen = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"]
-            letzte6 = []
-            m = monat
-            for _ in range(6):
-                letzte6.append(m)
-                m = self.bh_vormonat(m)
-            letzte6.reverse()
-            hoechst = max([e["monate"].get(x, 0) for x in letzte6] + [1])
-            balken = "".join(
-                f'<div class="bh-balken-spalte"><span title="{esc(bh.betrag_text(e["monate"].get(x, 0)))}" style="height:{max(3, round(120 * e["monate"].get(x, 0) / hoechst))}px" class="{"jetzt" if x == monat else ""}"></span><small>{namen[int(x[5:]) - 1]}</small></div>'
-                for x in letzte6)
-            monate_mit = [v for k, v in e["monate"].items() if k]
-            schnitt = round(sum(monate_mit) / len(monate_mit)) if monate_mit else 0
-            belege_html = "".join(
-                f'<button type="button" class="vw-zeile bh-zeile-knopf" data-bh-beleg="{b["id"]}"><span>{esc(bh.datum_de(b["datum"]))} · {esc(b["rechnungsnr"] or "ohne Nr.")}</span><b>{esc(bh.betrag_text(b["betrag"]))}</b></button>'
-                for b in sorted(e["belege"], key=lambda b: b["datum"] or "", reverse=True)[:8])
-            fehlt_html = "".join(
-                f'<a class="vw-zeile" href="/admin/buchhaltung/bank?monat={(bu["datum"] or "")[:7]}&filter=offen"><span>{esc(bh.datum_de(bu["datum"]))} · Zahlung ohne Beleg</span><b class="minus">{esc(bh.betrag_text(bu["betrag"]))}</b></a>'
-                for bu in e["fehlt"][:6])
-            immer = ""
-            if e["mail"]:
-                immer = f"""<form method="post" action="/admin/buchhaltung/lieferant/immer" class="bh-immer"><input type="hidden" name="mail" value="{esc(e['mail'])}"><input type="hidden" name="zurueck" value="/admin/buchhaltung/lieferanten?monat={monat}&l={quote_plus(e['key'])}">
-                    <label class="vw-schalter bh-schalter"><input type="checkbox" name="an" value="1" {'checked' if e['immer'] else ''} data-auto-submit><span>Alles von {esc(e['mail'])} ist eine Rechnung</span></label></form>"""
-            detail = f"""
-                <small class="bh-ueber">Lieferant</small>
-                <h3 class="bh-detail-titel">{esc(e['name'])}</h3>
-                <p class="vw-klein">{esc(e['mail']) + ' · Rechnungen kommen per Mail' if e['mail'] else 'Rechnungen kommen per Upload oder Foto'}</p>
-                <h4 class="vw-zwischentitel">Ausgaben pro Monat</h4>
-                <div class="bh-balken">{balken}</div>
-                <div class="bh-mini-zahlen"><div><small>Ø pro Monat {esc(jahr)}</small><b>{esc(bh.betrag_text(schnitt))}</b></div><div><small>Summe {esc(jahr)}</small><b>{esc(bh.betrag_text(e['summe']))}</b></div></div>
-                {f'<h4 class="vw-zwischentitel">Belege fehlen</h4><div class="vw-liste">{fehlt_html}</div>' if fehlt_html else ''}
-                <h4 class="vw-zwischentitel">Letzte Belege</h4><div class="vw-liste">{belege_html or '<p class="vw-leer">Noch keine.</p>'}</div>
-                {immer}"""
-        body = f"""
-        {admin_meldungen(self.query_text(query, 'msg'), self.query_text(query, 'error'))}
-        {self.bh_kopf('lieferanten', f'Automatisch aus deinen Belegen und Zahlungen {esc(jahr)} – nichts einzutragen.', '', monat)}
-        <div class="bh-zwei">
-            <section class="bh-haupt">
-                <form method="get" action="/admin/buchhaltung/lieferanten" class="vw-werkzeug"><input type="hidden" name="monat" value="{monat}">
-                    <label class="vw-suche"><span class="sr-only">Suchen</span><input type="search" name="q" value="{esc(suche)}" placeholder="Lieferant suchen"></label></form>
-                <div class="vw-tabelle-wrap"><table class="vw-tabelle">
-                    <tr><th>Lieferant</th><th class="zahl">Belege {esc(jahr)}</th><th class="zahl">Summe {esc(jahr)}</th><th>Stand</th></tr>
-                    {''.join(zeilen) or '<tr><td colspan="4" class="vw-leer">Noch keine Lieferanten.</td></tr>'}
-                </table></div>
-            </section>
-            <aside class="vw-karte bh-seite bh-detail">{detail}</aside>
-        </div>
-        <dialog class="vw-dialog vw-seitenfenster bh-panel" id="bhBelegPanel"><div id="bhBelegPanelInhalt"></div></dialog>
-        <script src="/static/verwaltung.js?v={ASSET_VERSION}" defer></script>"""
-        self.admin_seite("Lieferanten", body)
-
-    def handle_bh_lieferant_immer(self):
-        if not self.is_admin():
-            return self.redirect("/admin/login")
-        form = self.read_form()
-        mail = self.form_value(form, "mail").strip().lower()
-        zurueck = self.form_value(form, "zurueck")
-        if not zurueck.startswith("/admin/buchhaltung/lieferanten"):
-            zurueck = "/admin/buchhaltung/lieferanten"
-        if mail:
-            con = bh.db()
-            if self.form_value(form, "an"):
-                con.execute("INSERT OR REPLACE INTO gelernt (absender, titel, urteil, beispiel, erstellt) VALUES (?, '*', 'ja', 'von dir festgelegt', ?)", (mail, bh.jetzt_text()))
-            else:
-                con.execute("DELETE FROM gelernt WHERE absender=? AND titel='*' AND urteil='ja'", (mail,))
-            con.commit()
-            con.close()
-        self.redirect(zurueck)
-
-    # ---------------------------------------------------------- Export
-    def show_bh_export(self, query=None):
-        if not self.is_admin():
-            return self.redirect("/admin/login")
-        query = query or {}
-        monat = self.bh_monat(query)
-        z = bh.monats_zahlen(monat)
-        con = bh.db()
-        abschluss = con.execute("SELECT * FROM monate WHERE monat=?", (monat,)).fetchone()
-        abschluesse = {r["monat"]: r for r in con.execute("SELECT * FROM monate")}
-        unsicher = con.execute("SELECT COUNT(*) FROM belege WHERE status='unsicher'").fetchone()[0]
-        er = con.execute("SELECT COUNT(*) FROM belege WHERE art IN ('ER','GS') AND status NOT IN ('ignoriert','doppelt','portal','unsicher') AND substr(datum,1,7)=?", (monat,)).fetchone()[0]
-        ar = con.execute("SELECT COUNT(*) FROM belege WHERE art='AR' AND status NOT IN ('ignoriert','doppelt','portal','unsicher') AND substr(datum,1,7)=?", (monat,)).fetchone()[0]
-        konten = con.execute("SELECT k.name, MAX(b.datum) bis FROM konten k LEFT JOIN buchungen b ON b.konto_id=k.id GROUP BY k.id").fetchall()
-        nachtraege = con.execute("SELECT COUNT(*) FROM belege b JOIN monate m ON m.monat=substr(b.datum,1,7) WHERE b.erstellt > m.abgeschlossen_am AND b.status NOT IN ('ignoriert','doppelt','unsicher','portal')").fetchone()[0]
-        con.close()
-        ende = ((datetime.strptime(monat + "-01", "%Y-%m-%d") + timedelta(days=32)).replace(day=1) - timedelta(days=1)).date()
-        auszug_ok = bool(konten) and all((k["bis"] or "") >= min(ende, bh.jetzt().date() - timedelta(days=1)).isoformat() for k in konten)
-
-        def punkt(ok, titel, text):
-            return f'<div class="bh-check"><span class="bh-check-zeichen {"ok" if ok else "warn"}">{"✓" if ok else "!"}</span><div><b>{esc(titel)}</b><small>{esc(text)}</small></div></div>'
-        fehlend = z["offen"] + z["vorschlag"]
-        checks = "".join([
-            punkt(auszug_ok, "Kontoauszüge bis Monatsende", " · ".join(f"{k['name']} bis {bh.datum_de(k['bis'])}" for k in konten) or "Noch kein Kontoauszug hochgeladen"),
-            punkt(not fehlend, f"{fehlend} Zahlung(en) ohne Beleg" if fehlend else "Alle Zahlungen haben einen Beleg",
-                  "Du kannst trotzdem exportieren – sie stehen dann auf der Liste „Fehlende Belege“." if fehlend else f"{z['zugeordnet']} zugeordnet, {z['kein_beleg']} ohne Beleg nötig"),
-            punkt(not unsicher, "Alle Dokumente geprüft" if not unsicher else f"{unsicher} „Rechnung?“-Frage(n) offen", "Keine offenen Fragen" if not unsicher else "Unter Belege oben beantworten"),
-        ])
-        inhalt = "".join(f'<div class="bh-ordner"><span>📁</span><span>{esc(n)}</span><small>{esc(c)}</small></div>' for n, c in [
-            ("Rechnungseingang", f"{er} Belege"), ("Rechnungsausgang", f"{ar} Belege"), ("Fehlende_Belege.pdf", f"{fehlend} Zahlungen"),
-            ("Offene_Rechnungen.pdf", "Rechnungen ohne Zahlung"), ("Abgleich.xlsx", "jede Zahlung mit ihrem Beleg")])
-        andere = []
-        for m in bh.monate_mit_daten()[:8]:
-            if m == monat:
-                continue
-            ab = abschluesse.get(m)
-            zz = bh.monats_zahlen(m)
-            stand = (f'<span class="bh-status da">✓ abgeschlossen {esc(ab["abgeschlossen_am"][:10])}</span>' if ab
-                     else (f'<span class="bh-status frage">{zz["offen"] + zz["vorschlag"]} fehlen</span>' if zz["offen"] + zz["vorschlag"] else '<span class="bh-status grau">offen</span>'))
-            andere.append(f'<a class="vw-zeile" href="/admin/buchhaltung/export?monat={m}"><span>{m[5:]}/{m[:4]}</span>{stand}</a>')
-        name = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"][int(monat[5:]) - 1]
-        body = f"""
-        {admin_meldungen(self.query_text(query, 'msg'), self.query_text(query, 'error'))}
-        {self.bh_kopf('export', 'Ein Klick – du bekommst eine ZIP-Datei, die du bei DATEV hochlädst.', '', monat)}
-        <div class="bh-zwei">
-            <section class="vw-karte bh-haupt">
-                <div class="vw-karte-kopf"><h3>{esc(name)} – bereit?</h3>{f'<span class="vw-marke gruen">abgeschlossen {esc(abschluss["abgeschlossen_am"][:10])}</span>' if abschluss else ''}</div>
-                {checks}
-                <div class="vw-knopfreihe bh-export-knoepfe">
-                    <a class="button primary" href="/admin/buchhaltung/export.zip?monat={monat}">⤓ {esc(name)} als ZIP herunterladen</a>
-                    <form method="post" action="/admin/buchhaltung/monat/{'oeffnen' if abschluss else 'abschliessen'}" {'' if abschluss else f'data-vw-confirm="{esc(name)} abschließen? Später gefundene Belege landen dann im Ordner Nachtrag."'}><input type="hidden" name="monat" value="{monat}"><button class="button" type="submit">{'Wieder öffnen' if abschluss else 'Monat abschließen'}</button></form>
-                </div>
-                <p class="vw-klein">Abschließen sperrt den Monat. Kommt danach noch ein Beleg, landet er beim nächsten Export im Ordner „Nachtrag“.</p>
-            </section>
-            <aside class="bh-seite">
-                <section class="vw-karte"><div class="vw-karte-kopf"><h3>Inhalt der ZIP-Datei</h3></div>{inhalt}
-                    <p class="vw-klein">Dateinamen: Datum_Art_Lieferant_Nummer_Betrag. E-Rechnungen zusätzlich als XML-Original.</p></section>
-                <section class="vw-karte"><div class="vw-karte-kopf"><h3>Andere Monate</h3></div><div class="vw-liste">{''.join(andere) or '<p class="vw-leer">Noch keine.</p>'}</div>
-                    {f'<p class="vw-klein">{nachtraege} Nachtrag/Nachträge für abgeschlossene Monate – sie kommen beim Export des jeweiligen Monats in den Ordner „Nachtrag“.</p>' if nachtraege else ''}</section>
-            </aside>
-        </div>
-        <script src="/static/verwaltung.js?v={ASSET_VERSION}" defer></script>"""
-        self.admin_seite("Export", body)
-
-    # ---------------------------------------------------------- Einstellungen (Zahnrad)
-    def show_bh_einstellungen(self, query=None):
-        if not self.is_admin():
-            return self.redirect("/admin/login")
-        query = query or {}
-        con = bh.db()
-        quellen = con.execute("SELECT * FROM quellen ORDER BY name").fetchall()
-        namen = bh.einstellung(con, "eigene_namen")
-        domains = bh.einstellung(con, "eigene_domains")
-        belege_adresse = bh.einstellung(con, "belege_adresse")
-        erinnerung_an = bh.einstellung(con, "erinnerung_an")
-        gelernt = con.execute("SELECT * FROM gelernt ORDER BY erstellt DESC").fetchall()
-        regeln = con.execute("SELECT * FROM regeln ORDER BY name").fetchall()
-        importe = con.execute("SELECT i.*, k.name konto FROM importe i LEFT JOIN konten k ON k.id=i.konto_id ORDER BY i.id DESC LIMIT 5").fetchall()
-        con.close()
-        karten, dialoge = [], []
-        for q in quellen:
-            d = dict(q)
-            ist_portal = q["art"] in bh.PORTALE
-            status = "Problem" if q["letzter_fehler"] else ("pausiert" if not q["aktiv"] else "aktiv")
-            marke = "rot" if q["letzter_fehler"] else ("grau" if not q["aktiv"] else "gruen")
-            karten.append(f"""
-            <div class="bh-quelle-zeile" id="q-{q['id']}">
-                <div><b>{esc(q['name'])}</b> <span class="vw-marke {marke}">{status}</span>
-                    <small class="vw-klein-block">{('Kundennummer ' if ist_portal else '') + esc(q['benutzer'])} · {esc(q['letzter_status'] or 'noch nie abgeholt')}{' · jeder Anhang ist ein Beleg' if q['alles_ist_beleg'] and not ist_portal else ''}{(' · liest ab ' + esc(bh.datum_de(q['start_datum']))) if q['start_datum'] else ''}</small></div>
-                <div class="vw-knopfreihe">
-                    {self.bh_abholen_knopf(q['id'], 'Abholen', 'button')}
-                    <a class="button" href="/admin/buchhaltung/protokoll?quelle={q['id']}">Protokoll</a>
-                    <button type="button" class="button" data-dialog="quelle-{q['id']}">Bearbeiten</button>
-                </div>
-            </div>""")
-            dialoge.append(f"""
-            <dialog class="vw-dialog" id="quelle-{q['id']}">
-                <div class="vw-dialog-kopf"><h3>{'Kundenportal bearbeiten' if ist_portal else 'Postfach bearbeiten'}</h3><button type="button" class="vw-zu" data-schliessen aria-label="Schließen">×</button></div>
-                <form method="post" action="/admin/buchhaltung/quelle/speichern" class="vw-formular">{self.bh_portal_formular(d) if ist_portal else self.bh_quelle_formular(d)}
-                    <p class="vw-klein">Ändere „Ab wann einlesen“ auf ein früheres Datum, um ältere Mails noch einmal zu durchsuchen. Schon vorhandene Belege werden nicht doppelt angelegt.</p>
-                    <div class="vw-dialog-fuss"><button class="primary" type="submit">Speichern</button></div></form>
-                <div class="vw-knopfreihe">
-                    <form method="post" action="/admin/buchhaltung/quelle/testen"><input type="hidden" name="quelle_id" value="{q['id']}"><button class="button" type="submit">Verbindung testen</button></form>
-                    <form method="post" action="/admin/buchhaltung/quelle/neu-durchsuchen" data-vw-confirm="Postfach ab {esc(bh.datum_de(q['start_datum']) or 'den letzten 60 Tagen')} komplett neu durchsuchen? Schon vorhandene Belege werden nicht doppelt angelegt."><input type="hidden" name="quelle_id" value="{q['id']}"><button class="button" type="submit">Komplett neu durchsuchen</button></form>
-                    <form method="post" action="/admin/buchhaltung/quelle/aktiv"><input type="hidden" name="quelle_id" value="{q['id']}"><button class="vw-leise" type="submit">{'Pausieren' if q['aktiv'] else 'Wieder aktivieren'}</button></form>
-                </div>
-                <form method="post" action="/admin/buchhaltung/quelle/loeschen" class="vw-gefahrzone" data-vw-confirm="Postfach „{esc(q['name'])}“ entfernen? Bereits gefundene Belege bleiben erhalten.">
-                    <input type="hidden" name="quelle_id" value="{q['id']}"><span>Postfach entfernen (Belege bleiben)</span><button class="danger" type="submit">Entfernen</button></form>
-            </dialog>""")
-        gelernt_html = ('<div class="vw-tabelle-wrap vw-ohne-rand"><table class="vw-tabelle"><tr><th>Absender</th><th>Dokumentart</th><th>Entscheidung</th><th></th></tr>' + ''.join(
-            f"""<tr><td>{esc(r['absender'] if r['absender'] != '*' else 'jeder Absender')}</td><td>{esc(r['titel'] if r['titel'] != '*' else 'alles')}<small class="vw-klein-block">{esc(r['beispiel'])}</small></td>
-            <td>{'<span class="vw-marke gruen">Rechnung</span>' if r['urteil'] == 'ja' else '<span class="vw-marke grau">überspringen</span>'}</td>
-            <td><form method="post" action="/admin/buchhaltung/erkennung/regel-loeschen"><input type="hidden" name="absender" value="{esc(r['absender'])}"><input type="hidden" name="titel" value="{esc(r['titel'])}"><button class="vw-leise" type="submit">Vergessen</button></form></td></tr>"""
-            for r in gelernt) + '</table></div>') if gelernt else '<p class="vw-leer">Noch nichts gelernt.</p>'
-        regeln_html = "".join(
-            f'<li><span>{esc(r["muster"])}</span><form method="post" action="/admin/buchhaltung/regel/loeschen" class="vw-inline-form"><input type="hidden" name="regel_id" value="{r["id"]}"><button class="vw-leise" type="submit" aria-label="Regel löschen">×</button></form></li>'
-            for r in regeln)
-        importe_html = "".join(f'<li>{esc(i["erstellt"][:16])} · {esc(i["konto"] or "")} · {esc(i["dateiname"])}: {i["neu"]} neu, {i["doppelt"]} schon da</li>' for i in importe)
-        body = f"""
-        {admin_meldungen(self.query_text(query, 'msg'), self.query_text(query, 'error'))}
-        {self.bh_lauf_html()}
-        {admin_kopf('Buchhaltung · Einstellungen', 'Postfächer, Belegadresse, Regeln und gelernte Rechnungserkennung.', '<a class="button" href="/admin/buchhaltung">‹ Zurück zur Übersicht</a>')}
-        <section class="vw-karte">
-            <div class="vw-karte-kopf"><h3>Postfächer & Kundenportale</h3><div class="vw-knopfreihe"><button type="button" class="button" data-dialog="neuesPortal">+ Kundenportal</button><button type="button" class="primary" data-dialog="neueQuelle">+ Postfach verbinden</button></div></div>
-            <p class="vw-klein">Die Postfächer werden nur gelesen – nichts wird gelöscht, verschoben oder als gelesen markiert. Passwörter werden verschlüsselt gespeichert. Abgeholt wird jede Nacht und morgens um halb sechs automatisch.</p>
-            {''.join(karten) or '<p class="vw-leer">Noch kein Postfach. Tipp: Lege bei Strato ein eigenes Postfach belege@opapeters.de an und verbinde es hier mit „Jeder Anhang ist ein Beleg“.</p>'}
-        </section>
-        <section class="vw-karte" id="einstellungen">
-            <div class="vw-karte-kopf"><h3>Allgemein</h3></div>
-            <form method="post" action="/admin/buchhaltung/einstellungen" class="vw-formular">
-                <div class="vw-zwei"><label>Deine Belegadresse<input type="email" name="belege_adresse" value="{esc(belege_adresse)}" placeholder="belege@opapeters.de"></label>
-                    <p class="vw-klein">Monatserinnerung am 3. an <b>{esc(erinnerung_an or 'die Adresse des Zeiten-Exports')}</b> – Absender und Empfänger ändern Sie unter <a href="/admin/mailkonten">Mailkonten</a>.</p></div>
-                <div class="vw-zwei"><label>Eigene Firmennamen (mit Komma)<input name="eigene_namen" value="{esc(namen)}"></label>
-                    <label>Eigene E-Mail-Domains (mit Komma)<input name="eigene_domains" value="{esc(domains)}"></label></div>
-                <p class="vw-klein">Rechnungen, in denen deine Firma als Verkäufer steht, gelten als Ausgangsrechnung.</p>
-                <div class="vw-dialog-fuss"><button class="primary" type="submit">Speichern</button></div>
-            </form>
-        </section>
-        <div class="vw-raster-2">
-            <section class="vw-karte"><div class="vw-karte-kopf"><h3>Kein Beleg nötig</h3></div>
-                <p class="vw-klein">Zahlungen, deren Empfänger oder Verwendungszweck diesen Text enthält, zählen nie als fehlend (z. B. Lohn, Finanzamt, Bankgebühren).</p>
-                <ul class="bh-regeln">{regeln_html or '<li class="vw-klein">Noch keine Regeln.</li>'}</ul>
-                <form method="post" action="/admin/buchhaltung/regel/neu" class="vw-inline-form"><input name="muster" placeholder="z. B. Finanzamt" required class="vw-wachsen"><button class="button" type="submit">+ Regel</button></form></section>
-            <section class="vw-karte"><div class="vw-karte-kopf"><h3>Letzte Kontoauszüge</h3></div><ul class="bh-importe">{importe_html or '<li class="vw-klein">Noch nichts hochgeladen.</li>'}</ul></section>
-        </div>
-        <details class="vw-karte vw-aufklapp" id="gelernt">
-            <summary>Rechnungserkennung: was das System gelernt hat ({len(gelernt)})</summary>
-            <p class="vw-klein">Ein PDF wird nur übernommen, wenn es wie eine Rechnung aussieht. BWA, Umsatzberichte, Mahnungen, Angebote, Lieferscheine, AGB usw. werden übersprungen. Unklare Fälle landen unter Belege → „Ist das eine Rechnung?“.</p>
-            {gelernt_html}
-            <form method="post" action="/admin/buchhaltung/erkennung/neu-pruefen" class="vw-knopfreihe" data-vw-confirm="Alle noch nicht bestätigten Belege aus Postfächern neu prüfen? Nichts wird gelöscht.">
-                <button class="button" type="submit">Alle Belege neu prüfen</button></form>
-        </details>
-        <form method="post" action="/admin/buchhaltung/leeren" class="vw-gefahrzone" data-vw-confirm="Wirklich ALLE Belege und Kontoauszüge löschen? Vorher wird automatisch eine Sicherung angelegt. Postfächer, Einstellungen und Gelerntes bleiben.">
-            <span>Buchhaltung leeren – alle Belege und Kontoauszüge entfernen und bei null anfangen (mit Sicherung)</span><button class="danger" type="submit">Leeren</button></form>
-        <dialog class="vw-dialog" id="neueQuelle">
-            <div class="vw-dialog-kopf"><h3>Postfach verbinden</h3><button type="button" class="vw-zu" data-schliessen aria-label="Schließen">×</button></div>
-            <form method="post" action="/admin/buchhaltung/quelle/speichern" class="vw-formular">{self.bh_quelle_formular()}
-                <div class="vw-dialog-fuss"><button class="primary" type="submit">Verbinden und testen</button></div></form>
-        </dialog>
-        <dialog class="vw-dialog" id="neuesPortal">
-            <div class="vw-dialog-kopf"><h3>Kundenportal verbinden</h3><button type="button" class="vw-zu" data-schliessen aria-label="Schließen">×</button></div>
-            <form method="post" action="/admin/buchhaltung/quelle/speichern" class="vw-formular">{self.bh_portal_formular()}
-                <div class="vw-dialog-fuss"><button class="primary" type="submit">Verbinden und Rechnungen holen</button></div></form>
-        </dialog>
-        {''.join(dialoge)}
-        <script src="/static/verwaltung.js?v={ASSET_VERSION}" defer></script>"""
-        self.admin_seite("Buchhaltung · Einstellungen", body)
-
-    def handle_bh_leeren(self):
-        if not self.is_admin():
-            return self.redirect("/admin/login")
-        self.read_form()
-        try:
-            ziel = bh.alles_leeren("Von Hand geleert")
-        except Exception as fehler:
-            return self.redirect("/admin/buchhaltung/einstellungen?error=" + quote_plus(f"Leeren fehlgeschlagen: {fehler}"))
-        self.redirect("/admin/buchhaltung?msg=" + quote_plus(f"Alles geleert. Sicherung: {os.path.basename(ziel)}. Ab jetzt kommen nur neue Mails dazu."))
-
-    def handle_bh_sammel(self):
-        if not self.is_admin():
-            return self.redirect("/admin/login")
-        form = self.read_form()
-        monat = self.form_value(form, "monat").strip()
-        filt = self.form_value(form, "filter").strip()
-        zurueck = self.bh_zurueck_bank(monat)
-        ids = [int(k[2:]) for k, v in form.items() if k.startswith("b_") and k[2:].isdigit() and v]
-        if not ids:
-            return self.redirect(zurueck + "error=" + quote_plus("Bitte zuerst Zahlungen ankreuzen."))
-        aktion = self.form_value(form, "aktion")
-        con = bh.db()
-        zeilen = con.execute(f"SELECT * FROM buchungen WHERE id IN ({','.join('?' for _ in ids)}) AND status != 'zugeordnet'", ids).fetchall()
-        vorhandene = {bh.schluessel_text(r["muster"]) for r in con.execute("SELECT muster FROM regeln")}
-        con.close()
-        if aktion == "offen":
-            con = bh.db()
-            regel_ids = {r["regel_id"] for r in zeilen if r["regel_id"]}
-            regel_namen = [r["muster"] for r in con.execute(f"SELECT muster FROM regeln WHERE id IN ({','.join('?' for _ in regel_ids)})", list(regel_ids))] if regel_ids else []
-            con.executemany("UPDATE buchungen SET status='offen', regel_id=NULL, notiz='' WHERE id=?", [(r["id"],) for r in zeilen])
-            bh.protokolliere(con, "zuordnung", f"{len(zeilen)} Buchungen wieder als fehlend markiert")
-            con.commit()
-            con.close()
-            for rid in regel_ids:  # sonst würde die Regel sie sofort wieder abhaken
-                bh.regel_loeschen(rid)
-            bh.abgleichen()
-            text = f"{len(zeilen)} Zahlung(en) wieder als fehlend markiert."
-            if regel_namen:
-                text += f" Regel(n) entfernt: {', '.join(regel_namen[:5])}."
-            return self.redirect(zurueck + "msg=" + quote_plus(text))
-        immer = bool(self.form_value(form, "immer"))
-        neue_regeln = []
-        for r in zeilen:
-            muster = ""
-            name = (r["gegenpartei"] or "").strip()[:60]
-            if immer and name and bh.schluessel_text(name) not in vorhandene:
-                muster = name
-                vorhandene.add(bh.schluessel_text(name))
-                neue_regeln.append(name)
-            bh.kein_beleg(r["id"], muster)
-        text = f"{len(zeilen)} Zahlung(en) als „kein Beleg nötig“ markiert."
-        if neue_regeln:
-            text += f" Regeln angelegt für: {', '.join(neue_regeln[:5])}{' …' if len(neue_regeln) > 5 else ''}."
-        self.redirect(zurueck + "msg=" + quote_plus(text))
-
-    def show_bh_vorschau(self, query=None):
-        if not self.is_admin():
-            return self.send_html(b"", 403)
-        bid = self.query_text(query or {}, "id")
-        daten = bh.vorschau(int(bid)) if bid.isdigit() else None
-        if not daten:
-            ersatz = ('<svg xmlns="http://www.w3.org/2000/svg" width="360" height="240" viewBox="0 0 360 240"><rect width="360" height="240" fill="#F4F1EC"/>'
-                      '<text x="180" y="128" text-anchor="middle" font-family="Arial,sans-serif" font-size="18" fill="#6B5D52">Keine Vorschau</text></svg>').encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "image/svg+xml")
-            self.send_header("Content-Length", str(len(ersatz)))
-            self.send_header("Cache-Control", "private, max-age=600")
-            self.end_headers()
-            self.wfile.write(ersatz)
-            return
-        self.send_response(200)
-        self.send_header("Content-Type", "image/png")
-        self.send_header("Content-Length", str(len(daten)))
-        self.send_header("Cache-Control", "private, max-age=86400")
-        self.end_headers()
-        self.wfile.write(daten)
-
-    def bh_uebersprungen_html(self, eintraege):
-        if not eintraege:
-            return ""
-        zeilen = "".join(
-            f"""<div class="bh-punkt"><div class="bh-punkt-text"><b>{esc(e['dateiname'] or 'Dokument')}</b> · {esc(parseaddr(e['absender'] or '')[1] or e['quelle'] or '')}
-                <small>{esc((e['mail_datum'] or e['erstellt'] or '')[:10])} · {esc(e['betreff'] or '')[:70]} · {esc(e['grund'])}</small></div>
-                <a class="button" href="/admin/buchhaltung/uebersprungen/datei?id={e['id']}" target="_blank" rel="noopener">Ansehen</a>
-                <form method="post" action="/admin/buchhaltung/uebersprungen/uebernehmen" class="vw-inline-form"><input type="hidden" name="id" value="{e['id']}"><button class="button" type="submit">Doch übernehmen</button></form></div>"""
-            for e in eintraege)
-        return f"""<section class="vw-karte"><div class="vw-karte-kopf"><h3>Beim Abholen übersprungen ({len(eintraege)})</h3></div>
-            <p class="vw-klein">Diese Anhänge hat das System als „keine Rechnung“ erkannt (z. B. BWA, AGB, Mahnung). Sie werden 90 Tage aufgehoben. Falsch aussortiert? „Doch übernehmen“ – dann merkt sich das System den Absender.</p>{zeilen}</section>"""
-
-    def show_bh_uebersprungen_datei(self, query=None):
-        if not self.is_admin():
-            return self.redirect("/admin/login")
-        eid = self.query_text(query or {}, "id")
-        con = bh.db()
-        e = con.execute("SELECT * FROM uebersprungen WHERE id=?", (eid,)).fetchone() if eid.isdigit() else None
-        con.close()
-        pfad = bh.uebersprungen_pfad(e) if e else ""
-        if not pfad:
-            return self.send_html("<p>Datei nicht mehr vorhanden.</p>".encode("utf-8"), 404)
-        typ = {".pdf": "application/pdf", ".xml": "application/xml", ".png": "image/png"}.get(os.path.splitext(pfad)[1].lower(), "application/octet-stream")
-        with open(pfad, "rb") as f:
-            self.send_bytes(f.read(), typ, e["dateiname"] or os.path.basename(pfad))
-
-    def handle_bh_uebersprungen(self):
-        if not self.is_admin():
-            return self.redirect("/admin/login")
-        form = self.read_form()
-        eid = self.form_value(form, "id")
-        if not eid.isdigit():
-            return self.redirect("/admin/buchhaltung/belege?filter=ignoriert")
-        beleg_id, text = bh.uebersprungen_uebernehmen(int(eid))
-        self.redirect("/admin/buchhaltung/belege?filter=ignoriert&" + ("msg=" if beleg_id else "error=") + quote_plus(text))
-
-    def handle_bh_urteil_sammel(self):
-        if not self.is_admin():
-            return self.redirect("/admin/login")
-        form = self.read_form()
-        urteil = self.form_value(form, "urteil")
-        ids = [int(k[2:]) for k, v in form.items() if k.startswith("b_") and v and k[2:].isdigit()]
-        if urteil not in ("ja", "nein") or not ids:
-            return self.redirect("/admin/buchhaltung/belege#rechnung-frage")
-        for bid in ids:
-            bh.beleg_aendern(bid, {"status": "neu" if urteil == "ja" else "ignoriert", "notiz": "" if urteil == "ja" else "Keine Rechnung (von dir aussortiert)"})
-            try:
-                bh.lernen(bid, urteil)
-            except Exception:
-                pass
-        bh.abgleichen()
-        text = f"{len(ids)} Dokument(e) als Rechnung übernommen." if urteil == "ja" else f"{len(ids)} Dokument(e) aussortiert."
-        self.redirect("/admin/buchhaltung/belege?msg=" + quote_plus(text + " Gemerkt für ähnliche Dokumente."))
-
-    def handle_bh_neu_durchsuchen(self):
-        if not self.is_admin():
-            return self.redirect("/admin/login")
-        form = self.read_form()
-        qid = self.form_value(form, "quelle_id")
-        if qid.isdigit():
-            bh.quelle_neu_durchsuchen(int(qid))
-            sofort = bh.alle_abholen(int(qid))
-            text = ("Das Postfach wird jetzt ab dem Startdatum komplett neu durchsucht." if sofort else
-                    "Ein anderes Postfach wird gerade gelesen – dieses ist eingereiht und kommt direkt danach dran.")
-            return self.redirect("/admin/buchhaltung/einstellungen?msg=" + quote_plus(text + " Doppelte Belege entstehen dabei nicht."))
-        self.redirect("/admin/buchhaltung/einstellungen")
-
-    def show_bh_protokoll(self, query=None):
-        if not self.is_admin():
-            return self.redirect("/admin/login")
-        query = query or {}
-        qid = self.query_text(query, "quelle")
-        filt = self.query_text(query, "filter") or "alle"
-        suche = self.query_text(query, "q")
-        con = bh.db()
-        quellen = con.execute("SELECT id, name FROM quellen ORDER BY name").fetchall()
-        if not qid.isdigit() and quellen:
-            qid = str(quellen[0]["id"])
-        quelle = next((q for q in quellen if str(q["id"]) == qid), None)
-        zeilen = con.execute("SELECT * FROM abhol_protokoll WHERE quelle_id=? ORDER BY id DESC LIMIT 1500", (int(qid) if qid.isdigit() else -1,)).fetchall()
-        con.close()
-        zahl = {}
-        for z in zeilen:
-            zahl[z["art"]] = zahl.get(z["art"], 0) + 1
-        gruppen = {"alle": None, "beleg": ("beleg",), "pruefen": ("unsicher", "portal"), "keine": ("keine", "doppelt", "vorhanden", "kasse"), "ohne": ("ohne",), "fehler": ("fehler",)}
-        if gruppen.get(filt):
-            zeilen = [z for z in zeilen if z["art"] in gruppen[filt]]
-        if suche:
-            zeilen = suche_filter(zeilen, suche, lambda z: f"{z['von']} {z['betreff']} {z['ergebnis']}")
-        chips = [("alle", "Alle"), ("beleg", f"Neue Belege {zahl.get('beleg', 0)}"), ("pruefen", f"Zum Prüfen {zahl.get('unsicher', 0) + zahl.get('portal', 0)}"),
-                 ("keine", f"Keine Rechnung / schon da {sum(zahl.get(a, 0) for a in ('keine', 'doppelt', 'vorhanden', 'kasse'))}"), ("ohne", f"Ohne Anhang {zahl.get('ohne', 0)}"), ("fehler", f"Fehler {zahl.get('fehler', 0)}")]
-        chips_html = "".join(f'<a class="vw-chip" aria-pressed="{"true" if k == filt else "false"}" href="/admin/buchhaltung/protokoll?quelle={qid}&filter={k}">{esc(t)}</a>' for k, t in chips)
-        farbe = {"beleg": "da", "unsicher": "frage", "portal": "frage", "fehler": "fehlt", "keine": "grau", "ohne": "grau", "vorhanden": "grau", "doppelt": "grau", "kasse": "grau"}
-        text = {"beleg": "Beleg", "unsicher": "Rechnung?", "portal": "Portal", "fehler": "Fehler", "keine": "keine Rechnung", "ohne": "ohne Anhang", "vorhanden": "schon da", "doppelt": "doppelt", "kasse": "Kasse"}
-        tabelle = "".join(
-            f"""<tr><td>{esc((z['mail_datum'] or '')[:16])}<small class="vw-klein-block">{esc(z['ordner'])}</small></td>
-                <td><b>{esc(parseaddr(z['von'] or '')[0] or parseaddr(z['von'] or '')[1])}</b><small class="vw-klein-block">{esc(z['betreff'])}</small></td>
-                <td><span class="bh-status {farbe.get(z['art'], 'grau')}">{esc(text.get(z['art'], z['art']))}</span><small class="vw-klein-block">{esc(z['ergebnis'])}</small></td></tr>"""
-            for z in zeilen[:800])
-        auswahl = "".join(f'<a class="vw-chip" aria-pressed="{"true" if str(q["id"]) == qid else "false"}" href="/admin/buchhaltung/protokoll?quelle={q["id"]}">{esc(q["name"])}</a>' for q in quellen) if len(quellen) > 1 else ""
-        body = f"""
-        {admin_kopf('Abhol-Protokoll' + (' · ' + esc(quelle['name']) if quelle else ''), 'Jede gelesene Mail mit Ergebnis – so siehst du genau, warum eine Rechnung (nicht) übernommen wurde.', '<a class="button" href="/admin/buchhaltung/einstellungen">‹ Zurück</a>')}
-        {f'<div class="vw-chips">{auswahl}</div>' if auswahl else ''}
-        <form method="get" action="/admin/buchhaltung/protokoll" class="vw-werkzeug bh-filterleiste"><input type="hidden" name="quelle" value="{esc(qid)}"><input type="hidden" name="filter" value="{esc(filt)}">
-            <div class="vw-chips">{chips_html}</div>
-            <label class="vw-suche"><span class="sr-only">Suchen</span><input type="search" name="q" value="{esc(suche)}" placeholder="Absender oder Betreff"></label></form>
-        <div class="vw-tabelle-wrap"><table class="vw-tabelle">
-            <tr><th>Mail vom</th><th>Absender · Betreff</th><th>Ergebnis</th></tr>
-            {tabelle or '<tr><td colspan="3" class="vw-leer">Noch nichts protokolliert. Nach dem nächsten Abholen steht hier jede gelesene Mail.</td></tr>'}
-        </table></div>
-        <p class="vw-klein">„Keine Rechnung“-Anhänge findest du unter Belege → Aussortiert und kannst sie dort doch übernehmen.</p>"""
-        self.admin_seite("Abhol-Protokoll", body)
-
-
     # ------------------------------------------------------------------ Inventur
     def inventur_zaehl_html(self, inventur, location, admin=False):
         """Zählliste eines Standorts – gleiche Ansicht für Mitarbeiter und Admin (Korrektur)."""
@@ -13048,8 +11115,6 @@ class App(BaseHTTPRequestHandler):
                     "<p><a class=\"button\" href=\"/\">Zur Startseite</a></p></div>",
                     admin=self.is_admin(), buyer_key=self.current_buyer_key(),
                 ), 403)
-        if path.startswith(SPERRE_AUSNAHMEN):
-            return self._post_verteilen(parsed, path)
         if path == "/api/webshop-bestellung":
             # Eine Bestellung der Webseite wartet höchstens wenige Sekunden auf die Schreibsperre (z. B. während einer
             # Datensicherung). Danach wird sie unterschrieben zwischengespeichert, statt dass die Webseite in eine
@@ -13096,11 +11161,6 @@ class App(BaseHTTPRequestHandler):
                 return self.ap02_zurueck(ziel, msg, fehler)
             if path in ALTE_PERSONALAKTIONEN:        # AP11: alte Schreibwege (Löhne im Klartext, Zeiten überschreiben/löschen) sind abgeschaltet
                 return self.ap02_zurueck(ALTE_PERSONALSEITEN.get(path, "/admin/personal"), fehler="Diese alte Funktion gibt es nicht mehr. Bitte den Bereich „Personal“ verwenden (Änderungen bleiben dort nachvollziehbar).")
-            if path in vap10.AKTIONEN:               # AP10: auch die alten Buchungs-/Monats-/Leeren-Adressen laufen jetzt über die geprüften Wege
-                if not self.is_admin():
-                    return self.redirect("/admin/login")
-                ziel, msg, fehler = vap10.aktion(self, path, self.read_form(), self.ap02_wer())
-                return self.ap02_zurueck(ziel, msg, fehler)
             if path in vap.AKTIONEN:                 # AP09
                 if not self.is_admin():
                     return self.redirect("/admin/login")
@@ -13249,60 +11309,6 @@ class App(BaseHTTPRequestHandler):
                 return self.handle_test_mail()
             if path == "/admin/settings/tagesmail":
                 return self.handle_tagesmail_jetzt()
-            if path == "/admin/buchhaltung/abholen":
-                return self.handle_bh_abholen()
-            if path == "/admin/buchhaltung/quelle/speichern":
-                return self.handle_bh_quelle("speichern")
-            if path == "/admin/buchhaltung/quelle/testen":
-                return self.handle_bh_quelle("testen")
-            if path == "/admin/buchhaltung/quelle/aktiv":
-                return self.handle_bh_quelle("aktiv")
-            if path == "/admin/buchhaltung/quelle/loeschen":
-                return self.handle_bh_quelle("loeschen")
-            if path == "/admin/buchhaltung/einstellungen":
-                return self.handle_bh_einstellungen()
-            if path == "/admin/buchhaltung/lieferant/immer":
-                return self.handle_bh_lieferant_immer()
-            if path == "/admin/buchhaltung/leeren":
-                return self.handle_bh_leeren()
-            if path == "/admin/buchhaltung/buchung/sammel":
-                return self.handle_bh_sammel()
-            if path == "/admin/buchhaltung/uebersprungen/uebernehmen":
-                return self.handle_bh_uebersprungen()
-            if path == "/admin/buchhaltung/quelle/neu-durchsuchen":
-                return self.handle_bh_neu_durchsuchen()
-            if path == "/admin/buchhaltung/beleg/upload":
-                return self.handle_bh_beleg_upload()
-            if path == "/admin/buchhaltung/beleg/speichern":
-                return self.handle_bh_beleg_speichern()
-            if path == "/admin/buchhaltung/beleg/urteil":
-                return self.handle_bh_beleg_urteil()
-            if path == "/admin/buchhaltung/beleg/urteil-sammel":
-                return self.handle_bh_urteil_sammel()
-            if path == "/admin/buchhaltung/erkennung/neu-pruefen":
-                return self.handle_bh_erkennung("neu-pruefen")
-            if path == "/admin/buchhaltung/erkennung/regel-loeschen":
-                return self.handle_bh_erkennung("regel-loeschen")
-            if path == "/admin/buchhaltung/konto/upload":
-                return self.handle_bh_konto_upload()
-            if path == "/admin/buchhaltung/buchung/zuordnen":
-                return self.handle_bh_buchung("zuordnen")
-            if path == "/admin/buchhaltung/buchung/loesen":
-                return self.handle_bh_buchung("loesen")
-            if path == "/admin/buchhaltung/buchung/kein-beleg":
-                return self.handle_bh_buchung("kein-beleg")
-            if path == "/admin/buchhaltung/regel/neu":
-                return self.handle_bh_buchung("regel-neu")
-            if path == "/admin/buchhaltung/buchung/anfordern":
-                return self.handle_bh_anfordern()
-            if path == "/admin/buchhaltung/regel/loeschen":
-                return self.handle_bh_buchung("regel-loeschen")
-            if path == "/admin/buchhaltung/monat/abschliessen":
-                return self.handle_bh_monat("abschliessen")
-            if path == "/admin/buchhaltung/monat/oeffnen":
-                return self.handle_bh_monat("oeffnen")
-            if path == "/beleg":
-                return self.handle_beleg_foto()
             if path == "/admin/preisliste/pruefen":
                 return self.handle_preisliste_pruefen()
             if path == "/admin/preisliste/uebernehmen":
@@ -15215,10 +13221,12 @@ def sicherung_einrichten():
     if getattr(sicherung_einrichten, "_fertig", False):
         return
     sicherung_einrichten._fertig = True
-    sic.init(DATA_DIR, {"bestellsystem": DB_PATH, "buchhaltung": BH_DB_PATH},
-             schreib_sperre=SCHREIB_SPERRE)
+    datenbanken = {"bestellsystem": DB_PATH}
+    if os.path.exists(BH_DB_PATH):         # Datenbestand der entfernten Buchhaltung weiter mitsichern
+        datenbanken["buchhaltung"] = BH_DB_PATH
+    sic.init(DATA_DIR, datenbanken, schreib_sperre=SCHREIB_SPERRE)
     sic.schluessel_quellen_setzen([
-        {"name": "zugang.key", "pfad": os.path.join(os.path.dirname(BH_DB_PATH), "zugang.key"), "beschreibung": "Portal-Zugangsdaten der Buchhaltung",
+        {"name": "zugang.key", "pfad": os.path.join(os.path.dirname(BH_DB_PATH), "zugang.key"), "beschreibung": "Portal-Zugangsdaten der früheren Buchhaltung",
          "benoetigt": lambda: os.path.isfile(os.path.join(os.path.dirname(BH_DB_PATH), "zugang.key")) or False},
         {"name": "personal.key", "pfad": per.schluessel_pfad(), "beschreibung": "verschlüsselte Stundenlöhne und Gehälter", "benoetigt": per.verguetung_vorhanden},
         {"name": "app_secret", "pfad": os.path.join(DATA_DIR, "app_secret"), "beschreibung": "Sitzungen und PIN-Prüfwerte der Mitarbeiter",
@@ -15241,10 +13249,8 @@ def main():
     dbk.einrichten(DB_PATH)
     mand.spalten_nachziehen(DB_PATH)   # AP04: Mandantenspalte vor den ersten Abfragen, auch bei Altbeständen
     init_db()
-    bh.init(DATA_DIR)
-    dbk.einrichten(BH_DB_PATH)
-    threading_start = __import__('threading').Thread(target=bh.abgleichen, daemon=True).start()  # nach Updates offene Zahlungen neu bewerten
-    bh.nachtlauf_starten(taeglich=bh_monatserinnerung)
+    if os.path.exists(BH_DB_PATH):
+        dbk.einrichten(BH_DB_PATH)     # Datenbestand der entfernten Buchhaltung: bleibt erhalten und in jeder Sicherung, wird nicht mehr verändert
     tagesmail_uhr_starten()
     kalk_init()
     inventur_init()
@@ -15296,15 +13302,13 @@ def main():
               "an_lesen": mail_empfaenger_lesen, "an_speichern": mail_empfaenger_speichern, "email_ok": email_sieht_gueltig_aus,
               "server_absender": lambda: (os.environ.get("SMTP_FROM") or os.environ.get("SMTP_USER") or "") if smtp_is_configured() else ""})
     rg.init(DB_PATH, {"artikel_anlegen": ap09_artikel_anlegen})        # AP09: Rechnungen (nutzt die gemeinsame Dokumentablage)
-    vap10.init({"esc": esc, "admin_kopf": admin_kopf, "admin_meldungen": admin_meldungen, "firma": lambda: "OPA PETERS"})
     vap11.init({"esc": esc, "admin_kopf": admin_kopf, "admin_meldungen": admin_meldungen, "get_locations": get_locations, "standort_name": location_label,
                 "geheimnis": APP_SECRET, "pin_zuordnen": bw.pin_zuordnen, "mitarbeiter": mit,
                 "pins": bw, "sich": sich, "unternehmen": unternehmen_jetzt, "wer": lambda h: h.ap02_wer()})
     bn.init(DB_PATH, DATA_DIR, {"unternehmen_setzen": unternehmen_setzen_kontext, "aufgaben_offen": aut.aufgaben_offen, "unternehmen_liste": lambda: [u["id"] for u in mand.liste()],
                                 "benutzer": sich.benutzer, "rechte_von": rechte_mit_standort, "push_konfig": push_konfig, "sicherung_status": lambda: sic.status(),
                                 "gebremst": sich.gebremst})        # AP12: Benachrichtigungszentrale (additive Tabellen bn_*)
-    sg.init(DB_PATH, BH_DB_PATH, {"unternehmen_setzen": unternehmen_setzen_kontext, "unternehmen_liste": lambda: [u["id"] for u in mand.liste()], "standort_name": location_label,
-                                  "buchhaltung_erlaubt": lambda uid: vap10.bga.mandant_passt(uid)})        # AP12: globale Suche (Index in such_*)
+    sg.init(DB_PATH, {"unternehmen_setzen": unternehmen_setzen_kontext, "unternehmen_liste": lambda: [u["id"] for u in mand.liste()], "standort_name": location_label})        # AP12: globale Suche (Index in such_*)
     vsys.init({"admin_kopf": admin_kopf, "admin_meldungen": admin_meldungen, "BASIS": BASE_DIR, "DATEN": DATA_DIR, "TEST_MODUS": TEST_MODUS,
                "protokoll": lambda wer, bereich, objekt, was: sich.protokollieren(wer, bereich, objekt, was)})
     vap12.init({"admin_kopf": admin_kopf, "admin_meldungen": admin_meldungen, "push_konfig": push_konfig, "ASSET_VERSION": ASSET_VERSION, "quote": quote_plus,
