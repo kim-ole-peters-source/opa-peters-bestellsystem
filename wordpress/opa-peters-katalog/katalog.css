@@ -110,3 +110,6 @@ html.opk-offen { overflow: hidden; }
     .opk-leiste a:focus-visible { outline: 3px solid #1f5fa8; outline-offset: -3px; }
     body:has(.opk-leiste) { padding-bottom: calc(53px + env(safe-area-inset-bottom)); }
 }
+.opk-seite h1, .opk h2.opk-titel { font-family: 'Barlow Condensed', Impact, sans-serif; font-weight: 700; line-height: 1.1; text-transform: uppercase; }
+.opk-seite h1 { margin: 0 0 8px; font-size: clamp(38px, 5vw, 62px); }
+.opk h2.opk-titel { margin: 0 0 18px; font-size: clamp(28px, 3.4vw, 42px); }
