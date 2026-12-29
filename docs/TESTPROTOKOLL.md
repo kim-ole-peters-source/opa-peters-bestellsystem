@@ -9,6 +9,25 @@ seine Tests hier stehen.
 **Syntaxprüfungen sind kein Beleg für funktionierende Geschäftsprozesse.**
 Darum gibt es vier Stufen.
 
+## Probe der fünf Plugins auf der Testkopie (29.12.2026, Zweig `dev/phase3-wunschtermin-2026-12-29`)
+
+Echtes WordPress 7.2, WooCommerce 11.4.1, Astra und Elementor auf `testkopie3`; Zentrale nachgestellt, Mails und Zahlungen gesperrt, künstliche Werte und Bestellungen (2033 bis 2036).
+
+| Bereich | Ergebnis |
+|---|---|
+| Übersicht, Schnellauswahl, Aktion, Wunschtermin, Warenkorb, Kalender | bestanden, 375 Pixel und Breitbild angesehen |
+| Kasse | Rabatt und Steuer richtig; zwei gleichzeitige Absendungen ergeben eine Bestellung; Tag zwischen Auswahl und Absenden ausgebucht: abgelehnt mit nächstem freien Tag; Storno gibt Plätze frei |
+| Übertragung | Produktnummern und Abholtag je Artikel kommen an; Zentrale aus: Bestellung geht durch, Nachsendung bestätigt. Der Inhalt einer Sendung, von Hand in eine echte lokale Zentrale gegeben, wird aufgenommen und nicht verdoppelt |
+| Bestelllink | ansehen, erneut bestellen, erneuern (alter Link 404), sperren (404), Block in der Bestellmail (nur gerendert) |
+| Shop-Abgleich | nur Vergleich ändert nichts; Anwenden ändert Name und Preis, blendet aus; Rückweg stellt beides wieder her |
+| Warenkorb aus | altes Terminfeld der Kasse ist wieder da |
+
+**Gefunden und behoben:** Wunschtermin aus der Übersicht kam nicht im Warenkorb an; Abholtag stand doppelt in der Größe; „Baklava“ wurde in der Zentrale nicht als Torte erkannt; ausgeblendetes Produkt bot über alten Link Größen an; Kalender öffnete im falschen Monat; Theme verdeckte Auswahlpfeil.
+
+**Nicht geprüft:** echte Gäste, echte Zahlungsarten, echter Mailversand, Safari und echtes Handy, Bilder (fehlen auf der Kopie), Käufe verschiedener Kunden gleichzeitig (nur lokal mit MariaDB), Übertragung an die echte Zentrale.
+
+Danach lokal: Warenkorb 63/63 und 63/63, Katalog 34/34, Shop-Abgleich 19/19, Übertragung 66/66, `shopregeln_test` 71/71, `abholtage_test` 19/19, `produktionstest` 90/90, `bestelltest` 128/128, `bestellabgleich_test` 44/44, `auftragstest` 66/68 (bekannte Altfehler M1f, M1g).
+
 ## Wunschtermin und frühester Abholtag (29.12.2026, Zweig `dev/phase3-wunschtermin-2026-12-29`)
 
 `wordpress_warenkorb_test.py` in zwei gleichzeitigen Teilen: `--teil kern` **62/62** (14 neu, U1–U14), `--teil browser` **63/63** (38 neu, auch Angaben auf der Produktseite; echte Produktübersicht und echter Warenkorb zusammen, 1280 und 390 Pixel, Ansichten angesehen). `wordpress_katalog_test.py` **34/34**. Deckt T07 und T08 ab, soweit ohne echtes WooCommerce möglich. **Nicht getestet:** echtes WordPress, Seiten-Cache, Safari und echte Telefone.
