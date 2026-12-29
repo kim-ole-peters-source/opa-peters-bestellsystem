@@ -248,10 +248,8 @@ def regel_speichern(con, uid, daten):
     menge = vorlauf = uhr = None
     if typ == "menge":
         menge = _ganzzahl(daten.get("menge"), "Tagesmenge", 0, 1_000_000)
-        if menge is None and not str(daten.get("unbegrenzt") or ""):
-            raise op.Fehler("Bitte eine Tagesmenge eingeben oder „ohne Grenze“ wählen.")
-        if str(daten.get("unbegrenzt") or ""):
-            menge = None
+        if (menge is None) == (not str(daten.get("unbegrenzt") or "")):
+            raise op.Fehler("Bitte entweder eine Tagesmenge eingeben oder „unbegrenzt“ wählen.")
     else:
         vorlauf = _ganzzahl(daten.get("vorlauf_tage"), "Vorlauf", 0, 60)
         roh = str(daten.get("uhrzeit") or "").strip()

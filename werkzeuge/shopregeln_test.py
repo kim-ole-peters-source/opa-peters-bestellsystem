@@ -198,6 +198,7 @@ def main():
     pruefe("T10d", "Pralinen nach Einzelstücken: 2 × 24 + 10 belegt, 42 frei", frei([{"p": einzeln, "m": 42}], tag) and not frei([{"p": einzeln, "m": 43}], tag) and not frei([{"p": mix, "m": 1, "o": [b48]}], tag))
     regel(typ="menge", art="torte", von="2027-01-20", unbegrenzt="1")
     pruefe("P11", "Tagesausnahme „ohne Grenze“ hebt den Standard auf; Altaufträge bleiben unverändert", frei([{"p": b, "m": 60}], tag) and con.execute("SELECT menge FROM kb_posten WHERE id=?", (zeile,)).fetchone()[0] == 9)
+    pruefe("P14", "Tagesmenge: Zahl oder „unbegrenzt“, nicht beides und nicht keines", wirft(regel, typ="menge", art="torte", von="2027-08-01", menge="5", unbegrenzt="1") and wirft(regel, typ="menge", art="torte", von="2027-08-01"))
     pruefe("P12", "Vitrinen sind von keiner Tagesmenge betroffen", "verfügbar" not in op.tag_pruefen(con, U, preis([{"p": vit, "m": 1, "t": 1}]), tag, HEUTE, zeit=ZEIT)[1])
     letzter = date(2027, 1, 27)
     regel(typ="menge", art="torte", menge="0", von="2027-01-26")

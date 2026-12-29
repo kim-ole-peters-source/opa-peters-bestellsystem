@@ -115,7 +115,7 @@ def seite_mengen(h, query):
             teile.append(f"bis {r['uhrzeit']} Uhr" if r["uhrzeit"] else "ohne Uhrzeit")
         return esc(", ".join(teile))
     loesch = lambda r: _loeschknopf("tagesregel_loeschen", r["id"], "Diese Regel löschen? Bestehende Bestellungen bleiben unverändert.")      # noqa: E731
-    mengen = [[fuer(r), _wann(r), "ohne Grenze" if r["menge"] is None else f"{r['menge']} Stück", esc(r["grund"]), loesch(r)] for r in geordnet if r["typ"] == "menge"]
+    mengen = [[fuer(r), _wann(r), "unbegrenzt" if r["menge"] is None else f"{r['menge']} Stück", esc(r["grund"]), loesch(r)] for r in geordnet if r["typ"] == "menge"]
     schluesse = [[fuer(r), _wann(r), schlusstext(r), esc(r["grund"]), loesch(r)] for r in geordnet if r["typ"] == "schluss"]
     wahl = _wahl(produkte)
     zeitraum = ('<label>Abholtag oder Beginn (leer = Standard)<input type="date" name="von"></label><label>Ende (leer = nur dieser Tag)<input type="date" name="bis"></label>'
@@ -128,10 +128,10 @@ def seite_mengen(h, query):
     produktboxen = "".join(f'<label class="vw-schalter"><input type="checkbox" name="produkte" value="{p["id"]}"><span>{esc(p["name"])}</span></label>' for p in produkte)
     return (_meldungen(query) + _kopf("Mengen & Bestellschluss", "Für Onlinebestellungen von Eistorten und Eispralinen. Vitrinen und Eistonnen behalten ihre eigenen Regeln.", "mengen")
             + "<h3>Tagesmengen</h3><p>Die Grenze eines Produkts und die Grenze der ganzen Gruppe gelten gleichzeitig. Es zählen nur Onlinebestellungen; Bestellungen am Telefon oder im Laden "
-              "verbrauchen nichts. Pralinen zählen einzeln, eine 24er-Box also als 24. Ein einzelner Tag geht vor einem Zeitraum, ein Zeitraum vor dem Standard.</p>"
+              "verbrauchen nichts. Pralinen zählen einzeln, eine 24er-Box also als 24. Ein einzelner Tag geht vor einem Zeitraum, ein Zeitraum vor dem Standard. Ohne Eintrag ist die Menge unbegrenzt. „Unbegrenzt“ bei einem Produkt hebt die Grenze der Gruppe nicht auf.</p>"
             + _tabelle(["Gilt für", "Abholtag", "Höchstens", "Grund", ""], mengen, "Keine Tagesmengen: Es gibt online keine Grenze.")
             + _formular("tagesmenge_neu", f'<div class="vw-raster shop-raster"><label>Gilt für<select name="fuer">{wahl}</select></label><label>Höchstens je Tag (Stück)<input name="menge" inputmode="numeric"></label>'
-                        f'<label class="vw-schalter"><input type="checkbox" name="unbegrenzt" value="1"><span>ohne Grenze</span></label>{zeitraum}</div>', "Tagesmenge speichern")
+                        f'<label class="vw-schalter"><input type="checkbox" name="unbegrenzt" value="1"><span>unbegrenzt</span></label>{zeitraum}</div>', "Tagesmenge speichern")
             + f"<h3>Bestellschluss</h3><p>Ohne Eintrag gilt nur der Vorlauf: Eistorten {vorlauf['torte']} Tage, Eispralinen {vorlauf['praline']} Tage "
               '(<a href="/admin/produktion/regeln">Produktion › Regeln</a>), am Produkt abweichend möglich. Mit einer Uhrzeit endet die Annahme am letzten möglichen Bestelltag zu dieser Zeit. '
               "Beispiel: 2 Tage Vorlauf und 12:00 Uhr bedeutet, eine Abholung am Sonntag kann bis Freitag vor 12:00 Uhr bestellt werden. Eine Regel am Produkt geht vor einer Regel der Gruppe.</p>"
