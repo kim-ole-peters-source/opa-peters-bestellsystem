@@ -2,7 +2,7 @@
 /**
  * Plugin Name: OPA PETERS – Produktübersicht mit Schnellauswahl
  * Description: Stellt den Kurzbefehl [opa_katalog kategorie="eistorten"] bereit: alle Produkte einer Kategorie, Größe und Menge ohne Seitenwechsel wählen. Zeigt außerdem Verkaufsaktionen der Zentrale: [opa_aktionen platz="start"] und Seiten unter /aktion/NAME/. Unter WooCommerce > Produktübersicht lassen sich die Bestellübersicht auf der Shopseite, Direktkacheln, Angaben auf Produktseiten und die Leiste am Telefon einschalten. Ab Werk ist alles aus.
- * Version: 0.4.8
+ * Version: 0.4.9
  * Requires PHP: 7.4
  * Author: OPA PETERS
  */
@@ -21,7 +21,7 @@ if (!defined('ABSPATH')) { exit; }
  * Nach dem Hinzufügen meldet die Seite die WooCommerce-Ereignisse „added_to_cart“; ein seitlicher Warenkorb kann sich daran öffnen.
  */
 final class OPK_Katalog {
-    const VERSION = '0.4.8';
+    const VERSION = '0.4.9';
     const WEGE = array('eistorten' => array('Eistorten', '/eistorten/'), 'eispralinen' => array('Eispralinen', '/eispralinen/'), 'eisvitrinen' => array('Eisvitrinen', '/eisvitrinen/'), 'eistonnen' => array('Eistonnen', '/eistonne/'));
     const KACHELTEXT = array('eistorten' => 'Direkt zum Sortiment', 'eispralinen' => 'Boxen und Sorten', 'eisvitrinen' => 'Direkt zur Reservierung', 'eistonnen' => 'Individuell anfragen');
     const MAX_MENGE = 999;
@@ -256,13 +256,6 @@ final class OPK_Katalog {
         echo '<section class="opkat" data-opk data-ziel="' . esc_url(WC_AJAX::get_endpoint('opk_hinzufuegen')) . '" data-korb="' . esc_url(wc_get_cart_url()) . '"' . ($termin !== '' ? ' data-termin="' . esc_url($termin) . '"' : '') . ($aktion ? ' data-aktion="' . (int) $aktion['id'] . '" data-opkat-ende="' . self::aktion_ende($aktion) . '"' : '') . '>';
         if ($wege && (!$aktion || $stufe === 'h1')) { echo self::wege($kategorie); }
         if ($aktion) { echo self::aktion_kopf($aktion, $stufe); } elseif ($titel !== '') { echo '<h2 class="opkat-titel">' . esc_html($titel) . '</h2>'; }
-        $mit_feld = $termin !== '' && (!$aktion || $stufe === 'h1');
-        if ($mit_feld) { echo '<div class="opkat-filter">'; }
-        if ($mit_feld) {
-            echo '<div class="opkat-feld" data-opkat-termin hidden><label>Wunschtermin <span>(optional)</span><input type="date" data-opkat-tag></label>'
-                . '<button type="button" class="opkat-neben" data-opkat-tag-weg hidden>Termin löschen</button></div>';
-        }
-        if ($mit_feld) { echo '</div>'; }
         echo '<p class="opkat-status" role="status" data-opkat-status></p>';
         if (!$liste) { echo '<p>Zurzeit ist in dieser Kategorie nichts bestellbar.</p>'; }
         echo '<ul class="opkat-liste">';

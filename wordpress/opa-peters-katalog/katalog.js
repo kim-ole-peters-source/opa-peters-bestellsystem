@@ -1,4 +1,4 @@
-/* Schnellauswahl und Wunschtermin. Abholtage kommen fertig vom Server (Warenkorb-Plugin). Ohne JavaScript führen alle Knöpfe zur Produktseite. */
+/* Schnellauswahl und früheste Abholtage. Sie kommen fertig vom Server (Warenkorb-Plugin). Ohne JavaScript führen alle Knöpfe zur Produktseite. */
 (function () {
     'use strict';
     var euro = function (cent) { return (cent / 100).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €'; };
@@ -12,53 +12,24 @@
         var menge = q('[data-opkat-menge]'), kaufen = q('[data-opkat-kaufen]'), fehler = q('[data-opkat-fehler]');
         var kacheln = Array.prototype.map.call(wurzel.querySelectorAll('[data-opkat-produkt]'), function (k) { return { el: k, p: JSON.parse(k.dataset.opkatProdukt) }; });
         var produkt = null, groesse = null, laeuft = false, ausloeser = null;
-        var termin = null, tagfeld = q('[data-opkat-tag]'), abfrage = 0;                       // termin: Antwort des Servers oder null
+        var termin = null, abfrage = 0;                                                        // termin: früheste Abholtage vom Server oder null
 
-        function filtern(meldung) {
-            var wunsch = termin ? termin.wunsch : '', treffer = 0;
-            kacheln.forEach(function (k) {
-                var frueh = k.el.querySelector('[data-opkat-frueh]');
-                var tag = termin && !wunsch ? termin.frueh[k.p.id] : undefined;
-                k.el.hidden = wunsch !== '' && termin.frei.indexOf(k.p.id) < 0;
-                frueh.hidden = tag === undefined || !k.el.querySelector('.opkat-knopf');
-                frueh.textContent = frueh.hidden ? '' : tag ? 'Frühestens abholbar: ' + kurz(tag) : 'Zurzeit kein freier Abholtag';
-                if (!k.el.hidden) { treffer++; }
-            });
-            var t = '';
-            if (wunsch) {
-                t = treffer ? treffer + (treffer === 1 ? ' Produkt' : ' Produkte') + ' am ' + kurz(wunsch) + ' abholbar.' + (treffer < kacheln.length ? ' Die übrigen sind ausgeblendet.' : '')
-                    : 'Am ' + kurz(wunsch) + ' ist hier nichts abholbar. Wähle einen anderen Tag oder lösche den Wunschtermin.';
-            }
-            status.textContent = (typeof meldung === 'string' && meldung ? meldung + ' ' : '') + t;
-        }
-
-        // Der Wunschtermin gehört zum Besucher, die Seite kann aus dem Zwischenspeicher kommen: deshalb immer einzeln abfragen
-        function terminHolen(neu) {
-            if (!wurzel.dataset.termin) { return; }
+        // Die früheste Abholung hängt von der Belegung ab, die Seite kann aus dem Zwischenspeicher kommen: deshalb immer einzeln abfragen
+        function terminHolen() {
             var nummer = ++abfrage, daten = new URLSearchParams();
             if (wurzel.dataset.aktion) { daten.set('aktion', wurzel.dataset.aktion); }
-            if (neu !== undefined) { daten.set('setzen', '1'); daten.set('tag', neu); }
             fetch(wurzel.dataset.termin, { method: 'POST', body: daten, credentials: 'same-origin', headers: { 'X-OPW': '1' } }).then(function (a) {
                 if (!a.ok) { throw new Error(); }
                 return a.json();
             }).then(function (a) {
-                if (nummer !== abfrage || !a || typeof a.wunsch !== 'string') { return; }
+                if (nummer !== abfrage || !a || !a.frueh) { return; }
                 termin = a;
-                if (tagfeld) {
-                    tagfeld.min = a.von; tagfeld.max = a.bis;
-                    if (neu !== undefined || document.activeElement !== tagfeld) { tagfeld.value = a.wunsch; }
-                    q('[data-opkat-tag-weg]').hidden = !a.wunsch;
-                    q('[data-opkat-termin]').hidden = false;
-                }
-                var gekauft = neu === undefined && status.querySelector('a') ? Array.prototype.slice.call(status.childNodes) : null;
-                filtern(a.meldung);
-                if (gekauft) { status.replaceChildren.apply(status, gekauft); }              // die Kaufmeldung nicht überschreiben
-                if (neu !== undefined) { document.dispatchEvent(new CustomEvent('opk:termin', { detail: wurzel })); }
-            }).catch(function () {
-                if (nummer !== abfrage || neu === undefined) { return; }                    // ohne Antwort bleibt die Übersicht wie ohne Wunschtermin
-                tagfeld.value = termin ? termin.wunsch : '';
-                status.textContent = 'Die Verbindung wurde unterbrochen. Der Wunschtermin wurde nicht geändert.';
-            });
+                kacheln.forEach(function (k) {
+                    var frueh = k.el.querySelector('[data-opkat-frueh]'), tag = termin.frueh[k.p.id];
+                    frueh.hidden = tag === undefined || !k.el.querySelector('.opkat-knopf');
+                    frueh.textContent = frueh.hidden ? '' : tag ? 'Frühestens abholbar: ' + kurz(tag) : 'Zurzeit kein freier Abholtag';
+                });
+            }).catch(function () {});                                                          // ohne Antwort bleibt die Übersicht ohne diese Angabe
         }
 
         function anzeigen() {
@@ -89,8 +60,8 @@
                 return l;
             }));
             if (termin) {
-                var tag = termin.wunsch || termin.frueh[produkt.id];
-                q('[data-opkat-terminsatz]').textContent = termin.wunsch ? 'Abholung am ' + kurz(tag) + ', änderbar im Warenkorb.' : (tag ? 'Frühestens abholbar: ' + kurz(tag) + '. ' : '') + 'Den Abholtag wählst du im Warenkorb.';
+                var tag = termin.frueh[produkt.id];
+                q('[data-opkat-terminsatz]').textContent = (tag ? 'Frühestens abholbar: ' + kurz(tag) + '. ' : '') + 'Den Abholtag wählst du im Warenkorb.';
             }
             menge.value = '1';
             fehler.textContent = '';
@@ -153,25 +124,8 @@
                 anzeigen();
             });
         });
-        if (tagfeld) {
-            var warten = 0;
-            var setzen = function () { clearTimeout(warten); if (termin && tagfeld.value !== termin.wunsch) { terminHolen(tagfeld.value); } };
-            tagfeld.addEventListener('change', function () {                                // beim Tippen entstehen Zwischenwerte wie 0002: erst eine Pause abwarten
-                clearTimeout(warten);
-                if (tagfeld.value >= tagfeld.min && tagfeld.value <= tagfeld.max) { warten = setTimeout(setzen, 500); }
-            });
-            tagfeld.addEventListener('blur', function () {
-                if (tagfeld.validity.badInput) { return; }
-                if (tagfeld.value && (tagfeld.value < tagfeld.min || tagfeld.value > tagfeld.max)) {
-                    tagfeld.value = termin.wunsch;
-                    filtern('Bitte wähle einen Tag zwischen ' + kurz(tagfeld.min) + ' und ' + kurz(tagfeld.max) + '.');
-                } else { setzen(); }
-            });
-            q('[data-opkat-tag-weg]').addEventListener('click', function () { clearTimeout(warten); terminHolen(''); tagfeld.focus(); });
-        }
         if (wurzel.dataset.termin) {
             terminHolen();
-            document.addEventListener('opk:termin', function (e) { if (e.detail !== wurzel) { terminHolen(); } });
             document.addEventListener('opw:geaendert', function () { terminHolen(); });
             window.addEventListener('pageshow', function (e) { if (e.persisted) { terminHolen(); } });
         }
@@ -187,8 +141,7 @@
             }).then(function (a) {
                 var tag = a.frueh[id];
                 if (tag === undefined) { zeile.textContent = ''; return; }
-                zeile.textContent = !tag ? 'Zurzeit kein freier Abholtag' : a.wunsch && a.frei.indexOf(+id) >= 0 ? 'An deinem Wunschtermin ' + kurz(a.wunsch) + ' abholbar'
-                    : (a.wunsch ? 'An deinem Wunschtermin ' + kurz(a.wunsch) + ' nicht abholbar. ' : '') + 'Frühestens abholbar: ' + kurz(tag);
+                zeile.textContent = !tag ? 'Zurzeit kein freier Abholtag' : 'Frühestens abholbar: ' + kurz(tag);
             }).catch(function () { zeile.textContent = ''; });
         };
         holen();

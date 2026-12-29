@@ -8,12 +8,6 @@
 .opkat .opkat-wege a, .opkat .opkat-text h3 a:not(:hover) { text-decoration: none !important; }
 .opkat button { box-shadow: none !important; }
 .opkat .opkat-wege a[aria-current] { background: var(--opkat-dunkel); color: #fff; }
-.opkat-filter, .opkat-feld { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-bottom: 12px; }
-.opkat-filter { gap: 12px 28px; }
-.opkat .opkat-feld { margin: 0; }
-.opkat-filter label { font-weight: 600; }
-.opkat-filter label span { font-weight: 400; }
-.opkat-filter input { display: block; width: 220px; max-width: 100%; min-height: 48px; margin-top: 6px; padding: 8px 14px; border: 1px solid #7d8fa3; border-radius: 8px; background: #fff; font-size: 16px; }
 .opkat-status:not(:empty) { margin: 0 0 18px; padding: 14px 18px; border-radius: 8px; background: var(--opkat-gruen-hell); color: var(--opkat-gruen); }
 .opkat-status a { color: inherit; font-weight: 700; text-decoration: underline; }
 .opkat .opkat-liste { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 18px; margin: 0; padding: 0; list-style: none; }
@@ -114,7 +108,6 @@ html.opkat-offen { overflow: hidden; }
 .opkat h2.opkat-titel { margin: 0 0 18px; font-size: clamp(28px, 3.4vw, 42px); }
 /* Farbwelt der Startseite: hellblauer Grund, weiße Karten, blaue Knöpfe */
 body:is(.woocommerce-shop, .single-product):has(.opkat) { background: #edf2f5 !important; }
-.opkat .opkat-filter input { border: 1px solid #7d8fa3 !important; border-radius: 8px !important; background: #fff !important; }
 .single-product:has(.opkat) :is(.related li.product, .opseo-product-note) { background: #fff !important; }
 .single-product:has(.opkat) .op-chip.is-an { border-color: #58718d !important; background: #58718d !important; color: #fff !important; opacity: 1 !important; }
 .single-product:has(.opkat) .op-chip { transition: none !important; }

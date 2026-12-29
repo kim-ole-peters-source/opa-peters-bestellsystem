@@ -9,6 +9,10 @@ seine Tests hier stehen.
 **Syntaxprüfungen sind kein Beleg für funktionierende Geschäftsprozesse.**
 Darum gibt es vier Stufen.
 
+## 29. Dezember 2026: Wunschtermin über den Produkten entfernt (Produktübersicht 0.4.9, Warenkorb 0.1.10)
+
+`wordpress_katalog_test.py` 42/42, `wordpress_warenkorb_test.py` **120/120** (Kern und Browser; U4–U6 neu: Übersicht setzt keinen Tag mehr, Tag im Warenkorb gilt für weitere Produkte, alter gemerkter Tag wirkt bei leerem Warenkorb nicht weiter).
+
 ## 29. Dezember 2026: Größenknöpfe auf den Kacheln (Warenkorb 0.1.9)
 
 Bei der Prüfung als Kunde gefunden: Die Größenknöpfe (`op-kachelwahl-knopf`) sind Links, ein vorhandener Baustein leitet danach zur vorigen Seite zurück, dort stand weiter die Meldung. Kauflinks legen jetzt ebenfalls ohne Neuladen ein; steht nach einer Weiterleitung doch eine Erfolgsmeldung da, öffnet sich stattdessen der Warenkorb.

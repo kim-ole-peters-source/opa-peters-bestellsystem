@@ -1,6 +1,6 @@
 # Produktübersicht mit Schnellauswahl (Phase 3)
 
-**Stand:** 29. Dezember 2026, Version 0.4.8, Zweig `dev/phase3-wunschtermin-2026-12-29`. Live für alle Kunden seit 29. Dezember 2026.
+**Stand:** 29. Dezember 2026, Version 0.4.9, Zweig `dev/phase3-wunschtermin-2026-12-29`. Live für alle Kunden seit 29. Dezember 2026.
 
 Das Plugin `wordpress/opa-peters-katalog` stellt den Kurzbefehl `[opa_katalog kategorie="eistorten" titel="Unsere Eistorten" ausser="NUMMER"]` bereit. Dazu kommen die Verkaufsaktionen (unten). Ohne Kurzbefehl und ohne freigegebene Aktion ändert sich nichts.
 
@@ -9,18 +9,17 @@ Das Plugin `wordpress/opa-peters-katalog` stellt den Kurzbefehl `[opa_katalog ka
 - Personenzahlen je Größe nur mit Angaben aus der Zentrale (Plugin „Shop-Abgleich“).
 - Nach dem Hinzufügen kommt das WooCommerce-Ereignis `added_to_cart`, an das sich der seitliche Warenkorb hängen kann.
 
-## Wunschtermin und frühester Abholtag
+## Frühester Abholtag
 Erscheint nur, wenn der Warenkorb mit Abholtermin (ab 0.1.2) eingeschaltet ist. Sonst bleibt die Übersicht wie bisher.
 
-- Ohne Termin zeigt jede Kachel ihren eigenen frühesten Abholtag. Gerechnet wird mit Vorlauf, Bestellschluss, Sperrtagen, Tagesmenge und vorhandener Belegung, jeweils für die kleinste Bestellmenge. Größere Mengen prüft weiterhin der Warenkorb.
-- Mit Termin sind Produkte ausgeblendet, die an dem Tag nicht gehen. Der Hinweis darüber sagt das, „Termin löschen“ zeigt wieder alles.
-- Es ist derselbe Tag wie im Warenkorb: Neue Artikel übernehmen ihn, und eine Änderung gilt auch für den Warenkorb, was angezeigt wird. Geht der Warenkorb an dem Tag nicht, ändert sich nichts und der Grund steht da. Eigene Tage einzelner Artikel bleiben immer erhalten.
-- Die Angaben werden je Besucher einzeln geholt, der Seiten-Cache stört also nicht. Reines Ansehen setzt kein Cookie; erst ein gewählter Termin legt die normale WooCommerce-Sitzung an.
+- Jede Kachel zeigt ihren eigenen frühesten Abholtag. Gerechnet wird mit Vorlauf, Bestellschluss, Sperrtagen, Tagesmenge und vorhandener Belegung, jeweils für die kleinste Bestellmenge. Größere Mengen prüft der Warenkorb.
+- Den Abholtag wählt der Kunde nur im Warenkorb (Betreiber, 29.12.2026; das Feld „Wunschtermin“ über den Produkten ist seit 0.4.9 entfernt).
+- Die Angaben werden je Besucher einzeln geholt, der Seiten-Cache stört also nicht. Ansehen setzt kein Cookie.
 
 ## Angaben auf der Produktseite
 Kurzbefehl `[opa_produktinfo transport="…" aufbewahrung="…"]` in die Produktseite setzen (sonst mit `produkt="NUMMER"`). Ohne ihn ändert sich dort nichts.
 
-- Frühester Abholtag oder Lage am Wunschtermin (nur mit eingeschaltetem Warenkorb), Personenzahl je Größe, Zutaten und Allergene, Transport, Aufbewahrung, Abholung und Bezahlung zum Aufklappen.
+- Frühester Abholtag (nur mit eingeschaltetem Warenkorb), Personenzahl je Größe, Zutaten und Allergene, Transport, Aufbewahrung, Abholung und Bezahlung zum Aufklappen.
 - Zutaten und Allergene kommen aus der Zentrale und erscheinen erst, wenn sie dort als geprüft bestätigt sind. Vorher steht nur, dass man vor der Bestellung fragen soll.
 - Transport und Aufbewahrung fehlen, solange kein Text angegeben ist. Es wird nichts erfunden.
 

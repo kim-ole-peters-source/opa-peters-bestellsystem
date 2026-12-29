@@ -2,7 +2,7 @@
 /**
  * Plugin Name: OPA PETERS – Warenkorb mit Abholtermin
  * Description: Seitlicher Warenkorb mit Abholtermin, Tagesmengen, Bestellschluss und Mengenrabatt nach den Regeln der Zentrale. Ab Werk ausgeschaltet. Vitrinen und Eistonnen bleiben unverändert bei der vorhandenen Reservierung.
- * Version: 0.1.9
+ * Version: 0.1.10
  * Requires PHP: 7.4
  * Author: OPA PETERS
  */
@@ -20,7 +20,7 @@ if (!defined('ABSPATH')) { exit; }
  * Solange eingeschaltet, ersetzt das Plugin im Kassenvorgang für Produkte das Terminfeld des Reservierungssystems und dessen Prüfung.
  */
 final class OPW_Warenkorb {
-    const VERSION = '0.1.9';
+    const VERSION = '0.1.10';
     const MODUS = 'opw_modus';                    // aus | verwalter | alle
     const MEHRERE = 'opw_mehrere_tage';           // '1' = verschiedene Abholtage in einer Bestellung
     const GRUPPEN = array('torte' => 1, 'praline' => 2);
@@ -157,9 +157,10 @@ final class OPW_Warenkorb {
 
     public static function datum($tag) { return $tag ? (new DateTimeImmutable($tag, new DateTimeZone('UTC')))->format('d.m.Y') : ''; }
 
-    /** Neue Positionen übernehmen den gewählten Wunschtermin. */
+    /** Neue Positionen übernehmen den im Warenkorb gewählten Abholtag. Ein gemerkter Tag, den keine Position mehr trägt, verfällt: Er wäre für den Kunden nicht sichtbar. */
     public static function termin_erben($daten) {
         $tag = WC()->session ? (string) WC()->session->get('opw_tag') : '';
+        if ($tag !== '' && !in_array($tag, array_column(self::korb(), 'opw_tag'), true)) { WC()->session->set('opw_tag', null); $tag = ''; }
         if ($tag !== '' && !isset($daten['opw_tag'])) { $daten['opw_tag'] = $tag; }
         self::token();
         return $daten;
@@ -413,7 +414,7 @@ final class OPW_Warenkorb {
         wp_send_json(self::stand(self::termin_setzen(self::feld('tag'), self::feld('key'))));
     }
 
-    /** Wunschtermin (oder den Tag einer einzelnen Position) setzen, '' nimmt ihn zurück. Eigene Tage einzelner Positionen bleiben. Rückgabe: Hinderungsgrund oder ''; bei einem Grund ändert sich nichts. */
+    /** Gemeinsamen Abholtag (oder den Tag einer einzelnen Position) setzen, '' nimmt ihn zurück. Eigene Tage einzelner Positionen bleiben. Rückgabe: Hinderungsgrund oder ''; bei einem Grund ändert sich nichts. */
     private static function termin_setzen($tag, $key = '') {
         $korb = self::korb();
         $mehrere = get_option(self::MEHRERE, '0') === '1';
@@ -435,10 +436,9 @@ final class OPW_Warenkorb {
     /** Für die Produktübersicht: ist der Warenkorb überhaupt eingeschaltet? (Die Seite kann im Zwischenspeicher liegen, geprüft wird je Besucher erst in ajax_uebersicht.) */
     public static function eingeschaltet() { return get_option(self::MODUS, 'aus') !== 'aus' && self::voraussetzungen(); }
 
-    /** Frühester Abholtag je Produkt (kleinste Menge) und, bei gesetztem Wunschtermin, was an diesem Tag geht. */
+    /** Frühester Abholtag je Produkt (kleinste Menge). Den Abholtag selbst wählt man nur im Warenkorb. */
     public static function ajax_uebersicht() {
         self::eingang();
-        $meldung = '';
         $aktion = (int) self::feld('aktion');
         $daten = self::daten();
         $jetzt = self::jetzt();
@@ -453,29 +453,9 @@ final class OPW_Warenkorb {
             $z = $p['wp_id'] ? OPSA_Regeln::zeilen($daten, array(array('wp_id' => $p['wp_id'], 'variante' => $kleinste, 'menge' => 1, 'aktion' => $aktion)), $jetzt) : null;
             if ($z) { $zeilen[(int) $p['wp_id']] = $z; }
         }
-        $geht = function ($tag) use ($daten, $zeilen, $jetzt, $belegt) {
-            return array_keys(array_filter($zeilen, function ($z) use ($daten, $tag, $jetzt, $belegt) { return OPSA_Regeln::tag_grund($daten, $z, $tag, $jetzt) === '' && OPSA_Regeln::mengen_grund($daten, $z, $tag, $belegt) === ''; }));
-        };
         $frueh = array();
         foreach ($zeilen as $id => $z) { $frueh[$id] = OPSA_Regeln::naechster_tag($daten, $z, $jetzt, $belegt); }
-        if (self::feld('setzen') === '1') {
-            $tag = self::feld('tag');
-            if ($tag !== '' && !$geht($tag)) {
-                $spaeter = array_filter($frueh, 'strlen');
-                $meldung = 'Am gewählten Tag ist keine Abholung möglich.' . ($spaeter ? ' Der früheste freie Abholtag ist der ' . self::datum(min($spaeter)) . '.' : '');
-            } else {
-                $grund = self::termin_setzen($tag);
-                WC()->cart->calculate_totals();                                    // erst dabei merkt sich WooCommerce den geänderten Warenkorb
-                $n = count(array_filter(self::korb(), function ($p) { return empty($p['opw_eigen']); }));
-                if ($grund !== '') { $meldung = 'Der Abholtag im Warenkorb bleibt unverändert: ' . $grund; }
-                elseif ($n) { $meldung = $tag === '' ? 'Auch im Warenkorb ist jetzt kein Abholtag mehr gewählt.' : 'Der Abholtag gilt auch für deinen Warenkorb.'; }
-                if ($grund === '' && $tag !== '') { WC()->session->set_customer_session_cookie(true); }                 // sonst merkt sich WooCommerce ohne Warenkorb nichts
-            }
-        }
-        $wunsch = (string) WC()->session->get('opw_tag');
-        if ($wunsch !== '' && $wunsch <= $heute) { $wunsch = ''; }
-        $frei = $wunsch === '' ? array() : $geht($wunsch);
-        wp_send_json(array('wunsch' => $wunsch, 'von' => $jetzt->modify('+1 day')->format('Y-m-d'), 'bis' => $max, 'frueh' => (object) $frueh, 'frei' => $frei, 'meldung' => $meldung));
+        wp_send_json(array('frueh' => (object) $frueh));
     }
 
     public static function ajax_tage() {
