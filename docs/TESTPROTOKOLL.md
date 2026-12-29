@@ -1207,3 +1207,8 @@ Außerdem geprüft: Probelauf des Update-Hilfsskripts mit Platzhaltern (siehe `T
 - `werkzeuge/update_skript_test.py c40bd1c`: **42/42** (Phase B mit echtem Systembenutzer `opa-peters-app`, root-eigenem Programmordner, `.git` 710, `origin` auf sich selbst wie auf dem echten Server; neu: Aufruf ohne Angaben, fehlende Freigabe, Freigabe-Markierung, nur eine Bestätigung, Quelle statt Programmordner als `origin`, zweites Update ohne Kennwortabfrage, „bereits aktuell“, tmux-Sitzung (Attrappe), Pfeiltasten-Bereinigung, Rückweg).
 - `werkzeuge/update_test.py` 16/16.
 - Nicht geprüft: echtes systemd/journalctl, echtes tmux mit Terminal (nur Attrappe), GitHub-Zugang des Servers, Python-Version des Servers, echte Netzabschottung (`ip` fehlt hier).
+
+## 29.12.2026 – Artikelpreise brutto
+
+- `php werkzeuge/wordpress_bestelluebertragung_test.php`: 71/71 (neu 67–71: brutto, Summe passt zur Bestellsumme, Unterschrift, kein doppelter Aufschlag, ohne Mehrwertsteuer unverändert).
+- Nicht geprüft: Bestellübertragung 1.1.3 auf der Testkopie (dort läuft 1.1.2).

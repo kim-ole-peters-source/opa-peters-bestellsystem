@@ -35,13 +35,13 @@ Shop-Abgleich 0.1.3, Produktübersicht 0.3.2, Warenkorb 0.1.4, Bestelllink 0.1.1
 Zweig `dev/phase3-wunschtermin-2026-12-29`, enthält alles davor. T07 und T08 mit nachgebautem WooCommerce geprüft. Offen: Werte des Betreibers.
 
 ## Shop-Weiterentwicklung, Phase 4: Abholtag je Artikel (29.12.2026)
-Zweig `dev/phase4-abholtage-2026-12-29` (enthält alles davor), nicht eingespielt. **Offen:** Probe auf der Testkopie; Entscheidung, ob Kunden verschiedene Abholtage wählen dürfen; Teilabholung wird nicht einzeln abgehakt.
+Zweig `dev/phase4-abholtage-2026-12-29` (enthält alles davor), nicht eingespielt. Entschieden am 29.12.2026: Kunden wählen einen gemeinsamen Tag oder verschiedene Tage je Artikel. **Offen:** Probe auf der Testkopie; Teilabholung wird nicht einzeln abgehakt.
 
 ## Shop-Weiterentwicklung, Phase 3: Aktionen (29.12.2026)
 Zweig `dev/phase3-aktionen-2026-12-29` (enthält alles davor), nicht installiert. **Offen:** Probe auf der Testkopie; Kurzbefehle auf Startseite und Shopseite setzen; Texte und Bilder der ersten Aktion.
 
 ## Shop-Weiterentwicklung, Phase 5: Bestelllink (29.12.2026)
-Zweig `dev/phase5-bestelllink-2026-12-29` (enthält alles davor), nicht installiert. **Offen:** Probe auf der Testkopie, Entscheidung über den Absender der Erinnerungsmails, gemeinsame Kasse mit Vitrinen. Siehe `docs/BESTELLLINK.md`.
+Zweig `dev/phase5-bestelllink-2026-12-29` (enthält alles davor), nicht installiert. **Offen:** Erinnerungsmails (Absender ist die Zentrale, entschieden am 29.12.2026), gemeinsame Kasse mit Vitrinen. Siehe `docs/BESTELLLINK.md`.
 
 ## Shop-Weiterentwicklung, Phase 4: Produktnummern in der Übertragung (29.12.2026)
 Zweig `dev/phase4-produktnummern-2026-12-29` (enthält alles davor). Plugin „Bestellübertragung“ 1.1.0, nicht installiert. Die Zentrale nimmt die Nummern seit Phase 2 entgegen. **Offen:** Probe auf der Testkopie; ein Abholtag je Position wird in der Zentrale noch nicht gespeichert, deshalb bleibt „Verschiedene Abholtage“ im Warenkorb aus.

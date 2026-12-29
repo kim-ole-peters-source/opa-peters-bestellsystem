@@ -14,6 +14,12 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 29.12.2026 – Artikelpreise brutto (Zweig `dev/phase3-wunschtermin-2026-12-29`)
+
+**Datenbank:** keine Änderung. Nicht live. **Rückrollen:** Bestellübertragung 1.1.2.
+
+- **Geändert:** Bestellübertragung 1.1.3 schickt die Artikelpreise mit Mehrwertsteuer an die Zentrale, passend zur Bestellsumme. Bereits übertragene Bestellungen ändern sich dadurch nicht von selbst.
+
 ### 29.12.2026 – Wunschtermin und frühester Abholtag (Zweig `dev/phase3-wunschtermin-2026-12-29`)
 
 Nirgends installiert, keine Änderung an Zentrale oder Datenbank. **Rückrollen:** vorige Fassung der beiden Plugins.

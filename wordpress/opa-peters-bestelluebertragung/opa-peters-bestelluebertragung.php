@@ -2,7 +2,7 @@
 /**
  * Plugin Name: OPA PETERS – Bestellübertragung (dauerhaft)
  * Description: Hält jede an die OPA PETERS Zentrale geschickte Bestellung fest, bis die Zentrale den Empfang bestätigt. Wiederholt mit wachsenden Abständen ohne zeitliche Grenze und beantwortet unterschriebene Abgleichsanfragen der Zentrale. Ändert keine Bestellungen, verschickt keine Kundenmails, bucht keine Reservierungen.
- * Version: 1.1.2
+ * Version: 1.1.3
  * Requires PHP: 7.4
  * Author: OPA PETERS
  */
@@ -29,7 +29,7 @@ if (!defined('ABSPATH')) { exit; }
  * in der die Bestellung ohnehin liegt.
  */
 final class OPBU_Uebertragung {
-    const VERSION = '1.1.2';
+    const VERSION = '1.1.3';
     const DB_VERSION = '1';
     const ZIEL_PFAD = '/api/webshop-bestellung';
     const CRON = 'opbu_wiederholen';
@@ -182,8 +182,17 @@ final class OPBU_Uebertragung {
                 $ohne = implode(', ', array_diff(explode(', ', $p->variante), array(implode('.', array_reverse(explode('-', $tag))))));
                 if ($ohne !== $p->variante) { $p->variante = $ohne; $neu = true; }
             }
+            if (isset($p->gesamtpreis) && (float) $o->get_total_tax() > 0) {               // die Übergabe schickt Artikelpreise netto; die Zentrale soll zeigen, was der Kunde zahlt
+                list($p->einzelpreis, $p->gesamtpreis) = self::brutto($o); $neu = true;
+            }
         }
         return $neu;
+    }
+
+    /** Einzel- und Gesamtpreis einer Position mit Mehrwertsteuer, nach Rabatt. */
+    private static function brutto($position) {
+        $summe = (float) $position->get_total() + (float) $position->get_total_tax();
+        return array(round($summe / max(1, (float) $position->get_quantity()), 2), round($summe, 2));
     }
 
     /** Der eine Name steckt im anderen: WooCommerce hängt die Größe an, die Übergabe trennt sie ab. */
@@ -675,13 +684,14 @@ final class OPBU_Uebertragung {
                 else { $hinweis[] = $d['key'] . ': ' . $d['value']; }
             }
             $menge = max(1, (float) $item->get_quantity());
+            list($einzel, $gesamt) = self::brutto($item);
             $produktart = '';
             $pid = $item->get_product_id();
             foreach (array('eistorten' => 'torte', 'eispralinen' => 'praline', 'eistonnen' => 'tonne') as $slug => $art) {
                 if ($pid && has_term($slug, 'product_cat', $pid)) { $produktart = $art; }
             }
             $posten[] = array('produkt' => $item->get_name(), 'variante' => implode(', ', $variante), 'menge' => $menge,
-                              'einzelpreis' => round((float) $item->get_total() / $menge, 2), 'gesamtpreis' => round((float) $item->get_total(), 2),
+                              'einzelpreis' => $einzel, 'gesamtpreis' => $gesamt,
                               'hinweis' => implode('; ', $hinweis), 'produktart' => $produktart);
         }
         $adresse = trim(implode("\n", array_filter(array($order->get_billing_address_1(), $order->get_billing_address_2(),

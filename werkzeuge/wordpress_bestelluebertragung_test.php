@@ -234,6 +234,7 @@ test('geänderter Inhalt wird weiterhin offen gehalten', zeile('8001')['status']
 // ---- Produktnummern je Position (ab 1.1.0)
 class TestPosition {
     public $w; function __construct($pid, $vid, $menge, $meta = array()) { $this->w = array($pid, $vid, $menge, $meta); }
+    public $netto = 0.0, $steuer = 0.0; function get_total() { return (string) $this->netto; } function get_total_tax() { return (string) $this->steuer; }
     function get_name() { return $this->w[0] === 500 ? 'Torte &amp; Eis - 15 cm' : 'Box'; } function get_product_id() { return $this->w[0]; } function get_variation_id() { return $this->w[1]; } function get_quantity() { return $this->w[2]; } function get_meta($k) { return isset($this->w[3][$k]) ? $this->w[3][$k] : ''; }
 }
 class TestBestellung { public $p, $nr; function __construct($nr, $p) { $this->nr = $nr; $this->p = $p; } function get_items() { if ($this->p === null) { throw new Exception('kaputt'); } return $this->p; } function get_order_number() { return $this->nr; } }
@@ -261,5 +262,20 @@ test('Abholtag steht nicht zusätzlich in der Größe', json_decode(letzte()['bo
 senden(zwei(9001, 'reservierung')); test('Reservierungen bleiben unverändert', letzte()['body'] === zwei(9001, 'reservierung'));
 wp_remote_post('https://bestellung.example.invalid/api/webshop-bestellung', array('body' => zwei(9001), 'headers' => array('X-OP-Signatur' => 'falsch')));
 test('ungültig unterschriebene Sendung wird nicht nachträglich gültig gemacht', letzte()['body'] === zwei(9001) && letzte()['headers']['X-OP-Signatur'] === 'falsch');
+
+// ---- Artikelpreise brutto (ab 1.1.3)
+$pos = array(new TestPosition(500, 5001, 2), new TestPosition(600, 0, 1));
+$pos[0]->netto = 71.96; $pos[0]->steuer = 5.04; $pos[1]->netto = 42.06; $pos[1]->steuer = 2.94;
+$GLOBALS['bestellungen'][9010] = new TestBestellung('9010', $pos);
+$mit = json_decode(zwei(9010), true); $mit['summe'] = 122.0;
+$mit['posten'][0] += array('einzelpreis' => 35.98, 'gesamtpreis' => 71.96); $mit['posten'][1] += array('einzelpreis' => 42.06, 'gesamtpreis' => 42.06);
+$preise = function () { $d = json_decode(letzte()['body'], true); return array_map(function ($p) { return array($p['einzelpreis'], $p['gesamtpreis']); }, $d['posten']); };
+senden(json_encode($mit)); $erste = $preise();
+test('Artikelpreise gehen brutto in die Zentrale', $erste == array(array(38.5, 77), array(45, 45)));
+test('Artikelpreise ergeben zusammen die Bestellsumme', abs(array_sum(array_column($erste, 1)) - 122.0) < 0.001);
+test('Sendung mit Bruttopreisen gültig unterschrieben', letzte()['headers']['X-OP-Signatur'] === hash_hmac('sha256', letzte()['body'], $GLOBALS['geheim']));
+senden(letzte()['body']); test('erneutes Senden schlägt die Steuer nicht noch einmal auf', $preise() == $erste);
+$pos[0]->steuer = $pos[1]->steuer = 0.0; senden(json_encode($mit));
+test('ohne Mehrwertsteuer bleiben die Preise unverändert', $preise() == array(array(35.98, 71.96), array(42.06, 42.06)));
 
 echo "$anz Prüfungen bestanden.\n";
