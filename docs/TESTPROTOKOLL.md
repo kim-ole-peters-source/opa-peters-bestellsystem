@@ -11,7 +11,7 @@ Darum gibt es vier Stufen.
 
 ## Vorschau im Live-Shop: zwei Funde (29.12.2026)
 
-Produktübersicht 0.4.3, Warenkorb 0.1.6. `wordpress_katalog_test.py` **45/45**, `wordpress_warenkorb_test.py --teil browser` **63/63**.
+Produktübersicht 0.4.4, Warenkorb 0.1.6. `wordpress_katalog_test.py` **45/45**, `wordpress_warenkorb_test.py --teil browser` **63/63**.
 Die Webseite hat einen älteren seitlichen Warenkorb (`#opk-wurzel`, Klassen `opk…`), der auf der Testkopie fehlte. Folgen: Die Shopseite war wegen gleicher Klassennamen unbrauchbar, und es wären zwei Warenkörbe aufgegangen. Behoben: eigene Klassen `opkat…`; der ältere Warenkorb wird entfernt, solange der neue für den Besucher eingeschaltet ist.
 Dritter Fund: Die zentrale Buchungsverwaltung (Snippet 165) setzt an der Kasse ein eigenes Terminfeld samt Prüfung ein; beides entfällt jetzt bei eingeschaltetem Warenkorb (im Prüfstand nachgestellt, `--teil kern` 63/63). Einmal scheiterte G6 (160 gleichzeitige Bestellungen, rund 300 Verklemmungen): eine Bestellung wurde sicher abgelehnt statt angenommen, nicht wiederholbar.
 

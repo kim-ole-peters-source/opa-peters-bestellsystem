@@ -2,7 +2,7 @@
 /**
  * Plugin Name: OPA PETERS – Produktübersicht mit Schnellauswahl
  * Description: Stellt den Kurzbefehl [opa_katalog kategorie="eistorten"] bereit: alle Produkte einer Kategorie, Größe und Menge ohne Seitenwechsel wählen, freiwilliger Filter nach Personenzahl. Zeigt außerdem Verkaufsaktionen der Zentrale: [opa_aktionen platz="start"] und Seiten unter /aktion/NAME/. Unter WooCommerce > Produktübersicht lassen sich die Bestellübersicht auf der Shopseite, Direktkacheln, Angaben auf Produktseiten und die Leiste am Telefon einschalten. Ab Werk ist alles aus.
- * Version: 0.4.3
+ * Version: 0.4.4
  * Requires PHP: 7.4
  * Author: OPA PETERS
  */
@@ -21,7 +21,7 @@ if (!defined('ABSPATH')) { exit; }
  * Nach dem Hinzufügen meldet die Seite die WooCommerce-Ereignisse „added_to_cart“; ein seitlicher Warenkorb kann sich daran öffnen.
  */
 final class OPK_Katalog {
-    const VERSION = '0.4.3';
+    const VERSION = '0.4.4';
     const WEGE = array('eistorten' => array('Eistorten', '/eistorten/'), 'eispralinen' => array('Eispralinen', '/eispralinen/'), 'eisvitrinen' => array('Eisvitrinen', '/eisvitrinen/'), 'eistonnen' => array('Eistonnen', '/eistonne/'));
     const KACHELTEXT = array('eistorten' => 'Direkt zum Sortiment', 'eispralinen' => 'Boxen und Sorten', 'eisvitrinen' => 'Direkt zur Reservierung', 'eistonnen' => 'Individuell anfragen');
     const MAX_MENGE = 999;
@@ -416,6 +416,8 @@ final class OPK_Katalog {
     public static function leiste() {
         if (!self::aktiv('leiste') || is_admin() || (function_exists('is_checkout') && is_checkout())) { return; }           // an der Kasse stört sie den Bestellknopf
         echo '<nav class="opkat-leiste" aria-label="Schnellzugriff"><a href="' . esc_url(home_url('/')) . '">Start</a><a href="' . esc_url(home_url('/shop/')) . '">Shop</a><a href="' . esc_url(home_url('/standorte/')) . '">Standorte</a><a href="' . esc_url(wc_get_cart_url()) . '">Warenkorb</a></nav>';
+        // Der runde Cookie-Knopf (Cookiez, eigenes Shadow DOM) läge sonst auf „Start“
+        echo '<script>(function(n){var h=document.getElementById("cookiez-banner"),s=h&&h.shadowRoot;if(!s){if(n<20){setTimeout(arguments.callee,500,n+1);}return;}var c=document.createElement("style");c.textContent="@media (max-width:640px){.cc-root .cc-reopen-wrapper{bottom:calc(65px + env(safe-area-inset-bottom)) !important}}";s.appendChild(c);})(0);</script>';
     }
 
     private static function stil() { wp_enqueue_style('opa-katalog', plugins_url('katalog.css', __FILE__), array(), self::VERSION); }
