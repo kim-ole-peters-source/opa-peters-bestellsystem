@@ -11,7 +11,10 @@ Darum gibt es vier Stufen.
 
 ## Produktübersicht 0.4.0: Shopseite, Startseite, Produktseiten (29.12.2026)
 
-`wordpress_katalog_test.py` **45/45** (11 neu, N1–N11: ab Werk unverändert, Vorschau nur für Verwalter, Kauf von der Bestellübersicht, Kacheln, Produktangaben, 320 und 390 Pixel). **Nicht getestet:** echtes WordPress, Zusammenspiel mit Cookie-Fenster und Seiten-Cache.
+`wordpress_katalog_test.py` **45/45** (11 neu, N1–N11: ab Werk unverändert, Vorschau nur für Verwalter, Kauf von der Bestellübersicht, Kacheln, Produktangaben, 320 und 390 Pixel). 
+
+Auf `testkopie3` (0.4.2, Vorschau für Verwalter, künstliche Texte): `/shop/` mit Kopf und Fuß der Webseite, unveränderter Adresse und Canonical, 14 Torten und 2 Pralinenprodukte, Hochzeitstorte ausgenommen; Suche unverändert; Angaben auf Torten- und Pralinenseiten, nicht bei der Hochzeitstorte; Kacheln auf der Testseite `tkp-start`, alle Ziele erreichbar; Telefonleiste bei 390 Pixel ohne Querscrollen, kein weiteres festes Element an der Stelle. Bestellübertragung 1.1.3: künstliche Bestellung 2050, Artikelpreis 35,00 gleich Summe 35,00 (brutto). Befund: Einstellungsseite hatte dieselbe Adresse wie eine Seite des Testkopie-Schutzes, behoben in 0.4.1.
+**Nicht getestet:** Leiste an der Kasse mit gefülltem Warenkorb im echten WordPress, Produktbilder (fehlen auf der Kopie), Seiten-Cache für Gäste, echte Telefone.
 
 ## Probe der fünf Plugins auf der Testkopie (29.12.2026, Zweig `dev/phase3-wunschtermin-2026-12-29`)
 

@@ -52,6 +52,6 @@ Angelegt, freigegeben und befristet wird nur in der Zentrale. Jeder Platz ersche
 
 **Vor dem Einsatz zu klären:** Kurznamen der echten Kategorien; ob die Snippets für Termin und Menge `woocommerce_add_to_cart_validation` nutzen; Zusammenspiel mit Astra, Elementor und dem Seiten-Cache (Saisonwechsel erfordert Leeren des Caches; der Kauf ist unabhängig davon gesperrt).
 
-**Noch offen in Phase 3:** Probe von 0.4.0 auf der Testkopie, Weiterleitungen und Suchmaschinen (T31, braucht Search-Console-Daten).
+**Noch offen in Phase 3:** Weiterleitungen und Suchmaschinen (T31, braucht Search-Console-Daten).
 
 **Rückweg:** Schalter auf Aus, Kurzbefehle entfernen, Plugin abschalten. Es speichert nur seine Einstellungen (`opk_einstellungen`).
