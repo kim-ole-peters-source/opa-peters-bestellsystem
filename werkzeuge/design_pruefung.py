@@ -28,7 +28,7 @@ VERWALTUNG = ["/admin", "/admin?standort=schwarzenbek", "/admin/orders", "/admin
               "/admin/bereich?b=bestellungen", "/admin/bereich?b=personal", "/admin/personal/urlaub", "/admin/personal/konto", "/admin/personal/statistik",
               "/admin/lieferanten", "/admin/artikel", "/admin/offene-punkte", "/admin/produktion/rueckgaben",
               "/admin/geraete", "/admin/kundenbestellungen/kalender", "/admin/kalkulation/rezept"]
-STANDORT = ["/cockpit", "/meine-bestellungen", "/messages/select", "/standort/zeit", "/", "/inventur", "/standort/auftraege", "/standort/produktion"]
+STANDORT = ["/cockpit", "/messages/select", "/standort/zeit", "/", "/inventur", "/standort/auftraege", "/standort/produktion"]
 OFFEN = ["/admin/login", "/login"]
 
 MESS = """() => {

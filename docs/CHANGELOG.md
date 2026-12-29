@@ -14,6 +14,18 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 29.12.2026 – Standortgeräte: Kundenabholung, Nachrichten und Tagesaufgaben mit PIN, einfachere Suche (Zweig `dev/standort-abholung-2026-12-29`, baut auf `6c91614` auf)
+
+**Datenbank:** keine Migration. **Rückrollen:** nur Programm (`opa-update zurueck`); gespeicherte Vermerke, Nachrichten und Aufgaben bleiben lesbar. **Kosten:** keine. **Nicht eingespielt.**
+
+- **Entfernt:** „Bestellsuche“ und „Eigene Bestellungen“ am Standort. Es gibt nur noch „Kundenauftrag suchen“; die alte Adresse leitet dorthin. Interne Bestellungen bleiben gespeichert und in der Verwaltung sichtbar.
+- **Geändert:** „Kundenauftrag suchen“ findet mit Vorname, Teil des Namens oder Datum (z. B. `24.12.`, `24. Dezember`, `heute`), auch kombiniert, dazu weiter Bestellnummer und Telefon. Gesucht wird am eigenen Standort. Treffer sind antippbare Zeilen, am Handy lesbar.
+- **Geändert:** Der Text eines Änderungswunsches vom Standort steht in der Verwaltung fett und rot.
+- **Geändert:** Nachrichten öffnen am Standort erst nach der persönlichen PIN, jede Person sieht nur ihre eigenen. **Neu:** Hinweisfenster nach dem Einstempeln bei ungelesenen Nachrichten.
+- **Geändert:** Die Tagesübersicht hat statt „Heutige Abholung(en)“ einen Bereich „Kundenbestellungen heute“ ohne interne Bestellungen. Abholung nur mit PIN und Angabe: bezahlt, schon vorher bezahlt, Rechnung, bezahlt und Rechnung. Der Vermerk mit Zeit, Standort und Name steht im Auftrag der Verwaltung.
+- **Geändert:** Tagesaufgaben lassen sich nur mit PIN abhaken und zurücknehmen; die Namensauswahl entfällt.
+- **Sicherheit:** PIN, Angabe zur Zahlung, Standort und Unternehmen prüft der Server. Ohne PIN zeigt das Gerät nur, dass Nachrichten vorliegen, weder Inhalt noch Empfänger.
+
 ### 29.12.2026 – Sammelbearbeitung in allen Bereichen (Zweig `dev/sammelbearbeitung-2026-12-29`, baut auf `64888ed` auf)
 
 **Datenbank:** keine Migration. **Rückrollen:** nur Programm (`opa-update zurueck`); was gesammelt bearbeitet oder gelöscht wurde, bleibt so. **Kosten:** keine. **Nicht eingespielt.**

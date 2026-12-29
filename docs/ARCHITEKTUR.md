@@ -812,3 +812,11 @@ Die Gestaltung der internen Oberflächen liegt zentral in `static/design.css` (T
 ## Sammelbearbeitung (29.12.2026)
 
 `sammelbearbeitung.py` beschreibt je Liste die erlaubten Aktionen (`BEREICHE`). `POST /admin/sammel` ruft für jeden ausgewählten Eintrag die vorhandene Einzelaktion über `_post_verteilen` auf und wertet deren Weiterleitung (`msg`/`error`) aus. Es gibt keinen zweiten Schreibweg; ein Fehler bei einem Eintrag hält die übrigen nicht auf (keine gemeinsame Transaktion). Vorab geprüft werden Recht, Anzahl (500), Auswahlwerte und, wo eine Tabelle angegeben ist, die Zugehörigkeit zum Unternehmen. Neue Liste: Eintrag in `BEREICHE`, Zeile mit `sb.zeile(...)`, einmal `sb.leiste(h, ...)`.
+
+## Standortgeräte (29.12.2026)
+
+- `standort_nachrichten.py`: `/messages*` führt zur PIN-Seite. Nach gültiger PIN (`bestellwesen.pin_zuordnen`) gilt ein signiertes, zehn Minuten gültiges Kennzeichen für Person und Standort (dasselbe Verfahren wie in `verwaltung_ap11`). Gelesen wird aus der vorhandenen Tabelle `cockpit_messages`, gefiltert auf Unternehmen und Empfänger. `hinweisfenster` liefert das Fenster nach dem Einstempeln.
+- `auftraege.abholung_bestaetigen` lehnt eine Abholung ohne Angabe zu Zahlung oder Rechnung ab. `VERMERKE` übersetzt die vier Auswahlmöglichkeiten in die vorhandenen Felder für Zahlung und Rechnung, keine neuen Spalten.
+- `auftraege.suche_zerlegen` trennt Datum und Namen, `suche_standort` sucht mit `op_passt` nur im eigenen Standort.
+- `verwaltung_auftraege.abholungen_heute` ist die einzige Quelle für „Kundenbestellungen heute“.
+- `/cockpit/task` verlangt immer die PIN; ein mitgeschickter Name wird nicht mehr ausgewertet.
