@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""UX-Test der Oberfläche (Chromium, Geräte nachgebildet): acht Hauptbereiche, Rollen, Übersicht, Standortgerät-Abläufe, Tabellen als Karten,
+"""UX-Test der Oberfläche (Chromium, Geräte nachgebildet): vier feste Knöpfe und „Mehr“, Rollen, Übersicht, Standortgerät-Abläufe, Tabellen als Karten,
 Formularschutz. Eigene Instanz, künstliche Daten, Testmodus. Keine Safari-/WebKit-Prüfung (hier nicht verfügbar).
 
 Aufruf:  LASTTEST_SERVERLOG=/tmp/ux-test.log python3 -u werkzeuge/uxtest_web.py [Fotoordner]
@@ -28,6 +28,14 @@ PW = "Kornfeld-Tulpe-5Q!Marzipan"
 APP_SECRET = "lasttest-geheimnis"
 FOTOS = sys.argv[1] if len(sys.argv) > 1 else ""
 ERG = []
+# Unterpunkte des Menüs bis 29.12.2026 (vor „Heute zuerst“): keiner darf verloren gehen
+FRUEHERES_MENUE = (
+    "/admin", "/admin/aufgaben", "/admin/kundenbestellungen", "/admin/orders", "/admin/einkauf", "/admin/shop", "/admin/produktion", "/admin/kalender",
+    "/admin/produktion/rueckgaben", "/admin/products", "/admin/lieferanten", "/admin/rechnungen", "/admin/kalkulation", "/admin/rezepte", "/admin/inventur",
+    "/admin/personal", "/admin/personal/freigaben", "/admin/personal/urlaub", "/admin/personal/konto", "/admin/personal/lohn", "/admin/personal/statistik",
+    "/admin/messages", "/admin/benachrichtigungen", "/admin/locations", "/admin/settings", "/admin/mailkonten", "/admin/benutzer", "/admin/sicherung",
+    "/admin/geraete", "/admin/protokoll", "/admin/system",
+)
 
 
 def melde(n, text, gut, info=""):
@@ -116,44 +124,56 @@ def main():
                     os.makedirs(FOTOS, exist_ok=True)
                     seite.screenshot(path=os.path.join(FOTOS, name), full_page=False)
 
-            # ---------------- Navigation: acht Bereiche
+            # ---------------- Navigation: feste Knöpfe
             c = ctx(1440)
             s = c.new_page()
             fehler = []
             s.on("pageerror", lambda e: fehler.append(str(e)[:120]))
             s.goto(lt.BASIS + "/admin/personal/freigaben", wait_until="load")
-            bereiche = s.locator(".seite-nav .nav-bereich-link").all_inner_texts()
-            melde("U1", "Seitenleiste zeigt genau die sieben Hauptbereiche in fester Reihenfolge", [x.strip() for x in bereiche] == ["Übersicht", "Bestellungen", "Produktion & Kalender", "Artikel & Rezepturen", "Personal", "Kommunikation", "Einstellungen"], bereiche)
-            akt = s.locator(".seite-nav .nav-bereich-link[aria-current=page]")
-            melde("U2", "Aktueller Hauptbereich (Personal) ist markiert, Unterpunkt „Zeiten und Freigaben“ ebenfalls", akt.count() == 1 and akt.get_attribute("data-bereich") == "personal"
-                  and s.locator(".nav-unter a[aria-current=page]").all_inner_texts() == ["Zeiten und Freigaben"], akt.count())
-            melde("U3", "Untere Leiste und Bereichsleiste sind am großen Bildschirm ausgeblendet", not s.locator(".untere-leiste").is_visible() and not s.locator(".bereichsleiste").is_visible())
+            bereiche = [x.strip() for x in s.locator(".seite-nav a").all_inner_texts()]
+            melde("U1", "Links stehen genau die fünf festen Knöpfe in fester Reihenfolge", bereiche == ["Heute", "Aufträge", "Produktion", "Nachrichten", "Mehr"], bereiche)
+            melde("U2", "Personal liegt hinter „Mehr“: „Mehr“ ist markiert, der Reiter „Zeiten und Freigaben“ ebenfalls", [x.strip() for x in s.locator(".seite-nav a[aria-current=page]").all_inner_texts()] == ["Mehr"]
+                  and s.locator(".bereichsleiste a[aria-current=page], .vw-reiter [aria-current=page], .vw-reiter [aria-selected=true]").count() >= 1)
+            melde("U3", "Untere Leiste ist am großen Bildschirm ausgeblendet", not s.locator(".untere-leiste").is_visible())
             foto(s, "desktop_personal_freigaben.png")
             melde("U4", "Keine JavaScript-Fehler (Desktop)", not fehler, fehler)
             s.goto(lt.BASIS + "/admin", wait_until="load")
             foto(s, "desktop_uebersicht.png")
-            # Übersicht: dringende Vorgänge oben, jede Karte führt zu einer erreichbaren Seite
-            texte = s.locator(".kennzahlen-block .kennzahl span").all_inner_texts()
-            erwartet = ["neue Kundenaufträge", "offene Änderungswünsche", "Rechnungsanforderungen", "zu bestätigende Arbeitszeiten", "offene interne Bestellungen", "überfällige Produktionsaufträge"]
-            melde("U5", "Übersicht beginnt mit den sechs dringenden Vorgängen", all(any(e in t for t in texte) for e in erwartet), texte)
-            ziele = s.locator(".kennzahlen-block .kennzahl").evaluate_all("els => els.map(e => e.getAttribute('href'))")
-            gut = True
-            for z in ziele:
-                st, _, _ = lt.ruf(z, cookie="admin=" + chef)
-                gut = gut and st == 200
-            melde("U6", "Jede Karte der Übersicht führt zu einer erreichbaren Bearbeitungsseite", gut and len(ziele) >= 6, ziele)
-            doppelt = [t for t in texte if texte.count(t) > 1]
-            melde("U7", "Keine doppelt dargestellten Kennzahlen", not doppelt, doppelt)
+            # Startseite „Heute“: nächste Abholung groß, darunter was zu tun ist; jede Zeile führt zu einer erreichbaren Seite
+            texte = s.locator(".heute-punkt span").all_inner_texts()
+            karte = s.locator(".heute-karte").inner_text()
+            namen = ("Familie Müller", "Frau Schneider", "Herr Weber")
+            melde("U5", "Startseite zeigt groß die nächste Abholung oder sagt, dass keine mehr ansteht", any(n in karte for n in namen) or "Keine weitere Abholung" in karte, karte)
+            melde("U5a", "Alle offenen Abholungen von heute stehen auf der Startseite", all(n in s.locator("main").inner_text() for n in namen))
+            ziele = s.locator(".heute-karte a, a.heute-punkt, a.heute-zeile, .heute-mehr a").evaluate_all("els => els.map(e => e.getAttribute('href'))")
+            tot = [(z, st) for z in ziele for st in [lt.ruf(z, cookie="admin=" + chef)[0]] if st != 200]
+            melde("U6", "Jeder Eintrag der Startseite führt zu einer erreichbaren Bearbeitungsseite", not tot and len(ziele) >= 4, tot or ziele)
+            alle_texte = s.locator(".heute-punkt span:not(.vw-pfeil)").all_text_contents()
+            doppelt = [t for t in alle_texte if alle_texte.count(t) > 1]
+            melde("U7", "Nichts steht doppelt unter „Zu erledigen“", not doppelt, doppelt)
+            # Vollständigkeit: jede Funktion des früheren Menüs ist weiter mit höchstens zwei Klicks erreichbar
+            s.goto(lt.BASIS + "/admin/mehr", wait_until="load")
+            menue = set(s.locator(".seite-nav a, .mehr-karte a").evaluate_all("els => els.map(e => e.getAttribute('href'))"))
+            for h in ("/admin/messages", "/admin/kundenbestellungen", "/admin/produktion"):
+                s.goto(lt.BASIS + h, wait_until="load")
+                menue.update(s.locator(".bereichsleiste a").evaluate_all("els => els.map(e => e.getAttribute('href'))"))
+            fehlt = [h for h in FRUEHERES_MENUE if h not in menue]
+            melde("U6a", f"Alle {len(FRUEHERES_MENUE)} Funktionen des früheren Menüs sind weiter erreichbar", not fehlt, fehlt)
+            schlecht = [(h, lt.ruf(h, cookie="admin=" + chef)[0]) for h in FRUEHERES_MENUE if lt.ruf(h, cookie="admin=" + chef)[0] != 200]
+            melde("U6b", "... und öffnen sich", not schlecht, schlecht)
             s.goto(lt.BASIS + "/admin?standort=schwarzenbek", wait_until="load")
-            melde("U8", "Standortfilter: Hinweis und Kennzeichnung „alle Standorte“ bei nicht filternden Karten", s.locator(".vw-filterhinweis").count() == 1 and s.locator(".kz-alle").count() >= 4, s.locator(".kz-alle").count())
+            melde("U8", "Standortfilter: Hinweis, dass nur ein Standort gezeigt wird", s.locator(".vw-filterhinweis").count() == 1 and "Familie Müller" in s.locator("main").inner_text())
+            s.goto(lt.BASIS + "/admin?standort=buechen", wait_until="load")
+            melde("U8a", "Standortfilter: Aufträge des anderen Standorts erscheinen nicht", not any(n in s.locator("main").inner_text() for n in namen))
             c.close()
 
             # ---------------- Rolle: Rechnungsprüfung (Schlüssel „buchhaltung“) sieht nur ihre Bereiche
             c = ctx(1440, wert=buch)
             s = c.new_page()
             s.goto(lt.BASIS + "/admin/rechnungen", wait_until="load")
-            br = [x.strip() for x in s.locator(".seite-nav .nav-bereich-link").all_inner_texts()]
-            melde("U9", "Rollenabhängige Navigation: Rechnungsprüfung ohne Personal und ohne Einstellungen", "Artikel & Rezepturen" in br and "Buchhaltung" not in br and "Personal" not in br and "Einstellungen" not in br, br)
+            s.goto(lt.BASIS + "/admin/mehr", wait_until="load")
+            br = s.locator(".seite-nav, .mehr-raster").all_inner_texts().__str__()
+            melde("U9", "Rollenabhängige Navigation: Rechnungsprüfung ohne Personal und ohne Einstellungen", "Artikel und Rezepte" in br and "Buchhaltung" not in br and "Mitarbeiter" not in br and "Datensicherung" not in br, br)
             c.close()
 
             # jede Rolle: kein Menüpunkt (Seitenleiste, Mehr, Bereichsseiten) führt zu „kein Zugriff“
@@ -162,7 +182,8 @@ def main():
                 c = ctx(1440, wert=ck)
                 s = c.new_page()
                 s.goto(lt.BASIS + "/admin/mehr", wait_until="load")
-                bereiche_ids = s.locator(".bereich-zeile").evaluate_all("els => els.map(e => e.getAttribute('href'))")
+                ziele.update(s.locator(".seite-nav a, a.mehr-zeile").evaluate_all("els => els.map(e => e.getAttribute('href'))"))
+                bereiche_ids = s.locator(".mehr-karte h3 a").evaluate_all("els => els.map(e => e.getAttribute('href'))")
                 ziele.update(bereiche_ids)
                 for h in list(bereiche_ids):
                     s.goto(lt.BASIS + h, wait_until="load")
@@ -190,11 +211,12 @@ def main():
                     foto(s, "iphone_uebersicht.png")
                     s.goto(lt.BASIS + "/admin/mehr", wait_until="load")
                     foto(s, "iphone_mehr.png")
-                    zeilen = [x.split("\n")[0].strip() for x in s.locator(".bereich-zeile").all_inner_texts()]
-                    melde("U13", "Mehr: alle acht Bereiche als große Liste", len(zeilen) == 8, zeilen)
-                    s.locator(".bereich-zeile", has_text="Bestellungen").first.click()
+                    zeilen = [x.strip() for x in s.locator(".mehr-karte h3").all_inner_texts()]
+                    melde("U13", "Mehr: die übrigen fünf Bereiche mit direkten Knöpfen", len(zeilen) == 5 and s.locator("a.mehr-zeile").count() >= 20, zeilen)
+                    melde("U13a", "Mehr: ohne waagerechtes Scrollen, Zeilen mindestens 44 px hoch", s.evaluate(UEBERLAUF) <= 1 and s.locator("a.mehr-zeile").evaluate_all("els => Math.min(...els.map(e => e.getBoundingClientRect().height))") >= 44)
+                    s.locator(".mehr-karte h3 a", has_text="Standorte und Einkauf").click()
                     s.wait_for_load_state("load")
-                    melde("U14", "Bereichsseite listet die Unterfunktionen (Kundenaufträge, Interne Bestellungen, Einkauf, Onlineshop)", all(x in s.locator(".bereich-karte").all_inner_texts().__str__() for x in ("Kundenaufträge", "Interne Bestellungen", "Einkauf", "Onlineshop")))
+                    melde("U14", "Bereichsseite listet die Unterfunktionen (Interne Bestellungen, Einkauf, Onlineshop, Tagesaufgaben)", all(x in s.locator(".bereich-karte").all_inner_texts().__str__() for x in ("Interne Bestellungen", "Einkauf", "Onlineshop", "Tagesaufgaben")))
                     foto(s, "iphone_bereich_bestellungen.png")
                     s.goto(lt.BASIS + "/admin/messages", wait_until="load")
                     melde("U15", "Bereichsleiste mit den Unterpunkten des Bereichs (Kommunikation)", s.locator(".bereichsleiste a").count() == 2)
@@ -220,20 +242,36 @@ def main():
             s = c.new_page()
             s.goto(lt.BASIS + "/admin/kundenbestellungen?sicht=alle&suche=Schneider", wait_until="load")
             chips = [x.split("(")[0].strip() for x in s.locator(".vw-chip:not(.kb-chip-quelle)").all_inner_texts()]
-            melde("U50", "Kundenaufträge: Filter Heute, Kommende, Offen, Erledigt, Archiv", chips == ["Heute", "Kommende", "Offen", "Erledigt", "Archiv"], chips)
-            s.locator(".kb-zeile a").first.click()
+            melde("U50", "Aufträge: Filter Heute, Morgen, 7 Tage, Offen, Erledigt, Alle", chips == ["Heute", "Morgen", "7 Tage", "Offen", "Erledigt", "Alle"], chips)
+            s.locator("a.kb-auftrag").first.click()
             s.wait_for_load_state("load")
-            rueck = s.locator("a.button", has_text="Zurück zur Liste").get_attribute("href")
+            rueck = s.locator("a.button", has_text="Zurück zur Übersicht").get_attribute("href")
             melde("U51", "Aus dem Auftrag zurück: Filter und Suche bleiben erhalten", "sicht=alle" in rueck and "suche=Schneider" in rueck, rueck)
-            s.locator("a.button", has_text="Zurück zur Liste").click()
+            s.locator("a.button", has_text="Zurück zur Übersicht").click()
             s.wait_for_load_state("load")
-            melde("U52", "Nach dem Zurückgehen ist die Suche noch gefüllt und der Filter gesetzt", s.locator("input[name=suche]").input_value() == "Schneider" and s.locator(".vw-chip[aria-pressed=true]", has_text="Archiv").count() == 1)
+            melde("U52", "Nach dem Zurückgehen ist die Suche noch gefüllt und der Filter gesetzt", s.locator("input[name=suche]").input_value() == "Schneider" and s.locator(".vw-chip[aria-pressed=true]", has_text="Alle").count() == 1)
+            c.close()
+
+            # ---------------- Auftrag: ein großer nächster Schritt, Seltenes eingeklappt, Meldung nach dem Speichern
+            c = ctx(390, 844)
+            s = c.new_page()
+            s.goto(lt.BASIS + "/admin/kundenbestellung?id=2", wait_until="load")
+            melde("U53", "Auftrag: genau ein großer nächster Schritt, Bearbeiten und Löschen eingeklappt", s.locator(".akte-schritt button").count() == 1 and not s.locator("#bearbeiten").is_visible() and not s.locator("input[name=sicher]").is_visible())
+            s.click("text=Auftrag ändern oder stornieren")
+            s.fill("#bearbeiten input[name=f_kunde_name]", "Frau Neu")
+            s.click("#bearbeiten >> text=Änderung speichern")
+            s.wait_for_load_state("load"); s.wait_for_timeout(300)
+            melde("U54", "Nach dem Speichern: Meldung erscheint, der Bereich steht wieder offen, Name ist geändert", "Änderung übernommen" in s.locator("body").inner_text() and s.locator("#bearbeiten").is_visible() and "Frau Neu" in s.content(), s.url)
+            fragen = []
+            s.on("dialog", lambda d: (fragen.append(d.message), d.dismiss()))
+            s.click("text=Diesen Vorgang löschen"); s.check("input[name=sicher]"); s.click(".kb-knopf-rot"); s.wait_for_timeout(400)
+            melde("U55", "Löschen fragt nach; bei „Abbrechen“ bleibt der Auftrag erhalten", len(fragen) == 1 and sqlite3.connect(DB).execute("SELECT COUNT(*) FROM kb_bestellungen WHERE id=2").fetchone()[0] == 1, fragen)
             c.close()
 
             # ---------------- Tabellen als Karten (Handy)
             c = ctx(390, 844)
             s = c.new_page()
-            s.goto(lt.BASIS + "/admin/kundenbestellungen", wait_until="load")
+            s.goto(lt.BASIS + "/admin/benutzer", wait_until="load")
             s.wait_for_timeout(300)
             tab = s.locator("table.op-karten").first
             if tab.count():
@@ -262,7 +300,7 @@ def main():
             melde("U23", "Standort: Fortschrittsbalken der Tagesaufgaben sichtbar", s.locator(".aufgaben-balken").count() == 1)
             melde("U24", "Standort: untere Leiste (Heute, Bestellen, Aufträge, Zeiten, Mehr) – fünf Einträge", len(s.locator(".standort-unten > a, .standort-unten > details").all()) == 5 and not s.locator(".standort-tabs").is_visible())
             s.locator(".standort-unten summary").click()
-            melde("U25", "Standort: „Mehr“ öffnet Blatt mit Nachrichten, Beleg, Abmelden", all(x in s.locator(".standort-mehr-blatt").inner_text() for x in ("Nachrichten", "Beleg fotografieren", "Abmelden")))
+            melde("U25", "Standort: „Mehr“ öffnet Blatt mit Nachrichten, Produktion, Abmelden", all(x in s.locator(".standort-mehr-blatt").inner_text() for x in ("Nachrichten", "Produktion", "Abmelden")))
             melde("U26", "Standort: Startseite ohne waagerechtes Scrollen", s.evaluate(UEBERLAUF) <= 1, s.evaluate(UEBERLAUF))
             # Ablauf: Einstempeln = Kachel, PIN, Bestätigung (drei Berührungen)
             s.goto(lt.BASIS + "/cockpit", wait_until="load")

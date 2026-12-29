@@ -3,7 +3,21 @@
 **Zweig:** `design-manufaktur-premium` · Basis: Commit `076b84b` · Keine Datenbankänderung, nichts auf dem Produktivserver eingespielt.
 Maßgeblich bleibt `docs/MASTERAUFTRAG.md`; Designregeln stehen in `docs/DESIGNSYSTEM.md`, Suche in `docs/SUCHE.md`.
 
-## 1. Die sieben Hauptbereiche (`navigation.py`; Buchhaltung am 29.12.2026 entfernt)
+## 0. Aufbau „Heute zuerst“ (seit 29.12.2026, gilt vor den älteren Abschnitten)
+
+* **Vier feste Knöpfe:** Heute, Aufträge, Produktion, Nachrichten; dazu *Mehr* mit allen übrigen Funktionen als direkte Zeilen. Fehlt einem Konto ein Bereich, rückt der nächste erlaubte nach. Neue Seiten weiterhin nur in `navigation.BEREICHE` eintragen.
+* **Startseite** (`startseite.py`): eine große Karte (nächste Abholung), „Zu erledigen“ (nur Zeilen mit Anzahl über null), weitere Termine; alles andere eingeklappt. Kritische Systemhinweise stehen offen.
+* **Auftrag:** genau ein großer Knopf für den nächsten Schritt; Bearbeiten, Stornieren, Verlauf und Löschen eingeklappt; Dringendes (Änderungswunsch, Rechnung) nie eingeklappt.
+* **Standortgeräte:** Aufbau unverändert, nur neue Farben.
+
+| Bereich | Enthält |
+|---|---|
+| Heute · Aufträge · Produktion · Nachrichten | Startseite · Kundenaufträge · Herstellung/Dekoration · Nachrichten und Benachrichtigungen |
+| Kalender | Kalender, Rückgaben |
+| Standorte und Einkauf | Interne Bestellungen, Einkauf, Onlineshop, Tagesaufgaben |
+| Artikel und Rezepte · Personal · Einstellungen | wie in der Tabelle unten |
+
+## 1. Die sieben Hauptbereiche (Stand bis 29.12.2026, durch Abschnitt 0 ersetzt)
 
 Eine zentrale Liste (`BEREICHE`) bestimmt Seitenleiste, untere Leiste, „Mehr“-Liste, Bereichsübersichten und Reiterleiste. Neue Seiten werden nur dort eingetragen.
 

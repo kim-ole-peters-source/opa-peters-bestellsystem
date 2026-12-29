@@ -1,6 +1,6 @@
 # Testprotokoll
 
-**Letzte Aktualisierung:** 29. Dezember 2026 (Buchhaltung entfernt)
+**Letzte Aktualisierung:** 29. Dezember 2026 (Aufbau „Heute zuerst“; Buchhaltung entfernt)
 
 Jeder Test wird hier festgehalten: was geprüft wurde, womit, was herauskam –
 und was **nicht** geprüft wurde. Ein Arbeitspaket gilt erst als fertig, wenn
@@ -8,6 +8,22 @@ seine Tests hier stehen.
 
 **Syntaxprüfungen sind kein Beleg für funktionierende Geschäftsprozesse.**
 Darum gibt es vier Stufen.
+
+## Neuer Aufbau „Heute zuerst“ (29.12.2026, Zweig `dev/heute-zuerst-2026-12-29`)
+
+Entwicklungsrechner, nur künstliche Daten, Chromium. Erwartungen an Menü, Startseite und Auftrag in `uxtest_web`, `oberflaechentest` (O3e), `auftragstest_web` (V1f, V9a), `ap12test_web` (P40) und `buchhaltung_entfernt_test` (B6) wurden an den neuen Aufbau angepasst.
+
+| Test | Ergebnis |
+|---|---|
+| `uxtest_web` (feste Knöpfe, alle 31 früheren Menüziele erreichbar, 5 Rollen ohne tote Menüpunkte, Startseite, Standortfilter, Auftrag speichern/Löschnachfrage, Handy/iPad/Computer, Standortgerät) | **59/59** (vorher U5/U6/U8 und Abbruch) |
+| `auftragstest_web` / `auftragsansicht_test` / `bestelltest --ohne-volumen` / `shoptest_web` | 91/91 · bestanden · 118/118 · 71/71 |
+| `oberflaechentest` / `ap09test_web` / `ap11test_web` / `buchhaltung_entfernt_test` | 16/16 · 119/119 · 58/58 · 15/15 |
+| `ap13_zugangspruefung` / `ap13_standortfilter_web` / `ap13_schreibrechte_web` / `sicherheitstest` | bestanden · 18/18 · 7/7 · 31/31 |
+| `design_pruefung` (57 Seiten × 3 Breiten) | kein waagerechter Überlauf; Kontrast von Verweisen in Tabellen an der Grenze (4,5) gefunden und behoben, betroffene Seiten erneut gemessen |
+
+**Schlägt fehl, aber ebenso ohne diese Änderung:** `ap12test_web` 104/106 (M2 Suchtempo, M5 Startseite bei 20.000 Datensätzen 2,1 s; alter Stand am selben Rechner ebenfalls 104/106, M5 2,5 s), `ap13test_web` 56/58, `mailkonten_web` 11/16, `produktionstest_web` bricht bei W2 ab.
+
+**Nicht ausgeführt:** `mailabruf_test`, `auftragstest`, `ap13_ende_zu_ende`, `sicherungstest`, `stammdatentest`, `update_test`; keine echten Geräte, kein Safari, nichts mit echten Daten, nichts auf dem Server.
 
 ## Bereich Buchhaltung entfernt (29.12.2026, Zweig `dev/buchhaltung-entfernen-2026-12-29`)
 

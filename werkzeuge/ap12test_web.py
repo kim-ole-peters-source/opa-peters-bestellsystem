@@ -573,7 +573,7 @@ def main():
         sw = open(os.path.join(HIER, "static", "service-worker.js"), encoding="utf-8").read()
         melde("P39", "Service Worker speichert keine Verwaltungsseiten und keine Schnittstellen zwischen", "nurZwischenspeichern" in sw and "p.startsWith('/static/')" in sw and "'/admin" not in sw.split("function nurZwischenspeichern")[1].split("}")[0])
         st, t, kopf = lt.ruf("/static/service-worker.js")
-        melde("P40", "Service Worker wird ausgeliefert", st == 200 and re.search(r"opa-peters-bestellung-v\d+-(?:ap1[23]|design|suche|ux|mailkonten|bestellabgleich|ohne-buchhaltung)", t))
+        melde("P40", "Service Worker wird ausgeliefert", st == 200 and re.search(r"opa-peters-bestellung-v\d+-(?:ap1[23]|design|suche|ux|mailkonten|bestellabgleich|ohne-buchhaltung|heute-zuerst)", t))
 
         # ================================================================ NEUSTART
         zw = sql("SELECT id, status FROM bn_zustellung WHERE geraet_id=?", g_fail)

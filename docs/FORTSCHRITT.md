@@ -1,6 +1,6 @@
 # Fortschritt – aktueller Entwicklungsstand
 
-**Letzte Aktualisierung:** 29. Dezember 2026 (Buchhaltung entfernt); davor 16. Dezember 2026 (Stand nachgeführt: AP13-Abschlussphase im Zweig `design-manufaktur-premium`)
+**Letzte Aktualisierung:** 29. Dezember 2026 (neuer Aufbau „Heute zuerst“; Buchhaltung entfernt); davor 16. Dezember 2026 (Stand nachgeführt: AP13-Abschlussphase im Zweig `design-manufaktur-premium`)
 
 Einstieg in einem neuen Chat: Hier steht, wo wir stehen, was blockiert und was
 als Nächstes kommt.
@@ -25,6 +25,9 @@ als Nächstes kommt.
 | **Geschäftsabläufe verändert** | in den Entwicklungszweigen ja (siehe Pakete), live nur soweit eingespielt |
 | **Programmcode verändert** | ja, in den Entwicklungszweigen |
 | **Veröffentlicht** | nur was der Betreiber selbst mit `opa-update` eingespielt hat (siehe Produktivstand) |
+
+## Neuer Aufbau „Heute zuerst“ (29.12.2026, Auswahl des Betreibers)
+Zweig `dev/heute-zuerst-2026-12-29`, auf dem Zweig `dev/buchhaltung-entfernen-2026-12-29` (`e6573bf`): Beides wird zusammen eingespielt. **Nicht freigegeben, nicht eingespielt.** Umfang im `CHANGELOG.md`, Regeln in `UX_KONZEPT.md` Abschnitt 0, Tests im `TESTPROTOKOLL.md`. Keine Datenbankänderung. Offen: Ansicht und Freigabe durch den Betreiber; Prüfung auf seinen echten Geräten.
 
 ## Bereich Buchhaltung entfernt (29.12.2026, Auftrag des Betreibers)
 Zweig `dev/buchhaltung-entfernen-2026-12-29`, direkt auf dem Produktivstand `f356911` (am 28.12.2026 mit `opa-update status` abgelesen). **Nicht freigegeben, nicht eingespielt.** Entfernt: alle Seiten, Menüpunkte, Aktionen, Downloads, „Beleg fotografieren“ am Standort, Monatserinnerung, nächtlicher Abruf von Belegpostfächern und Lieferantenportal. Erhalten: sämtliche gespeicherten Belege, Kontoauszüge und Exportpakete (Ordner `buchhaltung/`, Ablage), Sicherung, Lieferantenrechnungen, Lohnvorbereitung. **Vor dem Einspielen:** noch benötigte Monatspakete für den Steuerberater herunterladen. **Widerspruch:** Masterauftrag AP10 sieht die Buchhaltung weiter vor; die Entscheidung vom 29.12.2026 geht vor, der Wortlaut des Masterauftrags blieb unverändert. **Offen:** Der Zweig `dev/phase3-wunschtermin-2026-12-29` (Shop) enthält die Buchhaltung noch und muss diese Änderung übernehmen, bevor er eingespielt wird (kleine Konflikte in `app.py` und `mailbasis.py`), sonst kommt sie zurück.

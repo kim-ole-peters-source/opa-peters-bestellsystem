@@ -824,7 +824,8 @@ def _auftragszeile(e, filter_, **zusatz):
     ziel = esc(_detail_ziel(e, filter_, **zusatz))
     name = e.get("kunde_name") or e.get("bestellnummer") or f"Auftrag {e['id']}"
     zeit = ("<span class='kb-zeit'>" + esc(e["abholzeit"]) + " Uhr</span>") if e.get("abholzeit") else ""
-    ort = f'<span class="kb-ort">{esc(e["standort"])}</span>' if e.get("standort") else ""
+    ort_name = HELFER.get("ort_name") or str
+    ort = f'<span class="kb-ort">{esc(ort_name(e["standort"]))}</span>' if e.get("standort") else ""
     # Telefonnummern bleiben in der Einzelansicht verfügbar.
     return (
         f'<a class="kb-auftrag" data-auftrag-id="{int(e["id"])}" href="{ziel}">'
@@ -894,18 +895,33 @@ def seite_liste(query_text, hinweise="", werkzeuge="", aktionen=""):
     inhalt = "".join(_tagesgruppe(tag, es, filter_) for tag, es in gruppen)
     if not inhalt:
         inhalt = '<p class="vw-leer kb-keine-auftraege">Keine Aufträge für diese Auswahl.</p>'
-    kopf = _kopf("Bestellungen und Reservierungen", f"{_anzahl_text(len(eintraege))} · {len(gruppen)} Gruppen",
-                  aktionen, _ansicht_reiter(filter_), "liste")
+    kopf = _kopf("Aufträge", _anzahl_text(len(eintraege)),
+                  "", _ansicht_reiter(filter_), "liste")
     return (
         f'{_meldungen(query_text("msg"), query_text("error"))}{kopf}'
-        f'{_terminwarnungen(werte)}{hinweise}{werkzeuge}'
+        f'{_terminwarnungen(werte)}{hinweise}'
         f'{_filterbereich(filter_, werte, LISTENPFAD)}'
         f'<div class="kb-tagesliste">{inhalt}</div>'
+        f'{werkzeuge}{aktionen}'
     )
 
 
-def seite_detail(bestell_id, query_text):
-    """Alles zu einer Bestellung, mit Unterlagen und Statuswechsel."""
+def _svg(d):
+    return f'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="{d}"/></svg>'
+
+
+_SYMBOL = {
+    "anrufen": _svg("M5 4h4l2 5-2.500 1.500a11 11 0 005 5L15 13l5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2"),
+    "schreiben": _svg("M4 6h16v12H4zM4 7l8 6 8-6"),
+    "drucken": _svg("M7 9V4h10v5M7 17H4v-8h16v8h-3M7 14h10v6H7z"),
+}
+
+
+def seite_detail(bestell_id, query_text, akte=None):
+    """Ein Auftrag: oben das Wichtige mit einem großen nächsten Schritt, Seltenes eingeklappt.
+
+    ``akte``: Bausteine aus verwaltung_auftraege.akte_teile (nur mit Recht), sonst leer."""
+    akte = akte or {}
     eintrag = details(bestell_id)
     if not eintrag:
         return None
@@ -940,112 +956,97 @@ def seite_detail(bestell_id, query_text):
     telefon = eintrag.get("kunde_telefon")
     email = eintrag.get("kunde_email")
 
-    kontakt = []
-    if telefon:
-        kontakt.append(f'<a class="button" href="tel:{esc(telefon)}">Anrufen</a>')
-    if email:
-        kontakt.append(f'<a class="button" href="mailto:{esc(email)}">E-Mail</a>')
+    druck = f'/admin/kundenbestellung/druck?id={eintrag["id"]}'
+    schnell = "".join([
+        f'<a href="tel:{esc(telefon)}">{_SYMBOL["anrufen"]}<span>Anrufen</span></a>' if telefon else "",
+        f'<a href="mailto:{esc(email)}">{_SYMBOL["schreiben"]}<span>Schreiben</span></a>' if email else "",
+        f'<a href="{druck}" target="_blank" rel="noopener" aria-label="Bestellung drucken">{_SYMBOL["drucken"]}<span>Drucken</span></a>',
+    ])
 
+    termin_art = eintrag.get("quelle") in ("reservierung", "eistonne")
     art = quelle_art(eintrag.get("quelle"))
+    storniert = akte.get("storniert") or eintrag.get("storniert")
+    rueck = esc((query_text("rueck") or "")[:2048])
     kopf = _kopf(
-        esc(eintrag["kunde_name"]) or f'{art} {eintrag["bestellnummer"]}',
-        f'{esc(art)} {esc(eintrag["bestellnummer"])} · {quelle_name(eintrag.get("quelle"))}'
-        f' · eingegangen {esc(eintrag["eingegangen_am"][:16])}',
+        eintrag["kunde_name"] or f'{art} {eintrag["bestellnummer"]}',
+        f'{esc(art)} {esc(eintrag["bestellnummer"])} · {quelle_name(eintrag.get("quelle"))}',
         f'<a class="button" href="{esc(_rueck_ziel(query_text("rueck")))}">Zurück zur Übersicht</a>',
     )
+    verborgen = f'<input type="hidden" name="id" value="{eintrag["id"]}"><input type="hidden" name="rueck" value="{rueck}">'
 
-    rueck = esc((query_text("rueck") or "")[:2048])
+    def angabe(name, wert, klein=""):
+        klein_html = f"<small>{klein}</small>" if klein else ""
+        return f"<div><dt>{esc(name)}</dt><dd>{wert}{klein_html}</dd></div>"
+
+    def klapp(titel, inhalt, kennung=""):
+        k = f' id="{kennung}"' if kennung else ""
+        return f'<details class="akte-klapp"{k}><summary>{esc(titel)}</summary><div>{inhalt}</div></details>'
+
+    uhr = f', {esc(eintrag["abholzeit"])}' if eintrag.get("abholzeit") else ""
+    ort = akte.get("standort") or eintrag.get("standort") or ""
+    zahlung = akte.get("zahlung") or eintrag.get("zahlstatus") or ""
+    if storniert:
+        schritt = '<p class="akte-hinweis fehler">Dieser Auftrag ist storniert.</p>'
+    else:
+        if offen:
+            hinweis = ""
+        elif akte.get("abgeholt"):
+            hinweis = '<p class="akte-hinweis ok">Abgeholt und erledigt.</p>'
+        else:
+            hinweis = '<p class="akte-hinweis ok">Dieser Auftrag ist erledigt.</p>'
+        schritt = (f'{hinweis}<form method="post" action="/admin/kundenbestellung/status" class="akte-schritt">{verborgen}'
+                   f'<input type="hidden" name="status" value="{naechster}">'
+                   f'<button class="button{" primary" if offen else ""}" type="submit">{knopf_text}</button></form>')
+    notiz = f'<div class="kb-kundennotiz"><b>Wunsch der Kundschaft</b><p>{esc(eintrag["kundennotiz"])}</p></div>' if eintrag.get("kundennotiz") else ""
+    if (eintrag.get("interne_notiz") or "").strip():
+        notiz += f'<div class="kb-kundennotiz"><b>Interne Notiz</b><p>{esc(eintrag["interne_notiz"])}</p></div>'
+    keine_posten = '<tr><td colspan="4">Keine Positionen übermittelt.</td></tr>'
+
+    kundschaft = (f'<p class="kb-name">{esc(eintrag["kunde_name"]) or "–"}</p>'
+                  + (f'<p><a href="tel:{esc(telefon)}">{esc(telefon)}</a></p>' if telefon else "")
+                  + (f'<p><a href="mailto:{esc(email)}">{esc(email)}</a></p>' if email else "")
+                  + (f'<p class="vw-klein">{adresse}</p>' if adresse else "")
+                  + f'<p class="vw-klein">Eingegangen {esc(eintrag["eingegangen_am"][:16])}</p>')
+    unterlagen = (f'<div class="kb-dateien">{dokumente}</div><form method="post" action="/admin/kundenbestellung/produktionsauftrag">{verborgen}'
+                  f'<button class="button" type="submit">{"Auftragsblatt" if termin_art else "Produktionsauftrag"} erzeugen</button></form>')
+    notizfeld = (f'<form method="post" action="/admin/kundenbestellung/notiz">{verborgen}'
+                 f'<textarea name="notiz" rows="4" aria-label="Interne Notiz" placeholder="Nur intern sichtbar">{esc(eintrag.get("interne_notiz"))}</textarea>'
+                 '<button class="button" type="submit">Notiz speichern</button></form>')
+    frage = esc(f'{art} {eintrag["bestellnummer"]} wirklich löschen? Das lässt sich nicht rückgängig machen.')
+    loeschen_html = (f'<p class="vw-klein">Entfernt {esc(art)} {esc(eintrag["bestellnummer"])} samt Positionen und Unterlagen aus dem System. '
+                     'Das lässt sich nicht rückgängig machen. Bereits erzeugte PDFs bleiben auf dem Server liegen.</p>'
+                     f'<form method="post" action="/admin/kundenbestellung/loeschen" data-confirm="{frage}">{verborgen}'
+                     '<label class="kb-sicher"><input type="checkbox" name="sicher" value="ja" required> Ja, endgültig löschen</label>'
+                     '<button class="button kb-knopf-rot" type="submit">Löschen</button></form>')
+    bereiche = "".join([
+        klapp("Auftrag ändern oder stornieren", akte["aendern"]) if akte.get("aendern") else "",
+        klapp("Kontakt und Adresse", kundschaft),
+        klapp("Interne Notiz", notizfeld),
+        klapp("Produktionsauftrag und Unterlagen", unterlagen),
+        klapp("Änderungswünsche der Standorte", akte["wuensche"]) if akte.get("wuensche") else "",
+        klapp("Verlauf", akte["verlauf"]) if akte.get("verlauf") else "",
+        klapp("Diesen Vorgang löschen", loeschen_html),
+    ])
+
     return f"""{_meldungen(query_text('msg'), query_text('error'))}{kopf}
-
-    <div class="kb-leiste kb-wann-{wann_art}">
-      <div class="kb-leiste-haupt">
-        <span class="kb-leiste-klein">{'Termin' if eintrag.get('quelle') in ('reservierung', 'eistonne') else 'Abholung'}</span>
-        <span class="kb-leiste-gross">{esc(wann_text)}</span>
-        <span class="kb-leiste-klein">{_datum_lesbar(eintrag["abholdatum"])}{' · ' + esc(eintrag["abholzeit"]) if eintrag.get("abholzeit") else ''}</span>
-      </div>
-      <div class="kb-leiste-haupt">
-        <span class="kb-leiste-klein">Summe</span>
-        <span class="kb-leiste-gross">{_geld(eintrag["summe"], eintrag["waehrung"])}</span>
-        <span class="kb-leiste-klein">{esc(eintrag["zahlart"]) or "–"}</span>
-      </div>
-      <div class="kb-leiste-haupt">
-        <span class="kb-leiste-klein">Stand</span>
-        <span class="kb-leiste-gross">{STATUS_NAMEN.get(eintrag["status"], eintrag["status"])}</span>
-        <form method="post" action="/admin/kundenbestellung/status" class="kb-leiste-form">
-          <input type="hidden" name="id" value="{eintrag["id"]}">
-          <input type="hidden" name="rueck" value="{rueck}">
-          <input type="hidden" name="status" value="{naechster}">
-          <button class="button{' primary' if offen else ''}" type="submit">{knopf_text}</button>
-        </form>
-      </div>
-    </div>
-
-    <div class="kb-spalten">
-      <div class="kb-haupt">
-        <section class="kb-block">
-          <h3>{'Reserviert' if eintrag.get('quelle') in ('reservierung', 'eistonne') else 'Bestellte Artikel'}</h3>
-          <div class="vw-tabelle-wrap"><table class="vw-tabelle">
-            <tr><th>Artikel</th><th class="kb-rechts">Menge</th><th class="kb-rechts">Einzeln</th><th class="kb-rechts">Gesamt</th></tr>
-            {''.join(posten_teile) or '<tr><td colspan="4">Keine Positionen übermittelt.</td></tr>'}
-            <tr class="kb-summenzeile"><td colspan="3"><b>Summe</b></td><td class="kb-rechts"><b>{_geld(eintrag["summe"], eintrag["waehrung"])}</b></td></tr>
-          </table></div>
-          {f'<div class="kb-kundennotiz"><b>Nachricht der Kundschaft</b><p>{esc(eintrag["kundennotiz"])}</p></div>' if eintrag.get("kundennotiz") else ''}
-        </section>
-
-        <section class="kb-block">
-          <h3>Unterlagen</h3>
-          <div class="kb-dateien">{dokumente}</div>
-          <form method="post" action="/admin/kundenbestellung/produktionsauftrag">
-            <input type="hidden" name="id" value="{eintrag["id"]}">
-          <input type="hidden" name="rueck" value="{rueck}">
-            <button class="button" type="submit">{'Auftragsblatt' if eintrag.get('quelle') in ('reservierung', 'eistonne') else 'Produktionsauftrag'} erzeugen</button>
-          </form>
-        </section>
-      </div>
-
-      <div class="kb-neben">
-        <section class="kb-block">
-          <h3>Kundschaft</h3>
-          <p class="kb-name">{esc(eintrag["kunde_name"]) or "–"}</p>
-          {f'<p><a href="tel:{esc(telefon)}">{esc(telefon)}</a></p>' if telefon else ''}
-          {f'<p><a href="mailto:{esc(email)}">{esc(email)}</a></p>' if email else ''}
-          {f'<p class="vw-klein">{adresse}</p>' if adresse else ''}
-          <div class="kb-knopfreihe">{''.join(kontakt)}</div>
-        </section>
-
-        <section class="kb-block">
-          <h3>Zahlung</h3>
-          <p>{esc(eintrag["zahlart"]) or "–"}</p>
-          <p class="vw-klein">Stand: {esc(eintrag["zahlstatus"]) or "–"}</p>
-        </section>
-
-        <section class="kb-block">
-          <h3>Interne Notiz</h3>
-          <form method="post" action="/admin/kundenbestellung/notiz">
-            <input type="hidden" name="id" value="{eintrag["id"]}">
-          <input type="hidden" name="rueck" value="{rueck}">
-            <textarea name="notiz" rows="4" placeholder="Nur intern sichtbar">{esc(eintrag.get("interne_notiz"))}</textarea>
-            <button class="button" type="submit">Notiz speichern</button>
-          </form>
-        </section>
-
-        <details class="kb-block kb-loeschen">
-          <summary>Diesen Vorgang löschen</summary>
-          <p class="vw-klein">Entfernt {esc(art)} {esc(eintrag["bestellnummer"])} samt Positionen und
-          Unterlagen aus dem System. Das lässt sich nicht rückgängig machen. Bereits erzeugte
-          PDFs bleiben auf dem Server liegen.</p>
-          <form method="post" action="/admin/kundenbestellung/loeschen"
-                onsubmit="return confirm('{esc(art)} {esc(eintrag["bestellnummer"])} wirklich löschen? Das lässt sich nicht rückgängig machen.');">
-            <input type="hidden" name="id" value="{eintrag["id"]}">
-          <input type="hidden" name="rueck" value="{rueck}">
-            <label class="kb-sicher">
-              <input type="checkbox" name="sicher" value="ja" required>
-              Ja, endgültig löschen
-            </label>
-            <button class="button kb-knopf-rot" type="submit">Löschen</button>
-          </form>
-        </details>
-      </div>
+    <div class="akte">
+      {akte.get("dringend", "")}
+      <section class="akte-karte">
+        <dl class="akte-angaben">
+          {angabe("Termin" if termin_art else "Abholung", f'<span class="akte-wann kb-wann-{wann_art}">{wann_text[:1].upper() + wann_text[1:]}{uhr}</span>', _datum_lesbar(eintrag["abholdatum"]))}
+          {angabe("Ort", esc(HELFER["ort_name"](ort) if HELFER.get("ort_name") else ort) or "Noch nicht festgelegt")}
+          {angabe("Zahlung", _geld(eintrag["summe"], eintrag["waehrung"]), " · ".join(x for x in (esc(eintrag["zahlart"]), esc(zahlung)) if x))}
+          {angabe("Stand", "Storniert" if storniert else STATUS_NAMEN.get(eintrag["status"], eintrag["status"]))}
+        </dl>
+        <div class="vw-tabelle-wrap"><table class="vw-tabelle">
+          <tr><th>{'Reserviert' if termin_art else 'Bestellt'}</th><th class="kb-rechts">Menge</th><th class="kb-rechts">Einzeln</th><th class="kb-rechts">Gesamt</th></tr>
+          {''.join(posten_teile) or keine_posten}
+        </table></div>
+        {notiz}
+        {schritt}
+        <div class="akte-schnell">{schnell}</div>
+      </section>
+      <div class="akte-bereiche">{bereiche}</div>
     </div>
     """
 

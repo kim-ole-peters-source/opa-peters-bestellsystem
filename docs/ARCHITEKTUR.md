@@ -59,7 +59,7 @@ Außerdem angebunden:
 Ein Regelwerk, zwei Fassungen: `suchhilfe.py` (Server, SQL-Funktion `op_passt`) und `static/suche.js` (Browser, `opSuche.auswahl`); Globale Suche über `suche_global.py`. Standard für neue Module: `docs/SUCHE.md`.
 
 ## 1b. Navigation und Bedienung (seit 16.12.2026)
-Alle Menüs der Verwaltung stammen aus `navigation.py` (acht Bereiche, je mit Unterpunkten); `app.py` ruft sie über `nav8` und prüft je Menüpunkt weiterhin Rechte (`nav_erlaubt`). Standortgeräte nutzen `standort_kacheln_html` und `standort_untenleiste_html`. Clientseitiger Formularschutz in `static/bedienung.js`. Keine Datenbankänderung. Einzelheiten: `docs/UX_KONZEPT.md`.
+Alle Menüs der Verwaltung stammen aus `navigation.py` (seit 29.12.2026 vier feste Knöpfe und „Mehr“, je Bereich mit Unterpunkten); `app.py` ruft sie über `nav8` und prüft je Menüpunkt weiterhin Rechte (`nav_erlaubt`). Die Startseite baut `startseite.py` (nur lesend; Standort- und Unternehmensfilter über `kundenbestellungen._db()`). Standortgeräte nutzen `standort_kacheln_html` und `standort_untenleiste_html`. Clientseitiger Formularschutz in `static/bedienung.js`. Keine Datenbankänderung. Einzelheiten: `docs/UX_KONZEPT.md`.
 
 ## 2. Dateien im Repository
 
@@ -799,7 +799,7 @@ Die Gestaltung der internen Oberflächen liegt zentral in `static/design.css` (T
 
 **PIN in der Personalakte (AP13).** `verwaltung_ap11._pin_bereich` zeigt auf `/admin/personal/person` Stand, Anzeige (`?pin=anzeigen`), Vergabe und Löschung; die Aktionen `pin-setzen`/`pin-loeschen` rufen dieselben Funktionen `bestellwesen.pin_setzen/pin_loeschen/pin_lesen` wie die Seite unter Bestellungen (keine zweite Ablage). Rechte: `personal.stammdaten` + `personal.verwalten`; Protokolleinträge „… (Personalakte)“.
 
-**Auftragsakte (AP13).** Die Akte unter `/admin/kundenbestellung` (`kundenbestellungen.seite_detail`) wird in `app.show_kundenbestellung` um `verwaltung_auftraege.akte_zusatz` ergänzt (Bearbeiten, Mailverlauf, Änderungswünsche, Rechnungsstand, Verlauf). Schreibwege: `auftraege.direkt_aendern` (nutzt `_entscheiden_ausfuehren` mit Wunsch-Nr. 0, daher dieselbe Terminumbuchung, Sperre und Vormerkung) und `auftraege.posten_aendern` (ein Vorgang in einer Transaktion, Vormerkung `auf_aktualisierung`, Verlauf `posten_geaendert`). Druck: `druck_html`. `/admin/auftrag` und `/admin/offene-punkte` leiten um; Navigation ohne den Menüpunkt „Änderungswünsche und Rechnungen“.
+**Auftragsakte (AP13).** Die Akte unter `/admin/kundenbestellung` (`kundenbestellungen.seite_detail`) wird in `app.show_kundenbestellung` um `verwaltung_auftraege.akte_teile` ergänzt (Bearbeiten, Mailverlauf, Änderungswünsche, Rechnungsstand, Verlauf). Schreibwege: `auftraege.direkt_aendern` (nutzt `_entscheiden_ausfuehren` mit Wunsch-Nr. 0, daher dieselbe Terminumbuchung, Sperre und Vormerkung) und `auftraege.posten_aendern` (ein Vorgang in einer Transaktion, Vormerkung `auf_aktualisierung`, Verlauf `posten_geaendert`). Druck: `druck_html`. `/admin/auftrag` und `/admin/offene-punkte` leiten um; Navigation ohne den Menüpunkt „Änderungswünsche und Rechnungen“.
 
 ## Bestellabgleich und Serverstabilität (21.12.2026)
 

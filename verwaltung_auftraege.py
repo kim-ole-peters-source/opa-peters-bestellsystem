@@ -73,6 +73,14 @@ def _standorte():
     return [(l["name"], l["name"]) for l in H["get_locations"]() if l.get("name")]
 
 
+def _standort_name(wert):
+    """Gespeichert ist je nach Herkunft Kennung oder Name; in der Auswahl steht der Name."""
+    for l in H["get_locations"]():
+        if str(wert or "").lower() in (str(l["id"]).lower(), str(l["name"]).lower()):
+            return l["name"]
+    return ""
+
+
 # ================================================================== Verwaltung
 
 def seite_uebersicht(h, query):
@@ -176,26 +184,28 @@ def _knopf_form(aktion, bid, text, klasse="button", extra=""):
             f'<input type="hidden" name="id" value="{bid}">{extra}<button class="{klasse}">{text}</button></form>')
 
 
-def akte_zusatz(h, bid, query):
-    """Alles, was zur Auftragsakte gehört und über die Grunddaten (Posten, Kundschaft, Produktionsauftrag) hinausgeht."""
+def akte_teile(h, bid, query):
+    """Bausteine der Auftragsakte über die Grunddaten hinaus; kundenbestellungen.seite_detail setzt sie zusammen.
+
+    dringend = offene Entscheidungen (immer sichtbar), aendern/wuensche/verlauf = eingeklappte Bereiche."""
     e = au.laden(bid)
     if not e:
-        return ""
+        return {}
     st = au.status_von(e)
     status = (f'<p>{_marke(au.STATUS_NAMEN[st], st)} · Zahlung: <b>{esc(au.ZAHL_NAMEN.get(e["zahl_bestaetigt"]))}</b> · '
               f'Produktion: <b>{esc(e["produktionsstatus"])}</b>'
               + (f' · abgeholt {esc(e["abgeholt_am"][:16])} von {esc(e["abgeholt_von"])} ({esc(e["abgeholt_standort"])})' if e["abholstatus"] == "abgeholt" else "")
               + (' · <b>Rechnung gewünscht</b>' + (f' (erledigt {esc(e["rechnung_erledigt_am"][:10])})' if e["rechnung_erledigt_am"] else " (noch offen)") if e["rechnung_noetig"] else " · Keine Rechnung gewünscht") + "</p>")
     knoepfe = []
+    rechnung = ""
     if e["rechnung_noetig"] and not e["rechnung_erledigt_am"]:
-        knoepfe.append(_knopf_form("rechnung_erledigt", bid, "Rechnung ist erstellt", "button primary"))
+        rechnung = f'<section class="akte-dringend"><p><b>Rechnung gewünscht</b>, noch nicht erstellt.</p>{_knopf_form("rechnung_erledigt", bid, "Rechnung ist erstellt")}</section>'
     if e["storniert"]:
         knoepfe.append(_knopf_form("wiederherstellen", bid, "Stornierung zurücknehmen"))
     else:
         knoepfe.append(_knopf_form("stornieren", bid, "Stornieren", extra='<input name="grund" placeholder="Grund">'))
     standort_form = (f'<form method="post" action="/admin/auftraege/aktion"><input type="hidden" name="aktion" value="standort"><input type="hidden" name="id" value="{bid}">'
-                     f'<label>Abholort festlegen<select name="standort">{_optionen(_standorte(), e["standort"] or "", "– wählen –")}</select></label><button class="button">Speichern</button></form>')
-    drucken = f'<a class="button" href="{AKTE}/druck?id={bid}" target="_blank" rel="noopener">Bestellung drucken</a>'
+                     f'<label>Abholort festlegen<select name="standort">{_optionen(_standorte(), _standort_name(e["standort"]), "– wählen –")}</select></label><button class="button">Speichern</button></form>')
 
     # ---- Bearbeiten
     felder_form = "".join(f'<label>{esc(n)}<input name="f_{k}" value="{esc(e.get(k) or "")}"{" type=date" if k == "abholdatum" else ""}></label>' for k, n in au.AENDERBARE_FELDER)
@@ -209,7 +219,7 @@ def akte_zusatz(h, bid, query):
     bearbeiten = ""
     if not e["storniert"]:
         bearbeiten = (
-            '<details class="vw-box" id="bearbeiten"><summary><b>Auftrag bearbeiten</b> (Termin, Kontakt, Größen, Dekowünsche, Posten)</summary>'
+            '<details class="vw-box" id="bearbeiten" open><summary><b>Auftrag bearbeiten</b> (Termin, Kontakt, Größen, Dekowünsche, Posten)</summary>'
             f'<form method="post" action="/admin/auftraege/aktion"><input type="hidden" name="aktion" value="direkt"><input type="hidden" name="id" value="{bid}">'
             f'<h4>Termin und Kontakt</h4>{felder_form}<button class="button primary">Änderung speichern</button></form>'
             f'<form method="post" action="/admin/auftraege/aktion"><input type="hidden" name="aktion" value="posten"><input type="hidden" name="id" value="{bid}">'
@@ -224,7 +234,7 @@ def akte_zusatz(h, bid, query):
 
     # ---- Änderungswünsche
     wl = au.wuensche(None, bid)
-    wunsch_html = []
+    wunsch_html, wunsch_offen = [], []
     for w in wl:
         felder = "".join(f'<li>{esc(au.AENDERBARE_NAMEN.get(k, k))}: <s>{esc(w["original"].get(k, ""))}</s> → <b>{esc(v)}</b></li>' for k, v in w["wunsch"].items())
         kopf = f'<b>{esc(w["mitarbeiter"])}</b> ({esc(w["standort"])}), {esc(w["erfasst_am"][:16])} – {esc(w["status"])}'
@@ -236,7 +246,7 @@ def akte_zusatz(h, bid, query):
                         '<button class="button" name="entscheidung" value="abgelehnt">Ablehnen</button></form>')
         else:
             aktionen = f'<span class="vw-klein">Entschieden von {esc(w["entschieden_von"])} am {esc((w["entschieden_am"] or "")[:16])}. {esc(w["kommentar"])}</span>'
-        wunsch_html.append(f'<div class="vw-box">{kopf}<p>{esc(w["wunsch_text"])}</p><ul>{felder}</ul><p class="vw-klein">{esc(w["bemerkung"])}</p>{aktionen}</div>')
+        (wunsch_offen if w["status"] == "offen" else wunsch_html).append(f'<div class="vw-box">{kopf}<p>{esc(w["wunsch_text"])}</p><ul>{felder}</ul><p class="vw-klein">{esc(w["bemerkung"])}</p>{aktionen}</div>')
 
     # ---- Verlauf
     namen = {"angelegt": "Angelegt", "abholung": "Abholung/Zahlung", "aenderungswunsch": "Änderungswunsch erfasst", "aenderung_genehmigt": "Änderung übernommen",
@@ -244,11 +254,15 @@ def akte_zusatz(h, bid, query):
              "standort": "Abholort geändert", "uebernommen": "Auftrag übernommen", "posten_geaendert": "Posten geändert"}
     vl = "".join(f'<tr><td>{esc(v["zeit"][:16])}</td><td>{esc(namen.get(v["art"], v["art"]))}</td><td>{esc(v["wer"])} {esc(v["standort"])}</td><td class="vw-klein">{esc(v["vorher"] or "")} → {esc(v["nachher"] or "")} {esc(v["bemerkung"])}</td></tr>' for v in au.verlauf(bid))
 
-    return (f'<style>.vw-akte h3{{margin-top:1.4rem}}</style><div class="vw-akte">'
-            f'<h3>Stand und Aktionen</h3>{status}<p>{drucken} {" ".join(knoepfe)}</p>{standort_form}'
-            f'{bearbeiten}'
-            f'<h3 id="aenderungen">Änderungswünsche der Standorte</h3>{"".join(wunsch_html) or "<p class=muted>Keine.</p>"}'
-            f'<h3>Verlauf</h3><table class="vw-tabelle"><thead><tr><th>Zeit</th><th>Was</th><th>Wer</th><th>Einzelheiten</th></tr></thead><tbody>{vl}</tbody></table></div>')
+    offen = (f'<section class="akte-dringend" id="aenderungen"><h3>Änderungswunsch entscheiden</h3>{"".join(wunsch_offen)}</section>' if wunsch_offen else "")
+    aeltere = "".join(wunsch_html) or '<p class="muted">Keine.</p>'
+    return {
+        "storniert": bool(e["storniert"]), "standort": e["standort"] or "", "zahlung": au.ZAHL_NAMEN.get(e["zahl_bestaetigt"], ""),
+        "abgeholt": e["abholstatus"] == "abgeholt", "dringend": rechnung + offen,
+        "aendern": f'{status}{bearbeiten}{standort_form}<div class="akte-storno">{"".join(knoepfe)}</div>',
+        "wuensche": f'<div{"" if wunsch_offen else " id=aenderungen"}>{aeltere}</div>',
+        "verlauf": '<table class="vw-tabelle"><thead><tr><th>Zeit</th><th>Was</th><th>Wer</th><th>Einzelheiten</th></tr></thead><tbody>' + vl + '</tbody></table>',
+    }
 
 
 def druck_html(h, bid):

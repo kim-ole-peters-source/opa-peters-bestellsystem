@@ -41,7 +41,8 @@ import rechnungen as rg  # AP09: Lieferantenrechnungen lesen und prüfen
 import verwaltung_ap09 as vap  # AP09: Seiten Rechnungen, Preisauswirkungen
 import verwaltung_auftraege as vau  # AP07: Seiten der Auftragsverwaltung
 import suchhilfe as such  # durchsuchbare Auswahlfelder (static/suche.js)
-import navigation as nav8  # die sieben Hauptbereiche der Verwaltung
+import navigation as nav8  # feste Knöpfe und „Mehr“ der Verwaltung
+import startseite as start  # Startseite „Heute“ der Verwaltung
 import push_schluessel as psl  # Push: Prüfung des Schlüsselpaars (ändert nichts)
 import produktion as prod  # AP08: automatische Produktionsplanung (Logik)
 import verwaltung_produktion as vpr  # AP08: Seiten Produktion und Unternehmenskalender
@@ -239,9 +240,9 @@ DEFAULT_SETTINGS = {
 
 APP_NAME = "Opa Peters Bestellung"
 APP_SHORT_NAME = "OP Bestellung"
-THEME_COLOR = "#702E35"
-ASSET_VERSION = "2026-12-29-ohne-buchhaltung"
-BACKGROUND_COLOR = "#F8F5F0"
+THEME_COLOR = "#344B60"
+ASSET_VERSION = "2026-12-29-heute-zuerst"
+BACKGROUND_COLOR = "#EDF2F5"
 MAX_FORM_BYTES = 12 * 1024 * 1024
 MAX_CART_DRAFT_BYTES = 220 * 1024
 MAX_PUSH_SUBSCRIPTION_BYTES = 24 * 1024
@@ -1223,7 +1224,7 @@ def init_db():
     # Bereich fuer Kundenbestellungen vorbereiten. Steht hier, damit jeder
     # Einstiegspunkt ihn bekommt, auch die Vercel-Variante.
     kb.init(DB_PATH)
-    kb.init_ansicht(admin_kopf=admin_kopf, admin_meldungen=admin_meldungen)
+    kb.init_ansicht(admin_kopf=admin_kopf, admin_meldungen=admin_meldungen, ort_name=lambda w: start.ort_name(w, get_locations()))
 
 def seed_demo_products():
     con = db()
@@ -3361,7 +3362,7 @@ def nav_erlaubt(href):
 
 
 def admin_nav_html():
-    """Seitenleiste: die sieben Hauptbereiche (navigation.py); der aktuelle Bereich zeigt seine Unterpunkte."""
+    """Die festen Knöpfe der Verwaltung (navigation.py)."""
     return nav8.seitenleiste_html(getattr(_ANFRAGE, "pfad", ""), nav_erlaubt, admin_zaehler(), symbol)
 
 
@@ -3369,14 +3370,14 @@ FILTER_SEITEN = ("/admin", "/admin/aufgaben")
 
 
 def admin_leiste():
-    """Obere Leiste der Verwaltung: Unternehmen, Standortfilter, Suche, Glocke, Profil."""
+    """Obere Leiste der Verwaltung: Suche, Standortfilter, Glocke, Profil (dort steht auch das Unternehmen)."""
     zaehler = admin_zaehler()
     firma = esc(mand.name_von(unternehmen_jetzt()) or mand.STAMM_NAME)
     pfad = getattr(_ANFRAGE, "pfad", "")
     filter_html = ""
     if pfad in FILTER_SEITEN:
         aktuell = getattr(_ANFRAGE, "standort_filter", "")
-        optionen = '<option value="">Alle Standorte</option>' + "".join(
+        optionen = '<option value="">Beide Standorte</option>'.replace("Beide", "Beide" if len(get_locations()) == 2 else "Alle") + "".join(
             f'<option value="{esc(l["id"])}"{" selected" if l["id"] == aktuell else ""}>{esc(l["name"])}</option>'
             for l in get_locations()
         )
@@ -3404,15 +3405,14 @@ def admin_leiste():
     einstellungen_link = '<a href="/admin/settings">Einstellungen</a>' if erlaubt else ""
     return f"""
     <header class="leiste">
-      <label for="navtoggle" class="leiste-menue" aria-label="Menü öffnen"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></label>
-      <label class="leiste-feld"><span>Unternehmen</span>
-        <select aria-label="Unternehmen" disabled title="Weitere Unternehmen sind gesperrt – verwaltet wird nur {firma}"><option>{firma}</option></select></label>
-      {filter_html}
+      <a class="leiste-marke" href="/admin" aria-label="Heute"><img src="/static/icons/opa-peters-logo.png" alt="Opa Peters"></a>
       {vap12.leiste_suche()}
+      {filter_html}
       <div class="leiste-rechts">
+        <a class="leiste-icon leiste-lupe" href="/admin/suche" aria-label="Suchen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18a7 7 0 100-14 7 7 0 000 14zM20 20l-4-4"/></svg></a>
         {vap12.glocke(handler, zeilen if handler is not None and handler.ist_notzugang() else "")}
         <details class="profil"><summary><span class="avatar">{anfang}</span><span>{name}</span></summary>
-          <div class="leiste-menue-box"><div class="person"><b>{name}</b><small>{rolle}</small></div>
+          <div class="leiste-menue-box"><div class="person"><b>{name}</b><small>{rolle}</small><small aria-label="Unternehmen">{firma}</small></div>
             {einstellungen_link}<a href="/admin/zwei-faktor">Zwei-Faktor-Anmeldung</a><a href="/admin/sitzungen">Meine Sitzungen</a><a href="/admin/logout">Abmelden</a></div></details>
       </div>
     </header>"""
@@ -3490,14 +3490,11 @@ def page(title, body, admin=False, buyer_key=None):
     if admin:
         innen = f"""<body class="vw mit-seitenleiste">
 {band}
-<input type="checkbox" id="navtoggle" class="navtoggle" aria-hidden="true" tabindex="-1">
 <div class="shell">
 <aside class="seite" aria-label="Hauptnavigation">
-  <a class="seite-marke" href="/admin">{marke_bild}<span>OPA PETERS<small>Zentrale</small></span></a>
+  <a class="seite-marke" href="/admin" aria-label="OPA PETERS Zentrale">{marke_bild}</a>
   <div class="seite-nav" role="navigation" aria-label="Bereiche">{admin_nav_html()}</div>
-  <div class="seite-fuss"><span>{esc(mand.STAMM_NAME)}<br>Schwarzenbek · Büchen</span><button type="button" class="seite-einklappen" id="navEinklappen" aria-label="Menü ein- oder ausklappen" aria-pressed="false" title="Menü ein- oder ausklappen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button></div>
 </aside>
-<label for="navtoggle" class="seite-schleier" aria-label="Menü schließen"></label>
 <div class="shell-haupt">
 {admin_leiste()}
 {nav8.bereichsleiste_html(getattr(_ANFRAGE, "pfad", ""), nav_erlaubt, admin_zaehler())}
@@ -6535,7 +6532,8 @@ class App(BaseHTTPRequestHandler):
             teile.append("msg=" + quote_plus(msg))
         if fehler:
             teile.append("error=" + quote_plus(fehler))
-        return self.redirect(ziel + (("&" if "?" in ziel else "?") + "&".join(teile) if teile else ""))
+        ziel, raute, anker = ziel.partition("#")      # die Meldung gehört vor das Sprungziel, sonst kommt sie nie an
+        return self.redirect(ziel + (("&" if "?" in ziel else "?") + "&".join(teile) if teile else "") + raute + anker)
 
     def ap02_wer(self):
         person = self.angemeldeter_benutzer()
@@ -7596,22 +7594,11 @@ class App(BaseHTTPRequestHandler):
             <div class="vw-karte-kopf"><h3>Heute im Dienst</h3><span class="vw-zahl">{len(heute_eintraege)}</span></div>
             <div class="vw-liste">{dienst_zeilen or '<p class="vw-leer">Heute hat noch niemand Zeiten eingetragen.</p>'}</div>
             {f'<h4 class="vw-zwischentitel">Aufgaben heute</h4><div class="vw-liste">{"".join(aufgaben_zeilen)}</div>' if aufgaben_zeilen else ''}
-            <div class="vw-karte-fuss"><a class="button primary" href="/admin/time">Zeiten</a><a class="button" href="/admin/aufgaben">Aufgaben</a></div>
+            <div class="vw-karte-fuss"><a class="button primary" href="/admin/personal/zeiten">Zeiten</a><a class="button" href="/admin/aufgaben">Aufgaben</a></div>
         </section>"""
 
         hinweise = list(admin_hinweise())
-        hinweis_html = ""
-        produkte = get_products(False)
-        try:
-            neue_kunden = kb.kennzahlen()["offen"]
-        except Exception:
-            neue_kunden = 0
-
-        def kennzahl(zahl, text, link, dringend=False, gefiltert=True):
-            klasse = "dringend" if (dringend and zahl) else ("ruhig" if not zahl else "")
-            alle = '<small class="kz-alle">alle Standorte</small>' if (filter_ort and not gefiltert) else ""
-            return f'<a class="kennzahl {klasse}" href="{link}"><b>{zahl}</b><span>{esc(text)}</span>{alle}</a>'
-        # Dringendes zuerst: nur tatsächliche Zahlen, nur was das Konto sehen darf; jede Karte führt direkt zur Bearbeitung
+        # „Zu erledigen“: nur tatsächliche Zahlen, nur was das Konto sehen darf; jede Zeile führt direkt zur Bearbeitung
         try:
             prod_k = prod.kennzahlen() if self.darf("produktion.verwalten") else {}
         except Exception:
@@ -7620,30 +7607,25 @@ class App(BaseHTTPRequestHandler):
             zeit_k = lvb.dashboard_zahlen() if self.darf(vap11.R_ZEITEN) else {}
         except Exception:
             zeit_k = {}
-        karten = []
-        if self.darf("kundenauftraege.verwalten"):
-            karten.append(kennzahl(neue_kunden, "neue Kundenaufträge", "/admin/kundenbestellungen", True, False))
-        if zeit_k:
-            karten.append(kennzahl(zeit_k.get("offene_freigaben", 0), "zu bestätigende Arbeitszeiten", "/admin/personal/freigaben", True, False))
-        karten.append(kennzahl(len(offene), "offene interne Bestellungen", "/admin/orders", True, True))
-        if prod_k:
-            karten.append(kennzahl(prod_k.get("ueberfaellig", 0), "überfällige Produktionsaufträge", "/admin/produktion?status=ueberfaellig", True, False))
+        darf_auftraege = self.darf("kundenauftraege.verwalten")
+        auftragshinweise_html, termine, auftragspunkte = "", [], []
+        if darf_auftraege:
+            termine = start.termine(filter_ort)
+            auftragspunkte, auftragshinweise_html = start.auftragspunkte()
+        zu_tun = list(auftragspunkte)
+        zu_tun.append((zeit_k.get("offene_freigaben", 0), ("Arbeitszeit bestätigen", "Arbeitszeiten bestätigen"), "/admin/personal/freigaben", False))
+        zu_tun.append((len(offene), ("offene interne Bestellung", "offene interne Bestellungen"), "/admin/orders", True))
+        zu_tun.append((sum(t["unread_admin"] for t in threads), ("Nachricht lesen", "Nachrichten lesen"), "/admin/messages", True))
+        zu_tun.append((prod_k.get("ueberfaellig", 0), ("überfällige Aufgabe in der Produktion", "überfällige Aufgaben in der Produktion"), "/admin/produktion?status=ueberfaellig", False))
         filter_hinweis = ""
         if filter_ort:
-            filter_hinweis = (f'<p class="vw-filterhinweis">Standortfilter <b>{esc(filter_ort["name"])}</b>: gilt für interne Bestellungen, Nachrichten, '
-                              'Dienstzeiten und Tagesaufgaben. Karten mit „alle Standorte“ zeigen immer das ganze Unternehmen.</p>')
-        kennzahlen_html = ('<section class="kennzahlen-block" aria-label="Jetzt zu erledigen"><h3 class="vw-abschnitt">Jetzt zu erledigen</h3>'
-                           '<div class="kennzahlen">' + "".join(karten) + "</div></section>" + filter_hinweis)
+            filter_hinweis = (f'<p class="vw-filterhinweis">Du siehst nur <b>{esc(filter_ort["name"])}</b>. Zeilen mit „alle Standorte“ zählen das ganze Unternehmen.</p>')
         if prod_k:
             for text, n, link in (("Terminkonflikte durch geänderte Aufträge", prod_k.get("konflikte", 0), "/admin/produktion?status=konflikt"),
                                   ("Fehlgeschlagene Aktualisierungen der Produktionsplanung", prod_k.get("fehler", 0), "/admin/produktion?fehler=1")):
                 if n:
                     hinweise.append((f"{n} {text}", link, "Ansehen"))
-        if hinweise:
-            hinweis_html = '<section class="vw-hinweise"><h3>Hinweise</h3>' + "".join(
-                f'<div class="vw-hinweis"><span>{esc(text)}</span><a class="button" href="{esc(link)}">{esc(label)}</a></div>'
-                for text, link, label in hinweise
-            ) + "</section>"
+        hinweis_html = start.hinweise_html(ap02_warnungen(), hinweise)
         # Heute: Abholungen, Rückgaben, Produktion – nur wenn das Konto die Produktion sehen darf
         heute_karte = ""
         if prod_k:
@@ -7656,29 +7638,19 @@ class App(BaseHTTPRequestHandler):
             alle_hinweis = '<p class="vw-klein">Alle Standorte</p>' if filter_ort else ""
             heute_karte = (f'<section class="vw-karte"><div class="vw-karte-kopf"><h3>Heute</h3></div><div class="vw-liste">{li}</div>{alle_hinweis}'
                            '<div class="vw-karte-fuss"><a class="button primary" href="/admin/kalender?ansicht=tag">Tageskalender</a></div></section>')
-        auftragshinweise_html = vau.auftragshinweise() if self.darf("kundenauftraege.verwalten") else ""
         weitere = vpr.karte_dashboard(self) + vap.karte_dashboard(self) + vap11.karte_dashboard(self)
-        weitere_html = f'<details class="vw-weitere"><summary>Weitere Aufgaben und Kennzahlen (Aufträge, Produktion, Kalkulation, Rechnungen, Personal)</summary><div class="vw-raster-3">{weitere}</div></details>' if weitere else ""
-        filter_text = f" · Standort {filter_ort['name']}" if filter_ort else ""
-        body = f"""
-        {admin_meldungen(self.query_text(query, 'msg'), self.query_text(query, 'error'))}
-        {ap02_warnungen()}
-        {admin_kopf('Übersicht', f'{WOCHENTAGE_KURZ[heute.weekday()]}, {heute.strftime("%d.%m.%Y")}{esc(filter_text)}')}
-        {kennzahlen_html}
-        {auftragshinweise_html}
-        {hinweis_html}
-        <h3 class="vw-abschnitt">Heute und demnächst</h3>
-        <div class="vw-raster-3">{heute_karte}{kb.karte_uebersicht()}{dienst_karte}</div>
-        <h3 class="vw-abschnitt">Bestellungen und Nachrichten</h3>
-        <div class="vw-raster-3">{bestell_karte}{nachrichten_karte}</div>
-        {weitere_html}
-        """
-        self.admin_seite("Verwaltung", kb.STIL + body)
+        auftragskarte = kb.karte_uebersicht() if darf_auftraege else ""
+        tagesstand = f'{heute_karte}{auftragskarte}{dienst_karte}{bestell_karte}{nachrichten_karte}'
+        body = admin_meldungen(self.query_text(query, 'msg'), self.query_text(query, 'error')) + start.seite(
+            heute, termine, zu_tun, filter_ort, darf_auftraege, prod_k,
+            filter_hinweis=filter_hinweis, fehler_html=auftragshinweise_html, hinweis_html=hinweis_html,
+            tagesstand=tagesstand, weitere=weitere)
+        self.admin_seite("Heute", kb.STIL + body)
 
     def show_admin_more(self, query=None):
         if not self.is_admin():
             return self.redirect("/admin/login")
-        body = admin_kopf("Mehr", "Alle Bereiche der Zentrale") + nav8.mehr_html(nav_erlaubt, admin_zaehler(), symbol) + \
+        body = admin_kopf("Mehr") + nav8.mehr_html(nav_erlaubt, admin_zaehler(), symbol) + \
             '<p class="bereich-abmelden"><a class="button" href="/admin/logout">Abmelden</a></p>'
         self.admin_seite("Mehr", body)
 
@@ -12856,7 +12828,7 @@ class App(BaseHTTPRequestHandler):
             werkzeuge=vau.auftragswerkzeuge() if darf_bearbeiten else "",
             aktionen='<a class="button" href="/admin/kundenbestellungen/abgleich">Bestellungen abgleichen</a>' if darf_bearbeiten else "",
         )
-        return self.admin_seite("Bestellungen und Reservierungen", body)
+        return self.admin_seite("Aufträge", body)
 
     def show_kundenbestellungen_kalender(self, query=None):
         if not self.is_admin():
@@ -12878,12 +12850,12 @@ class App(BaseHTTPRequestHandler):
             bestell_id = int(self.query_text(query, "id") or 0)
         except ValueError:
             bestell_id = 0
-        inhalt = kb.seite_detail(bestell_id, lambda name: self.query_text(query, name))
+        akte = vau.akte_teile(self, bestell_id, query) if self.darf("kundenauftraege.verwalten") else {}
+        inhalt = kb.seite_detail(bestell_id, lambda name: self.query_text(query, name), akte)
         if inhalt is None:
             return self.redirect("/admin/kundenbestellungen?error=" + quote_plus("Diesen Vorgang gibt es nicht."))
         eintrag = kb.details(bestell_id)
-        zusatz = vau.akte_zusatz(self, bestell_id, query) if self.darf("kundenauftraege.verwalten") else ""
-        return self.admin_seite(kb.quelle_art(eintrag.get("quelle") if eintrag else None), kb.STIL + inhalt + zusatz)
+        return self.admin_seite(kb.quelle_art(eintrag.get("quelle") if eintrag else None), kb.STIL + inhalt)
 
     def handle_webshop_bestellung(self, nur_puffern=False):
         """Nimmt eine Bestellung von opapeters.de entgegen.

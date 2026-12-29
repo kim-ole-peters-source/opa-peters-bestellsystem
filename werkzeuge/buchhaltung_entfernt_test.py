@@ -106,7 +106,7 @@ def main():
         melde("B5", "Lieferantenrechnungen laufen weiter und stehen unter Artikel & Rezepturen", st == 200 and "/admin/rechnungen" in lt.ruf("/admin/bereich?b=artikel", cookie=chef)[1], st)
         rp, _ = T.anmelden("rechnung@example.invalid")
         _, t, _ = lt.ruf("/admin/mehr", cookie=rp)
-        melde("B6", "Konto mit der früheren Rolle Buchhaltung kann sich anmelden und die Lieferantenrechnungen öffnen", rp and lt.ruf("/admin/rechnungen", cookie=rp)[0] == 200 and "b=artikel" in t)
+        melde("B6", "Konto mit der früheren Rolle Buchhaltung kann sich anmelden und die Lieferantenrechnungen öffnen", rp and lt.ruf("/admin/rechnungen", cookie=rp)[0] == 200 and "Artikel und Rezepte" in t)
         nb, _ = T.anmelden("nurbh@example.invalid")
         ziele = set(re.findall(r'href="(/admin/bereich\?b=\w+)"', lt.ruf("/admin/mehr", cookie=nb)[1]))
         links = {h for z in ziele for h in re.findall(r'class="bereich-karte" href="([^"]+)"', lt.ruf(z, cookie=nb)[1])}

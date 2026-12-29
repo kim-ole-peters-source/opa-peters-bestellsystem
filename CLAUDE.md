@@ -127,8 +127,9 @@ iPad und Standort-Tablets.
 | `geheimnisse.py` | Stärkeprüfung für Notfallzugang und Sicherungskennwörter |
 | `verwaltung_sicherheit.py` | die Verwaltungsseiten aus AP02 |
 | `suchhilfe.py`, `static/suche.js` | **Suche**: ein Regelwerk (Teilwort, Umlaute, Tippfehler, Relevanz), SQL-Funktion `op_passt`, durchsuchbare Auswahl – kein `LIKE '%…%'` in neuem Code, Standard in `docs/SUCHE.md` |
-| `navigation.py` | die sieben Hauptbereiche: Seitenleiste, untere Leiste, Reiterleiste, Mehr, Bereichsseiten, Standort-Kacheln und -Leiste – neue Seiten nur hier eintragen (`docs/UX_KONZEPT.md`) |
+| `navigation.py` | vier feste Knöpfe und „Mehr“ (Aufbau „Heute zuerst“): linke und untere Leiste, Reiterleiste, Mehr, Bereichsseiten, Standort-Kacheln und -Leiste – neue Seiten nur hier eintragen (`docs/UX_KONZEPT.md`) |
 | `static/bedienung.js` | Formularschutz (Doppelklick, ungespeicherte Änderungen, Entwurf), Zifferntastatur, Tabellen als Karten |
+| `startseite.py` | Startseite „Heute“: nächste Abholung, „Zu erledigen“, weitere Termine (nur lesend) |
 | `static/design.css` | das gesamte Firmendesign (nach `style.css` geladen) |
 | `mitarbeiter.py` | dauerhafte Personenkennung je Unternehmen – Grundlage für alle personenbezogenen Funktionen |
 | `bestellwesen.py` | AP05: PIN, Tagesmarkierung, Doppelschutz, Quellen, Einkaufslisten |
@@ -159,7 +160,7 @@ iPad und Standort-Tablets.
 | `werkzeuge/update_helfer.py`, `update.sh`, `requirements.lock` | Abschluss: Einspielen eines freigegebenen Commits (Sicherung, Wiederherstellungsprobe, Schlüsselpaket, Migrationsprobe, Funktionsprüfung, Rückweg); feste Paketversionen |
 | `werkzeuge/rueckroll_schutz.py` | Abschluss: sperrt beim Rückschritt Konten mit Standortzuordnung (ältere Stände kennen sie nicht), gibt sie beim Einspielen wieder frei |
 | `datenbank.py` (`SCHREIB_FILTER`, `SCHREIB_PRUEFUNG`), `zugriffsstandorte.py` | Abschluss: UPDATE/DELETE eingeschränkter Konten wirken nur auf erlaubte Standorte, INSERT für fremde Standorte wird abgewiesen (403) |
-| `static/design.css` (Designsystem „Manufaktur Premium“), `docs/DESIGNSYSTEM.md` | Tokens, Schriften, Bausteine, Rahmen – neue Farben nur über Tokens, nie als Hex-Wert |
+| `static/design.css` (Designsystem, Farben seit 29.12.2026 wie opapeters.de), `docs/DESIGNSYSTEM.md` | Tokens, Schriften, Bausteine, Rahmen – neue Farben nur über Tokens, nie als Hex-Wert |
 | `push_schluessel.py`, `werkzeuge/vapid_pruefen.py` | prüft nur lesend, ob öffentlicher und privater Push-Schlüssel zusammengehören |
 | `verwaltung_mailkonten.py`, `mailbasis.py` (`ZWECKE`, `mail_zuordnung`, `postfach_fuer`, `automatik_*`) | Seite `/admin/mailkonten`: jede verschickte Mail mit Von (Konto oder Server-Versand) und An, Abholpostfächer (je Unternehmen, keine Zugangsdaten); automatischer Abruf alle 15 Minuten. Neue Mails im Programm immer über `app.mail_verschicken(art, msg)` und als Eintrag in `mailbasis.AUSGANG` |
 | `bestellabgleich.py`, `verwaltung_bestellabgleich.py`, `wordpress/opa-peters-bestelluebertragung/` | Bestellabgleich mit der Webseite: automatisch und per Knopf, Eingangspuffer; Plugin hält Sendungen bis zur Bestätigung (`docs/BESTELLABGLEICH.md`) |
@@ -231,7 +232,7 @@ python -m py_compile app.py kundenbestellungen.py \
   kalkulation.py rechnungen.py inventur.py verwaltung_ap09.py \
   personal.py zeiterfassung.py lohnvorbereitung.py verwaltung_ap11.py \
   benachrichtigungen.py suche_global.py verwaltung_ap12.py zugriffsstandorte.py \
-  navigation.py systemstand.py verwaltung_system.py verwaltung_mailkonten.py \
+  navigation.py startseite.py systemstand.py verwaltung_system.py verwaltung_mailkonten.py \
   bestellabgleich.py verwaltung_bestellabgleich.py ressourcen.py werkzeuge/update_helfer.py werkzeuge/rueckroll_schutz.py \
   werkzeuge/*.py
 bash -n update.sh

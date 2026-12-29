@@ -14,6 +14,18 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 29.12.2026 – Neuer Aufbau „Heute zuerst“ (Zweig `dev/heute-zuerst-2026-12-29`, baut auf „Buchhaltung entfernt“ auf)
+
+**Datenbank:** keine Migration, kein Datensatz geändert. **Rückrollen:** nur Programm (`opa-update zurueck`). **Kosten:** keine. **Nichts eingespielt.** Aufbau vom Betreiber am 29.12.2026 aus vier Vorschlägen ausgewählt.
+
+- **Geändert:** Statt der Seitenleiste mit sieben Hauptbereichen gibt es vier feste Knöpfe (*Heute, Aufträge, Produktion, Nachrichten*) und *Mehr*; am Computer links, am Handy und iPad hochkant unten. *Mehr* zeigt alle übrigen Funktionen direkt. Alle bisherigen Adressen und Menüziele bleiben (`uxtest_web` U6a/U6b).
+- **Geändert:** Startseite „Heute“ (`startseite.py`): nächste Abholung groß, „Zu erledigen“, die weiteren Abholungen; Tagesstand, Kennzahlen und Systemhinweise eingeklappt, kritische Hinweise offen. Neu ist die Zeile „Abholungen von heute abhaken“ (Uhrzeit seit über 60 Minuten vorbei).
+- **Geändert:** Auftrag: ein großer nächster Schritt, *Anrufen* und *Drucken*, Seltenes eingeklappt. Offene Änderungswünsche und offene Rechnung stehen immer sichtbar oben.
+- **Geändert:** Farben wie auf opapeters.de (Dunkelblau, Eisblau, Honig, Beere) statt Bordeaux; auch auf den Standortgeräten, dort Aufbau unverändert.
+- **Sicherheit:** Kundennamen und Aufträge auf der Startseite sehen nur noch Konten mit dem Recht „Kundenaufträge bearbeiten“. Vorher zeigte die Karte sie auch anderen Konten.
+- **Behoben:** Nach dem Speichern im Auftrag erschien keine Erfolgs- oder Fehlermeldung (sie hing in der Adresse hinter dem Sprungziel). Die Auswahl „Abholort“ stand auf „wählen“, wenn der Standort als Kennung gespeichert war.
+- **Entfernt:** Einklappen der Seitenleiste und Schiebemenü (nicht mehr nötig).
+
 ### 29.12.2026 – Bereich Buchhaltung entfernt (Zweig `dev/buchhaltung-entfernen-2026-12-29`)
 
 **Datenbank:** keine Migration, kein Datensatz geändert oder gelöscht; nur der Suchindex verliert die Belegeinträge (er wird jederzeit neu aufgebaut). **Rückrollen:** nur Programm (`opa-update zurueck`), danach ist die Buchhaltung mit allen Daten wieder da. **Kosten:** keine. **Nichts eingespielt.**

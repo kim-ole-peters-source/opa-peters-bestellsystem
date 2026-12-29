@@ -1,7 +1,10 @@
-"""Navigation der Verwaltung: die sieben Hauptbereiche (UX-Auftrag vom 16.12.2026; der Bereich Buchhaltung wurde am 29.12.2026 entfernt).
+"""Navigation der Verwaltung nach dem Aufbau „Heute zuerst“ (Auswahl des Betreibers vom 29.12.2026).
+
+Vier feste Knöpfe (Heute, Aufträge, Produktion, Nachrichten) und „Mehr“: am Computer links, am Handy und iPad unten.
+„Mehr“ zeigt alle übrigen Bereiche mit ihren Funktionen auf einer Seite; innerhalb eines Bereichs führt die Reiterleiste weiter.
 
 Dieses Modul legt nur fest, WELCHE Seite zu WELCHEM Bereich gehört und baut daraus
-Seitenleiste, untere Leiste (iPhone/iPad hochkant), Bereichsleiste und die Bereichsübersicht.
+die Leisten, die Seite „Mehr“ und die Bereichsübersicht.
 Es ändert keine Adresse, keine Weiterleitung und keine Rechteprüfung: Jeder Eintrag wird
 mit der Rechteprüfung der aufrufenden Seite (`erlaubt`) gefiltert, genau wie bisher das alte Menü.
 """
@@ -10,29 +13,37 @@ from html import escape as esc
 # (id, Titel, Untertitel, Symbol-Schlüssel (Adresse in app.ICONS), Hauptseite, [Unterpunkte], [weitere Adress-Anfänge])
 # Unterpunkt: (Adresse, Name, Beschreibung)
 BEREICHE = [
-    ("uebersicht", "Übersicht", "Tagesgeschäft, offene Aufgaben und Freigaben", "/admin", "/admin",
-     [("/admin", "Übersicht", "Dringendes und Tagesgeschäft auf einen Blick"),
-      ("/admin/aufgaben", "Tagesaufgaben", "Aufgaben und Aufträge der Standorte")],
-     ["/admin/aufgaben", "/admin/cockpit-content", "/admin/suche"]),
-    ("bestellungen", "Bestellungen", "Kundenaufträge, interne Bestellungen, Einkauf, Onlineshop", "/admin/shop", "/admin/kundenbestellungen",
-     [("/admin/kundenbestellungen", "Kundenaufträge", "Aufträge mit Bearbeitung, Mailverlauf, Änderungswünschen und Rechnung"),
-      ("/admin/orders", "Interne Bestellungen", "Bestellungen der Standorte"),
-      ("/admin/einkauf", "Einkauf", "Einkaufslisten nach Händler"),
-      ("/admin/shop", "Onlineshop", "Produkte, Preise, Mietgeräte")],
-     ["/admin/kundenbestellung", "/admin/auftraege", "/admin/auftrag", "/admin/offene-punkte", "/admin/bestellungen", "/admin/shop"]),
-    ("produktion", "Produktion & Kalender", "Herstellung, Abholungen, Rückgaben", "/admin/kalender", "/admin/produktion",
-     [("/admin/produktion", "Produktion", "Aufgaben der Herstellung"),
-      ("/admin/kalender", "Kalender", "Tag, Woche, Monat"),
+    ("uebersicht", "Heute", "Nächste Abholung und was zu erledigen ist", "/admin", "/admin",
+     [("/admin", "Heute", "Nächste Abholung und was zu erledigen ist")],
+     ["/admin/suche"]),
+    ("bestellungen", "Aufträge", "Kundenaufträge, Reservierungen, Änderungswünsche", "/admin/shop", "/admin/kundenbestellungen",
+     [("/admin/kundenbestellungen", "Kundenaufträge", "Aufträge mit Bearbeitung, Änderungswünschen und Rechnung")],
+     ["/admin/kundenbestellung", "/admin/auftraege", "/admin/auftrag", "/admin/offene-punkte"]),
+    ("produktion", "Produktion", "Herstellung und Dekoration", "/admin/produktion", "/admin/produktion",
+     [("/admin/produktion", "Produktion", "Aufgaben der Herstellung und Dekoration")],
+     ["/admin/produktion"]),
+    ("kommunikation", "Nachrichten", "Mit den Standorten schreiben, Meldungen", "/admin/messages", "/admin/messages",
+     [("/admin/messages", "Nachrichten", "Mit den Standorten schreiben"),
+      ("/admin/benachrichtigungen", "Benachrichtigungen", "Meldungen und Geräte")],
+     ["/admin/messages", "/admin/benachrichtigungen"]),
+    ("kalender", "Kalender", "Abholungen, Herstellung, Rückgaben", "/admin/kalender", "/admin/kalender",
+     [("/admin/kalender", "Kalender", "Tag, Woche, Monat"),
       ("/admin/produktion/rueckgaben", "Rückgaben", "Mietgeräte und Rückgaben")],
-     ["/admin/produktion", "/admin/kalender"]),
-    ("artikel", "Artikel & Rezepturen", "Sortiment, Lieferanten, Kalkulation, Inventur", "/admin/products", "/admin/products",
+     ["/admin/kalender"]),
+    ("einkauf", "Standorte und Einkauf", "Bestellungen der Standorte, Einkaufslisten, Onlineshop", "/admin/kundenbestellungen", "/admin/orders",
+     [("/admin/orders", "Interne Bestellungen", "Bestellungen der Standorte"),
+      ("/admin/einkauf", "Einkauf", "Einkaufslisten nach Händler"),
+      ("/admin/shop", "Onlineshop", "Produkte, Preise, Mietgeräte"),
+      ("/admin/aufgaben", "Tagesaufgaben", "Aufgaben und Aufträge der Standorte")],
+     ["/admin/bestellungen", "/admin/cockpit-content"]),
+    ("artikel", "Artikel und Rezepte", "Sortiment, Lieferanten, Kalkulation, Inventur", "/admin/products", "/admin/products",
      [("/admin/products", "Sortiment", "Produkte, Warengruppen, Import"),
+      ("/admin/rezepte", "Rezepte", "Zutaten, Chargen, Rezeptblatt"),
+      ("/admin/kalkulation", "Kalkulation", "Einkaufspreise, Zielmarge, Mindestpreise"),
       ("/admin/lieferanten", "Lieferanten", "Bezugsquellen und Artikelnummern"),
       ("/admin/rechnungen", "Lieferantenrechnungen", "Rechnungen lesen, Einkaufspreise prüfen"),
-      ("/admin/kalkulation", "Kalkulation", "Einkaufspreise, Zielmarge, Mindestpreise"),
-      ("/admin/rezepte", "Rezepte", "Zutaten, Chargen, Rezeptblatt"),
       ("/admin/inventur", "Inventur", "Zählen je Standort, Inventurdokument")],
-     ["/admin/edit-product", "/admin/categories", "/admin/import", "/admin/preisliste", "/admin/artikel", "/admin/stammdaten", "/admin/kalkulation", "/admin/rezepte", "/admin/inventur", "/admin/rechnungen"]),
+     ["/admin/edit-product", "/admin/categories", "/admin/import", "/admin/preisliste", "/admin/artikel", "/admin/stammdaten"]),
     ("personal", "Personal", "Mitarbeiter, Arbeitszeiten, Urlaub, Lohnvorbereitung", "/admin/personal", "/admin/personal",
      [("/admin/personal", "Mitarbeiter", "Stammdaten und Konten"),
       ("/admin/personal/freigaben", "Zeiten und Freigaben", "Arbeitszeiten bestätigen"),
@@ -40,28 +51,24 @@ BEREICHE = [
       ("/admin/personal/konto", "Arbeitszeitkonten", "Stunden und Salden"),
       ("/admin/personal/lohn", "Lohnvorbereitung", "Monatsdaten (keine Lohnabrechnung)"),
       ("/admin/personal/statistik", "Aufgabenstatistik", "Erledigte Tagesaufgaben")],
-     ["/admin/personal", "/admin/time", "/admin/employees", "/admin/task-report"]),
-    ("kommunikation", "Kommunikation", "Nachrichten, Benachrichtigungen", "/admin/messages", "/admin/messages",
-     [("/admin/messages", "Nachrichten", "Mit den Standorten schreiben"),
-      ("/admin/benachrichtigungen", "Benachrichtigungen", "Meldungen und Geräte")],
-     ["/admin/messages", "/admin/benachrichtigungen"]),
+     ["/admin/time", "/admin/employees", "/admin/task-report"]),
     ("einstellungen", "Einstellungen", "Standorte, Rechte, Sicherheit, Datensicherung", "/admin/settings", "/admin/settings",
-     [("/admin/locations", "Standorte", "Zugänge, Sortiment, Mindestbestand"),
-      ("/admin/settings", "Einstellungen", "E-Mail, PIN, Push"),
+     [("/admin/settings", "Einstellungen", "E-Mail, PIN, Push"),
+      ("/admin/locations", "Standorte", "Zugänge, Sortiment, Mindestbestand"),
       ("/admin/mailkonten", "Mailkonten", "Welches Konto wofür"),
       ("/admin/benutzer", "Benutzer und Rechte", "Konten der Verwaltung"),
-      ("/admin/sicherung", "Sicherheit und Datensicherung", "Sicherungen, Schlüssel"),
+      ("/admin/sicherung", "Datensicherung", "Sicherungen, Schlüssel"),
       ("/admin/geraete", "Geräte", "Angemeldete Geräte"),
       ("/admin/protokoll", "Protokoll", "Änderungsprotokoll"),
       ("/admin/system", "System", "Version und Stand")],
-     ["/admin/locations", "/admin/location", "/admin/visibility", "/admin/settings", "/admin/benutzer", "/admin/geraete", "/admin/sitzungen",
-      "/admin/unternehmen", "/admin/protokoll", "/admin/zwei-faktor", "/admin/sicherung", "/admin/system", "/admin/mailkonten", "/admin/mehr"]),
+     ["/admin/location", "/admin/visibility", "/admin/sitzungen", "/admin/unternehmen", "/admin/zwei-faktor"]),
 ]
 
 BEREICH_NACH_ID = {b[0]: b for b in BEREICHE}
 BEREICHSSEITE = "/admin/bereich"
 MEHR_SEITE = "/admin/mehr"
-UNTEN_ANZAHL = 4        # untere Leiste: vier Bereiche + „Mehr“ = fünf Einträge
+FEST_ANZAHL = 4          # vier feste Knöpfe + „Mehr“; fehlt einem Konto ein Bereich, rückt der nächste erlaubte nach
+NUR_MEHR = ("einstellungen",)
 
 
 def _anfaenge():
@@ -119,60 +126,48 @@ def _aktiv_unterpunkt(pfad, punkte):
     return beste
 
 
-def seitenleiste_html(pfad, erlaubt, zaehler, symbol):
-    """Seitenleiste: die sieben Bereiche, der aktuelle Bereich klappt seine Unterpunkte auf."""
+MEHR_SYMBOL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h5v5H5zM14 5h5v5h-5zM5 14h5v5H5zM14 14h5v5h-5z"/></svg>'
+
+
+def _aufteilen(erlaubt):
+    """(feste Knöpfe, übrige Bereiche hinter „Mehr“) – jeweils [(Bereich, erlaubte Unterpunkte)]."""
+    sichtbar = sichtbare_bereiche(erlaubt)
+    fest = [(b, p) for b, p in sichtbar if b[0] not in NUR_MEHR][:FEST_ANZAHL]
+    ids = {b[0] for b, _ in fest}
+    return fest, [(b, p) for b, p in sichtbar if b[0] not in ids]
+
+
+def _knoepfe_html(pfad, erlaubt, zaehler, symbol):
+    """Die festen Knöpfe – am Computer und am Handy dieselben, in derselben Reihenfolge."""
     aktuell = bereich_fuer(pfad)
-    teile = []
-    for b, punkte in sichtbare_bereiche(erlaubt):
-        bid = b[0]
-        ziel = punkte[0][0]
-        for p in punkte:
-            if p[0] == b[4]:
-                ziel = p[0]
-        zahl = _zahl(punkte, zaehler)
+    fest, rest = _aufteilen(erlaubt)
+
+    def knopf(ziel, name, bild, aktiv, zahl):
         punkt = f'<span class="nav-dot" aria-label="{zahl} neu"></span>' if zahl else ""
-        ist = bid == aktuell
-        attr = ' aria-current="page"' if ist else ""
-        teile.append(
-            f'<div class="nav-bereich{" aktiv" if ist else ""}">'
-            f'<a href="{esc(ziel)}" class="nav-bereich-link" title="{esc(b[1])}" data-bereich="{bid}"{attr}>{symbol(b[3])}<span>{esc(b[1])}</span>{punkt}</a>'
-        )
-        if ist and len(punkte) > 1:
-            akt = _aktiv_unterpunkt(pfad, punkte)
-            teile.append('<div class="nav-unter" role="group" aria-label="' + esc(b[1]) + '">')
-            for h, name, _beschr in punkte:
-                z = int(zaehler.get(h, 0) or 0)
-                d = f'<span class="nav-dot" aria-label="{z} neu"></span>' if z else ""
-                a = ' aria-current="page"' if h == akt else ""
-                teile.append(f'<a href="{esc(h)}"{a}><span>{esc(name)}</span>{d}</a>')
-            teile.append("</div>")
-        teile.append("</div>")
+        a = ' aria-current="page"' if aktiv else ""
+        return f'<a href="{esc(ziel)}"{a}>{bild}<span>{esc(name)}</span>{punkt}</a>'
+    teile = []
+    for b, punkte in fest:
+        ziel = b[4] if any(p[0] == b[4] for p in punkte) else punkte[0][0]
+        teile.append(knopf(ziel, b[1], symbol(b[3]), b[0] == aktuell, _zahl(punkte, zaehler)))
+    nur_pfad = (pfad or "").split("?")[0]
+    mehr_aktiv = aktuell in {b[0] for b, _ in rest} or nur_pfad in (MEHR_SEITE, BEREICHSSEITE)
+    teile.append(knopf(MEHR_SEITE, "Mehr", MEHR_SYMBOL, mehr_aktiv, sum(_zahl(p, zaehler) for _, p in rest)))
     return "".join(teile)
 
 
+def seitenleiste_html(pfad, erlaubt, zaehler, symbol):
+    """Computer: die festen Knöpfe untereinander am linken Rand."""
+    return _knoepfe_html(pfad, erlaubt, zaehler, symbol)
+
+
 def untere_leiste_html(pfad, erlaubt, zaehler, symbol):
-    """Untere Leiste für iPhone und iPad hochkant: höchstens fünf Einträge, der Rest über „Mehr“."""
-    aktuell = bereich_fuer(pfad)
-    sichtbar = sichtbare_bereiche(erlaubt)
-    # Einstellungen gehören immer hinter „Mehr“
-    haupt = [(b, p) for b, p in sichtbar if b[0] != "einstellungen"][:UNTEN_ANZAHL]
-    ids = {b[0] for b, _ in haupt}
-    eintraege = []
-    for b, punkte in haupt:
-        ziel = b[4] if any(p[0] == b[4] for p in punkte) else punkte[0][0]
-        zahl = _zahl(punkte, zaehler)
-        punkt = f'<span class="nav-dot" aria-label="{zahl} neu"></span>' if zahl else ""
-        a = ' aria-current="page"' if b[0] == aktuell else ""
-        kurz = {"bestellungen": "Aufträge", "produktion": "Produktion", "artikel": "Artikel"}.get(b[0], b[1])
-        eintraege.append(f'<a href="{esc(ziel)}"{a}>{symbol(b[3])}<span>{esc(kurz)}</span>{punkt}</a>')
-    mehr_aktiv = (aktuell and aktuell not in ids) or pfad.split("?")[0].startswith((MEHR_SEITE, BEREICHSSEITE))
-    a = ' aria-current="page"' if mehr_aktiv else ""
-    eintraege.append(f'<a href="{MEHR_SEITE}"{a}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span>Mehr</span></a>')
-    return '<nav class="untere-leiste" aria-label="Hauptbereiche">' + "".join(eintraege) + "</nav>"
+    """iPhone und iPad hochkant: dieselben Knöpfe am unteren Rand."""
+    return '<nav class="untere-leiste" aria-label="Hauptbereiche">' + _knoepfe_html(pfad, erlaubt, zaehler, symbol) + "</nav>"
 
 
 def bereichsleiste_html(pfad, erlaubt, zaehler):
-    """Kleine Reiterleiste mit den Unterpunkten des aktuellen Bereichs (Tablet/Handy; am PC zeigt das die Seitenleiste)."""
+    """Reiterleiste mit den Unterpunkten des aktuellen Bereichs (alle Geräte)."""
     aktuell = bereich_fuer(pfad)
     if not aktuell:
         return ""
@@ -191,17 +186,18 @@ def bereichsleiste_html(pfad, erlaubt, zaehler):
 
 
 def mehr_html(erlaubt, zaehler, symbol):
-    """„Mehr“: alle Bereiche als große Liste (Handy/iPad), jeder führt zur Bereichsübersicht."""
-    zeilen = []
-    for b, punkte in sichtbare_bereiche(erlaubt):
-        ziel = "/admin" if b[0] == "uebersicht" else f"{BEREICHSSEITE}?b={b[0]}"
-        zahl = _zahl(punkte, zaehler)
-        punkt = f'<i class="vw-punkt">{zahl}</i>' if zahl else ""
-        zeilen.append(
-            f'<a class="bereich-zeile" href="{ziel}"><span class="bereich-symbol">{symbol(b[3])}</span>'
-            f'<span class="bereich-text"><b>{esc(b[1])}</b><small>{esc(b[2])}</small></span>{punkt}<span class="vw-pfeil" aria-hidden="true">›</span></a>'
-        )
-    return '<div class="bereich-liste">' + "".join(zeilen) + "</div>"
+    """„Mehr“: alle übrigen Bereiche, jede Funktion ist direkt anwählbar (ein Klick)."""
+    karten = []
+    for b, punkte in _aufteilen(erlaubt)[1]:
+        zeilen = []
+        for h, name, beschr in punkte:
+            z = int(zaehler.get(h, 0) or 0)
+            zahl = f'<i class="vw-punkt">{z}</i>' if z else ""
+            zeilen.append(f'<a class="mehr-zeile" href="{esc(h)}" title="{esc(beschr)}"><span>{esc(name)}</span>{zahl}<span class="vw-pfeil" aria-hidden="true">›</span></a>')
+        karten.append(
+            f'<section class="mehr-karte mehr-{b[0]}"><h3><a href="{BEREICHSSEITE}?b={b[0]}"><span class="bereich-symbol">{symbol(b[3])}</span>{esc(b[1])}</a></h3>'
+            + "".join(zeilen) + "</section>")
+    return '<div class="mehr-raster">' + "".join(karten) + "</div>"
 
 
 def bereichsseite_html(bid, erlaubt, zaehler, symbol):

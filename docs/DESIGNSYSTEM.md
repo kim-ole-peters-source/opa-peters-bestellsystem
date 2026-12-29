@@ -7,29 +7,27 @@ Alles liegt an **einer** Stelle: `static/design.css` (wird nach `static/style.cs
 Aufbau-Regeln; ihre festen Farbwerte wurden durch die Design-Tokens ersetzt (`werkzeuge/farben_umstellen.py`). Neue Farben werden
 **nicht** als Hex-Wert in Seiten geschrieben, sondern über die Tokens.
 
-## 1. Farben (verbindlich, vom Betreiber vorgegeben)
+## 1. Farben (seit 29.12.2026 wie auf opapeters.de, Vorgabe des Betreibers)
 
 | Token | Wert | Verwendung |
 |---|---|---|
-| `--op-brand` | #702E35 | Hauptnavigation, Standortkopf, Markenfarbe |
-| `--op-primary` | #913D46 | primäre Aktionen, Links, Fokus, aktive Kontrollkästchen |
-| `--op-primary-hover` | #702E35 | Hover von Primäraktionen |
-| `--op-background` | #F8F5F0 | Seitenhintergrund, Tabellenkopf |
+| `--op-brand` | #344B60 | Hauptnavigation, Standortkopf, Markenfarbe |
+| `--op-primary` | #526A85 | primäre Aktionen, Links, Fokus, aktive Kontrollkästchen |
+| `--op-primary-hover` | #344B60 | Hover von Primäraktionen |
+| `--op-background` | #EDF2F5 | Seitenhintergrund, Tabellenkopf |
 | `--op-surface` | #FFFFFF | Karten, Tabellen, Formulare |
-| `--op-text` | #382629 | Haupttext, Überschriften |
-| `--op-muted` | #78666A | Sekundärtext, Feldrand |
-| `--op-border` | #E4DAD0 | Trennlinien, Kartenrahmen |
-| `--op-selected` | #F0E2E3 | Auswahlzustände, Hover von Listen |
+| `--op-text` | #2A1F18 | Haupttext, Überschriften |
+| `--op-muted` | #5F5A57 | Sekundärtext, Feldrand |
+| `--op-border` | #D3DEE5 | Trennlinien, Kartenrahmen |
+| `--op-selected` | #DFE8EE | Auswahlzustände, Hover von Listen |
 
-**Statusfarben** (funktional, nie als Markenfarbe): `--st-neu-*` (#702E35 auf #F0E2E3), `--st-best-*` Bestätigt (#31577A auf #E6EDF5),
-`--st-warn-*` Offen/Warnung (#80580F auf #F8EDDA), `--st-ok-*` Erledigt (#24603C auf #E5F0E8), `--st-fehler-*` Fehler/Kritisch (#A12828 auf #FBE5E4),
-`--st-inaktiv-*` (#665C5E auf #EEEAE7). Je Status gibt es `-fg` (Text), `-bg` (Fläche) und `-rand`. Statusanzeigen tragen **immer zusätzlich Text
+**Statusfarben** (funktional, nie als Markenfarbe): `--st-neu-*`, `--st-best-*`, `--st-warn-*`, `--st-ok-*`, `--st-fehler-*`, `--st-inaktiv-*`; Werte in `static/design.css`. Je Status gibt es `-fg` (Text), `-bg` (Fläche) und `-rand`. Statusanzeigen tragen **immer zusätzlich Text
 und ein Symbol** (★ neu, ◆ bestätigt, ! offen, ✓ erledigt, ✕ Fehler, – inaktiv); Farbe allein genügt nie.
 
 Alte Variablennamen (`--bg`, `--text`, `--primary`, `--op-creme`, `--op-braun` …) bleiben als Verweise auf die neuen Tokens erhalten, damit
 keine Seite bricht; neue Regeln verwenden nur die Tokens der Tabelle.
 
-Regeln: Arbeitsfläche überwiegend hell; Bordeaux gezielt für Navigation, Marke, Auswahl und wichtige Aktionen; keine Farbverläufe, keine
+Regeln: Arbeitsfläche überwiegend hell; Dunkelblau für Marke, aktiven Knopf und die wichtigste Karte, Honig für deren Knopf, Beere nur für Zahlen und Hinweise; keine Farbverläufe, keine
 großflächigen Schatten, Eckenradius 8–12 px.
 
 ## 2. Schrift und Logo
@@ -40,31 +38,30 @@ großflächigen Schatten, Eckenradius 8–12 px.
   Verwaltung geladen (`@font-face` in `design.css`; vorher nur im Shop, in der Verwaltung galt die Systemschrift).
 * Calder wird mit einer Zeile in `--kopfschrift` und einem `@font-face` aktiviert – ohne weitere Änderung.
 * Logo: ausschließlich das vorhandene Original `static/icons/opa-peters-logo.png` (640 × 415, Seitenverhältnis fest über `aspect-ratio`).
-  Auf der dunklen Bordeaux-Leiste liegt es **unverändert auf einer weißen Tafel**, weil die Schrift des Originals dunkel ist. Kein neues oder
+  Auf der dunklen Leiste liegt es **unverändert auf einer weißen Tafel**, weil die Schrift des Originals dunkel ist. Kein neues oder
   umgefärbtes Logo.
 
 ## 3. Bausteine
 
-* **Buttons:** primär (Bordeaux, weiße Schrift), sekundär (Standard: weiß, Bordeaux-Rand), tertiär (`.tertiaer`, Textbutton), gefährlich (`.danger`:
+* **Buttons:** primär (Blau, weiße Schrift), sekundär (Standard: weiß, blauer Rand), tertiär (`.tertiaer`, Textbutton), gefährlich (`.danger`:
   weiß mit roter Warnfarbe, beim Überfahren gefüllt). Zustände: Hover, Fokus (3-px-Ring), `:disabled`, Laden (`aria-busy="true"` zeigt einen Kreisel).
   Mindesthöhe 40 px, am Standortgerät 48 px.
 * **Karten:** weiß, Rahmen `--op-border`, Radius 10 px, nur ein feiner Schatten.
-* **Formulare:** weiße Felder, Rand in `--op-muted` (Kontrast ≥ 3:1), Fokus Bordeaux mit Ring, Pflichtfelder mit Bordeaux-Balken links,
+* **Formulare:** weiße Felder, Rand in `--op-muted` (Kontrast ≥ 3:1), Fokus blau mit Ring, Pflichtfelder mit blauem Balken links,
   `aria-invalid`/`:user-invalid` mit roter Umrandung, `.feld-meldung` für Meldungen direkt am Feld.
-* **Kontrollkästchen / Auswahlkreise:** echte `input`-Elemente (Wert, Tastatur, Beschriftung unverändert); aktiv = Bordeaux mit weißem Häkchen,
-  inaktiv = sichtbarer Rahmen, „teilweise“ = Strich. Schalter-Chips (`.vw-schalter`) zeigen aktiv Bordeaux mit ✓. Am Standortgerät 28 px.
+* **Kontrollkästchen / Auswahlkreise:** echte `input`-Elemente (Wert, Tastatur, Beschriftung unverändert); aktiv = Blau mit weißem Häkchen,
+  inaktiv = sichtbarer Rahmen, „teilweise“ = Strich. Schalter-Chips (`.vw-schalter`) zeigen aktiv Blau mit ✓. Am Standortgerät 28 px.
 * **Tabellen:** weiße Fläche, Kopf in `--op-background`, feine Zeilentrennung, Zahlen rechtsbündig (`td.zahl` u. a.), Kopfzeile bleibt bei langen
   Tabellen stehen (wo kein eigener Scrollbereich dazwischenliegt), Auswahlzeile in `--op-selected`.
 * **Dialoge:** Hinweisfenster der Oberfläche in Kartenform; Rückfragen laufen weiter über die Browser-Rückfrage (Verhalten unverändert).
 
 ## 4. Rahmen
 
-* **Seitenleiste** (Computer): `#702E35`, Logo oben, Gruppen *Tagesgeschäft / Unternehmen / Verwaltung*, Linien-Symbole, aktiver Punkt mit hellem
-  Balken; am Computer einklappbar (Zustand wird im Browser gemerkt). Auf Tablet/Handy ein Schiebemenü, keine waagerechte Seitennavigation.
-* **Kopfbereich:** hell, 56 px: Unternehmen, Standort (wo er wirkt), globale Suche, Glocke, Profil (Einstellungen, Zwei-Faktor, Sitzungen, Abmelden).
-* **Standortgerät:** Bordeaux-Kopf, große Reiter (≥ 56 px), große Kacheln; Rechte und PINs unverändert.
-* **Kalender:** Woche als Standardansicht, aktueller Tag als Bordeaux-Markierung; Terminarten farblich getrennt (Herstellung blau, Dekoration
-  Bordeaux, Abholung grün, Rückgabe bernstein, Abwesenheit grau) – zusätzlich mit Text.
+* **Feste Knöpfe:** Computer links (weiß, aktiver Knopf dunkelblau), Handy und iPad hochkant unten: Heute, Aufträge, Produktion, Nachrichten, Mehr (`UX_KONZEPT.md` Abschnitt 0).
+* **Kopfbereich:** Suche, Standort (wo er wirkt), Glocke, Profil mit Unternehmen, Einstellungen, Zwei-Faktor, Sitzungen, Abmelden. Am Handy Logo und Lupe.
+* **Standortgerät:** dunkelblauer Kopf, große Reiter (≥ 56 px), große Kacheln; Rechte und PINs unverändert.
+* **Kalender:** Woche als Standardansicht, aktueller Tag als dunkelblaue Markierung; Terminarten farblich getrennt (Herstellung blau, Dekoration
+  rosé, Abholung grün, Rückgabe bernstein, Abwesenheit grau) – zusätzlich mit Text.
 
 ## 5. Barrierefreiheit
 

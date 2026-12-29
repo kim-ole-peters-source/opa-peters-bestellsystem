@@ -124,8 +124,8 @@ def main():
         _, t, _ = lt.ruf("/admin/auftraege?standort_filter=Schwarzenbek&produktart=torte", cookie=admin)
         melde("V1e", "Filter Standort + Produktart", "WP-5001" in t and "WP-5002" not in t)
         _, t, _ = lt.ruf("/admin", cookie=admin)
-        melde("V1f", "Dashboard zählt 4 neue Kundenaufträge, keine normale Vorgangssammelliste",
-              bool(re.search(r'href="/admin/kundenbestellungen"><b>4</b><span>neue Kundenaufträge</span>', t))
+        melde("V1f", "Startseite zählt 4 neue Aufträge, keine normale Vorgangssammelliste",
+              bool(re.search(r'href="/admin/kundenbestellungen"><b>4</b><span>neue Aufträge ansehen</span>', t))
               and "Offene Vorgänge" not in t)
         st, liste, _ = lt.ruf("/admin/kundenbestellungen", cookie=admin)
         def auftragsids(text):
@@ -305,7 +305,7 @@ def main():
         akte = f"/admin/kundenbestellung?id={d4}"
         _, t, _ = lt.ruf(akte, cookie=admin)
         melde("V9a", "Akte enthält Bearbeiten, Änderungswünsche, Rechnung/Stand, Verlauf, Druck und Produktionsauftrag",
-              all(x in t for x in ("Auftrag bearbeiten", "Änderungswünsche der Standorte", "Stand und Aktionen", "Bestellung drucken", "Produktionsauftrag", "Verlauf")))
+              all(x in t for x in ("Auftrag bearbeiten", "Änderungswünsche der Standorte", "Auftrag ändern oder stornieren", "Bestellung drucken", "Produktionsauftrag", "Verlauf")))
         st9, _, kopf9 = lt.ruf(f"/admin/auftrag?id={d4}", cookie=admin)
         melde("V9b", "alte Auftragsseite leitet in die Akte um (alte Links bleiben gültig)", st9 in (301, 302, 303, 307) and "/admin/kundenbestellung?id=" in (kopf9.get("Location") or ""))
         st9, _, kopf9 = lt.ruf("/admin/offene-punkte", cookie=admin)

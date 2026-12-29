@@ -90,7 +90,7 @@ def main():
         melde("O3c", "Standortfilter erscheint auf der Übersicht", 'aria-label="Standort filtern"' in text)
         _, text2, _ = lt.ruf("/admin/products", cookie=admin)
         melde("O3d", "Standortfilter erscheint nicht, wo er nichts bewirkt", 'aria-label="Standort filtern"' not in text2)
-        melde("O3e", "Kennzahlen offener Vorgänge vorhanden", 'class="kennzahlen"' in text and "offene interne Bestellungen" in text)
+        melde("O3e", "Startseite „Heute“ mit „Zu erledigen“ und Tagesstand vorhanden", 'class="heute-tun"' in text and "Zu erledigen" in text and "Tagesstand" in text)
 
         # 2 Standort
         seiten_s = ["/cockpit", "/meine-bestellungen", "/meine-bestellungen?q=Last", "/messages/select", "/standort/zeit", "/"]
