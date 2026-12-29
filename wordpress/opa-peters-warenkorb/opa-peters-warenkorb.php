@@ -2,7 +2,7 @@
 /**
  * Plugin Name: OPA PETERS – Warenkorb mit Abholtermin
  * Description: Seitlicher Warenkorb mit Abholtermin, Tagesmengen, Bestellschluss und Mengenrabatt nach den Regeln der Zentrale. Ab Werk ausgeschaltet. Vitrinen und Eistonnen bleiben unverändert bei der vorhandenen Reservierung.
- * Version: 0.1.3
+ * Version: 0.1.4
  * Requires PHP: 7.4
  * Author: OPA PETERS
  */
@@ -20,7 +20,7 @@ if (!defined('ABSPATH')) { exit; }
  * Solange eingeschaltet, ersetzt das Plugin im Kassenvorgang für Produkte das Terminfeld des Reservierungssystems und dessen Prüfung.
  */
 final class OPW_Warenkorb {
-    const VERSION = '0.1.3';
+    const VERSION = '0.1.4';
     const MODUS = 'opw_modus';                    // aus | verwalter | alle
     const MEHRERE = 'opw_mehrere_tage';           // '1' = verschiedene Abholtage in einer Bestellung
     const GRUPPEN = array('torte' => 1, 'praline' => 2);
@@ -459,6 +459,7 @@ final class OPW_Warenkorb {
                 $meldung = 'Am gewählten Tag ist keine Abholung möglich.' . ($spaeter ? ' Der früheste freie Abholtag ist der ' . self::datum(min($spaeter)) . '.' : '');
             } else {
                 $grund = self::termin_setzen($tag);
+                WC()->cart->calculate_totals();                                    // erst dabei merkt sich WooCommerce den geänderten Warenkorb
                 $n = count(array_filter(self::korb(), function ($p) { return empty($p['opw_eigen']); }));
                 if ($grund !== '') { $meldung = 'Der Abholtag im Warenkorb bleibt unverändert: ' . $grund; }
                 elseif ($n) { $meldung = $tag === '' ? 'Auch im Warenkorb ist jetzt kein Abholtag mehr gewählt.' : 'Der Abholtag gilt auch für deinen Warenkorb.'; }

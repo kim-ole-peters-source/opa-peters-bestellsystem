@@ -31,7 +31,8 @@ Nirgends installiert, keine Änderung an Zentrale oder Datenbank. **Rückrollen:
 - **Behoben:** Zentrale: Webshop-Bestellungen übernehmen die Produktart vom verknüpften Produkt. Vorher landeten Torten ohne „Torte“ im Namen (z. B. Baklava) unter „Sonstiges“. Betrifft nur neu übertragene Bestellungen.
 - **Behoben:** Shop-Abgleich 0.1.3: Ein ausgeblendetes Produkt bietet auch über einen alten Link keine Größen mehr an.
 - **Geändert:** Produktübersicht 0.3.2 zeigt den Personenfilter bei Aktionen erst ab vier Produkten.
-- **Behoben:** Warenkorb 0.1.3 öffnet den Kalender beim gewählten oder nächsten freien Tag. Auswahlfeld und Knöpfe bleiben im Theme erkennbar, ebenso in der Produktübersicht.
+- **Behoben:** Warenkorb 0.1.4: Ein in der Übersicht geänderter Wunschtermin kam trotz Meldung nicht im Warenkorb an. Der Nachbau von WooCommerce hatte das verdeckt und verhält sich jetzt wie das Original.
+- **Behoben:** Warenkorb 0.1.4 öffnet den Kalender beim gewählten oder nächsten freien Tag. Auswahlfeld und Knöpfe bleiben im Theme erkennbar, ebenso in der Produktübersicht.
 
 ### 29.12.2026 – Abholtag je Artikel (Zweig `dev/phase4-abholtage-2026-12-29`)
 

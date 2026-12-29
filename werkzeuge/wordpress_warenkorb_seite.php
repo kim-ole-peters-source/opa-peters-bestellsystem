@@ -96,16 +96,17 @@ class Sitzung {
     function get($k) { return isset($this->d[$k]) ? $this->d[$k] : null; } function set($k, $v) { $this->d[$k] = $v; }
     private $keks = false; function set_customer_session_cookie($an) { $this->keks = $an; }
     function sichern() { if (!WC()->cart->cart_contents && !$this->keks && !is_file($this->f)) { return; }           // wie WooCommerce: ohne Warenkorb merkt sich die Sitzung nichts
-        $this->d['korb'] = array_map(function ($p) { unset($p['data']); return $p; }, WC()->cart->cart_contents); $n = $this->f . '.' . getmypid(); file_put_contents($n, json_encode($this->d)); rename($n, $this->f); }
+        $n = $this->f . '.' . getmypid(); file_put_contents($n, json_encode($this->d)); rename($n, $this->f); }
 }
 class Korb {
     public $cart_contents = array(), $fees = array();
     function get_cart() { return $this->cart_contents; } function get_fees() { return $this->fees; }
     function generate_cart_id($p, $v, $a, $z) { ksort($z); return md5(json_encode(array($p, $v, $a, $z))); }
     function add_to_cart($p, $m, $v = 0, $a = array(), $z = array()) { if (isset($_GET['a'])) { $z['opw_aktion'] = (int) $_GET['a']; } $z = apply_filters('woocommerce_add_cart_item_data', $z, $p, $v, $m); $k = $this->generate_cart_id($p, $v, $a, $z); if (isset($this->cart_contents[$k])) { $this->cart_contents[$k]['quantity'] += $m; } else { $this->cart_contents[$k] = $z + array('key' => $k, 'product_id' => $p, 'variation_id' => $v, 'variation' => $a, 'quantity' => $m, 'data' => wc_get_product($v ?: $p)); } $this->calculate_totals(); return $k; }
-    function remove_cart_item($k) { unset($this->cart_contents[$k]); }
+    function remove_cart_item($k) { unset($this->cart_contents[$k]); $this->calculate_totals(); }
+    function set_session() { WC()->session->d['korb'] = array_map(function ($p) { unset($p['data']); return $p; }, $this->cart_contents); }      // wie WooCommerce: der Korb wird nur beim Neuberechnen gemerkt
     function add_fee($n, $b, $s) { $this->fees[] = (object) array('name' => $n, 'amount' => $b, 'total' => 0, 'tax' => 0); }
-    function calculate_totals() { $this->fees = array(); foreach ($this->cart_contents as &$p) { $b = $p['data']->d['preis'] * $p['quantity']; $p['line_subtotal'] = $b / 1.07; $p['line_subtotal_tax'] = $b - $b / 1.07; } unset($p); do_action('woocommerce_cart_calculate_fees', $this); foreach ($this->fees as $f) { $f->total = round($f->amount, 4); $f->tax = round($f->total * .07, 4); } }
+    function calculate_totals() { $this->fees = array(); foreach ($this->cart_contents as &$p) { $b = $p['data']->d['preis'] * $p['quantity']; $p['line_subtotal'] = $b / 1.07; $p['line_subtotal_tax'] = $b - $b / 1.07; } unset($p); do_action('woocommerce_cart_calculate_fees', $this); foreach ($this->fees as $f) { $f->total = round($f->amount, 4); $f->tax = round($f->total * .07, 4); } $this->set_session(); }
     function get_total($c) { $s = 0; foreach ($this->cart_contents as $p) { $s += $p['line_subtotal'] + $p['line_subtotal_tax']; } foreach ($this->fees as $f) { $s += $f->total + $f->tax; } return round($s, 2); }
 }
 class WC_AJAX { static function get_endpoint($n) { return '/?wc-ajax=' . $n; } }
@@ -138,7 +139,7 @@ if ($weg === '/bestellen') {                                                    
     $wpdb->query("INSERT INTO t_bestellungen (stand) VALUES ('offen')"); $id = $wpdb->c->insert_id;
     try { do_action('woocommerce_checkout_order_processed', $id, array(), $b); } catch (Exception $e) { wp_send_json(array('fehler' => array($e->getMessage()), 'notiz' => $b->notiz)); }
     $wpdb->query("UPDATE t_bestellungen SET stand='bestaetigt' WHERE id=$id");
-    WC()->cart->cart_contents = array(); wp_send_json(array('bestellung' => $id, 'kopf' => $b->m, 'positionen' => $pos, 'feld' => $_POST['opr2_pickup_date']));
+    WC()->cart->cart_contents = array(); WC()->cart->set_session(); wp_send_json(array('bestellung' => $id, 'kopf' => $b->m, 'positionen' => $pos, 'feld' => $_POST['opr2_pickup_date']));
 }
 echo '<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Prüfseite</title><link rel="stylesheet" href="/korb.css"><style>body{margin:0;padding:20px;font-family:sans-serif;background:#faf9f7;min-height:1500px}</style><h1>Shop</h1><a href="/warenkorb/">Warenkorb (<span data-opw-anzahl>0</span>)</a>';
 if ($weg === '/kasse/') { do_action('woocommerce_after_order_notes'); }
