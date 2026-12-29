@@ -11,7 +11,7 @@ Darum gibt es vier Stufen.
 
 ## Probe der fünf Plugins auf der Testkopie (29.12.2026, Zweig `dev/phase3-wunschtermin-2026-12-29`)
 
-Echtes WordPress 7.2, WooCommerce 11.4.1, Astra und Elementor auf `testkopie3`; Zentrale nachgestellt, Mails und Zahlungen gesperrt, künstliche Werte und Bestellungen (2033 bis 2036).
+Echtes WordPress 7.2, WooCommerce 11.4.1, Astra und Elementor auf `testkopie3`; Zentrale nachgestellt, Mails und Zahlungen gesperrt, künstliche Werte und Bestellungen (2033, 2034, 2035, 2044).
 
 | Bereich | Ergebnis |
 |---|---|
