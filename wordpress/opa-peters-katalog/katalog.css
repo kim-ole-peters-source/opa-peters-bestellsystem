@@ -1,10 +1,10 @@
 /* Farben über Variablen, damit das Firmendesign der Webseite sie überschreiben kann. Schrift wird geerbt. */
-.opkat { --opkat-dunkel: #645d52; --opkat-text: #211f1c; --opkat-leise: #5f594f; --opkat-linie: #ddd8d1; --opkat-flaeche: #f3eeea; --opkat-gruen: #2f6148; --opkat-gruen-hell: #e7eee7; color: var(--opkat-text); }
+.opkat { --opkat-dunkel: #58718d; --opkat-text: #262c2d; --opkat-leise: #4f5d6b; --opkat-linie: #cfd9e2; --opkat-flaeche: #e3ebf1; --opkat-gruen: #405a77; --opkat-gruen-hell: #dfe8f0; color: var(--opkat-text); }
 .opkat *, .opkat-dialog * { box-sizing: border-box; }
 .opkat [hidden] { display: none !important; }
 .opkat + .opkat { margin-top: 32px; }
 .opkat-wege { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 24px; }
-.opkat .opkat-wege a { padding: 12px 22px; border: 1px solid var(--opkat-dunkel); border-radius: 8px; color: var(--opkat-dunkel); background: #fff; font-weight: 600; text-decoration: none; }
+.opkat .opkat-wege a { padding: 12px 24px; border: 1px solid var(--opkat-dunkel); border-radius: 40px; color: var(--opkat-dunkel); background: #fff; font-weight: 600; text-decoration: none; }
 .opkat .opkat-wege a, .opkat .opkat-text h3 a:not(:hover) { text-decoration: none !important; }
 .opkat button { box-shadow: none !important; }
 .opkat .opkat-wege a[aria-current] { background: var(--opkat-dunkel); color: #fff; }
@@ -13,7 +13,7 @@
 .opkat .opkat-feld { margin: 0; }
 .opkat-filter label { font-weight: 600; }
 .opkat-filter label span { font-weight: 400; }
-.opkat-filter input { display: block; width: 220px; max-width: 100%; min-height: 48px; margin-top: 6px; padding: 8px 14px; border: 1px solid #8a8378; border-radius: 8px; background: #fff; font-size: 16px; }
+.opkat-filter input { display: block; width: 220px; max-width: 100%; min-height: 48px; margin-top: 6px; padding: 8px 14px; border: 1px solid #7d8fa3; border-radius: 8px; background: #fff; font-size: 16px; }
 .opkat-status:not(:empty) { margin: 0 0 18px; padding: 14px 18px; border-radius: 8px; background: var(--opkat-gruen-hell); color: var(--opkat-gruen); }
 .opkat-status a { color: inherit; font-weight: 700; text-decoration: underline; }
 .opkat .opkat-liste { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 18px; margin: 0; padding: 0; list-style: none; }
@@ -27,14 +27,14 @@
 .opkat-text p { margin: 0 0 4px; color: var(--opkat-leise); }
 .opkat-text .opkat-preis { color: var(--opkat-text); font-weight: 600; }
 .opkat-text .opkat-passt { color: var(--opkat-gruen); font-weight: 600; }
-.opkat .opkat-knopf { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 48px; margin-top: auto; padding: 10px 16px; border: 0; border-radius: 8px; background: var(--opkat-dunkel); color: #fff; font: inherit; font-weight: 700; text-align: center; text-decoration: none !important; box-shadow: none !important; cursor: pointer; }
-.opkat .opkat-knopf:hover { background: #4c463d; }
-.opkat .opkat-knopf:disabled { background: #e4dfd9; color: #5f594f; cursor: not-allowed; }
+.opkat .opkat-knopf { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 48px; margin-top: auto; padding: 10px 16px; border: 0; border-radius: 40px; background: var(--opkat-dunkel); color: #fff; font: inherit; font-weight: 700; text-align: center; text-decoration: none !important; box-shadow: none !important; cursor: pointer; }
+.opkat .opkat-knopf:hover { background: #46596f; }
+.opkat .opkat-knopf:disabled { background: #dbe3ea; color: #4f5d6b; cursor: not-allowed; }
 .opkat .opkat-neben { min-height: 48px; padding: 12px 4px; border: 0; background: none; color: var(--opkat-dunkel); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
 .opkat a:focus-visible, .opkat button:focus-visible, .opkat input:focus-visible, .opkat-groesse:focus-visible { outline: 3px solid #1f5fa8; outline-offset: 2px; }
 html.opkat-offen { overflow: hidden; }
 .opkat-dialog { width: min(960px, calc(100vw - 32px)); max-width: none; max-height: calc(100dvh - 32px); margin: auto; padding: 0; border: 0; border-radius: 16px; background: #fff; color: var(--opkat-text); overflow: auto; overscroll-behavior: contain; }
-.opkat-dialog::backdrop { background: rgb(33 31 28 / 45%); }
+.opkat-dialog::backdrop { background: rgb(38 44 45 / 45%); }
 .opkat-dialog form { position: relative; display: grid; grid-template-columns: 5fr 6fr; gap: 28px; margin: 0; padding: 28px; }
 .opkat-dialog-bild img { display: block; width: 100%; height: auto; max-height: 420px; border-radius: 10px; object-fit: cover; }
 .opkat-dialog h3 { margin: 0 48px 16px 0; font-size: 1.6rem; line-height: 1.2; outline: none; }
@@ -42,7 +42,7 @@ html.opkat-offen { overflow: hidden; }
 .opkat-dialog fieldset { margin: 0 0 12px; padding: 0; border: 0; }
 .opkat-dialog legend, .opkat-menge label { margin-bottom: 8px; font-weight: 700; }
 .opkat-dialog fieldset > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; }
-.opkat-dialog fieldset label { position: relative; display: flex; flex-direction: column; gap: 2px; min-height: 48px; margin: 0; padding: 12px; border: 1px solid #8a8378; border-radius: 8px; cursor: pointer; }
+.opkat-dialog fieldset label { position: relative; display: flex; flex-direction: column; gap: 2px; min-height: 48px; margin: 0; padding: 12px; border: 1px solid #7d8fa3; border-radius: 8px; cursor: pointer; }
 .opkat-dialog fieldset label:has(:checked) { border-color: var(--opkat-dunkel); background: var(--opkat-flaeche); box-shadow: inset 0 0 0 1px var(--opkat-dunkel); }
 .opkat-dialog fieldset label:has(:focus-visible) { outline: 3px solid #1f5fa8; outline-offset: 2px; }
 .opkat-dialog fieldset label:has(:disabled) { border-style: dashed; color: var(--opkat-leise); cursor: not-allowed; }
@@ -51,8 +51,8 @@ html.opkat-offen { overflow: hidden; }
 .opkat-dialog fieldset em { font-size: .85rem; font-style: normal; font-weight: 600; color: var(--opkat-gruen); }
 .opkat-menge { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
 .opkat-menge label { flex-basis: 100%; margin: 0; }
-.opkat .opkat-menge button { width: 48px; height: 48px; padding: 0; border: 1px solid #8a8378; border-radius: 8px; background: #fff; color: var(--opkat-text); font-size: 22px; cursor: pointer; }
-.opkat .opkat-menge input { width: 76px; height: 48px; margin: 0; padding: 4px; border: 1px solid #8a8378; border-radius: 8px; font-size: 16px; text-align: center; -moz-appearance: textfield; appearance: textfield; }
+.opkat .opkat-menge button { width: 48px; height: 48px; padding: 0; border: 1px solid #7d8fa3; border-radius: 8px; background: #fff; color: var(--opkat-text); font-size: 22px; cursor: pointer; }
+.opkat .opkat-menge input { width: 76px; height: 48px; margin: 0; padding: 4px; border: 1px solid #7d8fa3; border-radius: 8px; font-size: 16px; text-align: center; -moz-appearance: textfield; appearance: textfield; }
 .opkat-klein { margin: 0 0 12px; font-size: .9rem; color: var(--opkat-leise); }
 .opkat-fehler:not(:empty) { margin: 0 0 12px; padding: 12px 14px; border-radius: 8px; background: #fbeae7; color: #8c2415; font-weight: 600; }
 .opkat .opkat-details { display: inline-block; padding: 14px 0 0; color: var(--opkat-dunkel); text-decoration: underline; }
@@ -105,11 +105,15 @@ html.opkat-offen { overflow: hidden; }
     .opkat-direkt { padding: 24px 16px; }
     .opkat-direkt ul { grid-template-columns: 1fr 1fr; gap: 12px; }
     .opkat:is(.opkat-direkt, .opkat-anfragen) li a { padding: 10px; }
-    .opkat-leiste { position: fixed; right: 0; bottom: 0; left: 0; z-index: 90; display: grid; grid-template-columns: repeat(4, 1fr); padding-bottom: env(safe-area-inset-bottom); border-top: 1px solid #ddd8d1; background: #fff; }
-    .opkat-leiste a { display: flex; align-items: center; justify-content: center; min-height: 52px; padding: 4px 2px; color: #211f1c; font-size: 13px; font-weight: 600; text-decoration: none; }
+    .opkat-leiste { position: fixed; right: 0; bottom: 0; left: 0; z-index: 90; display: grid; grid-template-columns: repeat(4, 1fr); padding-bottom: env(safe-area-inset-bottom); border-top: 1px solid #cfd9e2; background: #fff; }
+    .opkat-leiste a { display: flex; align-items: center; justify-content: center; min-height: 52px; padding: 4px 2px; color: #262c2d; font-size: 13px; font-weight: 600; text-decoration: none; }
     .opkat-leiste a:focus-visible { outline: 3px solid #1f5fa8; outline-offset: -3px; }
     body:has(.opkat-leiste) { padding-bottom: calc(53px + env(safe-area-inset-bottom)); }
 }
 .opkat-seite h1, .opkat h2.opkat-titel { font-family: 'Barlow Condensed', Impact, sans-serif; font-weight: 700; line-height: 1.1; text-transform: uppercase; }
 .opkat-seite h1 { margin: 0 0 8px; font-size: clamp(38px, 5vw, 62px); }
 .opkat h2.opkat-titel { margin: 0 0 18px; font-size: clamp(28px, 3.4vw, 42px); }
+/* Farbwelt der Startseite: hellblauer Grund, weiße Karten, blaue Knöpfe */
+body:is(.woocommerce-shop, .single-product):has(.opkat) { background: #edf2f5 !important; }
+.opkat .opkat-filter input { background: #fff !important; }
+.single-product:has(.opkat) :is(.related li.product, .opseo-product-note) { background: #fff !important; }
