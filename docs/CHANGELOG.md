@@ -28,6 +28,7 @@ Nirgends installiert, keine Änderung an Zentrale oder Datenbank. **Rückrollen:
 **Datenbank:** keine Änderung. **Nur auf der Testkopie installiert, nicht im Live-Shop.**
 
 - **Behoben:** Bestellübertragung 1.1.2 nennt den Abholtag nicht mehr zusätzlich in der Größe des Artikels.
+- **Geändert:** Zentrale: Bestellschluss 0 Uhr gilt als Tageswechsel, der letzte Bestelltag zählt bis Mitternacht.
 - **Geändert:** Zentrale: Tagesmengen lassen sich ausdrücklich auf „unbegrenzt“ stellen (bisher „ohne Grenze“). Zahl und „unbegrenzt“ zugleich wird abgelehnt.
 - **Behoben:** Zentrale: Die Produktionsplanung findet den eigenen Vorlauf eines Produkts über die Produktnummer. Vorher galt er nur bei genau gleichem Namen.
 - **Behoben:** Zentrale: Webshop-Bestellungen übernehmen die Produktart vom verknüpften Produkt. Vorher landeten Torten ohne „Torte“ im Namen (z. B. Baklava) unter „Sonstiges“. Betrifft nur neu übertragene Bestellungen.

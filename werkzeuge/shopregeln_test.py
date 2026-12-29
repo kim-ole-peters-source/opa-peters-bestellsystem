@@ -142,6 +142,10 @@ def main():
     pruefe("T34h", "Zeitumstellung (28.03.2027): Freitag 11 Uhr ja, 12 Uhr nein", frei(ta, date(2027, 3, 28), datetime(2027, 3, 26, 11)) and not frei(ta, date(2027, 3, 28), datetime(2027, 3, 26, 12)))
     f1, f2 = wirft(regel, typ="schluss", art="torte", von="2026-12-24", bis="2026-12-26", uhrzeit="10:00"), wirft(regel, typ="schluss", art="torte", von="2026-12-20", uhrzeit="9:00")
     pruefe("T11a", "überlappende Zeiträume und zweiter Eintrag für denselben Tag werden verständlich abgewiesen", f1 and f2 and "2026-12-19 bis 2026-12-24" in str(f1) and f1.code == f2.code == "ueberschneidung", (f1, f2))
+    regel(typ="schluss", art="praline", uhrzeit="00:00")
+    r0 = [r for r in sr.regeln_laden(con, U, "schluss") if r["art"] == "praline" and not r["von"]]
+    pruefe("P15", "Bestellschluss 0 Uhr bedeutet Tageswechsel: der letzte Bestelltag zählt ganz", [r["uhrzeit"] for r in r0] == [""], r0)
+    sr.regel_loeschen(con, U, r0[0]["id"])
     pruefe("P8", "Standard-Vorlauf wird nicht doppelt gepflegt; Regeln für Vitrinen gibt es nicht",
            wirft(regel, typ="schluss", art="torte", vorlauf_tage="3") and wirft(regel, typ="schluss", art="vitrine", uhrzeit="12:00") and wirft(regel, typ="menge", produkt_id=str(vit), menge="1"))
     pruefe("P9", "ungültige Eingaben abgewiesen", all(wirft(regel, **k) for k in (

@@ -134,7 +134,7 @@ def seite_mengen(h, query):
                         f'<label class="vw-schalter"><input type="checkbox" name="unbegrenzt" value="1"><span>unbegrenzt</span></label>{zeitraum}</div>', "Tagesmenge speichern")
             + f"<h3>Bestellschluss</h3><p>Ohne Eintrag gilt nur der Vorlauf: Eistorten {vorlauf['torte']} Tage, Eispralinen {vorlauf['praline']} Tage "
               '(<a href="/admin/produktion/regeln">Produktion › Regeln</a>), am Produkt abweichend möglich. Mit einer Uhrzeit endet die Annahme am letzten möglichen Bestelltag zu dieser Zeit. '
-              "Beispiel: 2 Tage Vorlauf und 12:00 Uhr bedeutet, eine Abholung am Sonntag kann bis Freitag vor 12:00 Uhr bestellt werden. Eine Regel am Produkt geht vor einer Regel der Gruppe.</p>"
+              "Beispiel: 2 Tage Vorlauf und 12:00 Uhr bedeutet, eine Abholung am Sonntag kann bis Freitag vor 12:00 Uhr bestellt werden. Ohne Uhrzeit oder mit 0 Uhr zählt der letzte Bestelltag bis Mitternacht. Eine Regel am Produkt geht vor einer Regel der Gruppe.</p>"
             + _tabelle(["Gilt für", "Abholtag", "Bestellschluss", "Grund", ""], schluesse, "Kein Bestellschluss mit Uhrzeit eingetragen.")
             + _formular("schluss_neu", f'<div class="vw-raster shop-raster"><label>Gilt für<select name="fuer">{wahl}</select></label><label>Uhrzeit<input type="time" name="uhrzeit"></label>'
                         '<label class="vw-schalter"><input type="checkbox" name="ohne_uhrzeit" value="1"><span>ausdrücklich ohne Uhrzeit</span></label>'

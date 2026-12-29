@@ -253,7 +253,7 @@ def regel_speichern(con, uid, daten):
     else:
         vorlauf = _ganzzahl(daten.get("vorlauf_tage"), "Vorlauf", 0, 60)
         roh = str(daten.get("uhrzeit") or "").strip()
-        uhr = "" if str(daten.get("ohne_uhrzeit") or "") else (_uhrzeit(roh) or None)
+        uhr = "" if str(daten.get("ohne_uhrzeit") or "") or roh in ("00:00", "24:00") else (_uhrzeit(roh) or None)      # 0 Uhr = Tageswechsel, der ganze letzte Tag zählt
         if not von and vorlauf is not None:
             raise op.Fehler("Der Standard-Vorlauf wird am Produkt oder unter Produktion › Regeln gepflegt. Hier bitte nur die Uhrzeit eintragen.")
         if vorlauf is None and uhr is None:
@@ -557,7 +557,7 @@ def aktion_speichern(con, uid, daten, aktion_id=None):
              "bild_alt": str(daten.get("bild_alt") or "").strip()[:200],
              "von": _zeitpunkt(daten.get("von"), "Beginn"), "bis": _zeitpunkt(daten.get("bis"), "Ende"),
              "abhol_von": str(daten.get("abhol_von") or "").strip(), "abhol_bis": str(daten.get("abhol_bis") or "").strip(),
-             "vorlauf_tage": _ganzzahl(daten.get("vorlauf_tage"), "Vorlauf der Aktion", 0, 60), "uhrzeit": _uhrzeit(daten.get("uhrzeit")),
+             "vorlauf_tage": _ganzzahl(daten.get("vorlauf_tage"), "Vorlauf der Aktion", 0, 60), "uhrzeit": "" if str(daten.get("uhrzeit") or "").strip() in ("00:00", "24:00") else _uhrzeit(daten.get("uhrzeit")),
              "platz_kategorie": 1 if daten.get("platz_kategorie") else 0, "platz_start": 1 if daten.get("platz_start") else 0,
              "platz_seite": 1 if daten.get("platz_seite") else 0, "geaendert": op.jetzt().isoformat(sep=" ")}
     for feld in ("abhol_von", "abhol_bis"):
