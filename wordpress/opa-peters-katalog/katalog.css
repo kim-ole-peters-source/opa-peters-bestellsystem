@@ -115,5 +115,6 @@ html.opkat-offen { overflow: hidden; }
 .opkat h2.opkat-titel { margin: 0 0 18px; font-size: clamp(28px, 3.4vw, 42px); }
 /* Farbwelt der Startseite: hellblauer Grund, weiße Karten, blaue Knöpfe */
 body:is(.woocommerce-shop, .single-product):has(.opkat) { background: #edf2f5 !important; }
-.opkat .opkat-filter input { background: #fff !important; }
+.opkat .opkat-filter input { border: 1px solid #7d8fa3 !important; border-radius: 8px !important; background: #fff !important; }
 .single-product:has(.opkat) :is(.related li.product, .opseo-product-note) { background: #fff !important; }
+.single-product:has(.opkat) .op-chip.is-an { border-color: #58718d !important; background: #58718d !important; color: #fff !important; opacity: 1 !important; }
