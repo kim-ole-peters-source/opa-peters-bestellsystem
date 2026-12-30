@@ -597,6 +597,21 @@ def rechnung_erledigt(bestell_id, wer):
 
 # ------------------------------------------------------------------ Änderungswünsche
 
+def _zeit_pruefen(felder):
+    """Bringt eine neue Abholzeit in die Form 15:30. Was keine Uhrzeit enthält, wird abgelehnt statt unlesbar gespeichert."""
+    if felder.get("abholzeit"):
+        zeit = KB.zeit_einheitlich(felder["abholzeit"])
+        if zeit is None:
+            raise Fehler("Die Abholzeit bitte als Uhrzeit eingeben, zum Beispiel 15:30.")
+        felder["abholzeit"] = zeit
+
+
+def zeit_aus_text(w):
+    """Uhrzeit, die ein Standort nur in den Text statt in das Feld „Abholzeit“ geschrieben hat. Nur wenn genau eine vorkommt, sonst leer."""
+    zeiten = set(KB.uhrzeiten(w["wunsch_text"]))
+    return KB.zeit_text(zeiten.pop()) if len(zeiten) == 1 and not w["wunsch"].get("abholzeit") else ""
+
+
 def aenderung_erfassen(bestell_id, standort, pin, text, felder=None, bemerkung=""):
     """Ein Standort erfasst einen Änderungswunsch. Der Auftrag selbst bleibt unverändert. -> Wunsch-Id."""
     text = (text or "").strip()
@@ -613,6 +628,7 @@ def aenderung_erfassen(bestell_id, standort, pin, text, felder=None, bemerkung="
     felder = {k: v for k, v in felder.items() if v != original.get(k, "")}
     if "abholdatum" in felder and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", felder["abholdatum"]):
         raise Fehler("Das Datum bitte als Jahr-Monat-Tag eingeben (2026-12-24).")
+    _zeit_pruefen(felder)
     if not text and not felder:
         raise Fehler("Es wurde nichts Neues angegeben.")
     con = _con()
@@ -836,12 +852,13 @@ def _nachlauf(bid):
 
 # ------------------------------------------------------------------ Änderungswünsche entscheiden
 
-def aenderung_entscheiden(wunsch_id, entscheidung, wer, kommentar="", bearbeitet=None):
+def aenderung_entscheiden(wunsch_id, entscheidung, wer, kommentar="", bearbeitet=None, ohne_feld=True):
     """Genehmigen (optional mit Bearbeitung) oder ablehnen. Nur Genehmigtes ändert den Auftrag; das Original bleibt im Verlauf.
 
     Gleichzeitige Entscheidungen: Der Wunsch wird zuerst atomar „in Bearbeitung“ genommen (nur einer gewinnt), der Auftrag ist
     währenddessen gesperrt. Misslingt später etwas, wird alles zurückgesetzt; schlägt auch das Zurückbuchen eines Mietgeräts fehl,
-    entsteht eine dauerhafte, sichtbare Nacharbeit (nichts geht unbemerkt verloren). Es wird KEINE E-Mail an die Kundschaft verschickt."""
+    entsteht eine dauerhafte, sichtbare Nacharbeit (nichts geht unbemerkt verloren). Es wird KEINE E-Mail an die Kundschaft verschickt.
+    ``ohne_feld=False``: Eine Genehmigung, die im Auftrag nichts ändern würde, wird abgewiesen und der Wunsch bleibt offen."""
     if entscheidung not in ("genehmigt", "abgelehnt"):
         raise Fehler("Unbekannte Entscheidung.")
     con = _con()
@@ -863,7 +880,7 @@ def aenderung_entscheiden(wunsch_id, entscheidung, wer, kommentar="", bearbeitet
         if n != 1:
             raise Fehler("Dieser Änderungswunsch wurde schon entschieden oder wird gerade bearbeitet.")
         try:
-            meldung = _entscheiden_ausfuehren(w, wunsch_id, entscheidung, wer, kommentar, bearbeitet)
+            meldung = _entscheiden_ausfuehren(w, wunsch_id, entscheidung, wer, kommentar, bearbeitet, ohne_feld)
         except BaseException:
             con = _con()
             try:
@@ -876,7 +893,7 @@ def aenderung_entscheiden(wunsch_id, entscheidung, wer, kommentar="", bearbeitet
     return meldung
 
 
-def _entscheiden_ausfuehren(w, wunsch_id, entscheidung, wer, kommentar, bearbeitet):
+def _entscheiden_ausfuehren(w, wunsch_id, entscheidung, wer, kommentar, bearbeitet, ohne_feld=True):
     bid = w["bestellung_id"]
     if entscheidung == "abgelehnt":
         con = _con()
@@ -898,7 +915,12 @@ def _entscheiden_ausfuehren(w, wunsch_id, entscheidung, wer, kommentar, bearbeit
         raise Fehler("Der Auftrag ist storniert. Bitte zuerst die Stornierung zurücknehmen.")
     vorher = {k: (e.get(k) or "") for k in felder}
     felder = {k: v for k, v in felder.items() if v != vorher[k]}
+    _zeit_pruefen(felder)
+    felder = {k: v for k, v in felder.items() if v != vorher[k]}
     vorher = {k: vorher[k] for k in felder}
+    if not felder and not ohne_feld:
+        raise Fehler("Noch nicht genehmigt: Im Auftrag würde sich dadurch nichts ändern. Bitte die neue Angabe in das passende Feld eintragen "
+                     "(zum Beispiel Abholzeit) oder „Ohne Änderung der Felder abschließen“ ankreuzen.")
     if "abholdatum" in felder and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", felder["abholdatum"]):
         raise Fehler("Das Datum bitte als Jahr-Monat-Tag eingeben (2026-12-24).")
 
@@ -949,7 +971,17 @@ def _entscheiden_ausfuehren(w, wunsch_id, entscheidung, wer, kommentar, bearbeit
             haken({"bestell_id": bid, "bestellnummer": w["bestellnummer"], "vorher": vorher, "nachher": felder, "wer": wer})
         except Exception as fehler:
             print("Änderungshaken fehlgeschlagen:", fehler, flush=True)
-    return "Änderung übernommen." if felder else "Gespeichert (keine Datenänderung nötig)."
+    return f"Änderung übernommen: {aenderung_text(felder)}." if felder else "Gespeichert. Im Auftrag wurde nichts geändert."
+
+
+def aenderung_text(felder):
+    """Was geändert wurde, in Worten. Kundendaten nur als Feldname, weil der Text auch in der Adresszeile steht."""
+    teile = []
+    for k, v in felder.items():
+        if k == "abholdatum":
+            v = ".".join(reversed(v.split("-")))
+        teile.append(AENDERBARE_NAMEN.get(k, k) + (f" {v}" if k in ("abholdatum", "abholzeit") else ""))
+    return ", ".join(teile)
 
 
 # ------------------------------------------------------------------ Direkt im Auftrag ändern (Auftragsakte)

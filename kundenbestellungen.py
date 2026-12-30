@@ -13,6 +13,7 @@ Aufbau:
 
 import os
 import json
+import re
 import hmac
 import hashlib
 import sqlite3
@@ -220,6 +221,40 @@ def an_tag(bedingung):
     Die Artikel hängen am Auftrag der äußeren Abfrage; diese muss wie immer auf unternehmen_id filtern."""
     return (f"(kb_bestellungen.abholdatum {bedingung} OR EXISTS (SELECT 1 FROM kb_posten pt WHERE pt.bestellung_id=kb_bestellungen.id "
             f"AND pt.abholdatum!='' AND pt.abholdatum {bedingung}))")
+
+
+_UHRZEIT = re.compile(r"(?<![\d.:,])(\d{1,2})(?::(\d{2})(?![\d:])|\.(\d{2})\s*Uhr\b|\s*Uhr\b(?:\s*(\d{2})(?!\d))?)", re.I)
+_SPANNE = re.compile(r"(?<![\d.:,])(\d{1,2}(?:\.\d{2})?)\s*(?:-|–|bis)\s*(?=\d{1,2}(?:[.:]\d{2})?\s*Uhr\b)", re.I)
+
+
+def uhrzeiten(text):
+    """Alle eindeutigen Uhrzeiten in einem Text als Minuten seit Mitternacht: 15:30, 15.30 Uhr, 15 Uhr, 15 Uhr 30, 14 bis 16 Uhr.
+    „07.01.“ oder „15.50 Euro“ sind keine."""
+    treffer = [(int(h), int(a or b or c or 0)) for h, a, b, c in _UHRZEIT.findall(_SPANNE.sub(r"\1 Uhr - ", str(text or "")))]
+    return [h * 60 + m for h, m in treffer if h < 24 and m < 60]
+
+
+def zeit_minuten(wert):
+    """Abholzeit eines Auftrags als Minuten seit Mitternacht (bei einer Zeitspanne der Beginn), sonst None.
+    Anders als im Fließtext gelten hier auch „15“ und „15.30“ ohne „Uhr“."""
+    text = re.sub(r"(?<![\d.:])(\d{1,2})\.(\d{2})(?![\d.])", r"\1:\2", str(wert or "").strip())
+    if re.fullmatch(r"\d{1,2}", text):
+        text += " Uhr"
+    return next(iter(uhrzeiten(text)), None)
+
+
+def zeit_text(minuten):
+    return f"{minuten // 60:02d}:{minuten % 60:02d}"
+
+
+def zeit_einheitlich(wert):
+    """Eingabe einer Abholzeit: „9 Uhr“, „9.00“ und „9“ werden „09:00“. Zeitspannen und Zusätze bleiben wie geschrieben.
+    Ohne erkennbare Uhrzeit -> None."""
+    text = " ".join(str(wert or "").split())
+    minuten = zeit_minuten(text)
+    if minuten is None:
+        return None
+    return zeit_text(minuten) if re.fullmatch(r"\d{1,2}([:.]\d{2})?(\s*Uhr(\s*\d{2})?)?", text, re.I) else text
 
 
 # SQL: letzter Abholtag des Auftrags. Erst danach ist er überfällig.

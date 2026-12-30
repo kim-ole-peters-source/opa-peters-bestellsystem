@@ -4,7 +4,6 @@ Oben die nächste Abholung groß, daneben „Zu erledigen“, darunter der Rest 
 Systemhinweise) bleibt vollständig erreichbar, ist aber eingeklappt. Dieses Modul liest nur; es ändert keine Daten.
 Rechte prüft die aufrufende Seite (app.show_admin_overview): ohne Recht „Kundenaufträge“ kommen hier keine Aufträge an.
 """
-import re
 from datetime import date, datetime, timedelta
 from html import escape as esc
 from zoneinfo import ZoneInfo
@@ -58,7 +57,7 @@ def termine(ort=None):
             for tag in (x for x in tage if x >= heute):
                 teil = [p for p in alle if kb.posten_tag(p, z) == tag] if len(tage) > 1 else alle
                 if teil or len(tage) == 1:
-                    zeilen.append(dict(z, abholdatum=tag, posten=teil, minuten=_minuten(z["abholzeit"]), letzter=tag == tage[-1]))
+                    zeilen.append(dict(z, abholdatum=tag, posten=teil, minuten=kb.zeit_minuten(z["abholzeit"]), letzter=tag == tage[-1]))
         zeilen.sort(key=lambda z: (z["abholdatum"], z["minuten"] is None, z["minuten"] or 0, z["id"]))
         return zeilen
     finally:
@@ -76,11 +75,6 @@ def _posten(ids):
         return erg
     finally:
         con.close()
-
-
-def _minuten(zeit):
-    m = re.search(r"(\d{1,2})[:.](\d{2})", str(zeit or ""))
-    return int(m.group(1)) * 60 + int(m.group(2)) if m else None
 
 
 def _aufteilen(liste):
@@ -127,7 +121,7 @@ def _tag(iso):
 
 def _uhr(t):
     m = t["minuten"]
-    return f"{m // 60:02d}:{m % 60:02d}" if m is not None else ""
+    return kb.zeit_text(m) if m is not None else ""
 
 
 def _beschreibung(t, orte):

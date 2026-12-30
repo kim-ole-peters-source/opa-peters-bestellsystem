@@ -9,6 +9,22 @@ seine Tests hier stehen.
 **Syntaxprüfungen sind kein Beleg für funktionierende Geschäftsprozesse.**
 Darum gibt es vier Stufen.
 
+## Freigegebene Abholzeit (30.12.2026, Zweig `fix/abholzeit-freigabe-2026-12-30`)
+
+Entwicklungsrechner, künstliche Daten. Neu: V4h bis V4r in `auftragstest_web` (Meldung am Standort, Genehmigung, Startseite „Heute“). Der Fehler ließ sich mit denselben Prüfungen im Produktivstand `75a9ce8` und in der Gesamtfassung `64d51b5` nachstellen.
+
+| Test | Ergebnis |
+|---|---|
+| `auftragstest_web` | 102/102 |
+| `produktionstest_web` / `uxtest_web` / `standortgeraet_web` / `sammelbearbeitung_web` / `suchtest_web` / `oberflaechentest` | 169/169 · 61/61 · 48/48 · 91/91 · 82/82 · 15/15 |
+| `ap13_standortfilter_web` / `ap13_schreibrechte_web` / `ap13_zugangspruefung` / `erinnerungen_test` | 20/20 · 7/7 · durchgelaufen · 21/21 |
+| `ap13_rueckrollen` gegen `75a9ce8` | 28/29, nur R4b wie bisher |
+| `ap13_ende_zu_ende` | 62/62. Bisher 56/62 (E1m, E3c–E3g): Der Test holte sein Formular über eine umgeleitete Adresse, nicht das Programm war falsch; Adresse im Test berichtigt |
+
+**Schlägt fehl, am Ausgangsstand `64d51b5` genauso (nachgeprüft):** `auftragstest` 66/68 (M1f, M1g), `nachbesserungstest` 41/42 (N6h).
+
+**Nicht ausgeführt:** Shop-, Sicherungs-, Update- und WordPress-Tests; keine echten Daten, keine echten Geräte, nichts auf dem Server.
+
 ## Wochenplan der Produktion, Gesamtfassung (29./30.12.2026, Zweig `dev/produktion-wochenplan-2026-12-29`)
 
 Entwicklungsrechner, künstliche Daten, Chromium. Neu: Abschnitt W10 in `produktionstest_web`. Angepasst: Prüfungen der alten Aufgabenliste rufen sie jetzt mit `?ansicht=liste` auf.

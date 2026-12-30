@@ -242,7 +242,7 @@ def main():
         v = sql("SELECT art, wer FROM kb_verlauf WHERE bestellung_id=? ORDER BY id", aid)
         melde("E1k", "Verlauf hält fest, wer die Abholung bestätigt hat (Anna)", any(r["art"] == "abholung" and r["wer"] == "Anna" for r in v), [tuple(r) for r in v])
         melde("E1l", "Meldung „Rechnung anfordern“ für die Verwaltung entsteht", warte(lambda: sql("SELECT 1 FROM bn_ereignisse WHERE art='rechnungswunsch' AND erledigt_am=''"), 15))
-        st, ort, _ = senden(chef, "/admin/auftraege/aktion", {"aktion": "rechnung_erledigt", "id": aid}, f"/admin/auftrag?id={aid}")
+        st, ort, _ = senden(chef, "/admin/auftraege/aktion", {"aktion": "rechnung_erledigt", "id": aid}, f"/admin/kundenbestellung?id={aid}")
         melde("E1m", "Verwaltung erledigt den Rechnungswunsch: Meldung verschwindet", warte(lambda: not sql("SELECT 1 FROM bn_ereignisse WHERE art='rechnungswunsch' AND erledigt_am=''"), 15), ort)
         melde("E1n", "Doppelte Übergabe derselben Bestellung durch die Webseite: kein zweiter Auftrag, keine zweiten Aufgaben",
               bestellung("WP-7001", "Tina Torte", "Schwarzenbek", tag(12), [posten("Eistorte", "torte")]) == 200 and sql("SELECT COUNT(*) c FROM kb_bestellungen WHERE bestellnummer='WP-7001'")[0]["c"] == 1
@@ -279,7 +279,7 @@ def main():
         form = {"aktion": "entscheiden", "id": c, "wunsch": w, "entscheidung": "genehmigt", "kommentar": "in Ordnung"}
         for k in ("abholdatum", "abholzeit", "kunde_name", "kunde_telefon", "kunde_email", "kundennotiz"):
             form["f_" + k] = neu_tag if k == "abholdatum" else (sql(f"SELECT {k} FROM kb_bestellungen WHERE id=?", c)[0][0] or "")
-        senden(chef, "/admin/auftraege/aktion", form, f"/admin/auftrag?id={c}")
+        senden(chef, "/admin/auftraege/aktion", form, f"/admin/kundenbestellung?id={c}")
         melde("E3c", "Genehmigt: Auftrag hat den neuen Abholtermin", sql("SELECT abholdatum FROM kb_bestellungen WHERE id=?", c)[0][0] == neu_tag)
         nach = {r["typ"]: r["faellig"] for r in sql("SELECT typ, faellig FROM prod_aufgaben WHERE bestellung_id=?", c)}
         melde("E3d", "Produktionsaufgaben wurden auf den neuen Termin verschoben (später als vorher, vor der Abholung)", warte(lambda: all(

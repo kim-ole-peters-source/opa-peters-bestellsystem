@@ -6,6 +6,7 @@ Standort (angemeldeter Standort, nur eigene Aufträge): heutige Abholungen, Such
 Nichts davon zeigt Einkaufspreise. Alle Texte aus Mails und Aufträgen werden maskiert ausgegeben.
 """
 import html
+import json
 import os
 import re
 from datetime import datetime
@@ -243,13 +244,22 @@ def akte_teile(h, bid, query):
         felder = "".join(f'<li>{esc(au.AENDERBARE_NAMEN.get(k, k))}: <s>{esc(w["original"].get(k, ""))}</s> → <b>{esc(v)}</b></li>' for k, v in w["wunsch"].items())
         kopf = f'<b>{esc(w["mitarbeiter"])}</b> ({esc(w["standort"])}), {esc(w["erfasst_am"][:16])} – {esc(w["status"])}'
         if w["status"] == "offen":
-            felder_form2 = "".join(f'<label>{esc(n)}<input name="f_{k}" value="{esc(w["wunsch"].get(k, w["original"].get(k, "")))}"></label>' for k, n in au.AENDERBARE_FELDER)
+            aus_text = au.zeit_aus_text(w)
+            werte = {k: w["wunsch"].get(k, w["original"].get(k, "")) for k, _ in au.AENDERBARE_FELDER}
+            hinweis = {}
+            if aus_text:
+                werte["abholzeit"] = aus_text
+                hinweis["abholzeit"] = f' <b class="wunsch-pruefen">aus dem Text übernommen, bitte prüfen (bisher {esc(w["original"].get("abholzeit") or "ohne Uhrzeit")})</b>'
+            felder_form2 = "".join(f'<label>{esc(n)}{hinweis.get(k, "")}<input name="f_{k}" value="{esc(werte[k])}"{" type=date" if k == "abholdatum" else ""}></label>' for k, n in au.AENDERBARE_FELDER)
             aktionen = (f'<form method="post" action="/admin/auftraege/aktion"><input type="hidden" name="aktion" value="entscheiden"><input type="hidden" name="id" value="{bid}"><input type="hidden" name="wunsch" value="{w["id"]}">'
                         f'{felder_form2}<label>Interner Kommentar<input name="kommentar"></label>'
+                        '<label class="abhol-wahl"><input type="checkbox" name="ohne_feld" value="1"> Ohne Änderung der Felder abschließen (zum Beispiel, weil die Posten schon angepasst sind)</label>'
                         '<button class="button primary" name="entscheidung" value="genehmigt">Genehmigen (mit obigen Werten)</button> '
                         '<button class="button" name="entscheidung" value="abgelehnt">Ablehnen</button></form>')
         else:
-            aktionen = f'<span class="vw-klein">Entschieden von {esc(w["entschieden_von"])} am {esc((w["entschieden_am"] or "")[:16])}. {esc(w["kommentar"])}</span>'
+            geaendert = json.loads(w["angewendet"] or "{}") if w["status"] == "genehmigt" else None
+            ergebnis = "" if geaendert is None else f'<p>Im Auftrag geändert: <b>{esc(au.aenderung_text(geaendert))}</b></p>' if geaendert else "<p><b>Im Auftrag wurde nichts geändert.</b></p>"
+            aktionen = f'{ergebnis}<span class="vw-klein">Entschieden von {esc(w["entschieden_von"])} am {esc((w["entschieden_am"] or "")[:16])}. {esc(w["kommentar"])}</span>'
         (wunsch_offen if w["status"] == "offen" else wunsch_html).append(f'<div class="vw-box">{kopf}<p class="wunsch-text">{esc(w["wunsch_text"])}</p><ul>{felder}</ul>{f'<p class="wunsch-text">{esc(w["bemerkung"])}</p>' if w["bemerkung"] else ""}{aktionen}</div>')
 
     # ---- Verlauf
@@ -354,7 +364,8 @@ def aktion(h, path, form, wer):
             felder = {k: _w(form, "f_" + k) for k, _ in au.AENDERBARE_FELDER}
             wid = int(_w(form, "wunsch") or 0)
             ent = _w(form, "entscheidung")
-            return (ziel, au.aenderung_entscheiden(wid, ent, wer, _w(form, "kommentar"), bearbeitet=felder if ent == "genehmigt" else None), "")
+            return (ziel, au.aenderung_entscheiden(wid, ent, wer, _w(form, "kommentar"), bearbeitet=felder if ent == "genehmigt" else None,
+                                                  ohne_feld=bool(_w(form, "ohne_feld"))), "")
         if art == "direkt":
             felder = {k: _w(form, "f_" + k) for k, _ in au.AENDERBARE_FELDER if ("f_" + k) in form}
             return (ziel + "#bearbeiten", au.direkt_aendern(bid, felder, wer), "")
@@ -500,7 +511,10 @@ def standort_detail(standort, query):
     err = f'<p class="error">{esc(_p(query, "error"))}</p>' if _p(query, "error") else ""
     offene = [w for w in au.wuensche("offen", bid)]
     wunsch = "".join(f'<li>{esc(w["wunsch_text"])} <span class="vw-klein">({esc(w["mitarbeiter"])}, wartet auf Verwaltung)</span></li>' for w in offene)
-    felder = "".join(f'<label>{esc(n)} (neu)<input name="f_{k}" placeholder="{esc(voll.get(k) or "") if k != "kunde_email" else "neue Adresse"}"></label>' for k, n in au.AENDERBARE_FELDER if k != "kundennotiz")
+    bisher = {"abholdatum": _datum(e["abholdatum"]) or "ohne Datum", "abholzeit": e["abholzeit"] or "ohne Uhrzeit"}
+    eingabe = {"abholdatum": "date", "abholzeit": "time"}
+    felder = "".join(f'<label>{esc(n)} (neu){f' <span class="vw-klein">bisher {esc(bisher[k])}</span>' if k in bisher else ""}<input name="f_{k}" type="{eingabe.get(k, "text")}" '
+                     f'placeholder="{esc(voll.get(k) or "") if k != "kunde_email" else "neue Adresse"}"></label>' for k, n in au.AENDERBARE_FELDER if k != "kundennotiz")
     aktionen = ""
     tage = au.KB.abholtage(e, e["posten"])
     mehrere = (f'<p><b>Dieser Auftrag hat mehrere Abholtage ({", ".join(esc(_datum(t)) for t in tage)}).</b> Bitte erst bestätigen, wenn alles abgeholt ist.</p>' if len(tage) > 1 else "")
@@ -511,7 +525,7 @@ def standort_detail(standort, query):
                                          "bereits_bezahlt" if e["zahl_bestaetigt"] != "offen" else "") + "</div>")
         else:
             aktionen += f'<p>Abgeholt von {esc(e["abgeholt_von"])} am {esc((e["abgeholt_am"] or "")[:16])}. <b>{esc(au.vermerk_text(e))}</b></p>'
-        aktionen += f"""<form method="post" action="/standort/auftrag/aenderung" class="box"><h3>Änderung melden</h3><p class="muted">Sie ändern den Auftrag nicht selbst. Die Verwaltung prüft Ihre Meldung.</p><input type="hidden" name="id" value="{bid}">
+        aktionen += f"""<form method="post" action="/standort/auftrag/aenderung" class="box"><h3>Änderung melden</h3><p class="muted">Sie ändern den Auftrag nicht selbst. Die Verwaltung prüft Ihre Meldung. Neues Datum und neue Uhrzeit bitte unten in die Felder eintragen.</p><input type="hidden" name="id" value="{bid}">
               <label>Was soll geändert werden?<textarea name="text"></textarea></label>{felder}
               <label>Interne Bemerkung<input name="bemerkung"></label><label>Ihre persönliche PIN<input name="pin" type="password" inputmode="numeric" autocomplete="off" required></label><button class="button primary">Änderung melden</button></form>"""
     return (f'<section class="box"><p><a href="/standort/auftraege">← zurück</a></p><h2>{esc(e["bestellnummer"])} – {esc(e["kunde_name"])}</h2>{msg}{err}'

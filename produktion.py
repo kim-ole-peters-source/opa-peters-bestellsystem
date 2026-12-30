@@ -764,6 +764,11 @@ def uebernehmen(bestell_ids, wer):
 
 # ------------------------------------------------------------------ Ereignisse für Kalender und Dashboard
 
+def _abholzeit(wert):
+    m = kb.zeit_minuten(wert)          # dieselbe Lesart wie auf der Startseite
+    return kb.zeit_text(m) if m is not None else ""
+
+
 def _zeit(wert):
     m = re.search(r"(\d{1,2}):(\d{2})", str(wert or ""))
     return f"{int(m.group(1)):02d}:{m.group(2)}" if m else ""
@@ -800,7 +805,7 @@ def ereignisse(von, bis, f=None, standort=None):
               for tag in [t for t in tage if von.isoformat() <= t <= bis.isoformat()]:            # je Abholtag ein Eintrag mit den Arten dieses Tages
                 arten = {(erkenne_art(p, b["quelle"])[0]) for p in posten if _tag(p, b) == tag} - {None}
                 art = (sorted(arten)[0] if len(arten) == 1 else "gemischt") if arten else "sonstiges"
-                ev.append({"datum": tag, "zeit": _zeit(b["abholzeit"]), "typ": "abholung", "art": art, "arten": sorted(a for a in arten if a in PLAN_ARTEN) or [art],
+                ev.append({"datum": tag, "zeit": _abholzeit(b["abholzeit"]), "typ": "abholung", "art": art, "arten": sorted(a for a in arten if a in PLAN_ARTEN) or [art],
                            "titel": "Kundenabholung",
                            "untertitel": f"{b['kunde_name'] or ''} · {b['bestellnummer']}", "standort": b["standort"] or "",
                            "status": "abgeholt" if b["abholstatus"] == "abgeholt" else "offen", "status_name": "abgeholt" if b["abholstatus"] == "abgeholt" else "offen",

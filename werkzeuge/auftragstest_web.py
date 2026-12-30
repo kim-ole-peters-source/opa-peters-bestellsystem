@@ -219,6 +219,70 @@ def main():
         melde("V4f", "abgelehnt: Name unverändert", sql("SELECT kunde_name FROM kb_bestellungen WHERE id=?", c)[0][0] == "Carla Später")
         melde("V4g", "keine E-Mail an die Kundschaft entstanden", sql("SELECT COUNT(*) FROM mail_nachrichten WHERE richtung='aus'")[0][0] == 0)
 
+        print("\nV4b Neue Abholzeit: Weg vom Standortgerät bis zur Startseite „Heute“")
+        FELDER = ("abholdatum", "abholzeit", "kunde_name", "kunde_telefon", "kunde_email", "kundennotiz")
+
+        def neuer_auftrag(nr, zeit=""):
+            auftrag(nr, "Zeit " + nr, "Schwarzenbek", heute, zeit)
+            return sql("SELECT id FROM kb_bestellungen WHERE bestellnummer=?", nr)[0][0]
+
+        def feld(seite, name):          # Wert, den die Verwaltung im Formular „Änderungswunsch entscheiden“ sieht
+            teil = seite.split('name="aktion" value="entscheiden"', 1)[-1].split("</form>", 1)[0]
+            m = re.search(rf'<input name="f_{name}" value="([^"]*)"', teil)
+            return html.unescape(m.group(1)) if m else None
+
+        def wunsch_genehmigen(bid, text="", zeit="", **extra):      # genau so, wie es am Bildschirm geht: Formular öffnen, „Genehmigen“ drücken
+            _, ziel1, _ = senden(sz, "/standort/auftrag/aenderung", {"id": bid, "text": text, "f_abholzeit": zeit, "pin": "7305"}, f"/standort/auftrag?id={bid}")
+            offen = sql("SELECT id FROM kb_aenderungswuensche WHERE bestellung_id=? AND status='offen'", bid)
+            if not offen:
+                return "", ziel1
+            _, seite, _ = lt.ruf(f"/admin/kundenbestellung?id={bid}", cookie=admin)
+            f = {"aktion": "entscheiden", "id": bid, "wunsch": offen[0][0], "entscheidung": "genehmigt", "kommentar": ""}
+            f.update({"f_" + k: feld(seite, k) or "" for k in FELDER})
+            f.update(extra)
+            _, ziel2, _ = senden(admin, "/admin/auftraege/aktion", f, f"/admin/kundenbestellung?id={bid}")
+            return seite, ziel2
+
+        def zeit_von(bid):
+            return sql("SELECT abholzeit FROM kb_bestellungen WHERE id=?", bid)[0][0]
+
+        def heute_zeigt(bid, zeit):
+            _, t, _ = lt.ruf("/admin", cookie=admin)
+            stueck = [x for x in re.findall(r'<section class="heute-karte".*?</section>|<a class="heute-zeile".*?</a>', t, re.S) if f"/admin/kundenbestellung?id={bid}\"" in x]
+            return bool(stueck) and zeit in stueck[0]
+
+        z1 = neuer_auftrag("WP-5101")
+        seite, ziel = wunsch_genehmigen(z1, text="Kundin kommt erst um 15:45 Uhr")
+        melde("V4h", "Uhrzeit nur im Text: nach dem Genehmigen steht sie im Auftrag", zeit_von(z1) == "15:45", f"{zeit_von(z1)!r} {ziel}")
+        melde("V4i", "Formular kennzeichnet, dass die Zeit aus dem Text stammt", "aus dem Text übernommen" in seite)
+        melde("V4j", "Meldung nennt, was geändert wurde", "15%3A45" in ziel, ziel)
+        z2 = neuer_auftrag("WP-5102")
+        wunsch_genehmigen(z2, zeit="9 Uhr")
+        melde("V4k", "„9 Uhr“ im Zeitfeld wird als 09:00 gespeichert", zeit_von(z2) == "09:00", repr(zeit_von(z2)))
+        z3 = neuer_auftrag("WP-5103", "10:00")
+        seite, ziel = wunsch_genehmigen(z3, text="Statt 10 Uhr lieber 14 Uhr oder 15 Uhr")
+        w3 = sql("SELECT status FROM kb_aenderungswuensche WHERE bestellung_id=?", z3)[0][0]
+        melde("V4l", "mehrere Uhrzeiten im Text: nichts geraten, Wunsch bleibt offen, klare Meldung", zeit_von(z3) == "10:00" and w3 == "offen" and "error=" in ziel, f"{zeit_von(z3)} {w3} {ziel}")
+        wid3 = sql("SELECT id FROM kb_aenderungswuensche WHERE bestellung_id=?", z3)[0][0]
+        senden(admin, "/admin/auftraege/aktion", {"aktion": "entscheiden", "id": z3, "wunsch": wid3, "entscheidung": "genehmigt", "ohne_feld": "1"}, f"/admin/kundenbestellung?id={z3}")
+        melde("V4m", "bewusst ohne Feldänderung abschließen geht weiter", sql("SELECT status FROM kb_aenderungswuensche WHERE id=?", wid3)[0][0] == "genehmigt" and zeit_von(z3) == "10:00")
+        _, t, _ = lt.ruf(f"/admin/kundenbestellung?id={z3}", cookie=admin)
+        melde("V4n", "Akte zeigt dazu „Im Auftrag wurde nichts geändert“", "Im Auftrag wurde nichts geändert" in t)
+        z4 = neuer_auftrag("WP-5104")
+        _, ziel = wunsch_genehmigen(z4, zeit="nachmittags")
+        melde("V4o", "unlesbare Uhrzeit wird am Standort abgelehnt", "error=" in ziel and not sql("SELECT 1 FROM kb_aenderungswuensche WHERE bestellung_id=?", z4), ziel)
+        _, ziel, _ = senden(admin, "/admin/auftraege/aktion", {"aktion": "direkt", "id": z4, "f_abholzeit": "25:99"}, f"/admin/kundenbestellung?id={z4}")
+        melde("V4p", "unmögliche Uhrzeit wird auch in der Verwaltung abgelehnt", "error=" in ziel and not zeit_von(z4), ziel)
+        z5 = neuer_auftrag("WP-5105", "14:00 - 16:00")
+        _, ziel, _ = senden(admin, "/admin/auftraege/aktion", {"aktion": "direkt", "id": z5, "f_abholzeit": "14:00 - 16:00", "f_kunde_telefon": "040 1"}, f"/admin/kundenbestellung?id={z5}")
+        melde("V4q", "vorhandene Zeitspanne bleibt erhalten", zeit_von(z5) == "14:00 - 16:00" and "error=" not in ziel, ziel)
+        z6 = neuer_auftrag("WP-5106", "11 Uhr")
+        fehlt = [n for n, b, zt in (("5101", z1, "15:45"), ("5102", z2, "09:00"), ("5106", z6, "11:00")) if not heute_zeigt(b, zt)]
+        melde("V4r", "Startseite „Heute“ zeigt die Zeiten, auch ein schon gespeichertes „11 Uhr“", not fehlt, str(fehlt))
+        con_ = sqlite3.connect(os.path.join(DATEN, "bestellsystem.db"), timeout=30)          # die folgenden Abschnitte zählen Aufträge und Vorgänge
+        con_.execute("UPDATE kb_bestellungen SET storniert=1, abholdatum='2031-01-15' WHERE bestellnummer LIKE 'WP-51%'")
+        con_.commit(); con_.close()
+
         print("\nV5 Kundenmail-Funktion abgeschaltet, Rechte und alte Daten")
         st, ziel, _ = senden(admin, "/admin/auftraege/aktion", {"aktion": "mail_abrufen"}, "/admin/auftraege")
         melde("V5a", "Testbetrieb: kein echter Abruf, verständliche Meldung", "error=" in ziel and sql("SELECT COUNT(*) FROM mail_nachrichten")[0][0] == 0)

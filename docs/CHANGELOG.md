@@ -14,6 +14,16 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 30.12.2026 – Freigegebene Abholzeit kommt im Auftrag an (Zweig `fix/abholzeit-freigabe-2026-12-30`, enthält `dev/produktion-wochenplan-2026-12-29`)
+
+**Datenbank:** keine Migration. **Rückrollen:** nur Programm (`opa-update zurueck`). **Kosten:** keine. **Nicht eingespielt.**
+
+- **Behoben:** Schrieb ein Standort die neue Uhrzeit nur in das Textfeld, änderte „Genehmigen“ nichts am Auftrag, meldete aber trotzdem Erfolg. Steht im Text genau eine Uhrzeit, ist sie jetzt im Feld „Abholzeit“ eingetragen und als „aus dem Text übernommen, bitte prüfen“ gekennzeichnet.
+- **Geändert:** Würde eine Genehmigung nichts ändern, bleibt der Wunsch offen und die Seite sagt warum. Bewusst abschließen geht mit dem Haken „Ohne Änderung der Felder abschließen“.
+- **Behoben:** Zeiten wie „9 Uhr“ oder „15“ wurden gespeichert, aber auf *Heute* als „Ohne Uhrzeit“ und im Kalender ohne Zeit gezeigt. Neue Eingaben werden einheitlich gespeichert (`09:00`), vorhandene richtig gelesen. Angaben ohne Uhrzeit („nachmittags“) werden abgelehnt; Zeitspannen bleiben erlaubt.
+- **Geändert:** Am Standort gibt es für Datum und Uhrzeit eine Auswahl, mit dem bisherigen Wert daneben.
+- **Neu:** Die Meldung nach dem Genehmigen und der erledigte Wunsch in der Akte nennen, was geändert wurde.
+
 ### 29.12.2026 – Produktion als Wochenplan (Zweig `dev/produktion-wochenplan-2026-12-29`, enthält `dev/rezepte-lieferanten-2026-12-29`)
 
 **Datenbank:** durch den Wochenplan keine Migration (die zwei Spalten aus dem Eintrag darunter gelten weiter). **Rückrollen:** nur Programm (`opa-update zurueck`); Aufgaben bleiben unverändert. **Kosten:** keine. **Nicht eingespielt.**
