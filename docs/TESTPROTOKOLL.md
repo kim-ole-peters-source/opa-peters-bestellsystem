@@ -9,6 +9,14 @@ seine Tests hier stehen.
 **Syntaxprüfungen sind kein Beleg für funktionierende Geschäftsprozesse.**
 Darum gibt es vier Stufen.
 
+## 30. Dezember 2026: Eistonnen-Anfrage 1.0.0
+
+Mit nachgebautem WordPress, 9 von 9 bestanden: fremde Mails unverändert, Empfänger gleich, Betreff, Antwortadressen, Inhalt, kein HTML aus Kundeneingaben, Freitext und Links im Namen nicht in der Kundenmail, bei einem Fehler geht die bisherige Textmail raus. Fenster in Chromium (Rechner und Handy): alle drei öffnen nur beim passenden Ergebnis, schließen mit Knopf und Escape, erscheinen beim Neuladen nicht erneut.
+
+Auf `testkopie3` mit dem echten Formular: Probeanfrage abgeschickt, Dankesfenster öffnet und schließt, beide Mails mit richtigem Empfänger, Betreff, Absender und Inhalt erzeugt (die Kopie verschickt nichts); Datum in der Vergangenheit führt zum Fehlerfenster.
+
+**Nicht geprüft:** Einbau, echte Anfrage und Zustellung auf der Live-Seite.
+
 ## 29. Dezember 2026: B2B-Anfrage 1.0.0
 
 Mit nachgebautem WordPress und WooCommerce, 11 von 11 bestanden: nur das B2B-Formular betroffen, fremde Mails unverändert, Empfänger und Absender gleich, Antwort an den Kunden, Eingaben des Kunden können weder Kopfzeilen noch HTML einschleusen, bei einem Fehler geht die bisherige Mail raus. Dankesfenster in Chromium (Rechner und Handy): öffnet nur nach dem Erfolg des B2B-Formulars, schließt mit Knopf und Escape.

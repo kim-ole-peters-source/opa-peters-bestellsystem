@@ -14,6 +14,7 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+- **Neu:** Plugin `opa-peters-eistonne-anfrage` 1.0.0 für die Webseite: Die Mail an den Betrieb und die Bestätigung an den Kunden nach einer Eistonnen-Anfrage sind aufgebaut wie „Neue Bestellung“ (vorher reiner Text), dazu Fenster nach dem Absenden für „angekommen“, „gespeichert, aber keine Mail“ und „Fehler“. Formular, Speicherung, Empfänger und Übergabe an die Zentrale unverändert, keine Datenbankänderung. **Rückrollen:** Plugin deaktivieren. Live noch nicht eingebaut.
 - **Neu:** Plugin `opa-peters-b2b-anfrage` 1.0.0 für die Webseite: Die Mail nach einer B2B-Anfrage ist aufgebaut wie „Neue Bestellung“, Antworten gehen direkt an den Kunden, der Kunde sieht nach dem Absenden ein Dankesfenster. Keine Datenbankänderung. **Rückrollen:** Plugin deaktivieren. Live seit 29.12.2026, 21:49 Uhr (Freigabe des Betreibers).
 - **Neu:** Produktübersicht 0.4.2: Bestellübersicht auf `/shop/`, vier Direktkacheln für die Startseite, Angaben automatisch auf den Produktseiten, Leiste auf Telefonen. Einzeln schaltbar unter WooCommerce > Produktübersicht, ab Werk aus. Nicht freigegeben, live nicht installiert.
 

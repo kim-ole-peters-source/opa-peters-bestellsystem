@@ -26,6 +26,10 @@ als Nächstes kommt.
 | **Programmcode verändert** | ja, in den Entwicklungszweigen |
 | **Veröffentlicht** | nur was der Betreiber selbst mit `opa-update` eingespielt hat (siehe Produktivstand) |
 
+## Eistonnen-Anfrage: neue Mails und Dankesfenster (30.12.2026)
+
+Plugin `wordpress/opa-peters-eistonne-anfrage` 1.0.0 ist fertig und auf `testkopie3` erprobt. **Live noch nicht eingebaut**, wartet auf die Freigabe des Betreibers. Prüfhilfe für die Kopie: `werkzeuge/testkopie/opa-testkopie-mails.php`.
+
 ## B2B-Anfrage: neue Mail und Dankesfenster (29.12.2026)
 
 Plugin `wordpress/opa-peters-b2b-anfrage` ist seit 29.12.2026 live (Freigabe des Betreibers), vorher auf `testkopie3` erprobt. **Offen:** erste echte Anfrage ansehen. Prüfhilfe für die Kopie: `werkzeuge/testkopie/opa-testkopie-b2bmail.php`.
