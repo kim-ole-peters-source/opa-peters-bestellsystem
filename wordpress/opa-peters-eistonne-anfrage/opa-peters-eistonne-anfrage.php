@@ -83,6 +83,7 @@ final class OPE_Anfrage {
         if (!function_exists('WC') || !WC()->mailer() || !class_exists('WC_Email')) { return ''; }
         $linie = 'border:0;border-top:1px solid #dcdcde;height:0;margin:28px 0;';
         $grau = 'font-size:14px;color:#787c82;';
+        $link = 'color:#405a77;text-decoration:underline;';
         $tel = preg_replace('/[^0-9+]/', '', $d['telefon']);
         // Die Bestätigung geht an eine ungeprüfte Adresse: ein Name mit Link darin wird nicht übernommen.
         $anrede = preg_match('~[/@]|www\.|\.\w{2,}~iu', $d['name']) ? 'Moin,' : 'Moin ' . $d['name'] . ',';
@@ -116,12 +117,12 @@ final class OPE_Anfrage {
             <?php endif; ?>
 <h3 style="margin:0 0 10px;font-size:16px;">Kontakt</h3>
 <p style="margin:0 0 32px;"><?php echo esc_html($d['name']); ?><br><?php
-            if ('' !== $tel) { echo '<a href="' . esc_url('tel:' . $tel) . '">' . esc_html($d['telefon']) . '</a><br>'; }
-            ?><a href="<?php echo esc_url('mailto:' . $d['email']); ?>"><?php echo esc_html($d['email']); ?></a></p>
+            if ('' !== $tel) { echo '<a style="' . esc_attr($link) . '" href="' . esc_url('tel:' . $tel) . '">' . esc_html($d['telefon']) . '</a><br>'; }
+            ?><a style="<?php echo esc_attr($link); ?>" href="<?php echo esc_url('mailto:' . $d['email']); ?>"><?php echo esc_html($d['email']); ?></a></p>
 <p style="margin:0 0 24px;<?php echo esc_attr($grau); ?>">Der Kunde hat eine Eingangsbestätigung bekommen, der Termin ist noch nicht zugesagt. Wenn du auf diese Mail antwortest, geht deine Antwort direkt an den Kunden.</p>
         <?php else : ?>
 <h3 style="margin:0 0 10px;font-size:16px;">Fragen oder Änderungen?</h3>
-<p style="margin:0 0 24px;">Antworte einfach auf diese Mail oder ruf uns an: <a href="tel:+494151869636"><?php echo esc_html(self::TELEFON); ?></a></p>
+<p style="margin:0 0 24px;">Antworte einfach auf diese Mail oder ruf uns an: <a style="<?php echo esc_attr($link); ?>" href="tel:+494151869636"><?php echo esc_html(self::TELEFON); ?></a></p>
 <p style="margin:0 0 24px;">Dein OPA PETERS Team</p>
         <?php endif;
         do_action('woocommerce_email_footer', null);
