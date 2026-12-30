@@ -130,7 +130,7 @@ iPad und Standort-Tablets.
 | `navigation.py` | vier feste Knöpfe und „Mehr“ (Aufbau „Heute zuerst“): linke und untere Leiste, Reiterleiste, Mehr, Bereichsseiten, Standort-Kacheln und -Leiste – neue Seiten nur hier eintragen (`docs/UX_KONZEPT.md`) |
 | `sammelbearbeitung.py`, `static/sammel.js` | **Sammelbearbeitung** aller Verwaltungslisten: ruft je Eintrag die vorhandene Einzelaktion auf. Neue Liste: Eintrag in `BEREICHE`, Zeilen mit `sb.zeile(...)`, einmal `sb.leiste(h, ...)`; keine eigenen Sammel-Schreibwege bauen |
 | `static/bedienung.js` | Formularschutz (Doppelklick, ungespeicherte Änderungen, Entwurf), Zifferntastatur, Tabellen als Karten |
-| `startseite.py` | Startseite „Heute“: nächste Abholung, „Zu erledigen“, weitere Termine (nur lesend) |
+| `startseite.py` | Startseite „Heute“: Kalenderleiste, Abholungen und Herstellung des Tages, „Zu erledigen“ (nur lesend) |
 | `static/design.css` | das gesamte Firmendesign (nach `style.css` geladen) |
 | `mitarbeiter.py` | dauerhafte Personenkennung je Unternehmen – Grundlage für alle personenbezogenen Funktionen |
 | `bestellwesen.py` | AP05: PIN, Tagesmarkierung, Doppelschutz, Quellen, Einkaufslisten |

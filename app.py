@@ -249,7 +249,7 @@ DEFAULT_SETTINGS = {
 APP_NAME = "Opa Peters Bestellung"
 APP_SHORT_NAME = "OP Bestellung"
 THEME_COLOR = "#344B60"
-ASSET_VERSION = "2026-12-29-rezepte-standort"
+ASSET_VERSION = "2026-12-30-kalenderleiste"
 BACKGROUND_COLOR = "#EDF2F5"
 MAX_FORM_BYTES = 12 * 1024 * 1024
 MAX_CART_DRAFT_BYTES = 220 * 1024
@@ -7391,6 +7391,13 @@ class App(BaseHTTPRequestHandler):
         if darf_auftraege:
             termine = start.termine(filter_ort)
             auftragspunkte, auftragshinweise_html = start.auftragspunkte()
+        tag = start.gewaehlter_tag(self.query_text(query, "tag"), heute.date()) if darf_auftraege else heute.date()
+        aufgaben = None
+        if self.darf("produktion.verwalten"):
+            try:
+                aufgaben = start.herstellen(tag, darf_auftraege)
+            except Exception:
+                hinweise.append(("Die Produktion konnte nicht gelesen werden.", "/admin/produktion", "Ansehen"))
         zu_tun = list(auftragspunkte)
         zu_tun.append((zeit_k.get("offene_freigaben", 0), ("Arbeitszeit bestätigen", "Arbeitszeiten bestätigen"), "/admin/personal/freigaben", False))
         zu_tun.append((len(offene), ("offene interne Bestellung", "offene interne Bestellungen"), "/admin/orders", True))
@@ -7421,7 +7428,7 @@ class App(BaseHTTPRequestHandler):
         auftragskarte = kb.karte_uebersicht() if darf_auftraege else ""
         tagesstand = f'{heute_karte}{auftragskarte}{dienst_karte}{bestell_karte}{nachrichten_karte}'
         body = admin_meldungen(self.query_text(query, 'msg'), self.query_text(query, 'error')) + start.seite(
-            heute, termine, zu_tun, filter_ort, darf_auftraege, prod_k,
+            heute, termine, zu_tun, filter_ort, darf_auftraege, aufgaben, tag=tag,
             filter_hinweis=filter_hinweis, fehler_html=auftragshinweise_html, hinweis_html=hinweis_html,
             tagesstand=tagesstand, weitere=weitere)
         self.admin_seite("Heute", kb.STIL + body)

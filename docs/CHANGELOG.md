@@ -14,6 +14,15 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 30.12.2026 – „Heute“ mit Kalenderleiste (Zweig `dev/heute-kalenderleiste-2026-12-30`, enthält `fix/abholzeit-freigabe-2026-12-30`)
+
+**Datenbank:** keine Migration. **Rückrollen:** nur Programm (`opa-update zurueck`). **Kosten:** keine. **Nicht eingespielt.** Vom Betreiber am 30.12.2026 aus vier Entwürfen gewählt.
+
+- **Geändert:** Statt der großen Karte für eine einzelne Abholung zeigt *Heute* oben zehn Tage mit der Zahl der Abholungen. Antippen zeigt Abholungen und Produktion dieses Tages. Steht nichts an, steht das da, und der nächste Tag mit Abholungen folgt darunter.
+- **Neu:** Eine fehlende Uhrzeit ist als „Uhrzeit fehlt“ markiert und steht unter „Zu erledigen“ mit Verweis auf den nächsten betroffenen Auftrag.
+- **Neu:** Abschnitt „Heute herstellen“ mit den offenen Produktionsaufgaben des gewählten Tages (nur mit Recht auf die Produktion; Kundennamen nur mit Auftragsrecht). „Zu erledigen“ nennt bei einem einzelnen Punkt den Auftrag.
+- **Unverändert:** Tagesstand, Kennzahlen und Systemhinweise stehen weiter eingeklappt darunter.
+
 ### 30.12.2026 – Freigegebene Abholzeit kommt im Auftrag an (Zweig `fix/abholzeit-freigabe-2026-12-30`, enthält `dev/produktion-wochenplan-2026-12-29`)
 
 **Datenbank:** keine Migration. **Rückrollen:** nur Programm (`opa-update zurueck`). **Kosten:** keine. **Nicht eingespielt.**

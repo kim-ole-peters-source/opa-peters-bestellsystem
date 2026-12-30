@@ -6,7 +6,7 @@ Maßgeblich bleibt `docs/MASTERAUFTRAG.md`; Designregeln stehen in `docs/DESIGNS
 ## 0. Aufbau „Heute zuerst“ (seit 29.12.2026, gilt vor den älteren Abschnitten)
 
 * **Vier feste Knöpfe:** Heute, Aufträge, Produktion, Nachrichten; dazu *Mehr* mit allen übrigen Funktionen als direkte Zeilen. Fehlt einem Konto ein Bereich, rückt der nächste erlaubte nach. Neue Seiten weiterhin nur in `navigation.BEREICHE` eintragen.
-* **Startseite** (`startseite.py`): eine große Karte (nächste Abholung), „Zu erledigen“ (nur Zeilen mit Anzahl über null), weitere Termine; alles andere eingeklappt. Kritische Systemhinweise stehen offen.
+* **Startseite** (`startseite.py`, seit 30.12.2026): Kalenderleiste mit zehn Tagen (`?tag=`), Abholungen des gewählten Tages, „Zu erledigen“ (nur Zeilen mit Anzahl über null), Herstellung des Tages; alles andere eingeklappt. Kritische Systemhinweise stehen offen.
 * **Auftrag:** genau ein großer Knopf für den nächsten Schritt; Bearbeiten, Stornieren, Verlauf und Löschen eingeklappt; Dringendes (Änderungswunsch, Rechnung) nie eingeklappt.
 * **Produktion:** Wochenplan (Tage als Spalten, am Handy untereinander), ein Knopf „Fertig“ je Karte; alles Seltene auf `/admin/produktion/mehr` (Liste `MEHR` in `verwaltung_produktion.py`). Unterseiten haben keine Reiter, nur „‹ Zum Wochenplan“.
 * **Standortgeräte:** Aufbau unverändert, nur neue Farben.

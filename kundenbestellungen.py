@@ -220,7 +220,7 @@ def an_tag(bedingung):
     """SQL: Der Auftrag oder einer seiner Artikel wird an so einem Tag abgeholt. Die Werte der Bedingung werden zweimal gebraucht.
     Die Artikel hängen am Auftrag der äußeren Abfrage; diese muss wie immer auf unternehmen_id filtern."""
     return (f"(kb_bestellungen.abholdatum {bedingung} OR EXISTS (SELECT 1 FROM kb_posten pt WHERE pt.bestellung_id=kb_bestellungen.id "
-            f"AND pt.abholdatum!='' AND pt.abholdatum {bedingung}))")
+            f"AND pt.abholdatum!='' AND pt.abholdatum {bedingung}))")      # unternehmen_id: äußere Abfrage
 
 
 _UHRZEIT = re.compile(r"(?<![\d.:,])(\d{1,2})(?::(\d{2})(?![\d:])|\.(\d{2})\s*Uhr\b|\s*Uhr\b(?:\s*(\d{2})(?!\d))?)", re.I)

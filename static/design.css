@@ -621,7 +621,6 @@ body.vw .bereichsleiste a[aria-current="page"] { background: var(--op-brand); co
 /* Übersicht: Abschnitte, Filterhinweis, weitere Kennzahlen */
 .vw-abschnitt { margin: 22px 0 10px; font-family: var(--kopfschrift); font-size: 22px; font-weight: 600; letter-spacing: .02em; color: var(--op-text); }
 .kennzahlen-block .vw-abschnitt { margin-top: 6px; }
-.kz-alle { display: block; margin-top: 2px; font-size: 11.5px; font-weight: 600; color: var(--op-muted); }
 .vw-filterhinweis { margin: -6px 0 14px; padding: 9px 12px; border-radius: var(--radius-md); background: var(--st-best-bg); color: var(--st-best-fg); font-size: 13.5px; }
 .vw-weitere { margin: 22px 0 8px; }
 .vw-weitere > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 700; color: var(--op-primary); }
@@ -757,26 +756,31 @@ main td a { min-width: 44px; justify-content: center; }
 .heute-kopf { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin: 4px 0 18px; }
 .heute-kopf h2 { margin: 0; font-size: 52px; line-height: 1; }
 .heute-kopf p { margin: 0; color: var(--op-muted); font-size: 16px; font-weight: 600; }
-.heute-oben { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 32px; }
+.heute-oben { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 32px; align-items: start; }
 .heute-oben.ohne-karte { grid-template-columns: minmax(0, 1fr); }
-.heute-karte { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 32px; border-radius: 26px; background: var(--op-brand); color: #fff; overflow-wrap: anywhere; }
-.heute-karte p { margin: 0; }
-.heute-karte-tag { font-size: 15px; font-weight: 600; color: var(--op-pfirsich); }
-.heute-karte-zeit { font-family: var(--kopfschrift); font-size: 84px; font-weight: 700; line-height: 1; }
-.heute-karte-name { font-size: 22px; font-weight: 700; line-height: 1.25; }
-.heute-karte-was { font-size: 16px; color: #DCE6EC; }
-.heute-karte-knopf { display: inline-flex; align-items: center; min-height: 48px; margin-top: 12px; padding: 0 24px; border-radius: 24px; background: var(--op-gold); color: var(--op-text); font-size: 16px; font-weight: 700; text-decoration: none; }
-.heute-karte-knopf:hover { background: var(--op-pfirsich); color: var(--op-text); }
-.heute-tun, .heute-danach { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.heute-tun h3, .heute-danach h3 { margin: 0; font-size: 26px; line-height: 1.1; }
-.heute-danach { margin-top: 30px; }
-.heute-punkt, .heute-zeile { display: flex; align-items: center; gap: 16px; min-height: 64px; padding: 10px 20px; border-radius: 18px; background: var(--op-surface); color: var(--op-text); text-decoration: none; }
+.heute-oben > * { min-width: 0; }
+.heute-oben h3 { margin: 0 0 10px; font-size: 26px; line-height: 1.1; }
+.heute-block + h3, .heute-leer + h3, .heute-herstellen { margin-top: 26px; }
+.heute-leiste { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 8px; margin-bottom: 26px; }
+.heute-leiste a { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 11px 4px 10px; border-radius: 16px; background: var(--op-surface); color: var(--op-muted); font-size: 14px; font-weight: 600; text-decoration: none; }
+.heute-leiste a:hover { background: var(--op-selected); color: var(--op-text); }
+.heute-leiste b { font-family: var(--kopfschrift); font-size: 28px; line-height: 1; color: var(--op-text); }
+.heute-leiste i { min-width: 30px; padding: 2px 8px; border-radius: 12px; background: var(--st-neu-bg); color: var(--st-neu-fg); font-style: normal; font-weight: 700; text-align: center; }
+.heute-leiste i.heute-null { background: none; color: inherit; }
+.heute-leiste a[aria-current], .heute-leiste a[aria-current] b { background: var(--op-brand); color: #fff; }
+.heute-block { border-radius: 18px; background: var(--op-surface); overflow: hidden; }
+.heute-block a:focus-visible { outline-offset: -3px; }
+.heute-block > * + * { border-top: 1px solid var(--op-border); }
+.heute-leer { margin: 0; padding: 20px; border-radius: 18px; background: var(--op-surface); color: var(--op-muted); font-weight: 600; }
+.heute-punkt, .heute-zeile { display: flex; align-items: center; gap: 16px; min-height: 64px; padding: 10px 20px; color: var(--op-text); text-decoration: none; }
 .heute-punkt:hover, .heute-zeile:hover { background: var(--op-selected); color: var(--op-text); }
 .heute-punkt > b { min-width: 32px; font-family: var(--kopfschrift); font-size: 32px; line-height: 1; color: var(--op-beere); }
+.heute-punkt small { display: block; font-size: 14px; font-weight: 500; color: var(--op-muted); overflow-wrap: anywhere; }
 .heute-punkt > span:nth-child(2) { flex: 1; min-width: 0; font-size: 16px; font-weight: 600; }
 .heute-fertig { display: grid; place-items: center; flex: 1; min-height: 64px; margin: 0; border-radius: 18px; background: var(--st-ok-bg); color: var(--st-ok-fg); font-weight: 700; }
-.heute-zeit { flex: none; min-width: 62px; }
-.heute-zeit b { display: block; font-family: var(--kopfschrift); font-size: 26px; line-height: 1; color: var(--op-brand); }
+.heute-zeit { flex: none; width: 66px; font-family: var(--kopfschrift); font-size: 27px; font-weight: 700; line-height: 1; color: var(--op-brand); }
+.heute-zeit-text, .heute-zeit-fehlt { font-family: inherit; font-size: 13px; line-height: 1.2; overflow-wrap: anywhere; }
+.heute-zeit-fehlt { padding: 6px; border-radius: 8px; background: var(--st-warn-bg); color: var(--st-warn-fg); text-align: center; }
 .heute-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .heute-text b { display: block; font-size: 16px; }
 .heute-zeile small { font-size: 14px; color: var(--op-muted); }
@@ -791,8 +795,7 @@ main td a { min-width: 44px; justify-content: center; }
 @media (max-width: 800px) {
   .heute-kopf h2 { font-size: 42px; }
   .heute-oben { grid-template-columns: minmax(0, 1fr); gap: 24px; }
-  .heute-karte { padding: 24px 22px; border-radius: 22px; }
-  .heute-karte-zeit { font-size: 72px; }
+  .heute-leiste { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 7px; }
 }
 
 .akte { max-width: 860px; }

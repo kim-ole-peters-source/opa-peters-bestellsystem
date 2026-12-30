@@ -1,20 +1,27 @@
-"""Startseite „Heute“ der Verwaltung (Aufbau „Heute zuerst“, Auswahl des Betreibers vom 29.12.2026).
+"""Startseite „Heute“ der Verwaltung (Aufbau „Heute zuerst“ vom 29.12.2026, Kalenderleiste: Auswahl des Betreibers vom 30.12.2026).
 
-Oben die nächste Abholung groß, daneben „Zu erledigen“, darunter der Rest des Tages. Alles Weitere (Tagesstand, Kennzahlen,
-Systemhinweise) bleibt vollständig erreichbar, ist aber eingeklappt. Dieses Modul liest nur; es ändert keine Daten.
-Rechte prüft die aufrufende Seite (app.show_admin_overview): ohne Recht „Kundenaufträge“ kommen hier keine Aufträge an.
+Oben zehn Tage mit der Zahl der Abholungen; darunter die Abholungen des gewählten Tages, daneben „Zu erledigen“ und was an dem Tag
+hergestellt wird. Alles Weitere (Tagesstand, Kennzahlen, Systemhinweise) bleibt vollständig erreichbar, ist aber eingeklappt.
+Dieses Modul liest nur; es ändert keine Daten.
+Rechte prüft die aufrufende Seite (app.show_admin_overview): ohne Recht „Kundenaufträge“ kommen hier keine Aufträge an, ohne
+Recht „Produktion“ keine Aufgaben.
 """
 from datetime import date, datetime, timedelta
-from html import escape as esc
+from html import escape as esc, unescape
+from urllib.parse import quote_plus
 from zoneinfo import ZoneInfo
 
 import auftraege as au
 import kundenbestellungen as kb
+import produktion as pr
 import verwaltung_auftraege as vau
+import verwaltung_produktion as vpr
 
 MONATE = kb.MONATSNAMEN
-NACHLAUF_MINUTEN = 60      # so lange bleibt eine nicht abgehakte Abholung nach ihrer Uhrzeit noch oben stehen
+NACHLAUF_MINUTEN = 60      # so lange nach ihrer Uhrzeit gilt eine Abholung noch nicht als „abzuhaken“
 HOECHSTENS = 300
+TAGE = 10                  # Länge der Kalenderleiste
+AUFGABEN_ZEILEN = 6
 
 # Art der offenen Punkte -> (Einzahl, Mehrzahl) für „Zu erledigen“. Störungen (vau.WARN_ARTEN) erscheinen als Warnung.
 PUNKTE = {
@@ -77,13 +84,24 @@ def _posten(ids):
         con.close()
 
 
-def _aufteilen(liste):
-    """(nächste Abholung, übrige von heute, danach). Längst vergangene Uhrzeiten von heute verdrängen die nächste nicht."""
-    jetzt = _jetzt()
-    heute, grenze = jetzt.date().isoformat(), jetzt.hour * 60 + jetzt.minute - NACHLAUF_MINUTEN
-    naechste = next((t for t in liste if t["abholdatum"] > heute or t["minuten"] is None or t["minuten"] >= grenze), None)
-    rest = [t for t in liste if t is not naechste]
-    return naechste, [t for t in rest if t["abholdatum"] == heute], [t for t in rest if t["abholdatum"] > heute]
+def gewaehlter_tag(wert, heute):
+    """Tag aus der Adresse (?tag=JJJJ-MM-TT). Alles außerhalb der Leiste oder Unlesbares bedeutet heute."""
+    try:
+        tag = date.fromisoformat(str(wert or ""))
+    except ValueError:
+        return heute
+    return tag if heute <= tag < heute + timedelta(days=TAGE) else heute
+
+
+def herstellen(tag, mit_kunde):
+    """Offene Produktionsaufgaben eines Tages -> [(Nummer, Marke, Titel, Unterzeile)]. Kundennamen nur mit Auftragsrecht."""
+    return [(t["id"],) + tuple(x for i, x in enumerate(vpr._karte_text(t, mit_kunde)) if i != 1)
+            for t in pr.aufgaben({"status": "aktiv", "von": tag.isoformat(), "bis": tag.isoformat()})]
+
+
+def _einziger(gruppe):
+    """Worum es geht, wenn es nur einen Punkt gibt (Nummer und Name)."""
+    return gruppe[0]["titel"] if len(gruppe) == 1 else ""
 
 
 def auftragspunkte():
@@ -101,12 +119,12 @@ def auftragspunkte():
             stoerungen.append(a)
     zeilen = []
     neue = je_art.get("neue_bestellung", [])
-    zeilen.append((len(neue), ("neuen Auftrag ansehen", "neue Aufträge ansehen"), neue[0]["ziel"] if len(neue) == 1 else "/admin/kundenbestellungen", False))
+    zeilen.append((len(neue), ("neuen Auftrag ansehen", "neue Aufträge ansehen"), neue[0]["ziel"] if len(neue) == 1 else "/admin/kundenbestellungen", False, _einziger(neue)))
     zeilen.append((werte["ueberfaellig"], ("Auftrag mit vergangenem Termin abhaken", "Aufträge mit vergangenem Termin abhaken"), "/admin/kundenbestellungen", False))
     zeilen.append((werte["ohne_termin"], ("Auftrag ohne Abholdatum", "Aufträge ohne Abholdatum"), "/admin/kundenbestellungen", False))
     for art, texte in PUNKTE.items():
         gruppe = je_art.get(art, [])
-        zeilen.append((len(gruppe), texte, gruppe[0]["ziel"] if gruppe else "", False))
+        zeilen.append((len(gruppe), texte, gruppe[0]["ziel"] if gruppe else "", False, _einziger(gruppe)))
     return zeilen, vau.auftragshinweise(stoerungen) if stoerungen else ""
 
 
@@ -137,29 +155,67 @@ def _name(t):
     return esc(t["kunde_name"] or t["bestellnummer"] or f"Auftrag {t['id']}")
 
 
-def _art(t):
-    return "Nächster Termin" if t["quelle"] in ("reservierung", "eistonne") else "Nächste Abholung"
+def _lang(tag, heute):
+    """„heute“, „morgen“ oder „Do, 7. Januar“ für Überschriften."""
+    n = (tag - heute).days
+    return "heute" if n == 0 else "morgen" if n == 1 else f"{kb.WOCHENTAGE[tag.weekday()]}, {tag.day}. {MONATE[tag.month - 1]}"
+
+
+def _zeit_feld(t):
+    if t["minuten"] is not None:
+        return f'<span class="heute-zeit">{_uhr(t)}</span>'
+    if str(t["abholzeit"] or "").strip():           # Angabe ohne Uhrzeit, zum Beispiel „nachmittags“
+        return f'<span class="heute-zeit heute-zeit-text">{esc(str(t["abholzeit"]).strip()[:30])}</span>'
+    return '<span class="heute-zeit heute-zeit-fehlt">Uhrzeit fehlt</span>'
 
 
 def _zeile(t, orte):
-    return (f'<a class="heute-zeile" href="{_link(t)}"><span class="heute-zeit"><b>{_uhr(t) or "–"}</b><small>{_tag(t["abholdatum"])}</small></span>'
+    return (f'<a class="heute-zeile" href="{_link(t)}">{_zeit_feld(t)}'
             f'<span class="heute-text"><b>{_name(t)}</b><small>{_beschreibung(t, orte)}</small></span>'
             '<span class="vw-pfeil" aria-hidden="true">›</span></a>')
 
 
-def _karte(naechste, orte, darf_auftraege, prod_k):
-    if naechste:
-        return (f'<section class="heute-karte" aria-label="{_art(naechste)}"><p class="heute-karte-tag">{_art(naechste)}: {_tag(naechste["abholdatum"])}</p>'
-                f'<p class="heute-karte-zeit">{_uhr(naechste) or "Ohne Uhrzeit"}</p><p class="heute-karte-name">{_name(naechste)}</p>'
-                f'<p class="heute-karte-was">{_beschreibung(naechste, orte)}</p><a class="heute-karte-knopf" href="{_link(naechste)}">Auftrag öffnen</a></section>')
-    if darf_auftraege:
-        return ('<section class="heute-karte"><p class="heute-karte-tag">Nächste Abholung</p><p class="heute-karte-name">Keine weitere Abholung geplant</p>'
-                '<a class="heute-karte-knopf" href="/admin/kundenbestellungen">Aufträge ansehen</a></section>')
-    if prod_k:
-        n = int(prod_k.get("heute", 0)) + int(prod_k.get("dekoration_heute", 0))
-        return (f'<section class="heute-karte"><p class="heute-karte-tag">Produktion heute</p><p class="heute-karte-zeit">{n}</p>'
-                f'<p class="heute-karte-was">{"Aufgabe" if n == 1 else "Aufgaben"} zu erledigen</p><a class="heute-karte-knopf" href="/admin/produktion">Produktion öffnen</a></section>')
-    return ""
+def _leiste(liste, heute, tag, ort):
+    """Zehn Tage zum Antippen, je Tag die Zahl der Abholungen."""
+    je_tag = {}
+    for t in liste:
+        je_tag[t["abholdatum"]] = je_tag.get(t["abholdatum"], 0) + 1
+    felder = ""
+    for i in range(TAGE):
+        d = heute + timedelta(days=i)
+        n = je_tag.get(d.isoformat(), 0)
+        teile = ([f'standort={quote_plus(str(ort["id"]))}'] if ort else []) + ([f"tag={d.isoformat()}"] if i else [])
+        ansage = f'{kb.WOCHENTAGE_LANG[d.weekday()]}, {d.day}. {MONATE[d.month - 1]}: {n} {"Abholung" if n == 1 else "Abholungen"}'
+        felder += (f'<a href="/admin{"?" + "&amp;".join(teile) if teile else ""}" aria-label="{ansage}"{" aria-current=date" if d == tag else ""}>'
+                   f'<span>{"Heute" if i == 0 else kb.WOCHENTAGE[d.weekday()]}</span><b>{d.day}.</b><i{"" if n else " class=heute-null"}>{n or "–"}</i></a>')
+    return f'<div class="heute-leiste" role="navigation" aria-label="Tage">{felder}</div>'   # kein <nav>: dafür gelten am Handy ältere Regeln (untere Leiste)
+
+
+def _abholungen(liste, heute, tag, orte):
+    """Abholungen des gewählten Tages. Steht an dem Tag nichts an, folgt der nächste Tag mit Abholungen."""
+    am_tag = [t for t in liste if t["abholdatum"] == tag.isoformat()]
+    kopf = f'<h3>Abholungen {_lang(tag, heute)}</h3>'
+    if am_tag:
+        return kopf + f'<div class="heute-block">{"".join(_zeile(t, orte) for t in am_tag)}</div>'
+    leer = "Heute wird nichts mehr abgeholt." if tag == heute else "An diesem Tag wird nichts abgeholt."
+    html = kopf + f'<p class="heute-leer">{leer}</p>'
+    naechster = next((t["abholdatum"] for t in liste if t["abholdatum"] > tag.isoformat()), None)
+    if naechster:
+        zeilen = "".join(_zeile(t, orte) for t in liste if t["abholdatum"] == naechster)
+        html += f'<h3>Als Nächstes: {_lang(date.fromisoformat(naechster), heute)}</h3><div class="heute-block">{zeilen}</div>'
+    return html
+
+
+def _herstellen_html(aufgaben, heute, tag):
+    kopf = f'<section class="heute-herstellen"><h3>{"Heute" if tag == heute else "Morgen" if (tag - heute).days == 1 else "Am " + _lang(tag, heute)} herstellen</h3>'
+    if not aufgaben:
+        return kopf + '<p class="heute-leer">Nichts geplant.</p></section>'
+    zeilen = "".join(f'<a class="heute-zeile" href="/admin/produktion/aufgabe?id={int(nr)}"><span class="heute-text"><b>{esc(titel)}</b><small>{esc(marke)}{", " + esc(unter) if unter else ""}</small></span>'
+                     '<span class="vw-pfeil" aria-hidden="true">›</span></a>' for nr, marke, titel, unter in aufgaben[:AUFGABEN_ZEILEN])
+    rest = len(aufgaben) - AUFGABEN_ZEILEN
+    if rest > 0:
+        zeilen += f'<a class="heute-zeile" href="/admin/produktion?tag={tag.isoformat()}"><span class="heute-text"><b>{rest} weitere im Wochenplan</b></span><span class="vw-pfeil" aria-hidden="true">›</span></a>'
+    return kopf + f'<div class="heute-block">{zeilen}</div></section>'
 
 
 def hinweise_html(warnungen, hinweise):
@@ -173,30 +229,32 @@ def hinweise_html(warnungen, hinweise):
             f'<div>{warnungen}{zeilen}</div></details>')
 
 
-def seite(heute, liste, zu_tun, ort, darf_auftraege, prod_k, filter_hinweis="", fehler_html="", hinweis_html="", tagesstand="", weitere=""):
+def seite(heute, liste, zu_tun, ort, darf_auftraege, aufgaben, tag=None, filter_hinweis="", fehler_html="", hinweis_html="", tagesstand="", weitere=""):
+    """``liste`` = termine(), ``aufgaben`` = herstellen() des gewählten Tages oder None ohne Recht auf die Produktion."""
     orte = au.H["get_locations"]() if au.H.get("get_locations") else ([ort] if ort else [])
-    naechste, von_heute, spaeter = _aufteilen(liste)
-    danach = von_heute or spaeter[:3]
+    heute = heute.date() if isinstance(heute, datetime) else heute
+    tag = tag or heute
     jetzt = _jetzt()
     grenze = jetzt.hour * 60 + jetzt.minute - NACHLAUF_MINUTEN
-    vorbei = sum(1 for t in von_heute if t["letzter"] and t["minuten"] is not None and t["minuten"] < grenze)
-    zu_tun = [(vorbei, ("Abholung von heute abhaken", "Abholungen von heute abhaken"), "/admin/kundenbestellungen?sicht=heute", True)] + zu_tun
+    vorbei = sum(1 for t in liste if t["abholdatum"] == heute.isoformat() and t["letzter"] and t["minuten"] is not None and t["minuten"] < grenze)
+    ohne_zeit = list({t["id"]: t for t in reversed(liste) if not str(t["abholzeit"] or "").strip()}.values())[::-1]
+    erster = f'{"zuerst " if len(ohne_zeit) > 1 else ""}{_name(ohne_zeit[0])}, {_tag(ohne_zeit[0]["abholdatum"])}' if ohne_zeit else ""
+    zu_tun = ([(vorbei, ("Abholung von heute abhaken", "Abholungen von heute abhaken"), "/admin/kundenbestellungen?sicht=heute", True)] + zu_tun
+              + [(len(ohne_zeit), ("Uhrzeit nachtragen", "Uhrzeiten nachtragen"), _link(ohne_zeit[0]) if ohne_zeit else "", True, unescape(erster))])
     zeilen = []
-    for zahl, (einzahl, mehrzahl), ziel, gefiltert in zu_tun:
+    for zahl, (einzahl, mehrzahl), ziel, gefiltert, *mehr in zu_tun:
         if zahl:
-            alle = '<small class="kz-alle">alle Standorte</small>' if ort and not gefiltert else ""
-            zeilen.append(f'<a class="heute-punkt" href="{esc(ziel)}"><b>{int(zahl)}</b><span>{esc(einzahl if zahl == 1 else mehrzahl)}{alle}</span><span class="vw-pfeil" aria-hidden="true">›</span></a>')
-    punkte = "".join(zeilen) or '<p class="heute-fertig">Alles erledigt.</p>'
-    karte = _karte(naechste, orte, darf_auftraege, prod_k)
-    danach_html = ""
-    if danach:
-        danach_html = (f'<section class="heute-danach"><h3>{"Heute noch offen" if vorbei else "Danach heute" if von_heute else "Demnächst"}</h3>'
-                       + "".join(_zeile(t, orte) for t in danach) + "</section>")
+            klein = " · ".join(x for x in (*mehr, "alle Standorte" if ort and not gefiltert else "") if x)
+            zeilen.append(f'<a class="heute-punkt" href="{esc(ziel)}"><b>{int(zahl)}</b><span>{esc(einzahl if zahl == 1 else mehrzahl)}'
+                          f'{f"<small>{esc(klein)}</small>" if klein else ""}</span><span class="vw-pfeil" aria-hidden="true">›</span></a>')
+    punkte = f'<div class="heute-block">{"".join(zeilen)}</div>' if zeilen else '<p class="heute-fertig">Alles erledigt.</p>'
+    leiste = _leiste(liste, heute, tag, ort) if darf_auftraege else ""
+    links = f'<section class="heute-abholungen">{_abholungen(liste, heute, tag, orte)}</section>' if darf_auftraege else ""
+    produktion = _herstellen_html(aufgaben, heute, tag) if aufgaben is not None else ""
     weitere_html = f'<details class="heute-klapp"><summary>Weitere Kennzahlen</summary><div class="vw-raster-3">{weitere}</div></details>' if weitere else ""
     datum = f"{kb.WOCHENTAGE_LANG[heute.weekday()]}, {heute.day}. {MONATE[heute.month - 1]}"
     return f"""<header class="heute-kopf"><h2>Heute</h2><p>{datum}</p></header>{filter_hinweis}{fehler_html}
-    <div class="heute-oben{'' if karte else ' ohne-karte'}">{karte}<section class="heute-tun"><h3>Zu erledigen</h3>{punkte}</section></div>
-    {danach_html}
+    {leiste}<div class="heute-oben{'' if links else ' ohne-karte'}">{links}<div><section class="heute-tun"><h3>Zu erledigen</h3>{punkte}</section>{produktion}</div></div>
     <div class="heute-mehr">
       <details class="heute-klapp"><summary>Tagesstand: Produktion, Dienst, Bestellungen, Nachrichten</summary><div class="vw-raster-3">{tagesstand}</div></details>
       {weitere_html}{hinweis_html}

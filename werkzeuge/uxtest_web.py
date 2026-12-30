@@ -139,13 +139,13 @@ def main():
             melde("U4", "Keine JavaScript-Fehler (Desktop)", not fehler, fehler)
             s.goto(lt.BASIS + "/admin", wait_until="load")
             foto(s, "desktop_uebersicht.png")
-            # Startseite „Heute“: nächste Abholung groß, darunter was zu tun ist; jede Zeile führt zu einer erreichbaren Seite
-            texte = s.locator(".heute-punkt span").all_inner_texts()
-            karte = s.locator(".heute-karte").inner_text()
+            # Startseite „Heute“: Kalenderleiste, Abholungen des Tages, was zu tun ist; jede Zeile führt zu einer erreichbaren Seite
+            tage = [" ".join(x.split()) for x in s.locator(".heute-leiste a").all_inner_texts()]
             namen = ("Familie Müller", "Frau Schneider", "Herr Weber")
-            melde("U5", "Startseite zeigt groß die nächste Abholung oder sagt, dass keine mehr ansteht", any(n in karte for n in namen) or "Keine weitere Abholung" in karte, karte)
+            melde("U5", "Kalenderleiste: zehn Tage, heute gewählt, mit drei Abholungen", len(tage) == 10 and tage[0].startswith("Heute") and tage[0].endswith(" 3")
+                  and s.locator(".heute-leiste a[aria-current=date]").count() == 1, tage)
             melde("U5a", "Alle offenen Abholungen von heute stehen auf der Startseite", all(n in s.locator("main").inner_text() for n in namen))
-            ziele = s.locator(".heute-karte a, a.heute-punkt, a.heute-zeile, .heute-mehr a").evaluate_all("els => els.map(e => e.getAttribute('href'))")
+            ziele = s.locator(".heute-leiste a, a.heute-punkt, a.heute-zeile, .heute-mehr a").evaluate_all("els => els.map(e => e.getAttribute('href'))")
             tot = [(z, st) for z in ziele for st in [lt.ruf(z, cookie="admin=" + chef)[0]] if st != 200]
             melde("U6", "Jeder Eintrag der Startseite führt zu einer erreichbaren Bearbeitungsseite", not tot and len(ziele) >= 4, tot or ziele)
             alle_texte = s.locator(".heute-punkt span:not(.vw-pfeil)").all_text_contents()
@@ -155,15 +155,56 @@ def main():
             morgen = time.strftime("%Y-%m-%d", time.localtime(time.time() + 86400))
             sql_w("INSERT INTO kb_posten (bestellung_id, produkt, variante, menge, einzelpreis, gesamtpreis, unternehmen_id, abholdatum) VALUES (2,'Morgentorte','',1,10,10,1,?)", morgen)
             s.goto(lt.BASIS + "/admin", wait_until="load")
-            teile = s.locator(".heute-karte, .heute-zeile").all_inner_texts()
-            am_heutigen = [x for x in teile if "Frau Schneider" in x and "Heute" in x]
+            teile = s.locator(".heute-abholungen .heute-zeile").all_inner_texts()
+            am_heutigen = [x for x in teile if "Frau Schneider" in x]
             melde("U5b", "Auftrag mit mehreren Abholtagen: heute erscheint nur der Artikel für heute", len(am_heutigen) == 1 and "Eispralinen" in am_heutigen[0] and "Morgentorte" not in am_heutigen[0], teile)
+            s.locator(".heute-leiste a").nth(1).click()
+            s.wait_for_load_state()
+            am_morgigen = s.locator(".heute-abholungen .heute-zeile").all_inner_texts()
+            melde("U5d", "Tag antippen: morgen zeigt nur den Artikel für morgen", len(am_morgigen) == 1 and "Morgentorte" in am_morgigen[0]
+                  and "ABHOLUNGEN MORGEN" in s.locator(".heute-abholungen").inner_text().upper(), am_morgigen)
             sql_w("UPDATE kb_bestellungen SET abholdatum='2026-01-02' WHERE id=2")
             s.goto(lt.BASIS + "/admin", wait_until="load")
             t2 = s.locator("main").inner_text()
             melde("U5c", "Erster Abholtag vorbei, zweiter steht aus: nicht als überfällig gezählt", "vergangenem Termin" not in t2, t2[:300])
             sql_w("UPDATE kb_bestellungen SET abholdatum=? WHERE id=2", heute)
             sql_w("DELETE FROM kb_posten WHERE produkt='Morgentorte'")
+            # Fehlende Uhrzeit, Tag ohne Abholung, unsinnige Tage in der Adresse
+            in5 = time.strftime("%Y-%m-%d", time.localtime(time.time() + 5 * 86400))
+            sql_w("UPDATE kb_bestellungen SET abholdatum=?, abholzeit='' WHERE id=3", in5)
+            s.goto(lt.BASIS + "/admin?tag=" + morgen, wait_until="load")
+            t5 = s.locator("main").inner_text()
+            melde("U5e", "Tag ohne Abholung sagt das und nennt den nächsten; fehlende Uhrzeit ist markiert und steht unter „Zu erledigen“",
+                  "An diesem Tag wird nichts abgeholt" in t5 and s.locator(".heute-abholungen .heute-zeit-fehlt").count() == 1
+                  and any("Uhrzeit nachtragen" in x and "Herr Weber" in x for x in s.locator(".heute-punkt").all_inner_texts()), t5[:500])
+            schlecht = []
+            for wert in ("2020-01-01", "2099-01-01", "abc", "%3Cscript%3E", "2026-02-31"):
+                s.goto(lt.BASIS + "/admin?tag=" + wert, wait_until="load")
+                if not s.locator(".heute-leiste a").first.get_attribute("aria-current"):
+                    schlecht.append(wert)
+            melde("U5f", "Unlesbare oder ferne Tage in der Adresse zeigen heute", not schlecht, schlecht)
+            # Herstellen: Aufgabe des gewählten Tages; ohne Auftragsrecht keine Kundennamen und keine Kalenderleiste
+            sql_w("INSERT INTO prod_aufgaben (unternehmen_id, bestellung_id, schluessel, art, typ, faellig, auto_faellig, status, details, standort, erstellt_am) "
+                  "VALUES (1,1,'uxtest','eistorte','herstellung',?,?,'offen',?,'schwarzenbek','2026-12-30 08:00:00')", heute, heute,
+                  json.dumps({"produkt": "Probetorte", "kunde": "Familie Müller", "bestellnummer": "UX-100", "menge": 1}))
+            s.goto(lt.BASIS + "/admin", wait_until="load")
+            her = s.locator(".heute-herstellen").inner_text()
+            s.goto(lt.BASIS + "/admin?tag=" + morgen, wait_until="load")
+            melde("U5g", "„Herstellen“ zeigt die Aufgaben des gewählten Tages", "Probetorte" in her and "Familie Müller" in her and "Probetorte" not in s.locator(".heute-herstellen").inner_text(), her)
+            _, tp, _ = lt.ruf("/admin", cookie="admin=" + rollen["produktion"])
+            melde("U5h", "Rolle Produktion: Aufgabe sichtbar, aber keine Kundennamen und keine Abholungen", "Probetorte" in tp and not any(n in tp for n in namen) and "heute-leiste" not in tp)
+            sql_w("DELETE FROM prod_aufgaben WHERE schluessel='uxtest'")
+            sql_w("UPDATE kb_bestellungen SET abholdatum=?, abholzeit='16:00' WHERE id=3", heute)
+            for breite, reihen in ((390, 2), (820, 1)):
+                c3 = ctx(breite, 844)
+                h = c3.new_page()
+                h.goto(lt.BASIS + "/admin", wait_until="load")
+                k = [e for e in h.locator(".heute-leiste a").evaluate_all("els => els.map(e => { const r = e.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] })")]
+                unten = h.locator(".heute-abholungen").bounding_box()["y"]
+                melde(f"U5i {breite}", f"Kalenderleiste bei {breite} px: {reihen} Reihe(n), über den Abholungen, gut antippbar, nichts überdeckt",
+                      len({y for _, y, _, _ in k}) == reihen and len({(x, y) for x, y, _, _ in k}) == 10 and all(b >= 44 and hh >= 56 and y + hh <= unten for _, y, b, hh in k)
+                      and h.locator(".heute-leiste a span").first.is_visible(), k)
+                c3.close()
             # Vollständigkeit: jede Funktion des früheren Menüs ist weiter mit höchstens zwei Klicks erreichbar
             s.goto(lt.BASIS + "/admin/mehr", wait_until="load")
             menue = set(s.locator(".seite-nav a, .mehr-karte a").evaluate_all("els => els.map(e => e.getAttribute('href'))"))
@@ -178,6 +219,7 @@ def main():
             melde("U8", "Standortfilter: Hinweis, dass nur ein Standort gezeigt wird", s.locator(".vw-filterhinweis").count() == 1 and "Familie Müller" in s.locator("main").inner_text())
             s.goto(lt.BASIS + "/admin?standort=buechen", wait_until="load")
             melde("U8a", "Standortfilter: Aufträge des anderen Standorts erscheinen nicht", not any(n in s.locator("main").inner_text() for n in namen))
+            melde("U8b", "Kalenderleiste behält den Standortfilter", all("standort=buechen" in h for h in s.locator(".heute-leiste a").evaluate_all("els => els.map(e => e.getAttribute('href'))")))
             c.close()
 
             # ---------------- Rolle: Rechnungsprüfung (Schlüssel „buchhaltung“) sieht nur ihre Bereiche

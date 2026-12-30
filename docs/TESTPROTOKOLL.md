@@ -9,6 +9,21 @@ seine Tests hier stehen.
 **Syntaxprüfungen sind kein Beleg für funktionierende Geschäftsprozesse.**
 Darum gibt es vier Stufen.
 
+## „Heute“ mit Kalenderleiste (30.12.2026, Zweig `dev/heute-kalenderleiste-2026-12-30`)
+
+Entwicklungsrechner, künstliche Daten, Chromium, Zeitzone Europe/Berlin. `uxtest_web` U5 bis U6 auf die Kalenderleiste umgestellt; neu U5d bis U5i und U8b (Tag antippen, Tag ohne Abholung, fehlende Uhrzeit, unsinnige Adressen, Produktion je Tag, Rolle Produktion ohne Kundennamen, Lage am Handy und iPad, Standortfilter bleibt).
+
+| Test | Ergebnis |
+|---|---|
+| `uxtest_web` / `ap13_standortfilter_web` / `oberflaechentest` | 69/69 · 20/20 · 15/15 |
+| Vor der letzten Anpassung der Leiste am Handy: `auftragstest_web` / `produktionstest_web` / `shoptest_web` | 102/102 · 140/140 · 71/71 |
+| Sichtprüfung voller und ruhiger Tag (Computer, iPad, Handy) | gefunden und behoben: Leiste lag am Handy über den unteren Knöpfen |
+| Mandantenbericht | 0 offene Abfragen |
+
+**Schlägt fehl, aber ebenso ohne diese Änderung (`d522315` am selben Rechner):** `ap12test_web` 104/106 (P30 Wortlaut des Abbruchgrunds, M2 Suchtempo).
+
+**Nicht ausgeführt:** übrige Prüfprogramme (Bereiche unverändert), echte Geräte, Safari, echte Daten, nichts auf dem Server.
+
 ## Freigegebene Abholzeit (30.12.2026, Zweig `fix/abholzeit-freigabe-2026-12-30`)
 
 Entwicklungsrechner, künstliche Daten. Neu: V4h bis V4r in `auftragstest_web` (Meldung am Standort, Genehmigung, Startseite „Heute“). Der Fehler ließ sich mit denselben Prüfungen im Produktivstand `75a9ce8` und in der Gesamtfassung `64d51b5` nachstellen.
