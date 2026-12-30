@@ -194,7 +194,7 @@ gilt der Masterauftrag.
 | Nr. | Anforderung |
 |---|---|
 | AP07-1 | Bestehende Auftragsverwaltung erweitern. |
-| AP07-2 | Auftragsdetails: Bestellnummer, Kunde, Produkte/Varianten, Mengen/Preise, Sonderwünsche, Abholort/-datum/-uhrzeit, Zahlungs-/Bearbeitungs-/Produktionsstatus, interne Notizen, Änderungshistorie, chronologische bestellbezogene E-Mail-Kommunikation. |
+| AP07-2 | Auftragsdetails: Bestellnummer, Kunde, Produkte/Varianten, Mengen/Preise, Sonderwünsche, Abholort/-datum/-uhrzeit, Zahlungs-/Bearbeitungs-/Produktionsstatus, interne Notizen, Änderungshistorie, chronologische bestellbezogene E-Mail-Kommunikation. **Ergänzt durch den Betreiber am 30.12.2026:** Stand am Auftrag: „Produktion abgeschlossen“ (gelb), „Abgeholt & Bezahlt“ (grün), „Abgeholt + Rechnungsstellung“ (rot). |
 | AP07-3 | Standort sieht heutige Abholungen und kann standortberechtigt über andere Tage hinweg nach Name, Nummer und Datum suchen und erforderliche Details öffnen. |
 | AP07-4 | Bei Abholung per PIN markieren: abgeholt, bezahlt/bereits bezahlt oder Rechnung erforderlich. Zahlung und Abholung als getrennte Zustände führen, wenn nötig. |
 | AP07-5 | Rechnungsanforderung sofort als offene Admin-Aufgabe; bleibt bis zur Bearbeitung. Keine nachträgliche Benachrichtigung an den Standort. |

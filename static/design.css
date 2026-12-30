@@ -29,6 +29,7 @@
   /* ---- Statusfarben (funktional, nicht Markenfarbe); „rand“ und „-fg“ für Rahmen/Text ---- */
   --st-neu-fg: #8C3D37;      --st-neu-bg: #F7E4DB;      --st-neu-rand: #E3BFB2;
   --st-best-fg: #344B60;     --st-best-bg: #DFE8EE;     --st-best-rand: #A2B6C1;
+  --st-gelb-bg: #F6C945;
   --st-warn-fg: #74500F;     --st-warn-bg: #FBF0DA;     --st-warn-rand: #E9BC6E;
   --st-ok-fg: #24603C;       --st-ok-bg: #E5F0E8;       --st-ok-rand: #B7D4C0;
   --st-fehler-fg: #A12828;   --st-fehler-bg: #FBE5E4;   --st-fehler-rand: #EBBBB8;
@@ -1000,3 +1001,12 @@ summary.pw-text::-webkit-details-marker { display: none; }
   .pw-fertig button.pw-knopf { border-color: var(--op-brand); background: var(--op-brand); color: var(--op-surface); }
   .pw-fertig .pw-knopf svg { opacity: 1; }
 }
+
+/* ---- Stand eines Kundenauftrags (kundenbestellungen.stand) ---- */
+.kb-marke{display:inline-block;padding:3px 10px;border-radius:30px;font-size:12px;font-weight:700;white-space:nowrap}
+.kb-marke.kb-offen{background:var(--st-best-fg);color:#fff}
+.kb-marke.kb-storniert{background:var(--st-fehler-bg);color:var(--st-fehler-fg)}
+.kb-marke.kb-erledigt,.kb-marke.kb-abgeholt{background:var(--op-border);color:var(--op-muted)}
+.kb-marke.kb-produziert{background:var(--st-gelb-bg);color:var(--op-text)}
+.kb-marke.kb-abgeholt_bezahlt,.kb-marke.kb-rechnung_fertig{background:var(--st-ok-fg);color:#fff}
+.kb-marke.kb-abgeholt_rechnung{background:var(--st-fehler-fg);color:#fff}

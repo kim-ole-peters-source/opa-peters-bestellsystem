@@ -21,7 +21,7 @@ Aufbau-Regeln; ihre festen Farbwerte wurden durch die Design-Tokens ersetzt (`we
 | `--op-border` | #D3DEE5 | Trennlinien, Kartenrahmen |
 | `--op-selected` | #DFE8EE | Auswahlzustände, Hover von Listen |
 
-**Statusfarben** (funktional, nie als Markenfarbe): `--st-neu-*`, `--st-best-*`, `--st-warn-*`, `--st-ok-*`, `--st-fehler-*`, `--st-inaktiv-*`; Werte in `static/design.css`. Je Status gibt es `-fg` (Text), `-bg` (Fläche) und `-rand`. Statusanzeigen tragen **immer zusätzlich Text
+**Statusfarben** (funktional, nie als Markenfarbe): `--st-neu-*`, `--st-best-*`, `--st-warn-*`, `--st-ok-*`, `--st-fehler-*`, `--st-inaktiv-*`, dazu `--st-gelb-bg` (nur Schild „Produktion abgeschlossen“); Werte in `static/design.css`. Je Status gibt es `-fg` (Text), `-bg` (Fläche) und `-rand`. Statusanzeigen tragen **immer zusätzlich Text
 und ein Symbol** (★ neu, ◆ bestätigt, ! offen, ✓ erledigt, ✕ Fehler, – inaktiv); Farbe allein genügt nie.
 
 Alte Variablennamen (`--bg`, `--text`, `--primary`, `--op-creme`, `--op-braun` …) bleiben als Verweise auf die neuen Tokens erhalten, damit

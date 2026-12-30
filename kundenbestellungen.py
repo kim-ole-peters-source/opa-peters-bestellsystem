@@ -30,6 +30,7 @@ NACH_COMMIT = None     # AP08: Funktion(bestell_id), NACH dem Speichern/Löschen
 NACH_LOESCHEN = None   # AP08: Funktion(cur, bestell_id), im selben Schreibvorgang; merkt Folgearbeiten vor
 SCHUTZ_PRUEFEN = None      # (cursor, bestell_id) -> True, wenn der Auftrag in der Verwaltung geändert wurde und nicht überschrieben werden darf
 WEBSEITENSTATUS = None     # (cursor, bestell_id, daten) -> True, wenn eine Stornierung oder Reaktivierung der Webseite übernommen wurde
+PRODUZIERT = None          # (Verbindung, Aufträge) -> Nummern der Aufträge, deren Produktion vollständig fertig ist (setzt produktion.py)
 NACH_SPEICHERN = None      # (cursor, bestell_id, daten, neu) – ergänzt Standort, Rückgabe usw. in derselben Transaktion
 
 # Eine Bestellung ist entweder offen oder erledigt. Mehr braucht es nicht.
@@ -39,6 +40,47 @@ STATUS_FOLGE = [
 ]
 STATUS_NAMEN = dict(STATUS_FOLGE)
 OFFENE_STATUS = ("offen",)
+
+# Was in der Verwaltung als Stand am Auftrag steht (Vorgabe des Betreibers vom 30.12.2026). Wird nie gespeichert, sondern immer aus
+# Produktion, Abholung, Zahlung und Rechnung abgeleitet; „offen/erledigt“ bleibt der gespeicherte Bearbeitungsstand.
+STAND_NAMEN = {
+    "offen": "Offen",
+    "produziert": "Produktion abgeschlossen",
+    "abgeholt_bezahlt": "Abgeholt & Bezahlt",
+    "abgeholt_rechnung": "Abgeholt + Rechnungsstellung",
+    "rechnung_fertig": "Abgeholt, Rechnung erstellt",
+    "abgeholt": "Abgeholt",
+    "erledigt": "Erledigt",
+    "storniert": "Storniert",
+}
+
+
+def stand(e):
+    """Schlüssel aus STAND_NAMEN. Eine gewünschte Rechnung hat Vorrang vor „bezahlt“, bis sie erstellt ist."""
+    if e.get("storniert"):
+        return "storniert"
+    if e.get("status") == "erledigt":
+        if e.get("abholstatus") != "abgeholt":
+            return "erledigt"
+        if e.get("rechnung_noetig") and not e.get("rechnung_erledigt_am"):
+            return "abgeholt_rechnung"
+        if e.get("zahl_bestaetigt") in ("bezahlt", "bereits_bezahlt"):
+            return "abgeholt_bezahlt"
+        return "rechnung_fertig" if e.get("rechnung_noetig") else "abgeholt"
+    return "produziert" if e.get("produziert") else "offen"
+
+
+def produktion_ergaenzen(con, eintraege):
+    """Setzt an jedem Auftrag (mit Posten) ``produziert``."""
+    fertig = PRODUZIERT(con, eintraege) if PRODUZIERT and eintraege else set()
+    for e in eintraege:
+        e["produziert"] = e["id"] in fertig
+    return eintraege
+
+
+def stand_marke(e):
+    s = stand(e)
+    return f'<span class="kb-marke kb-{s}">{esc(STAND_NAMEN[s])}</span>'
 
 # Fruehere Zwischenstaende auf die beiden Zustaende abbilden.
 ALTE_STATUS = {
@@ -463,6 +505,7 @@ def liste(status=None, von=None, bis=None, suche=None, grenze=300, quelle=None):
                 "SELECT p.* FROM kb_posten p JOIN kb_bestellungen b ON b.id=p.bestellung_id WHERE p.bestellung_id=? AND b.unternehmen_id=? ORDER BY p.id", (eintrag["id"], _u())
             ).fetchall()
         ]
+    produktion_ergaenzen(con, ergebnis)
     con.close()
     return ergebnis
 
@@ -486,6 +529,7 @@ def details(bestell_id):
             "SELECT d.* FROM kb_dokumente d JOIN kb_bestellungen b ON b.id=d.bestellung_id WHERE d.bestellung_id=? AND b.unternehmen_id=? ORDER BY d.id", (bestell_id, _u())
         ).fetchall()
     ]
+    produktion_ergaenzen(con, [eintrag])
     con.close()
     return eintrag
 
@@ -764,11 +808,6 @@ def _quelle_marke(quelle):
     return f'<span class="kb-quelle kb-q-{esc(schluessel)}">{esc(quelle_name(quelle))}</span>'
 
 
-def _status_marke(status):
-    name = "Storniert" if status == "storniert" else STATUS_NAMEN.get(status, status or "–")
-    return f'<span class="kb-marke kb-{esc(status)}">{esc(name)}</span>'
-
-
 def _posten_kurz(posten, grenze=3):
     if not posten:
         return "–"
@@ -944,7 +983,7 @@ def _auftragszeile(e, filter_, **zusatz):
         f'<span class="kb-auftrag-posten">{_posten_kurz(e.get("posten", []))}</span>'
         f'<div class="kb-auftrag-meta">{zeit}{_quelle_marke(e.get("quelle"))}{ort}</div></div>'
         f'<div class="kb-auftrag-rechts"><strong class="kb-auftrag-summe">{_geld(e["summe"], e["waehrung"])}</strong>'
-        f'{_status_marke("storniert" if e.get("storniert") else e["status"])}</div><span class="kb-auftrag-pfeil" aria-hidden="true">›</span></a>'
+        f'{stand_marke(e)}</div><span class="kb-auftrag-pfeil" aria-hidden="true">›</span></a>'
     )
 
 
@@ -1150,7 +1189,7 @@ def seite_detail(bestell_id, query_text, akte=None):
           {angabe("Termin" if termin_art else "Abholung", f'<span class="akte-wann kb-wann-{wann_art}">{wann_text[:1].upper() + wann_text[1:]}{uhr}</span>', _datum_lesbar(eintrag["abholdatum"]))}
           {angabe("Ort", esc(HELFER["ort_name"](ort) if HELFER.get("ort_name") else ort) or "Noch nicht festgelegt")}
           {angabe("Zahlung", _geld(eintrag["summe"], eintrag["waehrung"]), " · ".join(x for x in (esc(eintrag["zahlart"]), esc(zahlung)) if x))}
-          {angabe("Stand", "Storniert" if storniert else STATUS_NAMEN.get(eintrag["status"], eintrag["status"]))}
+          {angabe("Stand", stand_marke(eintrag))}
         </dl>
         <div class="vw-tabelle-wrap"><table class="vw-tabelle">
           <tr><th>{'Reserviert' if termin_art else 'Bestellt'}</th><th class="kb-rechts">Menge</th><th class="kb-rechts">Einzeln</th><th class="kb-rechts">Gesamt</th></tr>
@@ -1311,11 +1350,6 @@ a.kb-kachel:hover{border-color:var(--st-best-fg)}
 .kb-suche{display:flex;gap:8px;margin:0 0 18px;flex-wrap:wrap}
 .kb-suche input[type=search]{flex:1 1 240px;padding:9px 12px;border:1px solid var(--op-border);border-radius:6px}
 
-.kb-marke{display:inline-block;padding:3px 10px;border-radius:30px;font-size:12px;font-weight:700;white-space:nowrap}
-.kb-marke.kb-offen{background:var(--st-best-fg);color:#fff}
-.kb-marke.kb-storniert{background:var(--st-fehler-bg);color:var(--st-fehler-fg)}
-.kb-marke.kb-erledigt{background:var(--op-border);color:var(--op-muted)}
-
 .kb-quelle{display:inline-block;margin-left:7px;padding:2px 8px;border-radius:4px;font-size:10px;
   font-weight:700;letter-spacing:.6px;text-transform:uppercase;vertical-align:1px;white-space:nowrap}
 .kb-quelle.kb-q-webshop{background:var(--st-best-bg);color:var(--st-best-fg)}
@@ -1435,10 +1469,11 @@ a.kb-kal-tag.ist-ausgewaehlt .kb-kal-anzahl{color:#fff}
 @media(max-width:700px){
   .kb-tageskopf{padding:10px 12px}
   .kb-tageskopf h3{font-size:14px}
-  a.kb-auftrag{grid-template-columns:minmax(0,1fr) minmax(0,30%) 12px;gap:6px;padding:12px 10px}
+  a.kb-auftrag{grid-template-columns:minmax(0,1fr) minmax(0,max-content) 12px;gap:6px;padding:12px 10px}
   .kb-auftrag-name{font-size:14px}
   .kb-auftrag-summe{font-size:13px}
-  .kb-auftrag-rechts .kb-marke{padding:3px 6px}
+  .kb-auftrag-rechts{max-width:140px}
+  .kb-auftrag-rechts .kb-marke{padding:3px 7px;border-radius:12px;text-align:center;line-height:1.35}
   .kb-auftrag-pfeil{font-size:20px}
   .kb-filterform{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
   .kb-filterform .kb-suche-feld{grid-column:1/-1}

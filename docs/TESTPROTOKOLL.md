@@ -9,6 +9,21 @@ seine Tests hier stehen.
 **Syntaxprüfungen sind kein Beleg für funktionierende Geschäftsprozesse.**
 Darum gibt es vier Stufen.
 
+## Stand am Auftrag aus Produktion und Abholung (30.12.2026, Zweig `dev/auftragsstatus-aus-produktion-2026-12-30`)
+
+Entwicklungsrechner, künstliche Daten, Chromium, Zeitzone Europe/Berlin. Neu: `auftragsstand_web` (Weg über die echten Seiten: Auftrag anlegen, Produktion melden, Abholung mit PIN, Rechnung erstellen; Liste, Auftragsakte und Auftragsliste müssen denselben Stand zeigen).
+
+| Test | Ergebnis |
+|---|---|
+| `auftragsstand_web` | 24/24 |
+| `auftragstest_web` / `standortgeraet_web` / `sammelbearbeitung_web` / `ap13_standortfilter_web` / `produktionstest` | 111/111 · 48/48 · 91/91 · 20/20 · 98/98 |
+| `produktionstest_web` / `uxtest_web` / `suchtest_web` / `oberflaechentest` / `abholtage_test` | 172/172 · 69/69 · 82/82 · 15/15 · 20/20 |
+| `ap13_ende_zu_ende` / `ap13_schreibrechte_web` / `wordpress_bestelllink_test` | 62/62 · 7/7 · 29/29 |
+| Mandantenbericht | 0 offene Abfragen |
+
+**Aus früheren Protokollen bekannt:** `auftragstest` 68/70 (M1f, M1g).
+**Nicht ausgeführt:** Shop-, Rezepte-, Personal-, Sicherungs- und Updatetests (Bereiche unverändert), echte Daten, echte Geräte, nichts auf dem Server.
+
 ## Abholung ab 12 Uhr und fester Abholort (30.12.2026, Zweig `dev/abholung-ab-12-uhr-2026-12-30`)
 
 Entwicklungsrechner, künstliche Daten, Chromium, Zeitzone Europe/Berlin. Neu: `auftragstest_web` V4s bis V4v (Uhrzeit) und V1a2 bis V1a6 (Abholort), `auftragstest` A1d2/A1d3, `uxtest_web` U5e, `erinnerungen_test` E4. Umgestellt: `shoptest` T3e, T12b, T12f bis T12h (nur noch Schwarzenbek). Tests mit Büchener Aufträgen verlegen sie jetzt über die Verwaltung.

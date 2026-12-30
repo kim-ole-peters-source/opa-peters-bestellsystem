@@ -153,7 +153,7 @@ iPad und Standort-Tablets.
 | `lieferantenpreise.py` | vorgegebene Lieferanten (`rechnung_abruf`, `rechnung_absender`), Mailfilter, offene Preisfragen und Antwort Ja/Nein |
 | `inventur.py` | AP09: Festschreiben, Abschlussprüfung, Gebinde + lose Menge |
 | `verwaltung_ap09.py` | AP09: Seiten `/admin/rechnungen*`, `/admin/kalkulation/auswirkungen`, Rechtetabelle der neuen Adressen |
-| `kundenbestellungen.py` | Kundenbestellungen, mandantengetrennt |
+| `kundenbestellungen.py` | Kundenbestellungen, mandantengetrennt; `stand()` = angezeigter Stand (Produktion, Abholung, Zahlung, Rechnung), nie gespeichert |
 | *(entfernt)* Buchhaltung | Am 29.12.2026 auf Auftrag des Betreibers entfernt (AP10). Der Datenbestand (`buchhaltung/` im Datenordner, Ablagebereich `buchhaltung`) bleibt unangetastet und in jeder Sicherung – **nie löschen**. Rolle und Recht heißen intern weiter `buchhaltung`/`buchhaltung.verwalten`, angezeigt als „Rechnungsprüfung“ (Lieferantenrechnungen, AP09) |
 | `standort_nachrichten.py` | Nachrichten am Standortgerät: Öffnen nur mit persönlicher PIN (jede Person sieht nur ihre), Antwort, Hinweisfenster nach dem Einstempeln |
 | `personal.py` | AP11: Stammdaten, verschlüsselter Vergütungsverlauf (`personal.key`), Übernahme, Urlaub, Abwesenheiten, Kalenderquelle, Personalprotokoll |
@@ -221,6 +221,7 @@ prüft `update.sh pruefen` (Sicherung, Wiederherstellungsprobe, Migrationsprobe 
 | `werkzeuge/sammelbearbeitung_web.py` | Sammelbearbeitung: alle Listen und Aktionen, Rechte, Unternehmen, Standorte, Löschregeln, Bedienung (`--fotos <Ordner>`) |
 | `werkzeuge/rezepte_lieferanten_test.py` | Rezepte mit Kosten, Preisfragen, vorgegebene Lieferanten, neuer Händler und Artikel, Umstellung (`--fotos <Ordner>`) |
 | `werkzeuge/standortgeraet_web.py` | Standortgerät: Kundenauftrag suchen (Name, Teil des Namens, Datum), Nachrichten mit PIN, Kundenbestellungen heute mit Vermerk, Tagesaufgaben mit PIN (`--fotos <Ordner>`) |
+| `werkzeuge/auftragsstand_web.py` | Stand am Auftrag aus Produktion, Abholung und Rechnung (`--fotos <Ordner>`) |
 | `werkzeuge/uxtest_web.py` | UX: sieben Bereiche, Rollen, Übersicht, Standort-Abläufe, Leisten, Formularschutz (`<Fotoordner>`) |
 | `werkzeuge/oberflaechentest.py` | Browsertest der Oberfläche mit Bildschirmfotos (`--fotos <Ordner>`) |
 | `werkzeuge/lasttest.py` | Mehrbenutzertests mit realistischen Datenmengen, eigene Instanz, eigener Port |

@@ -57,6 +57,7 @@ def init(db_pfad, helfer, auftragsmodul):
         con.close()
     if abgleichen not in AU.AKTUALISIERER:
         AU.AKTUALISIERER.append(abgleichen)
+    kb.PRODUZIERT = produziert
 
 
 def _con():
@@ -604,6 +605,14 @@ def aufgaben_zum_auftrag(bestell_id):
         return [_fertig_machen(z, h) for z in con.execute("SELECT * FROM prod_aufgaben WHERE unternehmen_id=? AND bestellung_id=? ORDER BY faellig, id", (uid(), bestell_id)).fetchall()]
     finally:
         con.close()
+
+
+def produziert(con, auftraege):
+    """-> Nummern der Aufträge, deren Produktion abgeschlossen ist: mindestens eine Aufgabe, alle fertig (stornierte zählen nicht)
+    und kein Posten, dessen Produktart noch zugeordnet werden muss. Wird eine Aufgabe wieder geöffnet, fällt der Auftrag heraus."""
+    fertig = {z[0] for z in con.execute("SELECT bestellung_id FROM prod_aufgaben WHERE unternehmen_id=? AND bestellung_id>0 AND status!='storniert' "
+                                        "GROUP BY bestellung_id HAVING SUM(status!='fertig')=0", (uid(),)).fetchall()}
+    return {a["id"] for a in auftraege if a["id"] in fertig and all(erkenne_art(p, a["quelle"])[1] != "unklar" for p in a["posten"])}
 
 
 # ------------------------------------------------------------------ Bearbeiten (Verwaltung, Standort, Produktion)

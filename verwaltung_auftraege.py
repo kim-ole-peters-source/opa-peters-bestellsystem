@@ -92,13 +92,12 @@ def seite_uebersicht(h, query):
     liste = au.uebersicht(f, mit_kontakt=True)
     zeilen = []
     for e in liste:
-        st = au.status_von(e)
         zeilen.append(
             f'<tr{sb.zeile("auftraege", e["id"])}><td><a href="{AKTE}?id={e["id"]}"><b>{esc(e["bestellnummer"])}</b></a><br><span class="vw-klein">{esc(au.herkunft_name(e))}</span></td>'
             f'<td>{esc(e["kunde_name"])}<br><span class="vw-klein">{esc(e["kunde_telefon"])}</span></td>'
             f'<td>{esc(_datum(e["abholdatum"]))} {esc(au.KB.zeit_anzeige(e))}<br><span class="vw-klein">{esc(e["standort"] or "– kein Standort –")}</span></td>'
             f'<td>{esc(dict(au.PRODUKTARTEN).get(e["produktart"], e["produktart"] or ""))}</td>'
-            f'<td>{_marke(au.STATUS_NAMEN[st], st)}<br><span class="vw-klein">{esc(au.ZAHL_NAMEN.get(e["zahl_bestaetigt"], ""))}{" · Rechnung gewünscht" if e["rechnung_noetig"] else ""}</span></td>'
+            f'<td>{au.KB.stand_marke(e)}<br><span class="vw-klein">{esc(au.ZAHL_NAMEN.get(e["zahl_bestaetigt"], ""))}{" · Rechnung gewünscht" if e["rechnung_noetig"] else ""}</span></td>'
             f'<td style="text-align:right">{esc(_geld(e["summe"]))}</td></tr>')
     tabelle = ('<div class="vw-tabelle-hülle"><table class="vw-tabelle"><thead><tr><th>Auftrag</th><th>Kundschaft</th><th>Abholung</th><th>Art</th><th>Stand</th><th>Summe</th></tr></thead><tbody>'
                + "".join(zeilen) + "</tbody></table></div>") if zeilen else '<p class="muted">Keine Aufträge für diese Auswahl.</p>'
@@ -193,9 +192,8 @@ def akte_teile(h, bid, query):
     e = au.laden(bid)
     if not e:
         return {}
-    st = au.status_von(e)
-    status = (f'<p>{_marke(au.STATUS_NAMEN[st], st)} · Zahlung: <b>{esc(au.ZAHL_NAMEN.get(e["zahl_bestaetigt"]))}</b> · '
-              f'Produktion: <b>{esc(e["produktionsstatus"])}</b>'
+    status = (f'<p>{au.KB.stand_marke(e)} · Zahlung: <b>{esc(au.ZAHL_NAMEN.get(e["zahl_bestaetigt"]))}</b> · '
+              f'Produktion: <b>{"abgeschlossen" if e["produziert"] else "nicht abgeschlossen"}</b>'
               + (f' · abgeholt {esc(e["abgeholt_am"][:16])} von {esc(e["abgeholt_von"])} ({esc(e["abgeholt_standort"])})' if e["abholstatus"] == "abgeholt" else "")
               + (' · <b>Rechnung gewünscht</b>' + (f' (erledigt {esc(e["rechnung_erledigt_am"][:10])})' if e["rechnung_erledigt_am"] else " (noch offen)") if e["rechnung_noetig"] else " · Keine Rechnung gewünscht") + "</p>")
     abholvermerk = (f'<p class="akte-hinweis ok">Abgeholt am {esc(_datum(e["abgeholt_am"]))} um {esc((e["abgeholt_am"] or "")[11:16])} Uhr in {esc(e["abgeholt_standort"])}, bestätigt von {esc(e["abgeholt_von"])}: '

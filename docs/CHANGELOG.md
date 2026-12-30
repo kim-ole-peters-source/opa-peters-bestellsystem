@@ -14,6 +14,17 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 30.12.2026 – Stand am Auftrag aus Produktion und Abholung (Zweig `dev/auftragsstatus-aus-produktion-2026-12-30`, enthält `dev/abholung-ab-12-uhr-2026-12-30`)
+
+**Datenbank:** keine Migration; der Stand wird bei jeder Anzeige abgeleitet und nicht gespeichert. Dadurch stimmt er auch für bereits fertig gemeldete und abgeholte Aufträge. **Rückrollen:** nur Programm (`opa-update zurueck`). **Kosten:** keine. **Nicht eingespielt.** Vorgabe des Betreibers vom 30.12.2026.
+
+- **Behoben:** Aufträge blieben „Offen“, obwohl ihre Produktion fertig gemeldet war. Der Bereich *Aufträge* las den Produktionsstand bisher gar nicht.
+- **Neu:** „Produktion abgeschlossen“ (gelb), sobald alle Produktionsaufgaben des Auftrags fertig sind (Torte: Herstellung und Dekoration). Wird eine Aufgabe wieder geöffnet oder kommt ein Artikel dazu, steht wieder „Offen“. Artikel ohne erkennbare Produktart verhindern den Vermerk, bis sie zugeordnet sind.
+- **Neu:** „Abgeholt & Bezahlt“ (grün) nach der Bestätigung am Standort, auch bei „War schon vorher bezahlt“.
+- **Neu:** „Abgeholt + Rechnungsstellung“ (rot), wenn eine Rechnung gewünscht ist, auch bei „Hat bezahlt und möchte eine Rechnung“. Nach „Rechnung ist erstellt“: „Abgeholt & Bezahlt“ oder, ohne Zahlung, „Abgeholt, Rechnung erstellt“ (grün).
+- **Unverändert:** Filter „Offen“/„Erledigt“, Abhaken von Hand („Erledigt“), Seiten der Standortgeräte und der Bestellstand für die Webseite.
+- **Ort im Programm:** `kundenbestellungen.stand()`, `STAND_NAMEN`, `stand_marke()`; Produktionsstand aus `produktion.produziert()`.
+
 ### 30.12.2026 – Abholort fest Schwarzenbek (Zweig `dev/abholung-ab-12-uhr-2026-12-30`)
 
 **Datenbank:** keine Migration; gespeicherte Aufträge und Produkteinstellungen bleiben unverändert, auch solche mit anderem Abholort. **Rückrollen:** nur Programm (`opa-update zurueck`). **Kosten:** keine. **Nicht eingespielt.** Vorgabe des Betreibers vom 30.12.2026: Der Abholort ist immer Schwarzenbek und nur im internen System änderbar.

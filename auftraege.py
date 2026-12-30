@@ -447,7 +447,7 @@ def uebersicht(filter=None, standort=None, mit_kontakt=True, grenze=500):
     try:
         zeilen = con.execute(f"SELECT * FROM kb_bestellungen WHERE {' AND '.join(bed)} ORDER BY abholdatum DESC, abholzeit, id DESC LIMIT ?",
                              arg + [grenze]).fetchall()
-        ergebnis = [_zeile(con, z) for z in zeilen]
+        ergebnis = KB.produktion_ergaenzen(con, [_zeile(con, z) for z in zeilen])
     finally:
         con.close()
     if f.get("herkunft"):
