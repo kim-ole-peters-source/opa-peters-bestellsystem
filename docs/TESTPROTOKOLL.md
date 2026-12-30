@@ -15,7 +15,9 @@ Mit nachgebautem WordPress, 9 von 9 bestanden: fremde Mails unverändert, Empfä
 
 Auf `testkopie3` mit dem echten Formular: Probeanfrage abgeschickt, Dankesfenster öffnet und schließt, beide Mails mit richtigem Empfänger, Betreff, Absender und Inhalt erzeugt (die Kopie verschickt nichts); Datum in der Vergangenheit führt zum Fehlerfenster.
 
-**Nicht geprüft:** Einbau, echte Anfrage und Zustellung auf der Live-Seite.
+Live: Plugin eingebaut, Seitenspeicher geleert, Testanfrage an info@opapeters.de abgeschickt, Dankesfenster erscheint, Mailversand vom Server angenommen.
+
+**Nicht geprüft:** Ankunft und Darstellung der Mails im Postfach.
 
 ## 29. Dezember 2026: B2B-Anfrage 1.0.0
 
