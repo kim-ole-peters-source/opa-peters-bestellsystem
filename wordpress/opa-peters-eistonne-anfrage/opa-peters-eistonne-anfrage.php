@@ -155,7 +155,7 @@ final class OPE_Anfrage {
         $alle = array(
             'gesendet' => array('Vielen Dank!', 'Deine Anfrage ist bei uns angekommen.',
                 'Wir prüfen deinen Wunschtermin und melden uns persönlich bei dir. Eine Bestätigung deiner Anfrage bekommst du per Mail.',
-                'Fest gebucht ist deine Eistonne erst mit unserer Zusage.<br>Du möchtest direkt mit uns sprechen? ' . $anruf, 'Alles klar'),
+                'Fest gebucht ist deine Eistonne erst mit unserer Zusage.<br>Du möchtest direkt mit uns sprechen?<br>' . $anruf, 'Alles klar'),
             'gespeichert' => array('Vielen Dank!', 'Deine Anfrage ist gespeichert.',
                 'Wir konnten dir aber keine Bestätigung per Mail schicken.',
                 'Ruf uns bitte kurz an, damit nichts liegen bleibt:<br>' . $anruf, 'Alles klar'),

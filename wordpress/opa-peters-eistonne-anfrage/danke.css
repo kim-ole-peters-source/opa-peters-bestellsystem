@@ -5,7 +5,7 @@
 .ope h2 { margin: 0 0 16px; font-family: "Barlow Condensed", sans-serif; font-size: clamp(1.8rem, 6vw, 2.4rem); font-weight: 700; line-height: 1.1; color: #2b201b; text-transform: uppercase; outline: none; }
 .ope .ope-schrift { margin: 0 0 6px; font-family: Caveat, cursive; font-size: 2.3rem; line-height: 1.1; color: #bd635c; }
 .ope .ope-klein { font-size: .95rem; color: #4f5d6b; }
-.ope .ope-klein a { color: #405a77; font-weight: 700; }
+.ope .ope-klein a { white-space: nowrap; color: #405a77; font-weight: 700; }
 .ope-streifen { display: flex; justify-content: center; gap: 5px; margin: 0 0 18px; }
 .ope-streifen i { width: 12px; height: 34px; border-radius: 3px; background: #bd635c; }
 .ope-streifen i:nth-child(2) { background: #dfa477; }
