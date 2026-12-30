@@ -807,8 +807,8 @@ def uebernehmen(bestell_ids, wer):
 # ------------------------------------------------------------------ Ereignisse für Kalender und Dashboard
 
 def _abholzeit(wert):
-    m = kb.zeit_minuten(wert)          # dieselbe Lesart wie auf der Startseite
-    return kb.zeit_text(m) if m is not None else ""
+    m = None if str(wert or "").strip().lower() == kb.ZEIT_GENERELL.lower() else kb.zeit_minuten(wert)          # dieselbe Lesart wie auf der Startseite
+    return kb.zeit_text(m) if m is not None else kb.ZEIT_GENERELL
 
 
 def _zeit(wert):
@@ -895,7 +895,7 @@ def ereignisse(von, bis, f=None, standort=None):
         ev = [e for e in ev if (e["standort"] or "").lower() in namen]
     if f.get("status"):
         ev = [e for e in ev if e["status"] == f["status"] or (f["status"] == "ueberfaellig" and e.get("ueberfaellig"))]
-    ev.sort(key=lambda e: (e["datum"], e["zeit"] or "00:00", e["typ"], e["titel"]))
+    ev.sort(key=lambda e: (e["datum"], "12:00" if e["zeit"] == kb.ZEIT_GENERELL else e["zeit"] or "00:00", e["typ"], e["titel"]))
     return ev
 
 

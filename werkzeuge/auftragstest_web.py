@@ -279,8 +279,24 @@ def main():
         z6 = neuer_auftrag("WP-5106", "11 Uhr")
         fehlt = [n for n, b, zt in (("5101", z1, "15:45"), ("5102", z2, "09:00"), ("5106", z6, "11:00")) if not heute_zeigt(b, zt)]
         melde("V4r", "Startseite „Heute“ zeigt die Zeiten, auch ein schon gespeichertes „11 Uhr“", not fehlt, str(fehlt))
+
+        z7, z8, z9 = neuer_auftrag("WP-5107"), neuer_auftrag("WP-5108", "ab 12 Uhr"), neuer_auftrag("WP-5109", "00:01")
+        stellen = {"Heute": ("/admin", admin), "Aufträge": ("/admin/kundenbestellungen?sicht=heute", admin), "Akte": (f"/admin/kundenbestellung?id={z7}", admin),
+                   "Druck": (f"/admin/kundenbestellung/druck?id={z7}", admin), "Kalender": (f"/admin/kalender?ansicht=tag&datum={heute}", admin),
+                   "Standort": (f"/standort/auftrag?id={z7}", sz), "Standortsuche": ("/standort/auftraege", sz), "Tagesübersicht": ("/cockpit", sz)}
+        fehlt = {n: lt.ruf(p_, cookie=c_)[0] for n, (p_, c_) in stellen.items() if "ab 12 Uhr" not in lt.ruf(p_, cookie=c_)[1]}
+        melde("V4s", "ohne vereinbarte Uhrzeit steht überall „ab 12 Uhr“", not fehlt, str(fehlt))
+        _, t, _ = lt.ruf("/admin", cookie=admin)
+        melde("V4t", "nichts nachzutragen; „ab 12 Uhr“ gilt nie als verspätet, eine vergangene Uhrzeit schon", "nachtragen" not in t and "Uhrzeit fehlt" not in t
+              and heute_zeigt(z7, "ab 12 Uhr") and heute_zeigt(z8, "ab 12 Uhr") and not zeit_von(z7))
+        st1, ziel1, _ = senden(sz, "/standort/auftrag/aenderung", {"id": z7, "text": "Bitte mit Kerze", "f_abholzeit": "", "pin": "7305"}, f"/standort/auftrag?id={z7}")
+        melde("V4u", "Änderungswunsch am Standort geht ohne Uhrzeit", "error=" not in ziel1 and sql("SELECT 1 FROM kb_aenderungswuensche WHERE bestellung_id=?", z7), ziel1)
+        _, ziel, _ = senden(admin, "/admin/auftraege/aktion", {"aktion": "direkt", "id": z9, "f_abholzeit": ""}, f"/admin/kundenbestellung?id={z9}")
+        melde("V4v", "Uhrzeit im Auftrag geleert: wieder „ab 12 Uhr“", zeit_von(z9) == "" and heute_zeigt(z9, "ab 12 Uhr") and "ab+12+Uhr" in ziel, ziel)
         con_ = sqlite3.connect(os.path.join(DATEN, "bestellsystem.db"), timeout=30)          # die folgenden Abschnitte zählen Aufträge und Vorgänge
         con_.execute("UPDATE kb_bestellungen SET storniert=1, abholdatum='2031-01-15' WHERE bestellnummer LIKE 'WP-51%'")
+        con_.execute("UPDATE auf_aufgaben SET erledigt_am='x' WHERE art='aenderung' AND erledigt_am IS NULL")
+        con_.execute("UPDATE kb_aenderungswuensche SET status='abgelehnt' WHERE status='offen'")
         con_.commit(); con_.close()
 
         print("\nV5 Kundenmail-Funktion abgeschaltet, Rechte und alte Daten")

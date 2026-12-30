@@ -7,7 +7,7 @@ Rechte prüft die aufrufende Seite (app.show_admin_overview): ohne Recht „Kund
 Recht „Produktion“ keine Aufgaben.
 """
 from datetime import date, datetime, timedelta
-from html import escape as esc, unescape
+from html import escape as esc
 from urllib.parse import quote_plus
 from zoneinfo import ZoneInfo
 
@@ -64,8 +64,8 @@ def termine(ort=None):
             for tag in (x for x in tage if x >= heute):
                 teil = [p for p in alle if kb.posten_tag(p, z) == tag] if len(tage) > 1 else alle
                 if teil or len(tage) == 1:
-                    zeilen.append(dict(z, abholdatum=tag, posten=teil, minuten=kb.zeit_minuten(z["abholzeit"]), letzter=tag == tage[-1]))
-        zeilen.sort(key=lambda z: (z["abholdatum"], z["minuten"] is None, z["minuten"] or 0, z["id"]))
+                    zeilen.append(dict(z, abholdatum=tag, posten=teil, minuten=None if kb.zeit_offen(z["abholzeit"]) else kb.zeit_minuten(z["abholzeit"]), letzter=tag == tage[-1]))
+        zeilen.sort(key=lambda z: (z["abholdatum"], kb.zeit_folge(z["abholzeit"]), z["id"]))
         return zeilen
     finally:
         con.close()
@@ -128,15 +128,6 @@ def auftragspunkte():
     return zeilen, vau.auftragshinweise(stoerungen) if stoerungen else ""
 
 
-def _tag(iso):
-    d, heute = date.fromisoformat(iso), _jetzt().date()
-    if d == heute:
-        return "Heute"
-    if d == heute + timedelta(days=1):
-        return "Morgen"
-    return f"{kb.WOCHENTAGE[d.weekday()]}, {d.strftime('%d.%m.')}"
-
-
 def _uhr(t):
     m = t["minuten"]
     return kb.zeit_text(m) if m is not None else ""
@@ -164,9 +155,7 @@ def _lang(tag, heute):
 def _zeit_feld(t):
     if t["minuten"] is not None:
         return f'<span class="heute-zeit">{_uhr(t)}</span>'
-    if str(t["abholzeit"] or "").strip():           # Angabe ohne Uhrzeit, zum Beispiel „nachmittags“
-        return f'<span class="heute-zeit heute-zeit-text">{esc(str(t["abholzeit"]).strip()[:30])}</span>'
-    return '<span class="heute-zeit heute-zeit-fehlt">Uhrzeit fehlt</span>'
+    return f'<span class="heute-zeit heute-zeit-text">{esc(kb.zeit_anzeige(t)[:30])}</span>'         # „ab 12 Uhr“ oder „nachmittags“
 
 
 def _zeile(t, orte):
@@ -237,10 +226,7 @@ def seite(heute, liste, zu_tun, ort, darf_auftraege, aufgaben, tag=None, filter_
     jetzt = _jetzt()
     grenze = jetzt.hour * 60 + jetzt.minute - NACHLAUF_MINUTEN
     vorbei = sum(1 for t in liste if t["abholdatum"] == heute.isoformat() and t["letzter"] and t["minuten"] is not None and t["minuten"] < grenze)
-    ohne_zeit = list({t["id"]: t for t in reversed(liste) if not str(t["abholzeit"] or "").strip()}.values())[::-1]
-    erster = f'{"zuerst " if len(ohne_zeit) > 1 else ""}{_name(ohne_zeit[0])}, {_tag(ohne_zeit[0]["abholdatum"])}' if ohne_zeit else ""
-    zu_tun = ([(vorbei, ("Abholung von heute abhaken", "Abholungen von heute abhaken"), "/admin/kundenbestellungen?sicht=heute", True)] + zu_tun
-              + [(len(ohne_zeit), ("Uhrzeit nachtragen", "Uhrzeiten nachtragen"), _link(ohne_zeit[0]) if ohne_zeit else "", True, unescape(erster))])
+    zu_tun = [(vorbei, ("Abholung von heute abhaken", "Abholungen von heute abhaken"), "/admin/kundenbestellungen?sicht=heute", True)] + zu_tun
     zeilen = []
     for zahl, (einzahl, mehrzahl), ziel, gefiltert, *mehr in zu_tun:
         if zahl:

@@ -304,7 +304,7 @@
     var rueck = r.rueckgabe ? el('p', { text: 'Rückgabe: ' + deDatum(r.rueckgabe.slice(0, 10)) + ' bis ' + r.rueckgabe.slice(11, 16) + ' Uhr.' }) : null;
     inhalt.appendChild(el('div', { class: 'op-bestaetigung' }, [
       el('p', { text: 'Wir haben deine Bestellung erhalten.' }), el('div', { class: 'nummer', text: r.bestellnummer }),
-      el('p', { text: 'Abholung: ' + deDatum(r.abholdatum) + (r.abholzeit ? ' um ' + r.abholzeit + ' Uhr' : '') + ' · ' + r.standort }), rueck,
+      el('p', { text: 'Abholung: ' + deDatum(r.abholdatum) + (r.abholzeit ? ' um ' + r.abholzeit + ' Uhr' : ' ab 12 Uhr') + ' · ' + r.standort }), rueck,
       el('ul', { style: 'list-style:none;padding:0' }, zeilen), el('p', { text: 'Gesamt: ' + euro(r.summe_cent) + ' – ' + (r.zahlart || '') }),
       el('p', { class: 'op-klein', text: 'Bitte notiere dir die Bestellnummer.' }),
       el('button', { class: 'op-knopf', type: 'button', text: 'Weiter einkaufen', onclick: function () { zu(); } })]));

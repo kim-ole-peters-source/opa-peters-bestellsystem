@@ -96,7 +96,7 @@ def seite_uebersicht(h, query):
         zeilen.append(
             f'<tr{sb.zeile("auftraege", e["id"])}><td><a href="{AKTE}?id={e["id"]}"><b>{esc(e["bestellnummer"])}</b></a><br><span class="vw-klein">{esc(au.herkunft_name(e))}</span></td>'
             f'<td>{esc(e["kunde_name"])}<br><span class="vw-klein">{esc(e["kunde_telefon"])}</span></td>'
-            f'<td>{esc(_datum(e["abholdatum"]))} {esc(e["abholzeit"])}<br><span class="vw-klein">{esc(e["standort"] or "– kein Standort –")}</span></td>'
+            f'<td>{esc(_datum(e["abholdatum"]))} {esc(au.KB.zeit_anzeige(e))}<br><span class="vw-klein">{esc(e["standort"] or "– kein Standort –")}</span></td>'
             f'<td>{esc(dict(au.PRODUKTARTEN).get(e["produktart"], e["produktart"] or ""))}</td>'
             f'<td>{_marke(au.STATUS_NAMEN[st], st)}<br><span class="vw-klein">{esc(au.ZAHL_NAMEN.get(e["zahl_bestaetigt"], ""))}{" · Rechnung gewünscht" if e["rechnung_noetig"] else ""}</span></td>'
             f'<td style="text-align:right">{esc(_geld(e["summe"]))}</td></tr>')
@@ -117,7 +117,7 @@ def seite_uebersicht(h, query):
     neu = """<details class="vw-box"><summary><b>Auftrag von Hand erfassen</b> (Telefon, Laden)</summary>
       <form method="post" action="/admin/auftraege/aktion"><input type="hidden" name="aktion" value="manuell">
       <label>Name<input name="kunde_name" required></label><label>Telefon<input name="kunde_telefon"></label><label>E-Mail<input name="kunde_email" type="email"></label>
-      <label>Abholdatum<input type="date" name="abholdatum"></label><label>Uhrzeit<input name="abholzeit" placeholder="10:00"></label>
+      <label>Abholdatum<input type="date" name="abholdatum"></label><label>Uhrzeit<input name="abholzeit" placeholder="ab 12 Uhr"></label>
       <label>Standort<select name="standort">""" + _optionen(_standorte(), "", "– wählen –") + """</select></label>
       <label>Produktart<select name="produktart">""" + _optionen(au.PRODUKTARTEN, "torte", "") + """</select></label>
       <label>Was wird bestellt?<input name="produkt" required></label><label>Sonderwunsch<textarea name="kundennotiz"></textarea></label>
@@ -212,7 +212,8 @@ def akte_teile(h, bid, query):
                      f'<label>Abholort festlegen<select name="standort">{_optionen(_standorte(), _standort_name(e["standort"]), "– wählen –")}</select></label><button class="button">Speichern</button></form>')
 
     # ---- Bearbeiten
-    felder_form = "".join(f'<label>{esc(n)}<input name="f_{k}" value="{esc(e.get(k) or "")}"{" type=date" if k == "abholdatum" else ""}></label>' for k, n in au.AENDERBARE_FELDER)
+    feld_art = {"abholdatum": " type=date", "abholzeit": f' placeholder="{esc(au.KB.ZEIT_GENERELL)}"'}
+    felder_form = "".join(f'<label>{esc(n)}<input name="f_{k}" value="{esc(e.get(k) or "")}"{feld_art.get(k, "")}></label>' for k, n in au.AENDERBARE_FELDER)
     posten_zeilen = "".join(
         f'<tr><td><input name="p_{p["id"]}_produkt" value="{esc(p["produkt"])}" aria-label="Produkt" style="min-width:11rem"></td>'
         f'<td><input name="p_{p["id"]}_variante" value="{esc(p["variante"] or "")}" placeholder="z. B. Größe" aria-label="Größe oder Variante"></td>'
@@ -249,8 +250,8 @@ def akte_teile(h, bid, query):
             hinweis = {}
             if aus_text:
                 werte["abholzeit"] = aus_text
-                hinweis["abholzeit"] = f' <b class="wunsch-pruefen">aus dem Text übernommen, bitte prüfen (bisher {esc(w["original"].get("abholzeit") or "ohne Uhrzeit")})</b>'
-            felder_form2 = "".join(f'<label>{esc(n)}{hinweis.get(k, "")}<input name="f_{k}" value="{esc(werte[k])}"{" type=date" if k == "abholdatum" else ""}></label>' for k, n in au.AENDERBARE_FELDER)
+                hinweis["abholzeit"] = f' <b class="wunsch-pruefen">aus dem Text übernommen, bitte prüfen (bisher {esc(w["original"].get("abholzeit") or au.KB.ZEIT_GENERELL)})</b>'
+            felder_form2 = "".join(f'<label>{esc(n)}{hinweis.get(k, "")}<input name="f_{k}" value="{esc(werte[k])}"{feld_art.get(k, "")}></label>' for k, n in au.AENDERBARE_FELDER)
             aktionen = (f'<form method="post" action="/admin/auftraege/aktion"><input type="hidden" name="aktion" value="entscheiden"><input type="hidden" name="id" value="{bid}"><input type="hidden" name="wunsch" value="{w["id"]}">'
                         f'{felder_form2}<label>Interner Kommentar<input name="kommentar"></label>'
                         '<label class="abhol-wahl"><input type="checkbox" name="ohne_feld" value="1"> Ohne Änderung der Felder abschließen (zum Beispiel, weil die Posten schon angepasst sind)</label>'
@@ -288,7 +289,7 @@ def druck_html(h, bid):
                      f'<td class="r">{esc(_geld(p["gesamtpreis"]))}</td><td>{esc(p["hinweis"] or "")}</td></tr>' for p in e["posten"])
     zeile = lambda n, w: f'<tr><th>{esc(n)}</th><td>{esc(w)}</td></tr>' if str(w or "").strip() else ""
     stamm = "".join([zeile("Kundschaft", e["kunde_name"]), zeile("Telefon", e["kunde_telefon"]), zeile("E-Mail", e["kunde_email"]), zeile("Adresse", e.get("kunde_adresse")),
-                     zeile("Abholung", f"{_datum(e['abholdatum'])} {e['abholzeit'] or ''}".strip()), zeile("Abholort", e["standort"]), zeile("Rückgabe (Miete)", e["rueckgabe"]),
+                     zeile("Abholung", f"{_datum(e['abholdatum'])} {au.KB.zeit_anzeige(e)}".strip()), zeile("Abholort", e["standort"]), zeile("Rückgabe (Miete)", e["rueckgabe"]),
                      zeile("Zahlart", e["zahlart"]), zeile("Zahlung", au.ZAHL_NAMEN.get(e["zahl_bestaetigt"], "")), zeile("Rechnung", "gewünscht" if e["rechnung_noetig"] else ""),
                      zeile("Herkunft", au.herkunft_name(e)), zeile("Bestellt am", (e["bestellt_am"] or e["eingegangen_am"] or "")[:16])])
     sonder = (f'<h2>Sonderwunsch der Kundschaft</h2><p class="box">{esc(e["kundennotiz"])}</p>' if e["kundennotiz"] else "")
@@ -361,7 +362,7 @@ def aktion(h, path, form, wer):
             au.standort_setzen(bid, _w(form, "standort"), wer)
             return (ziel, "Abholort gespeichert.", "")
         if art == "entscheiden":
-            felder = {k: _w(form, "f_" + k) for k, _ in au.AENDERBARE_FELDER}
+            felder = {k: _w(form, "f_" + k) for k, _ in au.AENDERBARE_FELDER if ("f_" + k) in form}
             wid = int(_w(form, "wunsch") or 0)
             ent = _w(form, "entscheidung")
             return (ziel, au.aenderung_entscheiden(wid, ent, wer, _w(form, "kommentar"), bearbeitet=felder if ent == "genehmigt" else None,
@@ -430,7 +431,7 @@ def _standort_liste(liste):
         st = au.status_von(e)
         was = "; ".join(f'{p["menge"]:g}× {p["produkt"]}' + au.KB.eigener_tag_text(p, " am ") for p in e["posten"][:3])
         warn = " warn" if st == "storniert" or e["rechnung_noetig"] else ""
-        zeilen.append(f'<a class="abholung-zeile" href="/standort/auftrag?id={e["id"]}"><b class="abholung-zeit">{esc(_datum(e["abholdatum"])[:6] or "–")}<small>{esc(e["abholzeit"] or "")}</small></b>'
+        zeilen.append(f'<a class="abholung-zeile" href="/standort/auftrag?id={e["id"]}"><b class="abholung-zeit">{esc(_datum(e["abholdatum"])[:6] or "–")}<small>{esc(au.KB.zeit_anzeige(e))}</small></b>'
                       f'<span class="abholung-text"><b>{esc(e["kunde_name"])}</b><small>{esc(was)}</small><small>Abholung {esc(_datum(e["abholdatum"]) or "offen")} · {esc(e["bestellnummer"])}</small>'
                       f'<span class="abholung-marken"><span class="status-marke{warn}">{esc(au.STATUS_NAMEN[st])} · {esc(au.vermerk_text(e))}</span></span></span><span class="vw-pfeil" aria-hidden="true">›</span></a>')
     return f'<div class="abholung-liste">{"".join(zeilen)}</div>'
@@ -446,7 +447,7 @@ def abholformular(ziel, felder, gewaehlt="", nur=None, knopf="Abholung bestätig
 
 
 def _abhol_zeile(kennung, zeit, name, was, marken, inhalt, offen=False, fertig=False):
-    return (f'<details class="abholung{" ist-abgeholt" if fertig else ""}" id="abholung-{esc(kennung)}"{" open" if offen else ""}><summary class="abholung-zeile"><b class="abholung-zeit">{esc(zeit or "–")}</b>'
+    return (f'<details class="abholung{" ist-abgeholt" if fertig else ""}" id="abholung-{esc(kennung)}"{" open" if offen else ""}><summary class="abholung-zeile"><b class="abholung-zeit">{esc(zeit or au.KB.ZEIT_GENERELL)}</b>'
             f'<span class="abholung-text"><b>{esc(name)}</b><small>{esc(was)}</small><span class="abholung-marken">{marken}</span></span>'
             f'<span class="vw-pfeil" aria-hidden="true">›</span></summary><div class="abholung-inhalt">{inhalt}</div></details>')
 
@@ -511,7 +512,7 @@ def standort_detail(standort, query):
     err = f'<p class="error">{esc(_p(query, "error"))}</p>' if _p(query, "error") else ""
     offene = [w for w in au.wuensche("offen", bid)]
     wunsch = "".join(f'<li>{esc(w["wunsch_text"])} <span class="vw-klein">({esc(w["mitarbeiter"])}, wartet auf Verwaltung)</span></li>' for w in offene)
-    bisher = {"abholdatum": _datum(e["abholdatum"]) or "ohne Datum", "abholzeit": e["abholzeit"] or "ohne Uhrzeit"}
+    bisher = {"abholdatum": _datum(e["abholdatum"]) or "ohne Datum", "abholzeit": e["abholzeit"] or au.KB.ZEIT_GENERELL}
     eingabe = {"abholdatum": "date", "abholzeit": "time"}
     felder = "".join(f'<label>{esc(n)} (neu){f' <span class="vw-klein">bisher {esc(bisher[k])}</span>' if k in bisher else ""}<input name="f_{k}" type="{eingabe.get(k, "text")}" '
                      f'placeholder="{esc(voll.get(k) or "") if k != "kunde_email" else "neue Adresse"}"></label>' for k, n in au.AENDERBARE_FELDER if k != "kundennotiz")
@@ -525,11 +526,11 @@ def standort_detail(standort, query):
                                          "bereits_bezahlt" if e["zahl_bestaetigt"] != "offen" else "") + "</div>")
         else:
             aktionen += f'<p>Abgeholt von {esc(e["abgeholt_von"])} am {esc((e["abgeholt_am"] or "")[:16])}. <b>{esc(au.vermerk_text(e))}</b></p>'
-        aktionen += f"""<form method="post" action="/standort/auftrag/aenderung" class="box"><h3>Änderung melden</h3><p class="muted">Sie ändern den Auftrag nicht selbst. Die Verwaltung prüft Ihre Meldung. Neues Datum und neue Uhrzeit bitte unten in die Felder eintragen.</p><input type="hidden" name="id" value="{bid}">
+        aktionen += f"""<form method="post" action="/standort/auftrag/aenderung" class="box"><h3>Änderung melden</h3><p class="muted">Sie ändern den Auftrag nicht selbst. Die Verwaltung prüft Ihre Meldung. Ein neues Datum bitte unten eintragen, eine Uhrzeit nur, wenn eine andere als „ab 12 Uhr“ vereinbart ist.</p><input type="hidden" name="id" value="{bid}">
               <label>Was soll geändert werden?<textarea name="text"></textarea></label>{felder}
               <label>Interne Bemerkung<input name="bemerkung"></label><label>Ihre persönliche PIN<input name="pin" type="password" inputmode="numeric" autocomplete="off" required></label><button class="button primary">Änderung melden</button></form>"""
     return (f'<section class="box"><p><a href="/standort/auftraege">← zurück</a></p><h2>{esc(e["bestellnummer"])} – {esc(e["kunde_name"])}</h2>{msg}{err}'
-            f'<p>Abholung: <b>{esc(_datum(e["abholdatum"]))} {esc(e["abholzeit"])}</b>{(" · Rückgabe " + esc(e["rueckgabe"])) if e["rueckgabe"] else ""}<br>Telefon: {esc(voll["kunde_telefon"])}<br>Sonderwunsch: {esc(e["kundennotiz"] or "–")}</p>'
+            f'<p>Abholung: <b>{esc(_datum(e["abholdatum"]))} {esc(au.KB.zeit_anzeige(e))}</b>{(" · Rückgabe " + esc(e["rueckgabe"])) if e["rueckgabe"] else ""}<br>Telefon: {esc(voll["kunde_telefon"])}<br>Sonderwunsch: {esc(e["kundennotiz"] or "–")}</p>'
             f'<p>{_marke(au.STATUS_NAMEN[st], st)} · {esc(au.vermerk_text(e))} · Summe {esc(_geld(e["summe"]))}</p>'
             f'<table class="vw-tabelle"><thead><tr><th>Menge</th><th>Bestellt</th></tr></thead><tbody>{posten}</tbody></table>{("<h3>Offene Änderungswünsche</h3><ul>" + wunsch + "</ul>") if wunsch else ""}{aktionen}</section>')
 

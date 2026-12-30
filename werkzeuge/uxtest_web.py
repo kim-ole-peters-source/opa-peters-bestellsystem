@@ -169,14 +169,14 @@ def main():
             melde("U5c", "Erster Abholtag vorbei, zweiter steht aus: nicht als überfällig gezählt", "vergangenem Termin" not in t2, t2[:300])
             sql_w("UPDATE kb_bestellungen SET abholdatum=? WHERE id=2", heute)
             sql_w("DELETE FROM kb_posten WHERE produkt='Morgentorte'")
-            # Fehlende Uhrzeit, Tag ohne Abholung, unsinnige Tage in der Adresse
+            # Keine Uhrzeit vereinbart, Tag ohne Abholung, unsinnige Tage in der Adresse
             in5 = time.strftime("%Y-%m-%d", time.localtime(time.time() + 5 * 86400))
             sql_w("UPDATE kb_bestellungen SET abholdatum=?, abholzeit='' WHERE id=3", in5)
             s.goto(lt.BASIS + "/admin?tag=" + morgen, wait_until="load")
             t5 = s.locator("main").inner_text()
-            melde("U5e", "Tag ohne Abholung sagt das und nennt den nächsten; fehlende Uhrzeit ist markiert und steht unter „Zu erledigen“",
-                  "An diesem Tag wird nichts abgeholt" in t5 and s.locator(".heute-abholungen .heute-zeit-fehlt").count() == 1
-                  and any("Uhrzeit nachtragen" in x and "Herr Weber" in x for x in s.locator(".heute-punkt").all_inner_texts()), t5[:500])
+            melde("U5e", "Tag ohne Abholung sagt das und nennt den nächsten; ohne vereinbarte Uhrzeit steht „ab 12 Uhr“ und nichts ist nachzutragen",
+                  "An diesem Tag wird nichts abgeholt" in t5 and s.locator(".heute-abholungen .heute-zeit").all_inner_texts() == ["ab 12 Uhr"]
+                  and "nachtragen" not in t5 and "Uhrzeit fehlt" not in t5, t5[:500])
             schlecht = []
             for wert in ("2020-01-01", "2099-01-01", "abc", "%3Cscript%3E", "2026-02-31"):
                 s.goto(lt.BASIS + "/admin?tag=" + wert, wait_until="load")

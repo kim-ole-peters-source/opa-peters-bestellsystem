@@ -18,6 +18,7 @@ import time
 from datetime import datetime
 
 import datenbank as dbk
+import kundenbestellungen as kb
 import zugriffsstandorte as zs
 
 DB = ""
@@ -197,7 +198,7 @@ def _a_kalender(con, uid, ids):
     a = [i[1:] for i in ids if i[0] == "a" and i[1:].isdigit()]
     if a:
         for z in con.execute(f"SELECT id, bestellnummer, abholdatum, abholzeit FROM kb_bestellungen WHERE unternehmen_id=? AND storniert=0 AND id IN ({','.join('?' * len(a))})", [uid] + [int(i) for i in a]):
-            erg["a" + str(z["id"])] = (f"Abholung {z['bestellnummer'] or ''}", f"{_datum_de(z['abholdatum'])} {z['abholzeit'] or ''}".strip(), f"/admin/kalender?ansicht=tag&datum={z['abholdatum']}")
+            erg["a" + str(z["id"])] = (f"Abholung {z['bestellnummer'] or ''}", f"{_datum_de(z['abholdatum'])} {kb.zeit_anzeige(z)}".strip(), f"/admin/kalender?ansicht=tag&datum={z['abholdatum']}")
     return erg
 
 

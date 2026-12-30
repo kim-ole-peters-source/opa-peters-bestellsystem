@@ -257,6 +257,28 @@ def zeit_einheitlich(wert):
     return zeit_text(minuten) if re.fullmatch(r"\d{1,2}([:.]\d{2})?(\s*Uhr(\s*\d{2})?)?", text, re.I) else text
 
 
+ZEIT_GENERELL = "ab 12 Uhr"          # Regel des Betreibers (30.12.2026): ohne vereinbarte Uhrzeit wird am Abholtag ab 12 Uhr abgeholt
+
+
+def zeit_anzeige(auftrag):
+    """Abholzeit zum Anzeigen: die vereinbarte Uhrzeit, sonst „ab 12 Uhr“. Ohne Zeit und ohne Abholtag leer. Gespeichert wird nur Vereinbartes."""
+    zeit = " ".join(str(auftrag["abholzeit"] or "").split())
+    if zeit:
+        return f"{zeit} Uhr" if re.fullmatch(r"\d{1,2}[:.]\d{2}", zeit) else zeit
+    return ZEIT_GENERELL if auftrag["abholdatum"] else ""
+
+
+def zeit_offen(wert):
+    """„ab 12 Uhr“ (auch von der Webseite so geschickt) ist ein Beginn, kein Termin: Die Abholung ist danach nicht verspätet."""
+    return str(wert or "").strip().lower().startswith("ab ")
+
+
+def zeit_folge(wert):
+    """Reihenfolge innerhalb eines Tages; ohne vereinbarte Uhrzeit wie 12 Uhr."""
+    m = zeit_minuten(wert)
+    return 12 * 60 if m is None else m
+
+
 # SQL: letzter Abholtag des Auftrags. Erst danach ist er überfällig.
 LETZTER_TAG = ("MAX(COALESCE(kb_bestellungen.abholdatum,''), COALESCE((SELECT MAX(pt.abholdatum) FROM kb_posten pt "
                "WHERE pt.bestellung_id=kb_bestellungen.id), ''))")      # unternehmen_id: äußere Abfrage
@@ -889,7 +911,7 @@ def _gruppieren(eintraege, absteigend=False, von=None, bis=None):
     tags = sorted((t for t in gruppen if t is not None), reverse=absteigend)
     if None in gruppen:
         tags.append(None)
-    return [(t, sorted(gruppen[t], key=lambda e: (not bool(e.get("abholzeit")), e.get("abholzeit") or "", e["id"]))) for t in tags]
+    return [(t, sorted(gruppen[t], key=lambda e: (zeit_folge(e.get("abholzeit")), e["id"]))) for t in tags]
 
 
 def _tag_text(tag):
@@ -907,7 +929,7 @@ def _anzahl_text(n):
 def _auftragszeile(e, filter_, **zusatz):
     ziel = esc(_detail_ziel(e, filter_, **zusatz))
     name = e.get("kunde_name") or e.get("bestellnummer") or f"Auftrag {e['id']}"
-    zeit = ("<span class='kb-zeit'>" + esc(e["abholzeit"]) + " Uhr</span>") if e.get("abholzeit") else ""
+    zeit = f"<span class='kb-zeit'>{esc(zeit_anzeige(e))}</span>" if zeit_anzeige(e) else ""
     ort_name = HELFER.get("ort_name") or str
     ort = f'<span class="kb-ort">{esc(ort_name(e["standort"]))}</span>' if e.get("standort") else ""
     if e.get("teil"):
@@ -1070,7 +1092,7 @@ def seite_detail(bestell_id, query_text, akte=None):
         k = f' id="{kennung}"' if kennung else ""
         return f'<details class="akte-klapp"{k}><summary>{esc(titel)}</summary><div>{inhalt}</div></details>'
 
-    uhr = f', {esc(eintrag["abholzeit"])}' if eintrag.get("abholzeit") else ""
+    uhr = f", {esc(zeit_anzeige(eintrag))}" if zeit_anzeige(eintrag) else ""
     ort = akte.get("standort") or eintrag.get("standort") or ""
     zahlung = akte.get("zahlung") or eintrag.get("zahlstatus") or ""
     if storniert:
@@ -1242,7 +1264,7 @@ def karte_uebersicht():
     zeilen = []
     for eintrag in naechste:
         wann_text, wann_art = _wann(eintrag["abholdatum"])
-        zeit = f' · {esc(eintrag["abholzeit"])}' if eintrag.get("abholzeit") else ""
+        zeit = f" · {esc(zeit_anzeige(eintrag))}" if zeit_anzeige(eintrag) else ""
         zeilen.append(
             f'<a class="vw-zeile" href="/admin/kundenbestellung?id={eintrag["id"]}">'
             f'<span><b>{esc(eintrag["kunde_name"]) or esc(eintrag["bestellnummer"])}</b>'
@@ -1469,8 +1491,7 @@ def push_nachricht(bestell_id):
         teile.append(f"und {rest} weitere")
 
     abholung = _datum_lesbar(eintrag.get("abholdatum"))
-    if eintrag.get("abholzeit"):
-        abholung += " " + eintrag["abholzeit"]
+    abholung = f"{abholung} {zeit_anzeige(eintrag)}".strip()
 
     kopf = eintrag.get("kunde_name") or eintrag["bestellnummer"]
     art = quelle_art(eintrag.get("quelle"))

@@ -9,6 +9,7 @@ import html
 from datetime import timedelta
 
 import datenbank as dbk
+import kundenbestellungen as kb
 import onlineshop as op
 import produktion as pr
 import termine as term
@@ -187,6 +188,11 @@ def _wochenwahl(mo, adresse):
             + ("" if jetzt else f'<a class="button" href="{adresse}">Diese Woche</a>') + "</div>")
 
 
+def _zeit(d):
+    """Abholzeit einer Aufgabe oder eines Auftrags zum Anzeigen, ohne vereinbarte Uhrzeit „ab 12 Uhr“."""
+    return kb.zeit_anzeige({k: d.get(k) for k in ("abholzeit", "abholdatum")})
+
+
 def _karte_text(t, mit_kunde):
     """-> (Marke, Klasse der Marke, Titel, Unterzeile) einer Aufgabenkarte."""
     d = t["details"]
@@ -199,8 +205,8 @@ def _karte_text(t, mit_kunde):
         groesse = (next((w for g, w in gruppen if any(x in str(g).lower() for x in GROESSE)), "") or next((w for g, w in gruppen if not g and "miet" not in str(w).lower()), ""))
         titel = (f"{m:g}× " if m != 1 else "") + (d.get("produkt") or t["art_name"]) + (f" {groesse}" if groesse and str(groesse).lower() not in str(d.get("produkt") or "").lower() else "")
         unter = (d.get("kunde") if mit_kunde else "") or f'Auftrag {d.get("bestellnummer") or ""}'
-        if t["typ"] == "dekoration" and d.get("abholzeit"):
-            unter += f' · Abholung {d["abholzeit"]}\u00a0Uhr'
+        if t["typ"] == "dekoration" and _zeit(d):
+            unter += " · Abholung " + _zeit(d).replace(" ", "\u00a0")
     marke = "Backen" if t["art"] == "backen" else "Dekorieren" if t["typ"] == "dekoration" else "Herstellen"
     return marke, "pw-deko" if t["typ"] == "dekoration" else "", titel, unter or ""
 
@@ -312,7 +318,7 @@ def _zeile(t, mit_kunde=True):
     return (f'<tr class="{"pr-ueberfaellig" if t["ueberfaellig"] else ""}"{sb.zeile("produktion", t["id"])}><td><b>{esc(_kurz(t["faellig"]))}</b></td>'
             f'<td><div class="pr-inhalt"><span class="pr-art" style="border-color:{ART_FARBE.get(t["art"], "#666")}">{esc(t["art_name"])}</span> <b>{esc(t["typ_name"])}</b><br><span class="vw-klein">{_zusammenfassung(d)}</span> {_hinweise(t)}</div></td>'
             f'<td>{esc(d.get("bestellnummer"))}<br><span class="vw-klein">{esc(d.get("kunde")) if mit_kunde else ""}</span></td><td>{ort}</td>'
-            f'<td>{esc(_kurz(d.get("abholdatum")))} {esc(d.get("abholzeit"))}</td><td>{_status_marke(t)}</td>'
+            f'<td>{esc(_kurz(d.get("abholdatum")))} {esc(_zeit(d))}</td><td>{_status_marke(t)}</td>'
             f'<td><a class="button" href="/admin/produktion/aufgabe?id={t["id"]}">Öffnen</a></td></tr>')
 
 
@@ -350,7 +356,7 @@ def seite_aufgabe(h, query):
         link = (f'<a href="/admin/auftrag?id={t["bestellung_id"]}">{esc(d.get("bestellnummer"))}</a>' if _voll(h)
                 else f'<a href="/admin/produktion/auftrag?id={t["bestellung_id"]}">{esc(d.get("bestellnummer"))} – Produktionsansicht</a>')
         zeilen = [("Auftrag", link)] + ([("Kunde", esc(d.get("kunde")))] if _voll(h) else []) + [
-                  ("Produkt", esc(d.get("produkt"))), ("Menge", esc(f'{float(d.get("menge") or 1):g}'))] + [(esc(g or "Angabe"), esc(w)) for g, w in d.get("gruppen", [])] + [("Abholung", f'{esc(_kurz(d.get("abholdatum")))} {esc(d.get("abholzeit"))} Uhr'),
+                  ("Produkt", esc(d.get("produkt"))), ("Menge", esc(f'{float(d.get("menge") or 1):g}'))] + [(esc(g or "Angabe"), esc(w)) for g, w in d.get("gruppen", [])] + [("Abholung", f'{esc(_kurz(d.get("abholdatum")))} {esc(_zeit(d))}'),
                   ("Abholort", esc(d.get("standort")))]
     if d.get("sonderwunsch"):
         zeilen.append(("Sonderwunsch", esc(d["sonderwunsch"])))
@@ -453,7 +459,7 @@ def seite_auftrag(h, query):
     ge = "".join(f'<li>{esc(g["geraet"])} ({esc(g["groesse"])} Plätze): Abholung {esc(g["abholung"])}, Rückgabe {esc(g["rueckgabe"])}</li>' for g in a["geraete"])
     rg = a["rueckgabe_erfasst"]
     voll = f'<p><a class="button" href="/admin/auftrag?id={a["id"]}">Vollständiger Auftrag</a></p>' if _voll(h) else '<p class="vw-klein">Preise, Zahlung und Kontaktdaten werden hier bewusst nicht gezeigt.</p>'
-    return (_kopf(f'Auftrag {a["bestellnummer"]}', f'Abholung {esc(_kurz(a["abholdatum"]))} {esc(a["abholzeit"])} Uhr · {esc(a["standort"])}', "uebersicht")
+    return (_kopf(f'Auftrag {a["bestellnummer"]}', f'Abholung {esc(_kurz(a["abholdatum"]))} {esc(_zeit(a))} · {esc(a["standort"])}', "uebersicht")
             + ('<div class="vw-meldung fehler">Dieser Auftrag ist storniert.</div>' if a["storniert"] else "")
             + (f'<p><b>Notiz im Auftrag:</b> {esc(a["notiz"])}</p>' if a["notiz"] else "")
             + f'<div class="vw-tabelle-hülle"><table class="vw-tabelle"><thead><tr><th>Menge</th><th>Produkt und Angaben</th><th>Produktart</th></tr></thead><tbody>{pz}</tbody></table></div>'
@@ -576,7 +582,7 @@ def seite_uebernahme(h, query):
                  if e["aufgaben"] else "")
         zeilen += (f'<tr{sb.zeile("uebernahme", e["id"]) if e["aufgaben"] else ""}><td>{knopf}</td>'
                    f'<td><a href="/admin/auftrag?id={e["id"]}">{esc(e["bestellnummer"])}</a><br><span class="vw-klein">{esc(e["kunde"])}</span></td>'
-                   f'<td>{esc(_kurz(e["abholdatum"]))} {esc(e["abholzeit"])}<br><span class="vw-klein">{esc(e["standort"])}</span></td><td><ul>{auf}{pb}</ul></td></tr>')
+                   f'<td>{esc(_kurz(e["abholdatum"]))} {esc(_zeit(e))}<br><span class="vw-klein">{esc(e["standort"])}</span></td><td><ul>{auf}{pb}</ul></td></tr>')
     form = ('<form method="post" action="/admin/produktion/aktion"><input type="hidden" name="aktion" value="uebernehmen_alle"><button class="button primary">Alle erkannten Aufträge übernehmen</button></form>'
             f'<div class="vw-tabelle-hülle"><table class="vw-tabelle"><thead><tr><th></th><th>Auftrag</th><th>Abholung</th><th>Vorgeschlagene Aufgaben</th></tr></thead><tbody>{zeilen}</tbody></table></div>'
             if zeilen else '<p class="muted">Keine vorhandenen offenen Aufträge zu übernehmen.</p>')
@@ -862,7 +868,7 @@ def _standort_angaben(t):
     if t["manuell"]:
         text = f'<p>{_zusammenfassung(d)}</p><p class="vw-klein">{"Aus dem alten Plan" if d.get("quelle") == "alt" else "Manuell angelegt"}</p>'
     else:
-        text = (f'<p>{_zusammenfassung(d)}</p><p class="vw-klein">Auftrag {esc(d.get("bestellnummer"))} · Abholung {esc(_kurz(d.get("abholdatum")))} {esc(d.get("abholzeit"))}'
+        text = (f'<p>{_zusammenfassung(d)}</p><p class="vw-klein">Auftrag {esc(d.get("bestellnummer"))} · Abholung {esc(_kurz(d.get("abholdatum")))} {esc(_zeit(d))}'
                 f'{" · Rückgabe " + esc(d["rueckgabe"]) if d.get("rueckgabe") else ""}</p>')
     return (text + (f'<p>Wunsch: {esc(d["sonderwunsch"])}</p>' if d.get("sonderwunsch") else "") + (f'<p>Notiz: {esc(d["auftragsnotiz"])}</p>' if d.get("auftragsnotiz") else ""))
 

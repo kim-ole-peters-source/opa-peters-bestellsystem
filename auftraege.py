@@ -494,16 +494,16 @@ def suche_standort(standort, text, tag=""):
         except ValueError:
             abstand = -99999
         im_namen = not rest or 0 <= suchhilfe.rang(e.get("kunde_name") or "", anfrage=rest) < 5
-        return (not im_namen, abstand < 0, abs(abstand), e.get("abholzeit") or "99:99", e["id"])
+        return (not im_namen, abstand < 0, abs(abstand), KB.zeit_folge(e.get("abholzeit")), e["id"])
     return sorted(liste, key=folge)
 
 
 def heutige_abholungen(standort, tag=None):
-    """Abholungen eines Standorts für einen Tag, nach Uhrzeit sortiert (ohne Uhrzeit zuletzt)."""
+    """Abholungen eines Standorts für einen Tag, nach Uhrzeit sortiert (ohne Uhrzeit gilt 12 Uhr)."""
     tag = tag or heute()
     liste = [e for e in uebersicht({"abhol_von": tag, "abhol_bis": tag}, standort=standort, mit_kontakt=False)
              if not e["storniert"]]
-    liste.sort(key=lambda e: (not e.get("abholzeit"), e.get("abholzeit") or "99:99", e["id"]))
+    liste.sort(key=lambda e: (KB.zeit_folge(e.get("abholzeit")), e["id"]))
     return liste
 
 
@@ -909,7 +909,8 @@ def _entscheiden_ausfuehren(w, wunsch_id, entscheidung, wer, kommentar, bearbeit
 
     felder = dict(json.loads(w["wunsch"] or "{}"))
     if bearbeitet is not None:
-        felder = {k: str(v).strip() for k, v in bearbeitet.items() if k in AENDERBARE_NAMEN and str(v).strip() != ""}
+        felder = {k: str(v).strip() for k, v in bearbeitet.items()
+                  if k in AENDERBARE_NAMEN and (str(v).strip() != "" or k == "abholzeit")}          # Zeit geleert: wieder „ab 12 Uhr“
     e = KB.details(bid)
     if e.get("storniert") if isinstance(e, dict) else False:
         raise Fehler("Der Auftrag ist storniert. Bitte zuerst die Stornierung zurücknehmen.")
@@ -980,6 +981,8 @@ def aenderung_text(felder):
     for k, v in felder.items():
         if k == "abholdatum":
             v = ".".join(reversed(v.split("-")))
+        elif k == "abholzeit":
+            v = v or KB.ZEIT_GENERELL
         teile.append(AENDERBARE_NAMEN.get(k, k) + (f" {v}" if k in ("abholdatum", "abholzeit") else ""))
     return ", ".join(teile)
 

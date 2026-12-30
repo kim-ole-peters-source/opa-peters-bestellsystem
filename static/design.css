@@ -665,7 +665,7 @@ button.op-sendet, .button.op-sendet { opacity: .65; cursor: progress; }
 .abholung-zeile { display: flex; align-items: center; gap: 14px; min-height: 64px; padding: 10px 4px; text-decoration: none; color: var(--op-text); border-top: 1px solid var(--op-border); }
 .abholung-zeile:first-child { border-top: 0; }
 .abholung-zeile:hover { background: var(--op-selected); }
-.abholung-zeit { flex: none; min-width: 56px; font-family: var(--kopfschrift); font-size: 22px; font-weight: 600; color: var(--op-primary); }
+.abholung-zeit { flex: none; min-width: 76px; font-family: var(--kopfschrift); font-size: 22px; font-weight: 600; color: var(--op-primary); }
 .abholung-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .abholung-text small { color: var(--op-muted); font-size: 14px; }
 .abholung { border-top: 1px solid var(--op-border); }
@@ -781,8 +781,7 @@ main td a { min-width: 44px; justify-content: center; }
 .heute-punkt > span:nth-child(2) { flex: 1; min-width: 0; font-size: 16px; font-weight: 600; }
 .heute-fertig { display: grid; place-items: center; flex: 1; min-height: 64px; margin: 0; border-radius: 18px; background: var(--st-ok-bg); color: var(--st-ok-fg); font-weight: 700; }
 .heute-zeit { flex: none; width: 66px; font-family: var(--kopfschrift); font-size: 27px; font-weight: 700; line-height: 1; color: var(--op-brand); }
-.heute-zeit-text, .heute-zeit-fehlt { font-family: inherit; font-size: 13px; line-height: 1.2; overflow-wrap: anywhere; }
-.heute-zeit-fehlt { padding: 6px; border-radius: 8px; background: var(--st-warn-bg); color: var(--st-warn-fg); text-align: center; }
+.heute-zeit-text { font-family: inherit; font-size: 13px; line-height: 1.2; overflow-wrap: anywhere; }
 .heute-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .heute-text b { display: block; font-size: 16px; }
 .heute-zeile small { font-size: 14px; color: var(--op-muted); }

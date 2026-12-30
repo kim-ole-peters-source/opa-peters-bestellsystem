@@ -14,6 +14,16 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 30.12.2026 – Abholung generell ab 12 Uhr (Zweig `dev/abholung-ab-12-uhr-2026-12-30`, enthält `dev/produktion-ohne-konflikt-2026-12-30`)
+
+**Datenbank:** keine Migration; gespeichert wird weiterhin nur eine ausdrücklich vereinbarte Uhrzeit. **Rückrollen:** nur Programm (`opa-update zurueck`). **Kosten:** keine. **Nicht eingespielt.** Vorgabe des Betreibers vom 30.12.2026: „die generelle Abholzeit ist am jeweiligen Abholtag ab 12 Uhr“.
+
+- **Geändert:** Aufträge ohne vereinbarte Uhrzeit zeigen überall „ab 12 Uhr“ (Heute, Aufträge, Auftragsakte, Druck, Push-Meldung, Kalender, Produktion, Suche, Standortgeräte) und sind innerhalb des Tages bei 12 Uhr einsortiert. Vereinbarte Zeiten bleiben unverändert sichtbar.
+- **Entfernt:** Markierung „Uhrzeit fehlt“ und der Punkt „Uhrzeit nachtragen“ unter „Zu erledigen“.
+- **Geändert:** „ab 12 Uhr“ gilt als Beginn: Ein solcher Auftrag wird am Abholtag nicht als verspätet gezählt.
+- **Geändert:** Die Uhrzeit beim Änderungswunsch am Standort war und bleibt freiwillig; der Hinweistext sagt das jetzt. Wird die Uhrzeit in der Verwaltung geleert, gilt wieder „ab 12 Uhr“ (bisher ließ sie sich nicht entfernen).
+- **Geändert, für Kundschaft sichtbar:** Abholerinnerung (ab Werk aus), Bestellseite über den Bestelllink und Bestellbestätigung im neuen Shop nennen ohne vereinbarte Uhrzeit „ab 12 Uhr“ (Erinnerung bisher „während unserer Öffnungszeiten“).
+
 ### 30.12.2026 – Produktion ohne „Konflikt“ (Zweig `dev/produktion-ohne-konflikt-2026-12-30`, enthält `dev/heute-kalenderleiste-2026-12-30`)
 
 **Datenbank:** keine neuen Tabellen oder Spalten. Beim ersten Start werden vorhandene „Konflikt“-Einträge einmalig aufgelöst: neue Auftragsdaten übernommen, der alte Text bleibt im Verlauf der Aufgabe. **Rückrollen:** nur Programm (`opa-update zurueck`); der alte Stand zeigt einen Hinweistext dann wieder als „Konflikt“. **Kosten:** keine. **Nicht eingespielt.**

@@ -70,7 +70,7 @@ def main():
     pruefe("E2", "vor der eingestellten Uhrzeit und spät am Abend keine Mail", lauf(HEUTE - timedelta(minutes=1)) == [] and lauf(HEUTE.replace(hour=21)) == [])
     pruefe("E3", "am Vortag zur Uhrzeit genau eine Mail", lauf() == [adresse(a)])
     pruefe("E4", "Text enthält Tag, Artikel, Nummer und keinen offenen Platzhalter", "Samstag, 2. Januar 2027" in raus[0][2] and "- 1 × Torte (20 cm)" in raus[0][2] and "101" in raus[0][2]
-           and "{" not in raus[0][2] and "während unserer Öffnungszeiten" in raus[0][2], raus[0][2])
+           and "{" not in raus[0][2] and "Abholung: ab 12 Uhr." in raus[0][2], raus[0][2])
     pruefe("E5", "weitere Durchgänge schicken nichts doppelt", lauf() == [] and lauf(HEUTE + timedelta(hours=3)) == [])
 
     b = auftrag(posten=(("Torte", "", 1, ""), ("Pralinen", "24 Stück", 2, SPAETER)))

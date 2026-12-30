@@ -25,6 +25,7 @@ from email.message import EmailMessage
 from email.utils import getaddresses, make_msgid, parsedate_to_datetime
 
 import datenbank as dbk
+import kundenbestellungen as kb
 import auftragsmail_stichtag as altmail
 
 DB_PFAD = None
@@ -613,6 +614,7 @@ def vorlage_loeschen(vid):
 def vorlage_fuellen(vorlage, auftrag):
     """Platzhalter {…} füllen; unbekannte bleiben leer. Nur Text, kein Code."""
     werte = {k: (auftrag.get(k) or "") for k in ("bestellnummer", "kunde_name", "abholdatum", "abholzeit", "standort", "rueckgabe")}
+    werte["abholzeit"] = werte["abholzeit"] or kb.ZEIT_GENERELL
     def ersetze(t):
         return re.sub(r"\{(\w+)\}", lambda m: str(werte.get(m.group(1), "")), t or "")
     return ersetze(vorlage.get("betreff")), ersetze(vorlage.get("text"))

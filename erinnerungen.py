@@ -89,7 +89,7 @@ def adresse_ok(wert):
 
 def _zeit_lesbar(wert):
     wert = " ".join(str(wert or "").split())
-    return f"{wert} Uhr" if re.fullmatch(r"\d{1,2}:\d{2}", wert) else wert or "während unserer Öffnungszeiten"
+    return f"{wert} Uhr" if re.fullmatch(r"\d{1,2}:\d{2}", wert) else wert or kb.ZEIT_GENERELL
 
 
 def mail(cfg, auftrag, posten, tag):

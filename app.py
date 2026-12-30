@@ -12756,8 +12756,7 @@ def erzeuge_kunden_produktionsauftrag(eintrag):
             abholung = date.fromisoformat(abholung).strftime("%d.%m.%Y")
         except Exception:
             pass
-    if eintrag.get("abholzeit"):
-        abholung = f"{abholung} {eintrag['abholzeit']}"
+    abholung = f"{abholung} {kb.zeit_anzeige(eintrag)}".strip()
 
     kopfdaten = [
         ["Abholung", abholung or "ohne Datum"],
