@@ -171,7 +171,7 @@ def main():
         _, t, _ = lt.ruf("/admin/kalender?ansicht=woche&datum=" + tag(13) + "&typ=rueckgabe", cookie=admin)
         melde("W2m", "Mietgeräterückgabe erscheint im Kalender", "Mietgeräterückgabe" in t and "WP-6003" in t and "11:00" in t)
         _, t, _ = lt.ruf("/admin", cookie=admin)
-        melde("W2n", "Dashboard: Produktionskarte mit Kennzahlen", all(w in t for w in ("Produktion heute", "Offene Produktionsaufgaben", "Überfällige Aufgaben", "Dekorationen heute", "Kundenabholungen heute", "Mietgeräterückgaben heute", "Konflikte durch geänderte Aufträge", "Fehlgeschlagene Aktualisierungen")))
+        melde("W2n", "Dashboard: Produktionskarte mit Kennzahlen", all(w in t for w in ("Produktion heute", "Offene Produktionsaufgaben", "Überfällige Aufgaben", "Dekorationen heute", "Kundenabholungen heute", "Mietgeräterückgaben heute", "Fehlgeschlagene Aktualisierungen")))
 
         print("\nW3 Bearbeiten")
         st, ort, _ = senden(admin, "/admin/produktion/aktion", {"id": str(tid), "aktion": "status", "status": "in_arbeit"}, f"/admin/produktion/aufgabe?id={tid}")
@@ -269,13 +269,16 @@ def main():
         melde("W6i", "Standort kann nicht stornieren", sql("SELECT status FROM prod_aufgaben WHERE id=?", t2)[0][0] == "fertig")
         _, t, _ = lt.ruf(f"/admin/produktion/aufgabe?id={t2}", cookie=admin)
         melde("W6j", "Verwaltung sieht Mitarbeiter-ID, Zeit und Standort", "Ben" in t and mid("Ben") in t and "Schwarzenbek" in t)
-        # Änderung nach Fertigstellung: Konflikt
+        # Änderung nach Fertigstellung: übernommen, nur Hinweistext
         sql_schreiben("UPDATE kb_bestellungen SET sync_geschuetzt=0 WHERE id=?", ids["WP-6002"])
-        bestellung("WP-6002", "Paula Praline", "Schwarzenbek", tag(16), [p("Eispralinen", "praline", "Packung: 12 Stück", 2)])
+        bestellung("WP-6002", "Paula Praline", "Schwarzenbek", tag(16), [p("Eispralinen", "praline", "Packung: 12 Stück", 5)])
         z = sql("SELECT status, konflikt FROM prod_aufgaben WHERE id=?", t2)[0]
-        melde("W6k", "Änderung nach Fertigstellung: bleibt fertig, Konflikt sichtbar (Dashboard, Übersicht)", z[0] == "fertig" and "nach Fertigstellung" in z[1], z)
+        melde("W6k", "Änderung nach Fertigstellung: bleibt fertig, Hinweistext ohne Bestätigung", z[0] == "fertig" and z[1].startswith("Nach Fertigstellung geändert: "), z)
+        _, ta, _ = lt.ruf(f"/admin/produktion/aufgabe?id={t2}", cookie=admin)
+        _, tl, _ = lt.ruf("/admin/produktion?status=fertig", cookie=admin)
+        _, td, _ = lt.ruf("/admin", cookie=admin)
         _, t, _ = lt.ruf("/admin/produktion?status=konflikt", cookie=admin)
-        melde("W6l", "Konfliktliste", "WP-6002" in t and "Konflikt" in t)
+        melde("W6l", "Nirgends „Konflikt“ oder „Als geprüft vermerken“; alter Verweis zeigt die offenen Aufgaben", "Nach Fertigstellung geändert" in ta and "Nach Fertigstellung geändert" in tl and not any(w in x for x in (t.replace("status=konflikt", ""), ta, tl, td) for w in ("Konflikt", "konflikt", "geprüft vermerken")) and "Aufgabe" in t, [(i, x[max(0, x.lower().find("konflikt") - 60):][:120]) for i, x in enumerate((t, ta, tl, td)) if "konflikt" in x.lower()])
 
         print("\nW7 Rechte und Mandanten")
         for mail_, rolle_ in (("prod@example.invalid", "produktion"), ("service@example.invalid", "service")):
@@ -529,12 +532,12 @@ def browser(fotos, admin, standort, tid, ids):
                     breit = pg.evaluate("document.documentElement.scrollWidth > window.innerWidth + 4")
                     melde("B", f"keine waagerechte Verschiebung auf dem Handy: {pfad}", not breit)
             ctx.close()
-        sitzung("computer", admin, 1280, 900, [("wochenplan", "/admin/produktion"), ("wochenplan_naechste", f"/admin/produktion?tag={tag(7)}"), ("mehr", "/admin/produktion/mehr"), ("produktion_uebersicht", "/admin/produktion?ansicht=liste"), ("produktionsauftrag_detail", f"/admin/produktion/aufgabe?id={tid}"),
+        sitzung("computer", admin, 1280, 900, [("wochenplan", "/admin/produktion"), ("wochenplan_naechste", f"/admin/produktion?tag={tag(7)}"), ("mehr", "/admin/produktion/mehr"), ("produktion_uebersicht", "/admin/produktion?ansicht=liste"), ("produktion_fertig", "/admin/produktion?status=fertig"), ("produktionsauftrag_detail", f"/admin/produktion/aufgabe?id={tid}"),
                                               ("kalender_woche", f"/admin/kalender?ansicht=woche&datum={mitte}"), ("kalender_tag", f"/admin/kalender?ansicht=tag&datum={mitte}"),
                                               ("kalender_monat", f"/admin/kalender?ansicht=monat&datum={mitte}"), ("produktionstage_konfiguration", "/admin/produktion/regeln"),
                                               ("uebernahme", "/admin/produktion/uebernahme"), ("dashboard", "/admin")])
         sitzung("handy", admin, 390, 800, [("kalender_woche", f"/admin/kalender?ansicht=woche&datum={mitte}"), ("kalender_monat", f"/admin/kalender?ansicht=monat&datum={mitte}"),
-                                           ("wochenplan", "/admin/produktion"), ("mehr", "/admin/produktion/mehr"), ("produktionsauftrag_detail", f"/admin/produktion/aufgabe?id={tid}"), ("produktion_uebersicht", "/admin/produktion?ansicht=liste")])
+                                           ("wochenplan", "/admin/produktion"), ("mehr", "/admin/produktion/mehr"), ("produktionsauftrag_detail", f"/admin/produktion/aufgabe?id={tid}"), ("produktion_uebersicht", "/admin/produktion?ansicht=liste"), ("produktion_fertig", "/admin/produktion?status=fertig")])
         sitzung("tablet", admin, 1024, 768, [("wochenplan", "/admin/produktion")])
         sitzung("computer_standort", standort, 1280, 900, [("standort_wochenplan", "/standort/produktion")])
         sitzung("handy_standort", standort, 390, 800, [("standort_produktion", "/standort/produktion?zeitraum=alle"), ("standort_wochenplan", "/standort/produktion")])

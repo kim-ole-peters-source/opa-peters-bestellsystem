@@ -9,6 +9,21 @@ seine Tests hier stehen.
 **Syntaxprüfungen sind kein Beleg für funktionierende Geschäftsprozesse.**
 Darum gibt es vier Stufen.
 
+## Produktion ohne „Konflikt“ (30.12.2026, Zweig `dev/produktion-ohne-konflikt-2026-12-30`)
+
+Entwicklungsrechner, künstliche Daten, Chromium, Zeitzone Europe/Berlin. Prüfungen, die das alte Schild verlangten, sind auf das neue Verhalten umgestellt (P5d bis P5h, P6a, W2n, W6k, W6l, N1); neu P5e2 bis P5e5 (Wiederöffnen, Fertigmelden, alte Schilder beim Start auflösen, zweiter Start) und P5j (von Hand gewählter Tag nach der Abholung).
+
+| Test | Ergebnis |
+|---|---|
+| `produktionstest` / `produktionstest_web` / `abholtage_test` | 98/98 · 172/172 · 20/20 |
+| `auftragstest_web` / `uxtest_web` / `sammelbearbeitung_web` / `standortgeraet_web` / `suchtest_web` / `shoptest_web` / `oberflaechentest` | 102/102 · 69/69 · 91/91 · 48/48 · 82/82 · 71/71 · 15/15 |
+| `ap13_standortfilter_web` / `ap13_schreibrechte_web` / `ap13_zugangspruefung` / `ap13_ende_zu_ende` | 20/20 · 7/7 · durchgelaufen · 62/62 |
+| `ap13_rueckrollen` gegen `75a9ce8` | 28/29, nur R4b wie bisher |
+| `update_skript_test` ab `75a9ce8` | 42/43, nur B2a wie bisher |
+| `ap12test_web` | 104/106 (P30, M2 wie bisher) |
+
+**Nicht ausgeführt:** Rezepte-, Personal- und WordPress-Tests (Bereiche unverändert), echte Daten, echte Geräte, nichts auf dem Server.
+
 ## „Heute“ mit Kalenderleiste (30.12.2026, Zweig `dev/heute-kalenderleiste-2026-12-30`)
 
 Entwicklungsrechner, künstliche Daten, Chromium, Zeitzone Europe/Berlin. `uxtest_web` U5 bis U6 auf die Kalenderleiste umgestellt; neu U5d bis U5i und U8b (Tag antippen, Tag ohne Abholung, fehlende Uhrzeit, unsinnige Adressen, Produktion je Tag, Rolle Produktion ohne Kundennamen, Lage am Handy und iPad, Standortfilter bleibt).

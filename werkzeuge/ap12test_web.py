@@ -331,8 +331,8 @@ def main():
         abgleichen(chef)
         arten = {e["art"] for e in sql("SELECT art FROM bn_ereignisse WHERE unternehmen_id=1")}
         soll = {"kundenbestellung_neu", "rechnungswunsch", "bestellung_intern", "zeit_freigabe", "arbeitsende_fehlt", "produktion_ueberfaellig",
-                "produktion_konflikt", "preisfreigabe", "kalkulation_unter_ziel", "sicherung_fehler", "sicherheit_kritisch"}
-        melde("N1", "Meldungen entstehen aus den vorhandenen Aufgaben und Zuständen (11 Arten im Test)", soll <= arten and not ({"mail_unzugeordnet", "mail_bestellung", "mailversand"} & arten), sorted(soll - arten))
+                "preisfreigabe", "kalkulation_unter_ziel", "sicherung_fehler", "sicherheit_kritisch"}
+        melde("N1", "Meldungen entstehen aus den vorhandenen Aufgaben und Zuständen (10 Arten im Test), keine mehr für Konflikte der Produktion", soll <= arten and "produktion_konflikt" not in arten and not ({"mail_unzugeordnet", "mail_bestellung", "mailversand"} & arten), sorted(soll - arten))
         vor = sql("SELECT COUNT(*) c FROM bn_ereignisse")[0]["c"]
         for _ in range(3):
             abgleichen(chef)
@@ -384,7 +384,7 @@ def main():
         st, ort = hinweis_oeffnen(ck["service"], ereignis('kundenbestellung_neu')[0]['id'])
         melde("N12", "Service ohne Rechte: sieht keine Meldung, Zentrale leer, Glocke 0", "nicht (mehr) für Sie sichtbar" in ort and bell_zahl(ck["service"])["ungelesen"] == 0)
         st, t, _ = lt.ruf("/admin/benachrichtigungen?filter=alle", cookie=ck["produktion"])
-        melde("N13", "Produktion sieht nur ihre Arten (überfällig, Konflikt, interne Bestellung) – nicht Aufträge, Preise, Sicherung", "Produktionsaufgabe überfällig" in t and "Interne Bestellung" in t and not any(x in t for x in ("Datensicherung", "Einkaufspreise", "Notfallzugang", "Arbeitsende", "Kundenauftrag")), "")
+        melde("N13", "Produktion sieht nur ihre Arten (überfällig, interne Bestellung) – nicht Aufträge, Preise, Sicherung", "Produktionsaufgabe überfällig" in t and "Interne Bestellung" in t and not any(x in t for x in ("Datensicherung", "Einkaufspreise", "Notfallzugang", "Arbeitsende", "Kundenauftrag")), "")
         st, t, _ = lt.ruf("/admin/benachrichtigungen?filter=alle", cookie=ck["buchhaltung"])
         melde("N14", "Buchhaltung sieht Preisfreigabe, nicht Aufträge/Personal/Sicherung", "Einkaufspreise" in t and not any(x in t for x in ("Datensicherung", "Arbeitszeiten", "Produktionsaufgabe", "Kundenbestellung")))
         # Einstellungen
@@ -579,7 +579,7 @@ def main():
         sw = open(os.path.join(HIER, "static", "service-worker.js"), encoding="utf-8").read()
         melde("P39", "Service Worker speichert keine Verwaltungsseiten und keine Schnittstellen zwischen", "nurZwischenspeichern" in sw and "p.startsWith('/static/')" in sw and "'/admin" not in sw.split("function nurZwischenspeichern")[1].split("}")[0])
         st, t, kopf = lt.ruf("/static/service-worker.js")
-        melde("P40", "Service Worker wird ausgeliefert", st == 200 and re.search(r"opa-peters-bestellung-v\d+-(?:ap1[23]|design|suche|ux|mailkonten|bestellabgleich|ohne-buchhaltung|heute-zuerst)", t))
+        melde("P40", "Service Worker wird ausgeliefert", st == 200 and re.search(r"opa-peters-bestellung-v\d+-(?:ap1[23]|design|suche|ux|mailkonten|bestellabgleich|ohne-buchhaltung|heute-zuerst|produktion)", t))
 
         # ================================================================ NEUSTART
         zw = sql("SELECT id, status FROM bn_zustellung WHERE geraet_id=?", g_fail)

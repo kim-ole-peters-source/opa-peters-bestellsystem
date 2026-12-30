@@ -208,11 +208,42 @@ def main():
     au.aenderung_erfassen(b5, SB, "4711", "anderer Tag", {"abholdatum": "2026-12-23"})
     au.aenderung_entscheiden(au.wuensche("offen", b5)[-1]["id"], "genehmigt", "Chef")
     a = pr.aufgabe(herst)
-    pruefe("P5d", "Auftrag nach Fertigstellung geändert: Aufgabe bleibt fertig, Konflikt sichtbar", a["status"] == "fertig" and a["faellig"] == "2026-12-18" and "nach Fertigstellung" in a["konflikt"], a)
-    pruefe("P5e", "Konflikt erscheint in den Kennzahlen und kann geprüft werden", pr.kennzahlen()["konflikte"] >= 1 and pr.konflikt_quittieren(herst, "Chef") and not pr.aufgabe(herst)["konflikt"])
+    pruefe("P5d", "Auftrag nach Fertigstellung geändert: neuer Abholtag wird übernommen, Aufgabe bleibt fertig, kein Schild", a["status"] == "fertig" and a["faellig"] == "2026-12-18" and a["details"]["abholdatum"] == "2026-12-23" and a["konflikt"] == "", a)
+    def roh(sql, *a):
+        c = pr._con()
+        try:
+            with pr.dbk.transaktion(c):
+                return c.execute(sql, a).fetchall()
+        finally:
+            c.close()
+    roh("UPDATE kb_posten SET menge=3 WHERE bestellung_id=?", b5)
+    pr.abgleichen(b5)
+    roh("UPDATE kb_posten SET hinweis='Mit Kerze' WHERE bestellung_id=?", b5)
+    roh("UPDATE kb_bestellungen SET abholzeit='15:30' WHERE id=?", b5)
+    pr.abgleichen(b5)
+    a = pr.aufgabe(herst)
+    pruefe("P5e", "Menge und Wunsch nach Fertigstellung: nur kurzer Hinweistext, neue Angaben übernommen, nichts zu bestätigen", a["status"] == "fertig" and a["konflikt"].startswith("Nach Fertigstellung geändert: Menge ")
+           and a["konflikt"].endswith("→ 3 · Sonderwunsch") and a["details"]["menge"] == 3 and a["details"]["abholzeit"] == "15:30" and not a["details_neu"] and "konflikte" not in pr.kennzahlen(), a)
+    pr.status_setzen(herst, "offen", "Chef")
+    a = pr.aufgabe(herst)
+    pruefe("P5e2", "Wieder geöffnet: Hinweis bleibt lesbar, es gilt der aktuelle Termin", a["konflikt"] and a["faellig"] == a["auto_faellig"], a)
+    pr.status_setzen(herst, "fertig", "Chef")
+    pruefe("P5e3", "Neu fertig gemeldet: Hinweis ist weg", pr.aufgabe(herst)["konflikt"] == "")
+    # Aufgaben mit einem alten „Konflikt“-Schild
+    alt = json.dumps(pr.aufgabe(herst)["details"], ensure_ascii=False)
+    neu = json.dumps({**json.loads(alt), "abholzeit": "17:00"}, ensure_ascii=False)
+    satz = "Der Auftrag wurde nach Fertigstellung geändert (%s). Die Aufgabe bleibt fertig – bitte prüfen, ob nachgearbeitet werden muss."
+    roh("UPDATE prod_aufgaben SET konflikt=?, konflikt_zeit='x', details_neu=? WHERE id=?", satz % "abholzeit", neu, herst)
+    pr.init(pr.DB_PFAD, {}, pr.AU)
+    a = pr.aufgabe(herst)
+    pruefe("P5e4", "Altes Schild nur wegen der Uhrzeit verschwindet beim Programmstart, neue Uhrzeit übernommen, alter Text im Verlauf", a["konflikt"] == "" and a["details"]["abholzeit"] == "17:00" and not a["details_neu"]
+           and any("abholzeit" in (v["vorher"] or "") for v in pr.verlauf(herst) if v["art"] == "hinweis_umgestellt"), a)
+    roh("UPDATE prod_aufgaben SET konflikt=?, details_neu=? WHERE id=?", satz % "menge", json.dumps({**json.loads(neu), "menge": 5}), herst)
+    pr.init(pr.DB_PFAD, {}, pr.AU); n = len(pr.verlauf(herst)); pr.init(pr.DB_PFAD, {}, pr.AU)
+    pruefe("P5e5", "Altes Schild wegen der Menge wird zum Hinweistext; zweiter Start ändert nichts", pr.aufgabe(herst)["konflikt"] == "Nach Fertigstellung geändert: Menge 3 → 5" and n == len(pr.verlauf(herst)), pr.aufgabe(herst)["konflikt"])
     au.stornieren(b5, "Chef")
     a = pr.aufgabe(herst)
-    pruefe("P5f", "Stornierung nach Fertigstellung: nicht unbemerkt zurückgesetzt, sondern Konflikt", a["status"] == "fertig" and "storniert" in a["konflikt"])
+    pruefe("P5f", "Stornierung nach Fertigstellung: bleibt fertig, Hinweistext nennt es", a["status"] == "fertig" and a["konflikt"] == "Auftrag storniert (war schon fertig)", a["konflikt"])
     b6 = auftrag("T-5002", "2026-12-22", [posten("Eistorte", "torte")])
     t6 = [t for t in tasks(con, b6) if t["typ"] == "herstellung"][0]["id"]
     pr.verschieben(t6, "2026-12-17", "Chef", "Kundentermin")
@@ -221,14 +252,19 @@ def main():
     au.aenderung_erfassen(b6, SB, "4711", "später", {"abholdatum": "2026-12-28"})
     au.aenderung_entscheiden(au.wuensche("offen", b6)[-1]["id"], "genehmigt", "Chef")
     a = pr.aufgabe(t6)
-    pruefe("P5h", "Auftragsänderung überschreibt den manuellen Termin nicht, sondern meldet einen Konflikt", a["faellig"] == "2026-12-17" and a["auto_faellig"] == "2026-12-23" and a["konflikt"] != "")          # 25.12. Feiertag, 24.12. frei eingetragen
+    pruefe("P5h", "Auftragsänderung überschreibt den manuellen Termin nicht, der Hinweis nennt den berechneten Tag", a["faellig"] == "2026-12-17" and a["auto_faellig"] == "2026-12-23" and a["konflikt"] == "Von Hand verschoben, berechnet wäre Mittwoch, 23.12.")          # 25.12. Feiertag, 24.12. frei eingetragen
     pr.automatisch_zuruecksetzen(t6, "Chef")
-    pruefe("P5i", "auf Wunsch wieder der berechnete Termin ", pr.aufgabe(t6)["faellig"] == pr.aufgabe(t6)["auto_faellig"] and not pr.aufgabe(t6)["manuell_verschoben"])
+    pruefe("P5i", "auf Wunsch wieder der berechnete Termin ", pr.aufgabe(t6)["faellig"] == pr.aufgabe(t6)["auto_faellig"] and not pr.aufgabe(t6)["manuell_verschoben"] and not pr.aufgabe(t6)["konflikt"])
+    pr.verschieben(t6, "2026-12-27", "Chef", "")
+    au.aenderung_erfassen(b6, SB, "4711", "früher", {"abholdatum": "2026-12-22"})
+    au.aenderung_entscheiden(au.wuensche("offen", b6)[-1]["id"], "genehmigt", "Chef")
+    a = pr.aufgabe(t6)
+    pruefe("P5j", "Von Hand gewählter Tag läge nach der neuen Abholung: berechneter Tag gilt", a["faellig"] == a["auto_faellig"] and a["faellig"] <= "2026-12-22" and not a["manuell_verschoben"] and not a["konflikt"], a)
 
     print("\nP6 Termine in der Vergangenheit und Regeländerung mit Vorschau")
     b7 = auftrag("T-6001", "2026-12-16", [posten("Eistorte", "torte")])
     a = [t for t in tasks(con, b7) if t["typ"] == "herstellung"][0]
-    pruefe("P6a", "zu kurzfristig bestellt: überfällig und dringender Konflikt", a["faellig"] < "2026-12-14" and "Vergangenheit" in a["konflikt"] and pr.aufgabe(a["id"])["ueberfaellig"], a)
+    pruefe("P6a", "zu kurzfristig bestellt: überfällig, ohne zusätzliches Schild", a["faellig"] < "2026-12-14" and a["konflikt"] == "" and pr.aufgabe(a["id"])["ueberfaellig"], a)
     b8 = auftrag("T-6002", "2026-12-26", [posten("Eistorte", "torte")])
     t8 = [t for t in tasks(con, b8) if t["typ"] == "herstellung"][0]
     vor = pr.abweichungen({"vorlauf": {"torte": 4}})
@@ -425,7 +461,7 @@ def main():
     pr.H["unternehmen"] = lambda: 2
     pruefe("P10c", "anderes Unternehmen: keine Aufgaben, keine Ereignisse, keine Kennzahlen, kein Zugriff",
            not pr.aufgaben() and pr.aufgabe(tid) is None and not pr.ereignisse("2026-12-01", "2026-12-31") and pr.kennzahlen()["offen"] == 0
-           and pr.abgleichen(fremd, 2) == {"neu": 0, "aktualisiert": 0, "storniert": 0, "wieder_offen": 0, "konflikte": 0})
+           and pr.abgleichen(fremd, 2) == {"neu": 0, "aktualisiert": 0, "storniert": 0, "wieder_offen": 0})
     f = None
     try:
         pr.status_setzen(tid, "fertig", "x")

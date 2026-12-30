@@ -1,4 +1,4 @@
-const CACHE_NAME = 'opa-peters-bestellung-v120-heute-zuerst-kalenderleiste';
+const CACHE_NAME = 'opa-peters-bestellung-v121-produktion-ohne-konflikt';
 const STATIC_ASSETS = [
   '/login',
   '/static/style.css',

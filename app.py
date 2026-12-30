@@ -7407,8 +7407,7 @@ class App(BaseHTTPRequestHandler):
         if filter_ort:
             filter_hinweis = (f'<p class="vw-filterhinweis">Du siehst nur <b>{esc(filter_ort["name"])}</b>. Zeilen mit „alle Standorte“ zählen das ganze Unternehmen.</p>')
         if prod_k:
-            for text, n, link in (("Terminkonflikte durch geänderte Aufträge", prod_k.get("konflikte", 0), "/admin/produktion?status=konflikt"),
-                                  ("Fehlgeschlagene Aktualisierungen der Produktionsplanung", prod_k.get("fehler", 0), "/admin/produktion?fehler=1")):
+            for text, n, link in (("Fehlgeschlagene Aktualisierungen der Produktionsplanung", prod_k.get("fehler", 0), "/admin/produktion?fehler=1"),):
                 if n:
                     hinweise.append((f"{n} {text}", link, "Ansehen"))
         hinweis_html = start.hinweise_html(ap02_warnungen(), hinweise)

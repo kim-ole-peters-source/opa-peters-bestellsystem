@@ -231,7 +231,7 @@ gilt der Masterauftrag.
 | AP08-11 | Eisvitrinen/Eistonnen: bestellte Sorten und Produktmengen in den Aufgaben anzeigen; Mietabholung und Rückgabe im Kalender. |
 | AP08-12 | Aufgaben mit Stand offen/in Bearbeitung/fertig, manuell verschoben erkennbar, mit Auftrag verknüpft, keine Duplikate. |
 | AP08-13 | Bei geänderten Regeln offene automatisch geplante Aufgaben neu berechnen; manuell bearbeitete oder abgeschlossene Aufgaben nicht still überschreiben. |
-| AP08-14 | Genehmigte Auftragsänderungen und Stornos mit der Planung abgleichen; Konflikte mit fertigen oder manuellen Aufgaben zur Prüfung markieren. |
+| AP08-14 | Genehmigte Auftragsänderungen und Stornos mit der Planung abgleichen; Konflikte mit fertigen oder manuellen Aufgaben zur Prüfung markieren. **Geändert durch den Betreiber am 30.12.2026:** Änderungen werden übernommen und in der Produktion nicht noch einmal bestätigt; an fertigen Aufgaben steht nur ein kurzer Hinweistext. |
 | AP08-15 | Keine Tageskapazitätslimits. |
 | AP08-16 | Unternehmenskalender ähnlich Apple Kalender: Tages-, Wochen- (Standard) und Monatsansicht, farblich unterscheidbare Kategorien, Filter nach Standort, Produkt und Status, direkter Sprung zu den Auftragsdetails. |
 | AP08-17 | Im Kalender berechtigungsabhängig sichtbar: Herstellung, Dekoration, Abholung, Mietrückgabe, Urlaub und weitere Abwesenheiten. |

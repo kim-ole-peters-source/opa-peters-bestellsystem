@@ -14,6 +14,16 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 30.12.2026 – Produktion ohne „Konflikt“ (Zweig `dev/produktion-ohne-konflikt-2026-12-30`, enthält `dev/heute-kalenderleiste-2026-12-30`)
+
+**Datenbank:** keine neuen Tabellen oder Spalten. Beim ersten Start werden vorhandene „Konflikt“-Einträge einmalig aufgelöst: neue Auftragsdaten übernommen, der alte Text bleibt im Verlauf der Aufgabe. **Rückrollen:** nur Programm (`opa-update zurueck`); der alte Stand zeigt einen Hinweistext dann wieder als „Konflikt“. **Kosten:** keine. **Nicht eingespielt.**
+
+- **Entfernt (Entscheidung des Betreibers):** Schild „Konflikt“, „Als geprüft vermerken“, Filter „Mit Konflikt“, Zähler und Meldung dazu. Wer eine Änderung am Auftrag freigibt, muss sie in der Produktion nicht noch einmal prüfen.
+- **Geändert:** Änderungen am Auftrag werden auch bei fertigen Aufgaben übernommen; die Aufgabe bleibt fertig. Ändern sich Produkt, Sorte, Größe, Menge, Sonderwunsch, Notiz oder Mietgerät, steht das als kurzer Text daran („Nach Fertigstellung geändert: Menge 1 → 2“). Uhrzeit, Abholtag und Abholort lösen keinen Text aus. Beim erneuten Fertigmelden verschwindet er.
+- **Geändert:** Ein von Hand gewählter Tag bleibt bei geänderter Abholung bestehen (mit Hinweis auf den berechneten Tag), außer er läge nach der Abholung. Dann gilt der berechnete Tag.
+- **Behoben:** Wieder geöffnete Aufgaben zeigten nach einer Auftragsänderung noch die alten Angaben und den alten Termin.
+- **Behoben:** In der Liste aller Aufgaben war am Handy die Beschreibung (Menge, Sorte) rechts abgeschnitten.
+
 ### 30.12.2026 – „Heute“ mit Kalenderleiste (Zweig `dev/heute-kalenderleiste-2026-12-30`, enthält `fix/abholzeit-freigabe-2026-12-30`)
 
 **Datenbank:** keine Migration. **Rückrollen:** nur Programm (`opa-update zurueck`). **Kosten:** keine. **Nicht eingespielt.** Vom Betreiber am 30.12.2026 aus vier Entwürfen gewählt.

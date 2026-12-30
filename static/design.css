@@ -433,6 +433,8 @@ tr.heute-bestellt td { background: var(--st-ok-bg); }
 .pr-kachel b{font-size:28px;line-height:1.1}.pr-kachel span{font-size:13px;color:var(--op-muted)}
 .pr-kachel.pr-rot b,.pr-rotzahl{color:var(--st-fehler-fg)}
 .pr-tag{display:inline-block;padding:1px 8px;border-radius:999px;background:var(--op-border);font-size:12px;font-weight:600}
+.pr-hinweis{display:block;color:var(--op-muted);font-size:14px;overflow-wrap:anywhere}
+.pr-inhalt{min-width:0;white-space:normal}
 .pr-warn,.pr-tag.pr-warn{color:var(--st-fehler-fg);background:var(--st-fehler-bg)}
 .pr-art{display:inline-block;padding:0 6px;border-left:5px solid var(--op-muted);font-weight:600}
 tr.pr-ueberfaellig td,.pr-aufgabe.pr-ueberfaellig{background:var(--st-fehler-bg)}
@@ -955,6 +957,7 @@ a.pw-text:hover .pw-titel { text-decoration: underline; }
 .pw-marke.pw-arbeit { background: var(--op-selected); }
 .pw-titel { font-size: 15.5px; line-height: 1.35; }
 .pw-unter { color: var(--op-muted); font-size: 14px; }
+.pw-hinweis { color: var(--op-muted); font-size: 14px; overflow-wrap: anywhere; }
 .pw-warn { color: var(--st-fehler-fg); font-size: 14px; font-weight: 700; }
 button.pw-knopf { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 44px; margin: 0; padding: 0 8px; border: 0; border-radius: 22px; background: var(--op-background); color: var(--op-brand); font-size: 14px; font-weight: 700; box-shadow: none; }
 button.pw-knopf:hover { background: var(--op-gedrueckt); }

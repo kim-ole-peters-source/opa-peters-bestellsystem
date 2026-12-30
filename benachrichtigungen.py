@@ -77,6 +77,7 @@ ARTEN = {
     "preisfreigabe": Art("Einkaufspreise warten auf Freigabe", "Einkaufspreise warten auf Freigabe.", ["buchhaltung.verwalten", "einkaufspreise.sehen"], bereich="Einkauf"),
     "kalkulation_unter_ziel": Art("Kalkulation unter dem Zielfaktor", "Eine Kalkulation liegt unter dem Zielfaktor.", ["kalkulation.verwalten", "einkaufspreise.sehen"], bereich="Kalkulation"),
     "produktion_ueberfaellig": Art("Produktionsaufgabe überfällig", "Eine Produktionsaufgabe ist überfällig.", ["produktion.verwalten"], bereich="Produktion"),
+    # entfallen (30.12.2026): entsteht nicht mehr, bleibt nur für ältere Meldungen bekannt und ist in keiner Auswahl sichtbar
     "produktion_konflikt": Art("Konflikt in der Produktion", "In der Produktionsplanung gibt es einen Konflikt.", ["produktion.verwalten"], bereich="Produktion"),
     "zeit_freigabe": Art("Arbeitszeiten bestätigen", "Arbeitszeiten müssen bestätigt werden.", ["personal.zeiten"], bereich="Personal"),
     "arbeitsende_fehlt": Art("Arbeitsende fehlt", "Bei einer Arbeitszeit fehlt das Arbeitsende.", ["personal.zeiten"], bereich="Personal"),
@@ -204,8 +205,6 @@ def _q_produktion(con, uid):
         f = z["faellig"] or ""
         erg.append({"art": "produktion_ueberfaellig", "schluessel": str(z["id"]), "titel": f"Produktionsaufgabe überfällig (fällig {f[8:10]}.{f[5:7]}.)" if len(f) >= 10 else "Produktionsaufgabe überfällig",
                     "detail": "", "link": f"/admin/produktion/aufgabe?id={z['id']}"})
-    for z in con.execute("SELECT id FROM prod_aufgaben WHERE unternehmen_id=? AND konflikt!='' AND status!='storniert' ORDER BY id LIMIT 100", (uid,)):
-        erg.append({"art": "produktion_konflikt", "schluessel": str(z["id"]), "titel": "Konflikt in der Produktionsplanung", "detail": "", "link": f"/admin/produktion/aufgabe?id={z['id']}"})
     return erg
 
 
@@ -314,7 +313,7 @@ def abgleichen(uid):
 # ------------------------------------------------------------------ Sicht je Person
 
 def sichtbare_arten(rechte):
-    return [a for a, d in ARTEN.items() if a not in ("mailversand", "mail_bestellung", "mail_unzugeordnet") and all(r in rechte for r in d.rechte)]
+    return [a for a, d in ARTEN.items() if a not in ("produktion_konflikt", "mailversand", "mail_bestellung", "mail_unzugeordnet") and all(r in rechte for r in d.rechte)]
 
 
 def _standort_ok(rechte, uid, e):
