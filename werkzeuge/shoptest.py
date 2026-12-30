@@ -150,7 +150,7 @@ def main():
     pruefe("T3c", "nur Tonnen gesperrt: Torte am 29.12. frei", tage[tag(15)]["frei"])
     cal2 = op.abholtage_liste(con, UID, [{"p": torte, "m": 1, "o": [klein]}, {"p": tonne, "m": 1}], HEUTE, HEUTE.replace(day=1), STANDORTE)
     pruefe("T3d", "gemischter Warenkorb: längster Vorlauf gilt (Tonne 7 Tage)", cal2["fruehester"] == "2026-12-21", cal2["fruehester"])
-    pruefe("T3e", "gemeinsame Abholorte", cal["standorte"] == ["Schwarzenbek", "Büchen"])
+    pruefe("T3e", "gemeinsame Abholorte", cal["standorte"] == ["Schwarzenbek"], cal["standorte"])
     # Vitrine: Reservierung Fr 25.12.? verwende Tage nach Sperrtag: Fr 18.12. gesperrt? tag(5)=19.12. Sa gesperrt
     v1 = {"p": vit4, "m": 1, "t": 1}
     erster = op.abholtage_liste(con, UID, [v1], HEUTE, HEUTE.replace(day=1), STANDORTE)
@@ -388,8 +388,8 @@ def main():
     pruefe("T12a", "ungültige Uhrzeit wird mit verständlicher Meldung abgewiesen", f is not None and "keine Uhrzeit" in str(f))
     t_cart = [{"p": torte, "m": 1, "o": [klein]}]
     cal = op.abholtage_liste(con, UID, t_cart, HEUTE, date(2027, 1, 1), STANDORTE)
-    pruefe("T12b", "Kalenderantwort nennt die Zeiten je Standort und Wochentag",
-           cal["zeiten"]["Schwarzenbek"]["6"] == ["09:00", "10:00", "11:00"] and cal["zeiten"]["Büchen"]["0"] == ["14:00", "15:00"] and cal["zeiten"]["Büchen"]["5"] is None, cal["zeiten"])
+    pruefe("T12b", "Kalenderantwort nennt die Zeiten je Wochentag, nur für den festen Abholort",
+           cal["zeiten"]["Schwarzenbek"]["6"] == ["09:00", "10:00", "11:00"] and "Büchen" not in cal["zeiten"], cal["zeiten"])
     f = wirft(bestelle2, t_cart, tag(21), mail="z1@example.org")
     pruefe("T12c", "ohne gewählte Uhrzeit keine Bestellung", f is not None and f.code == "zeit", f and (f.code, str(f)))
     f = wirft(bestelle2, t_cart, tag(21), mail="z2@example.org", abholzeit="12:30")
@@ -397,12 +397,13 @@ def main():
     z1 = bestelle2(t_cart, tag(21), mail="z3@example.org", abholzeit="10:00")
     ke = [e for e in kb.liste(grenze=1000) if e["bestellnummer"] == z1["bestellnummer"]][0]
     pruefe("T12e", "gewählte Uhrzeit steht verbindlich im Kundenauftrag", z1["abholzeit"] == "10:00" and ke["abholzeit"] == "10:00", ke["abholzeit"])
-    z2 = bestelle2(t_cart, tag(21), mail="z4@example.org", abholzeit="15:00", standort="Büchen")
-    pruefe("T12f", "Standort Büchen (Montag): eigene Zeiten", z2["abholzeit"] == "15:00")
-    f = wirft(bestelle2, t_cart, tag(21), mail="z5@example.org", abholzeit="10:00", standort="Büchen")
+    f = wirft(bestelle2, t_cart, tag(21), mail="z4@example.org", abholzeit="15:00", standort="Büchen")
+    pruefe("T12f", "anderer Abholort wird auch bei manipuliertem Aufruf abgewiesen", f is not None and f.code == "standort")
+    f = wirft(bestelle2, t_cart, tag(21), mail="z5@example.org", abholzeit="15:00")
     pruefe("T12g", "Zeiten eines anderen Standorts gelten nicht", f is not None and f.code == "zeit")
-    z3 = bestelle2(t_cart, tag(26), mail="z6@example.org", standort="Büchen")
-    pruefe("T12h", "Büchen am Samstag: keine Regel, keine Zeitwahl nötig", z3["ok"] and z3["abholzeit"] == "")
+    z3 = bestelle2(t_cart, tag(26), mail="z6@example.org", abholzeit="10:00", standort="")
+    k3 = [e for e in kb.liste(grenze=1000) if e["bestellnummer"] == z3["bestellnummer"]][0]
+    pruefe("T12h", "ohne Angabe eines Abholorts gilt Schwarzenbek", z3["ok"] and k3["standort"] == "Schwarzenbek", k3["standort"])
     op.abholzeit_speichern(con, UID, "Schwarzenbek", "praline", "", "", "13:00")
     mix = [{"p": torte, "m": 1, "o": [klein]}, {"p": prali, "m": 1}]
     cal = op.abholtage_liste(con, UID, mix, HEUTE, date(2027, 1, 1), STANDORTE)

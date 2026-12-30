@@ -217,7 +217,7 @@ def api_post(h, path):
                 ergebnis = op.abholtage_liste(con, uid, daten.get("positionen"), _heute(), monat, H["get_locations"]())
                 berechnung = op.preis_berechnen(con, uid, daten.get("positionen"), _heute())
                 ergebnis["rueckgabe_tage"] = max((z["miettage"] for z in berechnung["vitrinen"]), default=0)
-                ergebnis["vitrine_standort"] = op.einstellungen(con, uid)["vitrine_standort"] if berechnung["vitrinen"] else ""
+                ergebnis["vitrine_standort"] = (ergebnis["standorte"][0] if len(ergebnis["standorte"]) == 1 else op.einstellungen(con, uid)["vitrine_standort"]) if berechnung["vitrinen"] else ""
             finally:
                 con.close()
             return h.send_json({"ok": True, **ergebnis}, 200)

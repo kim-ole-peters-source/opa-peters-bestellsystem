@@ -454,7 +454,9 @@ def main():
     print("\nP10 Standort- und Mandantentrennung")
     nur_sb = pr.aufgaben({"status": "aktiv"}, SB)
     pruefe("P10a", "Standortsicht nur auf eigene Aufgaben", nur_sb and all(t["standort"] == "Schwarzenbek" for t in nur_sb) and not pr.aufgaben({"status": "aktiv"}, BU) or all(t["standort"] == "Büchen" for t in pr.aufgaben({"status": "aktiv"}, BU)))
-    fremd = auftrag("T-9001", "2026-12-23", [posten("Eistorte", "torte")], standort="Büchen")
+    fremd = auftrag("T-9001", "2026-12-23", [posten("Eistorte", "torte")])
+    au.standort_setzen(fremd, "Büchen", "Verwaltung")
+    con.commit()
     tid = tasks(con, fremd)[0]["id"]
     pruefe("P10b", "Direktaufruf einer Aufgabe eines anderen Standorts liefert nichts", pr.aufgabe(tid, SB) is None and pr.aufgabe(tid, BU) is not None)
     au.H["unternehmen"] = lambda: 2

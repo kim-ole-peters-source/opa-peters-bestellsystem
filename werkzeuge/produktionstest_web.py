@@ -87,6 +87,12 @@ def bestellung(nr, name, standort, abhol, posten, **extra):
     return api_auftrag(d)
 
 
+def verlegen(cookie, nr, ort):
+    """Neue Aufträge haben immer den festen Abholort; einen anderen setzt nur die Verwaltung."""
+    bid = sql("SELECT id FROM kb_bestellungen WHERE bestellnummer=?", nr)[0][0]
+    return senden(cookie, "/admin/auftraege/aktion", {"aktion": "standort", "id": bid, "standort": ort}, f"/admin/kundenbestellung?id={bid}")
+
+
 def p(name, art, variante="", menge=1, hinweis=""):
     return {"produkt": name, "variante": variante, "menge": menge, "einzelpreis": 55.5, "gesamtpreis": 55.5 * menge, "produktart": art, "hinweis": hinweis}
 
@@ -131,6 +137,8 @@ def main():
               bestellung("WP-6005", "Sara Schale", "Schwarzenbek", tag(12), [p("Eisschale 500ml", "sonstiges", "", 3)]),
               bestellung("WP-6006", "Gerda Gemischt", "Schwarzenbek", tag(14), [p("Eistorte", "torte"), p("Eisschale 500ml", "sonstiges"), p("Eispralinen", "praline")])]
         melde("W1a", "Aufträge werden angenommen", all(x == 200 for x in ok), ok)
+        for nr in ("WP-6003", "WP-6004"):
+            verlegen(admin, nr, "Büchen")
         bestellung("WP-6001", "Tina Torte", "Schwarzenbek", tag(12), [p("Eistorte", "torte", "Größe: Mittel · Sorten: Vanille, Schoko · Dekoration: rosa", 1, "Mit Namen Lena")])
         ids = {r[0]: r[1] for r in sql("SELECT bestellnummer, id FROM kb_bestellungen")}
         je = {nr: sorted((r[0], r[1]) for r in sql("SELECT art, typ FROM prod_aufgaben WHERE bestellung_id=?", i)) for nr, i in ids.items()}

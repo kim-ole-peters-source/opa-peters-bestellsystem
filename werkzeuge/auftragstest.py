@@ -100,6 +100,9 @@ def main():
     pruefe("A1c", "erneute Übergabe: keine zweite Aufgabe, kein zweiter Auftrag", len(au.aufgaben_offen()) == n_vorher and len(kb.liste(grenze=100)) == 1)
     wp = auftrag("WP-1001", name="Hans WP", standort="")
     pruefe("A1d", "WordPress-Auftrag ohne Standort: Herkunft WordPress", au.laden(wp)["herkunft"] == "wordpress")
+    pruefe("A1d2", "ohne Angabe gilt der feste Abholort Schwarzenbek", au.laden(wp)["standort"] == "Schwarzenbek")
+    au.standort_setzen(wp, "", "Verwaltung")         # Altbestand: Aufträge ohne Standort gibt es weiterhin
+    pruefe("A1d3", "erneute Übergabe durch die Webseite ändert den Abholort nicht", au.laden(auftrag("WP-1001", name="Hans WP", standort="Büchen"))["standort"] == "")
     vit = auftrag("OPS-VIT00001", name="Vera Vitrine", quelle="reservierung", rueckgabe="2026-12-21 11:00", posten=[{"produkt": "Vitrine", "menge": 1}])
     pruefe("A1e", "Vitrine: Produktart und Rückgabe gespeichert", au.laden(vit)["produktart"] == "vitrine" and au.laden(vit)["rueckgabe"] == "2026-12-21 11:00")
     ok, _, tid = au.manuell_anlegen({"kunde_name": "Telefon Kunde", "standort": "Büchen", "abholdatum": "2026-12-22", "posten": [{"produkt": "Eistonne", "produktart": "tonne"}]}, "Verwaltung")

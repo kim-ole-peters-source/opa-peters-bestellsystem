@@ -118,7 +118,7 @@ def seite_uebersicht(h, query):
       <form method="post" action="/admin/auftraege/aktion"><input type="hidden" name="aktion" value="manuell">
       <label>Name<input name="kunde_name" required></label><label>Telefon<input name="kunde_telefon"></label><label>E-Mail<input name="kunde_email" type="email"></label>
       <label>Abholdatum<input type="date" name="abholdatum"></label><label>Uhrzeit<input name="abholzeit" placeholder="ab 12 Uhr"></label>
-      <label>Standort<select name="standort">""" + _optionen(_standorte(), "", "– wählen –") + """</select></label>
+      <label>Abholort<select name="standort">""" + _optionen(_standorte(), au.abholort_fest(), "" if au.abholort_fest() else "– wählen –") + """</select></label>
       <label>Produktart<select name="produktart">""" + _optionen(au.PRODUKTARTEN, "torte", "") + """</select></label>
       <label>Was wird bestellt?<input name="produkt" required></label><label>Sonderwunsch<textarea name="kundennotiz"></textarea></label>
       <button class="button primary" type="submit">Auftrag anlegen</button></form></details>"""

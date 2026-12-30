@@ -1069,8 +1069,10 @@ def geraete_zuteilen(con, uid, abholtag, tage_liste, groesse, ausser_bestellung=
 
 
 def standorte_gemeinsam(zeilen, alle_standorte):
-    """Standorte, an denen alle Produkte im Warenkorb abgeholt werden können. Leere Liste am Produkt = alle."""
+    """Abholorte für den Warenkorb: immer der feste Abholort. Nur ohne diesen Standort gilt, was an den Produkten steht (leer = alle)."""
     namen = [s["name"] for s in alle_standorte]
+    if KB is not None and KB.ABHOLORT in namen:
+        return [KB.ABHOLORT]
     erlaubt = set(namen)
     for z in zeilen:
         if z["standorte"]:
@@ -1313,7 +1315,8 @@ def bestellen(uid, daten, alle_standorte, ip, heute_zeit=None):
                 if not erlaubte:
                     raise Fehler("Für diese Kombination gibt es keinen gemeinsamen Abholort. Bitte getrennt bestellen.", "standort")
                 if berechnung["vitrinen"]:
-                    standort = cfg.get("vitrine_standort") or erlaubte[0]
+                    standort = erlaubte[0] if len(erlaubte) == 1 else cfg.get("vitrine_standort") or erlaubte[0]
+                standort = standort or (erlaubte[0] if len(erlaubte) == 1 else "")
                 if standort not in erlaubte:
                     raise Fehler("Bitte einen Abholort wählen.", "standort")
                 abholzeit = ""

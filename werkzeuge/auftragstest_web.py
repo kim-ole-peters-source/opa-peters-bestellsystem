@@ -113,6 +113,17 @@ def main():
         melde("V1a", "Schnittstelle der Webseite nimmt Auftrag mit Standort an", auftrag("WP-5001", "Anke Abholerin", "Schwarzenbek", heute, "14:00") == 200
               and auftrag("WP-5002", "Bernd Bü", "Büchen", heute, "09:00") == 200 and auftrag("WP-5003", "Carla Später", "Schwarzenbek", morgen, "10:00") == 200
               and auftrag("WP-5004", "Dora Früh", "Schwarzenbek", heute, "08:30") == 200)
+        ort = lambda nr: sql("SELECT standort FROM kb_bestellungen WHERE bestellnummer=?", nr)[0][0]
+        melde("V1a2", "Abholort ist fest: auch ein mit „Büchen“ gesendeter Auftrag steht in Schwarzenbek", ort("WP-5002") == "Schwarzenbek", ort("WP-5002"))
+        b2 = sql("SELECT id FROM kb_bestellungen WHERE bestellnummer='WP-5002'")[0][0]
+        st_, ziel_, _ = senden(sz, "/admin/auftraege/aktion", {"aktion": "standort", "id": b2, "standort": "Büchen"}, "/cockpit")
+        melde("V1a3", "ein Standortgerät kann den Abholort nicht ändern", ort("WP-5002") == "Schwarzenbek", (st_, ziel_))
+        senden(admin, "/admin/auftraege/aktion", {"aktion": "standort", "id": b2, "standort": "Büchen"}, f"/admin/kundenbestellung?id={b2}")
+        melde("V1a4", "die Verwaltung kann ihn ändern", ort("WP-5002") == "Büchen", ort("WP-5002"))
+        auftrag("WP-5002", "Bernd Bü", "Schwarzenbek", heute, "09:00")
+        melde("V1a5", "erneute Übergabe durch die Webseite macht die Änderung nicht rückgängig", ort("WP-5002") == "Büchen", ort("WP-5002"))
+        _, t, _ = lt.ruf("/admin/auftraege", cookie=admin)
+        melde("V1a6", "Erfassen in der Verwaltung: Schwarzenbek ist vorgewählt, Büchen wählbar", re.search(r'<option[^>]*selected[^>]*>\s*Schwarzenbek', t) and "Büchen</option>" in t)
         auftrag("WP-5001", "Anke Abholerin", "Schwarzenbek", heute, "14:00")
         melde("V1b", "doppelt gesendet = ein Auftrag", sql("SELECT COUNT(*) FROM kb_bestellungen WHERE bestellnummer='WP-5001'")[0][0] == 1)
         ids = {r[0]: r[1] for r in sql("SELECT bestellnummer, id FROM kb_bestellungen")}

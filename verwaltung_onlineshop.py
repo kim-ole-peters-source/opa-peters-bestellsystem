@@ -10,6 +10,7 @@ import re
 import calendar
 from datetime import date, timedelta
 
+import auftraege as au
 import onlineshop as op
 import termine as term
 import datenbank as dbk
@@ -61,6 +62,12 @@ def _db():
 
 def _standort_namen():
     return [l["name"] for l in H["get_locations"]() if l.get("name")]
+
+
+def _abholort_feld(name, wert, eingabe):
+    """Der Abholort ist fest: Statt einer Eingabe steht er nur da, der gespeicherte Wert bleibt erhalten."""
+    ort = au.abholort_fest()
+    return f'<input type="hidden" name="{name}" value="{esc(wert)}"><p class="vw-klein">Abholort: <b>{esc(ort)}</b> (fest, je Auftrag in der Verwaltung änderbar)</p>' if ort else eingabe
 
 
 def _skript():
@@ -146,7 +153,7 @@ def seite_produkt(h, query):
         <label>Größte Menge<input name="max_menge" inputmode="numeric" value="{p["max_menge"]}"></label>
         <label>Sichtbar ab (JJJJ-MM-TT, leer = immer)<input name="sichtbar_von" value="{esc(p["sichtbar_von"])}"></label>
         <label>Sichtbar bis (JJJJ-MM-TT)<input name="sichtbar_bis" value="{esc(p["sichtbar_bis"])}"></label>
-        <label>Abholorte (leer = alle, sonst Namen durch Komma)<input name="standorte" value="{esc(standorte)}" placeholder="{esc(", ".join(_standort_namen()))}"></label>
+        {_abholort_feld("standorte", standorte, f'<label>Abholorte (leer = alle, sonst Namen durch Komma)<input name="standorte" value="{esc(standorte)}" placeholder="{esc(", ".join(_standort_namen()))}"></label>')}
         <label>Abholzeiten (Text für Kundschaft)<input name="abholzeiten" maxlength="200" value="{esc(p["abholzeiten"])}"></label>
         <label>Reihenfolge (kleiner = weiter vorn)<input name="reihenfolge" inputmode="numeric" value="{p["reihenfolge"]}"></label>
         <label>Verknüpfter Warenartikel (Nummer, nur intern)<input name="artikel_id" inputmode="numeric" value="{"" if p["artikel_id"] is None else p["artikel_id"]}"></label>
@@ -280,7 +287,7 @@ def seite_regeln(h, query):
       <p>Diese Regeln gelten gemeinsam für den Shop und die Produktionsplanung und werden deshalb nur an einer Stelle gepflegt:
       <a href="/admin/produktion/regeln"><b>Produktion › Regeln</b></a>. Aktuell: Produktionstage {esc(", ".join(term.WOCHENTAGE[i][:2] for i in sorted(prod)))}.</p>
       <h3>Vitrinen-Miete</h3><div class="vw-raster"><label>Preis je weiteren Miettag (€)<input name="zusatztag" inputmode="decimal" value="{format(op.zusatztag_cent(cfg) / 100, ".2f").replace(".", ",")}"></label>
-        <label>Abholort der Vitrinen<input name="vitrine_standort" value="{esc(cfg["vitrine_standort"])}"></label>
+        {_abholort_feld("vitrine_standort", cfg["vitrine_standort"], f'<label>Abholort der Vitrinen<input name="vitrine_standort" value="{esc(cfg["vitrine_standort"])}"></label>')}
         <label>So weit im Voraus buchbar (Tage)<input name="max_tage_voraus" inputmode="numeric" value="{esc(cfg["max_tage_voraus"])}"></label></div>
       <p class="vw-klein">Abholung am Veranstaltungstag um 12:00, Rückgabe am Tag nach dem letzten Miettag bis 11:00. Zwischen Rückgabe und nächster Abholung liegt eine Stunde für Kontrolle und Reinigung. Buchbar sind 1, 2 oder 3 Miettage.</p>
       <h3>Texte im Bestellabschluss</h3>

@@ -280,13 +280,29 @@ def _arten_nach_nummer(cur, posten, unternehmen):
     return ergebnis
 
 
+def abholort_fest():
+    """Der feste Abholort, sofern es diesen Standort im Unternehmen gibt, sonst leer."""
+    ort = _standort_ids(KB.ABHOLORT)[1]
+    return ort if any(l.get("name") == ort for l in (H["get_locations"]() if H.get("get_locations") else [])) else ""
+
+
+def _abholort_neu(daten, quelle):
+    """Abholort eines neuen Auftrags: immer der feste. Nur beim Erfassen in der Verwaltung zählt die Auswahl dort."""
+    angabe = _standort_ids(str(daten.get("standort") or "").strip())[1]
+    fest = abholort_fest()
+    return (angabe or fest) if quelle == "manuell" else (fest or angabe)
+
+
 def _nach_speichern(cur, bestell_id, daten, neu):
     posten = daten.get("posten") or []
     quelle = (daten.get("quelle") or "webshop")
     if quelle == "webshop":
         posten = _arten_nach_nummer(cur, posten, int(daten.get("unternehmen_id") or uid()))
     art = art_raten([p for p in posten if isinstance(p, dict)], quelle)
-    sid, sname = _standort_ids(str(daten.get("standort") or "").strip())
+    if neu:
+        sname = _abholort_neu(daten, quelle)
+    else:                # vorhandener Auftrag: Abholort bleibt, wie er ist – ändern kann ihn nur die Verwaltung
+        sname = cur.execute("SELECT standort FROM kb_bestellungen WHERE id=?", (bestell_id,)).fetchone()["standort"]
     cur.execute("UPDATE kb_bestellungen SET standort=?, rueckgabe=?, unternehmen_id=?, produktart=? WHERE id=?",
                 (sname or "", str(daten.get("rueckgabe") or ""), int(daten.get("unternehmen_id") or uid()), art, bestell_id))
     auftragstag = cur.execute("SELECT abholdatum FROM kb_bestellungen WHERE id=?", (bestell_id,)).fetchone()["abholdatum"] or ""

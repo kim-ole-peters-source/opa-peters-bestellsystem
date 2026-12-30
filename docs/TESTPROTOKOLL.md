@@ -9,6 +9,24 @@ seine Tests hier stehen.
 **Syntaxprüfungen sind kein Beleg für funktionierende Geschäftsprozesse.**
 Darum gibt es vier Stufen.
 
+## Abholung ab 12 Uhr und fester Abholort (30.12.2026, Zweig `dev/abholung-ab-12-uhr-2026-12-30`)
+
+Entwicklungsrechner, künstliche Daten, Chromium, Zeitzone Europe/Berlin. Neu: `auftragstest_web` V4s bis V4v (Uhrzeit) und V1a2 bis V1a6 (Abholort), `auftragstest` A1d2/A1d3, `uxtest_web` U5e, `erinnerungen_test` E4. Umgestellt: `shoptest` T3e, T12b, T12f bis T12h (nur noch Schwarzenbek). Tests mit Büchener Aufträgen verlegen sie jetzt über die Verwaltung.
+
+| Test | Ergebnis |
+|---|---|
+| `auftragstest_web` / `standortgeraet_web` / `sammelbearbeitung_web` / `suchtest_web` / `uxtest_web` / `oberflaechentest` | 111/111 · 48/48 · 91/91 · 82/82 · 69/69 · 15/15 |
+| `produktionstest` / `produktionstest_web` / `abholtage_test` | 98/98 · 172/172 · 20/20 |
+| `shoptest` / `shoptest_web` / `bestellabgleich_test` / `wordpress_bestelllink_test` / `erinnerungen_test` | 122/122 · 71/71 · 44/44 · 29/29 · 21/21 |
+| `ap13_standortfilter_web` / `ap13_schreibrechte_web` / `ap13_ende_zu_ende` | 20/20 · 7/7 · 62/62 |
+| Mandantenbericht | 0 offene Abfragen |
+
+**Schlägt fehl, am Ausgangsstand `271fe09` am selben Tag genauso:** `ap12test_web` P30 und M2 (Suchtempo bei sehr vielen Datensätzen), `ap13test_web` 56/58 (A10, A16), `mailkonten_web` 11/16 (W1, W5, W6, W12, W13), `update_skript_test` ab `75a9ce8` 42/43 (nur B2a).
+**Aus früheren Protokollen bekannt:** `auftragstest` M1f, M1g; `nachbesserungstest` N6h; `ap13_rueckrollen` gegen `75a9ce8` R4b.
+**Einmalig:** `auftragstest_web` V1g schlug in einem Lauf fehl und bestand danach in allen weiteren; Ursache nicht gefunden.
+
+**Nicht ausgeführt:** Rezepte-, Personal- und Sicherungstests (Bereiche unverändert), echte Daten, echte Geräte, nichts auf dem Server.
+
 ## Produktion ohne „Konflikt“ (30.12.2026, Zweig `dev/produktion-ohne-konflikt-2026-12-30`)
 
 Entwicklungsrechner, künstliche Daten, Chromium, Zeitzone Europe/Berlin. Prüfungen, die das alte Schild verlangten, sind auf das neue Verhalten umgestellt (P5d bis P5h, P6a, W2n, W6k, W6l, N1); neu P5e2 bis P5e5 (Wiederöffnen, Fertigmelden, alte Schilder beim Start auflösen, zweiter Start) und P5j (von Hand gewählter Tag nach der Abholung).

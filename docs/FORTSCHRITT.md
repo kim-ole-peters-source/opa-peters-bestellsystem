@@ -27,7 +27,9 @@ als Nächstes kommt.
 | **Veröffentlicht** | nur was der Betreiber selbst mit `opa-update` eingespielt hat (siehe Produktivstand) |
 
 ## Abholung generell ab 12 Uhr (30.12.2026, Vorgabe des Betreibers)
-Zweig `dev/abholung-ab-12-uhr-2026-12-30` (auf `271fe09`), geprüft, **nicht eingespielt**. Umfang im `CHANGELOG.md`, Tests im `TESTPROTOKOLL.md`. Es muss keine Uhrzeit nachgetragen werden; der frühere Hinweis dazu ist überholt. Regel an einer Stelle: `kundenbestellungen.ZEIT_GENERELL`, Anzeige immer über `zeit_anzeige()`. **Offen:** Freigabe.
+Zweig `dev/abholung-ab-12-uhr-2026-12-30` (auf `271fe09`), geprüft, **nicht eingespielt**. Umfang im `CHANGELOG.md`, Tests im `TESTPROTOKOLL.md`. Es muss keine Uhrzeit nachgetragen werden; der frühere Hinweis dazu ist überholt. Regel an einer Stelle: `kundenbestellungen.ZEIT_GENERELL`, Anzeige immer über `zeit_anzeige()`.
+
+**Abholort fest Schwarzenbek (gleicher Zweig, Vorgabe vom selben Tag):** gilt für jeden neuen Auftrag, änderbar nur in der Verwaltung (`kundenbestellungen.ABHOLORT`). Vorhandene Aufträge sind nicht umgeschrieben. Offen: Soll das Gerät in Büchen auch Schwarzenbeker Aufträge finden? **Offen:** Freigabe.
 
 ## Produktion ohne „Konflikt“ (30.12.2026, Entscheidung des Betreibers)
 Zweig `dev/produktion-ohne-konflikt-2026-12-30` auf `f193756`. Neueste Gesamtfassung, geprüft, **nicht eingespielt**. Umfang im `CHANGELOG.md`, Tests im `TESTPROTOKOLL.md`. **Abweichung vom Masterauftrag:** Dort sollen Konflikte mit fertigen oder von Hand verschobenen Aufgaben „zur Prüfung“ markiert werden; der Betreiber will diese zweite Prüfung nicht (vermerkt im `PFLICHTENHEFT.md`, AP08-14). **Eigene Auslegung, nicht bestätigt:** kurzer Hinweistext bei Sorte, Menge, Wunsch; Umgang mit von Hand gewählten Tagen. **Offen:** Freigabe des Betreibers.

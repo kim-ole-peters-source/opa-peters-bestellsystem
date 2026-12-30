@@ -260,6 +260,9 @@ def zeit_einheitlich(wert):
 ZEIT_GENERELL = "ab 12 Uhr"          # Regel des Betreibers (30.12.2026): ohne vereinbarte Uhrzeit wird am Abholtag ab 12 Uhr abgeholt
 
 
+ABHOLORT = "Schwarzenbek"            # Regel des Betreibers (30.12.2026): fester Abholort; ändern kann ihn nur die Verwaltung je Auftrag
+
+
 def zeit_anzeige(auftrag):
     """Abholzeit zum Anzeigen: die vereinbarte Uhrzeit, sonst „ab 12 Uhr“. Ohne Zeit und ohne Abholtag leer. Gespeichert wird nur Vereinbartes."""
     zeit = " ".join(str(auftrag["abholzeit"] or "").split())

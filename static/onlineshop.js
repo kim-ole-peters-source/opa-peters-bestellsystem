@@ -235,7 +235,7 @@
       var sel = $('#op-standort'); sel.textContent = '';
       if (r.vitrine_standort) { sel.appendChild(el('option', { value: r.vitrine_standort, text: r.vitrine_standort + ' (Abholung 12:00 Uhr)' })); k.standort = r.vitrine_standort; sel.disabled = true; }
       else {
-        sel.disabled = false; (r.standorte || []).forEach(function (s) { sel.appendChild(el('option', { value: s, text: s })); });
+        sel.disabled = (r.standorte || []).length < 2; (r.standorte || []).forEach(function (s) { sel.appendChild(el('option', { value: s, text: s })); });
         if (!k.standort || (r.standorte || []).indexOf(k.standort) < 0) k.standort = (r.standorte || [])[0] || ''; sel.value = k.standort;
       }
       tagInfo();

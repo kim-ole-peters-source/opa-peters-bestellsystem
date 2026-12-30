@@ -14,6 +14,16 @@ Versionsverlauf des Repositorys zusammengestellt.
 
 ## Unveröffentlicht
 
+### 30.12.2026 – Abholort fest Schwarzenbek (Zweig `dev/abholung-ab-12-uhr-2026-12-30`)
+
+**Datenbank:** keine Migration; gespeicherte Aufträge und Produkteinstellungen bleiben unverändert, auch solche mit anderem Abholort. **Rückrollen:** nur Programm (`opa-update zurueck`). **Kosten:** keine. **Nicht eingespielt.** Vorgabe des Betreibers vom 30.12.2026: Der Abholort ist immer Schwarzenbek und nur im internen System änderbar.
+
+- **Geändert:** Jeder neue Kundenauftrag (Webseite, Reservierung, neuer Shop, Mail) bekommt den Abholort Schwarzenbek, auch wenn ein anderer oder keiner mitgeschickt wird. Regel an einer Stelle: `kundenbestellungen.ABHOLORT`, `auftraege.abholort_fest()`.
+- **Geändert:** Ändern kann ihn nur die Verwaltung: in der Auftragsakte, in der Sammelbearbeitung und beim Erfassen von Hand (Schwarzenbek vorgewählt). Eine erneute Übergabe durch die Webseite ändert den Abholort eines vorhandenen Auftrags nicht mehr.
+- **Geändert:** Der neue Shop bietet nur noch Schwarzenbek an; ein anderer Ort wird abgewiesen. In den Shop-Einstellungen steht der Ort fest da, die bisher gespeicherten Angaben bleiben erhalten.
+- **Folge:** Das Standortgerät in Büchen und auf Büchen beschränkte Konten sehen nur Aufträge ihres Standorts, neue Aufträge also erst, wenn die Verwaltung sie dorthin verlegt.
+- **Webseite:** nicht geändert. Vitrinen, Eistonne, Shop und Büchen nennen bereits nur Schwarzenbek und haben keine Ortsauswahl.
+
 ### 30.12.2026 – Abholung generell ab 12 Uhr (Zweig `dev/abholung-ab-12-uhr-2026-12-30`, enthält `dev/produktion-ohne-konflikt-2026-12-30`)
 
 **Datenbank:** keine Migration; gespeichert wird weiterhin nur eine ausdrücklich vereinbarte Uhrzeit. **Rückrollen:** nur Programm (`opa-update zurueck`). **Kosten:** keine. **Nicht eingespielt.** Vorgabe des Betreibers vom 30.12.2026: „die generelle Abholzeit ist am jeweiligen Abholtag ab 12 Uhr“.
