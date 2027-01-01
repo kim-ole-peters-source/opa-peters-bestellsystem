@@ -5240,7 +5240,7 @@ class App(BaseHTTPRequestHandler):
                 druck_id = int((parse_qs(parsed.query).get("id") or ["0"])[0])
             except ValueError:
                 druck_id = 0
-            druck = vau.druck_html(self, druck_id)
+            druck = vau.druck_html(self, druck_id, sofort=bool(parse_qs(parsed.query).get("sofort")))
             if druck is None:
                 return self.redirect("/admin/kundenbestellungen?error=" + quote_plus("Diesen Vorgang gibt es nicht."))
             return self.send_html(druck.encode("utf-8"))
@@ -12497,6 +12497,7 @@ class App(BaseHTTPRequestHandler):
             hinweise=vau.auftragshinweise() if darf_bearbeiten else "",
             werkzeuge=vau.auftragswerkzeuge() if darf_bearbeiten else "",
             aktionen='<a class="button" href="/admin/kundenbestellungen/abgleich">Bestellungen abgleichen</a>' if darf_bearbeiten else "",
+            neu=aut.neue_auftraege() if darf_bearbeiten else None, neu_knoepfe=vau.neu_knoepfe, neu_skript=vau.NEU_SKRIPT,
         ) + sb.leiste(self, "auftraege")
         return self.admin_seite("Aufträge", body)
 
@@ -12509,6 +12510,7 @@ class App(BaseHTTPRequestHandler):
             lambda name: self.query_text(query, name),
             hinweise=vau.auftragshinweise() if darf_bearbeiten else "",
             werkzeuge=vau.auftragswerkzeuge() if darf_bearbeiten else "",
+            neu=aut.neue_auftraege() if darf_bearbeiten else None,
         ) + sb.leiste(self, "auftraege")
         return self.admin_seite("Terminkalender", body)
 
@@ -12520,6 +12522,8 @@ class App(BaseHTTPRequestHandler):
             bestell_id = int(self.query_text(query, "id") or 0)
         except ValueError:
             bestell_id = 0
+        if self.darf("kundenauftraege.verwalten") and kb.details(bestell_id):
+            aut.neu_angesehen(bestell_id, self.ap02_wer())
         akte = vau.akte_teile(self, bestell_id, query) if self.darf("kundenauftraege.verwalten") else {}
         inhalt = kb.seite_detail(bestell_id, lambda name: self.query_text(query, name), akte)
         if inhalt is None:

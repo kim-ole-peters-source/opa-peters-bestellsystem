@@ -137,6 +137,13 @@ def struktur(con):
         bezug_id INTEGER NOT NULL, titel TEXT, erstellt_am TEXT NOT NULL, erledigt_am TEXT, erledigt_von TEXT,
         UNIQUE(art, bezug_id))""")
     con.execute("CREATE INDEX IF NOT EXISTS auf_aufgaben_offen ON auf_aufgaben(erledigt_am)")
+    # „Neu eingegangen“: ein neuer Auftrag bleibt neu, bis er gedruckt oder abgelegt ist. Hinweise, die nach der früheren
+    # 7-Tage-Regel schon verfallen waren, werden bei der Umstellung einmalig geschlossen – sonst stünde der ganze Altbestand als neu da.
+    if "angesehen_am" not in dbk.spalten(con, "auf_aufgaben"):
+        con.execute("UPDATE auf_aufgaben SET erledigt_am=?, erledigt_von='Umstellung' WHERE art='neue_bestellung' AND erledigt_am IS NULL AND erstellt_am<?",
+                    (zeitstempel(), (jetzt() - timedelta(days=7)).strftime("%Y-%m-%d %H:%M:%S")))
+    dbk.spalte_ergaenzen(con, "auf_aufgaben", "angesehen_von", "TEXT")
+    dbk.spalte_ergaenzen(con, "auf_aufgaben", "angesehen_am", "TEXT")
     # Gerätebuchungen, die nach einem Teilfehler nachgearbeitet werden müssen (dauerhaft, sichtbar, wiederholbar)
     con.execute("""CREATE TABLE IF NOT EXISTS auf_nacharbeit (
         id INTEGER PRIMARY KEY AUTOINCREMENT, unternehmen_id INTEGER NOT NULL DEFAULT 1, art TEXT NOT NULL, bestell_id INTEGER,
@@ -1188,6 +1195,52 @@ def standort_setzen(bestell_id, standort_name, wer):
 
 # ------------------------------------------------------------------ Aufgaben (Dashboard)
 
+# Erledigte, stornierte oder abgeholte Aufträge sind nicht mehr neu, auch wenn sie niemand gedruckt oder abgelegt hat.
+_NOCH_NEU = ("NOT EXISTS (SELECT 1 FROM kb_bestellungen WHERE kb_bestellungen.id=a.bezug_id AND "
+             "(storniert=1 OR abholstatus='abgeholt' OR status!='offen'))")
+
+
+def seit_text(zeit):
+    """Eingang in Worten: vor 12 Minuten, vor 2 Stunden, gestern um 18:40 Uhr, am 28.12. um 09:15 Uhr."""
+    try:
+        t = datetime.strptime(str(zeit or "")[:19], "%Y-%m-%d %H:%M:%S")
+    except ValueError:
+        return ""
+    minuten = int((jetzt() - t).total_seconds() // 60)
+    if minuten < 1:
+        return "gerade eben"
+    if minuten < 60:
+        return f"vor {minuten} Minute{'n' if minuten != 1 else ''}"
+    if t.date() == jetzt().date():
+        return f"vor {minuten // 60} Stunde{'n' if minuten // 60 != 1 else ''}"
+    tag = "gestern" if t.date() == jetzt().date() - timedelta(days=1) else f"am {t:%d.%m.}"
+    return f"{tag} um {t:%H:%M} Uhr"
+
+
+def neue_auftraege():
+    """{Auftrag: {"seit", "seit_text", "angesehen"}} – eingegangen, aber noch nicht gedruckt oder abgelegt. Ohne zeitliche Grenze."""
+    con = _con()
+    try:
+        return {z["bezug_id"]: {"seit": z["erstellt_am"], "seit_text": seit_text(z["erstellt_am"]), "angesehen": bool(z["angesehen_am"])} for z in con.execute(
+            f"SELECT a.* FROM auf_aufgaben a WHERE a.unternehmen_id=? AND a.art='neue_bestellung' AND a.erledigt_am IS NULL AND {_NOCH_NEU}", (uid(),)).fetchall()}
+    finally:
+        con.close()
+
+
+def neu_angesehen(bestell_id, wer):
+    """Erstes Öffnen festhalten. Der Auftrag bleibt neu, bis er gedruckt oder abgelegt ist. Aufrufer prüft, dass das Konto ihn sehen darf."""
+    con = _con()
+    try:
+        offen = con.execute("SELECT 1 FROM auf_aufgaben WHERE art='neue_bestellung' AND bezug_id=? AND unternehmen_id=? AND erledigt_am IS NULL AND angesehen_am IS NULL",
+                            (bestell_id, uid())).fetchone()
+        if offen:        # nur beim ersten Mal schreiben, nicht bei jedem Öffnen
+            with dbk.transaktion(con):
+                con.execute("UPDATE auf_aufgaben SET angesehen_am=?, angesehen_von=? WHERE art='neue_bestellung' AND bezug_id=? AND unternehmen_id=? AND angesehen_am IS NULL",
+                            (zeitstempel(), wer, bestell_id, uid()))
+    finally:
+        con.close()
+
+
 def aufgaben_offen():
     """Offene fachliche Punkte und zeitlich begrenzte Hinweise auf neue Bestellungen. Keine Kundenmail-Aufgaben.
     Ein auf Standorte beschränktes Konto bekommt nur Punkte zu Aufträgen, die es sehen darf (Titel enthalten Kundennamen)."""
@@ -1198,10 +1251,9 @@ def aufgaben_offen():
         return zst.eingeschraenkt() and not con.execute("SELECT 1 FROM kb_bestellungen WHERE id=? AND unternehmen_id=?", (bestell_id, uid())).fetchone()
     try:
         liste = []
-        info_ab = (datetime.now() - timedelta(days=7)).strftime("%Y-%m-%d %H:%M:%S")
         for z in con.execute("SELECT a.* FROM auf_aufgaben a WHERE a.unternehmen_id=? AND a.erledigt_am IS NULL "
                              "AND a.art NOT IN ('mail_unklar','mailversand') "
-                             "AND (a.art!='neue_bestellung' OR a.erstellt_am>=?) ORDER BY a.id", (uid(), info_ab)).fetchall():
+                             f"AND (a.art!='neue_bestellung' OR {_NOCH_NEU}) ORDER BY a.id", (uid(),)).fetchall():
             ziel = {"neue_bestellung": f"/admin/auftrag?id={z['bezug_id']}", "rechnung": f"/admin/auftrag?id={z['bezug_id']}"}.get(z["art"])
             if z["art"] == "aenderung":
                 w = con.execute("SELECT bestellung_id FROM kb_aenderungswuensche WHERE id=?", (z["bezug_id"],)).fetchone()
@@ -1234,13 +1286,16 @@ def aufgaben_offen():
         con.close()
 
 
-def neue_bestellung_erledigen(bestell_id, wer):
+def neue_bestellung_erledigen(bestell_id, wer, art="abgelegt"):
+    """art: gedruckt | abgelegt. -> True, wenn der Auftrag bis eben neu war. Aufrufer prüft, dass das Konto ihn sehen darf."""
     con = _con()
     try:
         with dbk.transaktion(con):
-            con.execute("UPDATE auf_aufgaben SET erledigt_am=?, erledigt_von=? WHERE art='neue_bestellung' AND bezug_id=? AND erledigt_am IS NULL",
-                        (zeitstempel(), wer, bestell_id))
-            verlauf_schreiben(bestell_id, "uebernommen", wer, con=con)
+            n = con.execute("UPDATE auf_aufgaben SET erledigt_am=?, erledigt_von=? WHERE art='neue_bestellung' AND bezug_id=? AND unternehmen_id=? AND erledigt_am IS NULL",
+                            (zeitstempel(), wer, bestell_id, uid())).rowcount
+            if n:
+                verlauf_schreiben(bestell_id, art, wer, con=con)
+        return bool(n)
     finally:
         con.close()
 

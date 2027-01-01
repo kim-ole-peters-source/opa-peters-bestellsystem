@@ -185,6 +185,23 @@ def _knopf_form(aktion, bid, text, klasse="button", extra=""):
             f'<input type="hidden" name="id" value="{bid}">{extra}<button class="{klasse}">{text}</button></form>')
 
 
+def neu_knoepfe(bid):
+    """Drucken und Ablegen für einen neuen Auftrag (Auftragsliste und Auftragsakte). Gedruckt gilt er, sobald der Druckdialog aufgeht."""
+    return (f'<a class="button primary" href="{AKTE}/druck?id={bid}&amp;sofort=1" target="_blank" rel="noopener" data-neu-druck>Drucken</a>'
+            + _knopf_form("ablegen", bid, "Ablegen"))
+
+
+# Der Druck läuft in einem eigenen Fenster: Wer zurückkommt, sieht den neuen Stand.
+NEU_SKRIPT = ("<script>(function(){var w=false;document.addEventListener('click',function(e){if(e.target.closest&&e.target.closest('a[href*=\"/kundenbestellung/druck\"]'))w=true;});"
+              "function z(){if(w&&document.visibilityState==='visible'){w=false;location.reload();}}"
+              "document.addEventListener('visibilitychange',z);window.addEventListener('focus',function(){setTimeout(z,300);});})();</script>")
+
+
+def neu_hinweis(bid):
+    return ('<section class="kb-neu-hinweis"><p><span class="kb-neu-schild">NEU</span> Dieser Auftrag bleibt unter „Neu eingegangen“, bis er gedruckt oder abgelegt ist.</p>'
+            f'<div class="kb-neu-knoepfe">{neu_knoepfe(bid)}</div></section>{NEU_SKRIPT}')
+
+
 def akte_teile(h, bid, query):
     """Bausteine der Auftragsakte über die Grunddaten hinaus; kundenbestellungen.seite_detail setzt sie zusammen.
 
@@ -264,21 +281,22 @@ def akte_teile(h, bid, query):
     # ---- Verlauf
     namen = {"angelegt": "Angelegt", "abholung": "Abholung/Zahlung", "aenderungswunsch": "Änderungswunsch erfasst", "aenderung_genehmigt": "Änderung übernommen",
              "aenderung_abgelehnt": "Änderung abgelehnt", "storniert": "Storniert", "wiederhergestellt": "Stornierung zurückgenommen", "rechnung_erledigt": "Rechnung erstellt",
-             "standort": "Abholort geändert", "uebernommen": "Auftrag übernommen", "posten_geaendert": "Posten geändert"}
+             "gedruckt": "Ausgedruckt", "abgelegt": "Abgelegt", "standort": "Abholort geändert", "uebernommen": "Auftrag übernommen", "posten_geaendert": "Posten geändert"}
     vl = "".join(f'<tr><td>{esc(v["zeit"][:16])}</td><td>{esc(namen.get(v["art"], v["art"]))}</td><td>{esc(v["wer"])} {esc(v["standort"])}</td><td class="vw-klein">{esc(v["vorher"] or "")} → {esc(v["nachher"] or "")} {esc(v["bemerkung"])}</td></tr>' for v in au.verlauf(bid))
 
+    neu = neu_hinweis(bid) if bid in au.neue_auftraege() else ""
     offen = (f'<section class="akte-dringend" id="aenderungen"><h3>Änderungswunsch entscheiden</h3>{"".join(wunsch_offen)}</section>' if wunsch_offen else "")
     aeltere = "".join(wunsch_html) or '<p class="muted">Keine.</p>'
     return {
         "storniert": bool(e["storniert"]), "standort": e["standort"] or "", "zahlung": au.vermerk_text(e),
-        "abgeholt": e["abholstatus"] == "abgeholt", "abholvermerk": abholvermerk, "dringend": rechnung + offen,
+        "abgeholt": e["abholstatus"] == "abgeholt", "abholvermerk": abholvermerk, "dringend": neu + rechnung + offen,
         "aendern": f'{status}{bearbeiten}{standort_form}<div class="akte-storno">{"".join(knoepfe)}</div>',
         "wuensche": f'<div{"" if wunsch_offen else " id=aenderungen"}>{aeltere}</div>',
         "verlauf": '<table class="vw-tabelle"><thead><tr><th>Zeit</th><th>Was</th><th>Wer</th><th>Einzelheiten</th></tr></thead><tbody>' + vl + '</tbody></table>',
     }
 
 
-def druck_html(h, bid):
+def druck_html(h, bid, sofort=False):
     """Komplette Bestellung als Druckseite (Papier/PDF über den Druckdialog). Nur mit Recht; enthält Preise und Kontaktdaten."""
     e = au.laden(bid)
     if not e:
@@ -301,7 +319,12 @@ def druck_html(h, bid):
             f'<h1>OPA PETERS · Bestellung {esc(e["bestellnummer"])}</h1><p class="klein">Ausgedruckt am {esc(datetime.now().strftime("%d.%m.%Y %H:%M"))}</p>{storno}'
             f'<h2>Angaben</h2><table>{stamm}</table><h2>Bestellte Posten</h2>'
             '<table><thead><tr><th>Produkt</th><th>Größe / Variante</th><th class="r">Menge</th><th class="r">Einzel</th><th class="r">Gesamt</th><th>Dekowunsch / Hinweis</th></tr></thead>'
-            f'<tbody>{posten}<tr><th colspan="4">Summe</th><th class="r">{esc(_geld(e["summe"]))}</th><td></td></tr></tbody></table>{sonder}</body></html>')
+            f'<tbody>{posten}<tr><th colspan="4">Summe</th><th class="r">{esc(_geld(e["summe"]))}</th><td></td></tr></tbody></table>{sonder}'
+            # Erst der geöffnete Druckdialog zählt als gedruckt, nicht schon das Ansehen dieser Seite.
+            f'<form id="gedruckt" method="post" action="/admin/auftraege/aktion" hidden><input type="hidden" name="aktion" value="gedruckt"><input type="hidden" name="id" value="{bid}"></form>'
+            "<script>(function(){var f=document.getElementById('gedruckt'),schon=false;window.addEventListener('beforeprint',function(){if(schon)return;schon=true;"
+            "fetch(f.action,{method:'POST',body:new URLSearchParams(new FormData(f)),credentials:'same-origin',redirect:'manual',keepalive:true}).catch(function(){schon=false;});});"
+            + ("window.addEventListener('load',function(){window.print();});" if sofort else "") + "})();</script></body></html>")
 
 
 def seite_detail(h, query):
@@ -349,6 +372,11 @@ def aktion(h, path, form, wer):
             if not ok:
                 return ("/admin/auftraege", "", meldung)
             return (f"{AKTE}?id={nid}", "Auftrag angelegt.", "")
+        if art in ("gedruckt", "ablegen"):
+            if not au.laden(bid):
+                return ("/admin/kundenbestellungen", "", "Diesen Auftrag gibt es nicht.")
+            war_neu = au.neue_bestellung_erledigen(bid, wer, "gedruckt" if art == "gedruckt" else "abgelegt")
+            return ("/admin/kundenbestellungen", "Auftrag abgelegt. Er steht jetzt bei seinem Abholtag." if war_neu else "Der Auftrag war schon gedruckt oder abgelegt.", "")
         if art == "stornieren":
             return (ziel, au.stornieren(bid, wer, _w(form, "grund")), "")
         if art == "wiederherstellen":

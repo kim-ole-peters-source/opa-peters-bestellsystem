@@ -1,6 +1,6 @@
 # Testprotokoll
 
-**Letzte Aktualisierung:** 29. Dezember 2026 (Aufbau „Heute zuerst“; Buchhaltung entfernt)
+**Letzte Aktualisierung:** 1. Januar 2027 (Aufbau „Heute zuerst“; Buchhaltung entfernt)
 
 Jeder Test wird hier festgehalten: was geprüft wurde, womit, was herauskam –
 und was **nicht** geprüft wurde. Ein Arbeitspaket gilt erst als fertig, wenn
@@ -8,6 +8,24 @@ seine Tests hier stehen.
 
 **Syntaxprüfungen sind kein Beleg für funktionierende Geschäftsprozesse.**
 Darum gibt es vier Stufen.
+
+## Bereich „Neu eingegangen“ (01.01.2027, Zweig `dev/neue-auftraege-oben-2026-12-30`)
+
+Entwicklungsrechner, künstliche Daten, Chromium, Zeitzone Europe/Berlin. Neu: `neue_auftraege_web` (Ansehen, Drucken, Ablegen, Umstellung der Datenbank, Unternehmen, Standortkonto, Suche, Kalender, Computer und Handy).
+
+| Test | Ergebnis |
+|---|---|
+| `neue_auftraege_web` | 35/35 |
+| `auftragstest_web` / `auftragsstand_web` / `sammelbearbeitung_web` / `standortgeraet_web` | 112/112 · 24/24 · 91/91 · 48/48 |
+| `produktionstest_web` / `uxtest_web` / `suchtest_web` / `oberflaechentest` | 140/140 · 69/69 · 82/82 · 15/15 |
+| `ap13_ende_zu_ende` / `ap13_standortfilter_web` / `ap13_schreibrechte_web` | 62/62 · 20/20 · 7/7 |
+| `kundenmail_aus_test` / `wordpress_bestelllink_test` | 15/15 · 29/29 |
+| `auftragsansicht_test`, `auftragswarnung_mobil_test`, `abholtage_test` | bestanden |
+| Mandantenbericht | 0 offene Abfragen |
+
+**An das neue Verhalten angepasst:** `auftragstest_web` (neue Aufträge erst oben, nach dem Ablegen beim Abholtag; V1g0 neu), `auftragsstand_web` (legt den Auftrag zuerst ab), `kundenmail_aus_test` (Hinweis endet nicht mehr nach 7 Tagen).
+**Nicht bestanden, im Vorstand `dfa57c6` auf demselben Rechner genauso:** `auftragstest` 68/70 (M1f, M1g); `produktionstest` 15 Prüfungen (am 30.12. noch 98/98; der Test arbeitet mit dem festen Tag 14.12.2026, vermutlich liegt es am Jahreswechsel, nicht untersucht); `ap12test_web` bricht nach N1 ab, der Rest dieses Tests lief deshalb nicht. `uxtest_web` lief erst einzeln durch, neben anderen Tests zweimal Zeitüberschreitung.
+**Nicht ausgeführt:** Shop-, Rezepte-, Personal-, Sicherungs-, Update- und Rückrolltests, echter Drucker, echte Handys, echte Daten, nichts auf dem Server.
 
 ## Stand am Auftrag aus Produktion und Abholung (30.12.2026, Zweig `dev/auftragsstatus-aus-produktion-2026-12-30`)
 

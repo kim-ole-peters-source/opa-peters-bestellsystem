@@ -109,7 +109,7 @@ def seite_zentrale(h, query):
         status = []
         status.append('<span class="vw-marke rot" style="color:var(--st-fehler-fg);font-weight:600">kritisch</span>' if m["kritisch"] and m["offen"] else "")
         status.append("<span class='bn-gelesen'>gelesen</span>" if m["gelesen"] else "<b class='bn-neu'>ungelesen</b>")
-        status.append(("<span class='bn-offen'>Information · 7 Tage</span>" if m["art"] == "kundenbestellung_neu" else "<span class='bn-offen'>Aufgabe offen</span>") if m["offen"] else f"<span class='bn-erledigt'>erledigt {esc(_zeit(m['erledigt_am']))}</span>")
+        status.append(("<span class='bn-offen'>noch nicht gedruckt oder abgelegt</span>" if m["art"] == "kundenbestellung_neu" else "<span class='bn-offen'>Aufgabe offen</span>") if m["offen"] else f"<span class='bn-erledigt'>erledigt {esc(_zeit(m['erledigt_am']))}</span>")
         knopf = (f'<form method="post" action="{PRAEFIX}/aktion/{"ungelesen" if m["gelesen"] else "gelesen"}" class="vw-inline-form"><input type="hidden" name="id" value="{m["id"]}">'
                  f'<input type="hidden" name="zurueck" value="{esc(f)}"><button class="button" type="submit">{"Als ungelesen markieren" if m["gelesen"] else "Als gelesen markieren"}</button></form>')
         zeilen.append(f'<tr class="{"bn-zeile-neu" if not m["gelesen"] and m["offen"] else ""}"{sb.zeile("meldungen", m["id"])}><td><b>{esc(m["titel"])}</b><br><span class="vw-klein">{esc(m["art_titel"])}{" · " + esc(m["detail"]) if m["detail"] else ""} · seit {esc(_zeit(m["erstellt_am"]))}</span></td>'

@@ -141,6 +141,11 @@ def main():
         st, liste, _ = lt.ruf("/admin/kundenbestellungen", cookie=admin)
         def auftragsids(text):
             return list(map(int, re.findall(r'data-auftrag-id="(\d+)"', text)))
+        melde("V1g0", "Neu eingegangene Aufträge stehen zuerst alle oben, in keiner Tagesgruppe",
+              "Neu eingegangen (4)" in liste and sorted(auftragsids(liste)) == sorted(ids.values()) and not re.findall(r'data-abholtag=', liste))
+        for bid_ in ids.values():
+            senden(admin, "/admin/auftraege/aktion", {"aktion": "ablegen", "id": bid_}, f"/admin/kundenbestellung?id={bid_}")
+        st, liste, _ = lt.ruf("/admin/kundenbestellungen", cookie=admin)
         melde("V1g", "Alle vier Aufträge genau einmal in den Tagesgruppen, keine normale Vorgangsliste",
               st == 200 and auftragsids(liste) == [ids[k] for k in ("WP-5004", "WP-5002", "WP-5001", "WP-5003")]
               and re.findall(r'data-abholtag="([^"]*)"', liste) == [heute, morgen]

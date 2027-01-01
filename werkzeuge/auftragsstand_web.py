@@ -82,7 +82,9 @@ def main():
 
         def neu(name, art, produkt):
             senden(chef, "/admin/auftraege/aktion", {"aktion": "manuell", "kunde_name": name, "abholdatum": morgen, "standort": "Schwarzenbek", "produktart": art, "produkt": produkt}, "/admin/auftraege")
-            return sql("SELECT id FROM kb_bestellungen WHERE kunde_name=?", name)[0][0]
+            bid = sql("SELECT id FROM kb_bestellungen WHERE kunde_name=?", name)[0][0]
+            senden(chef, "/admin/auftraege/aktion", {"aktion": "ablegen", "id": bid}, f"/admin/kundenbestellung?id={bid}")      # sonst stünde er unter „Neu eingegangen“
+            return bid
 
         def aufgaben(bid):
             return [z[0] for z in sql("SELECT id FROM prod_aufgaben WHERE bestellung_id=? AND status!='storniert' ORDER BY id", bid)]

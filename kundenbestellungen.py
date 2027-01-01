@@ -968,6 +968,39 @@ def _anzahl_text(n):
     return f"{n} Auftrag" if n == 1 else f"{n} Aufträge"
 
 
+def neu_schild(neu):
+    """Schild am neuen Auftrag. neu: Eintrag aus auftraege.neue_auftraege() oder leer."""
+    if not neu:
+        return ""
+    return (' <span class="kb-neu-schild kb-neu-halb">Angesehen, noch nicht gedruckt</span>' if neu["angesehen"]
+            else ' <span class="kb-neu-schild">NEU</span>')
+
+
+def _neu_bereich(eintraege, filter_, knoepfe, skript=""):
+    """„Neu eingegangen“ über allen Tagen: zuerst nur Ansehen, danach Drucken und Ablegen. Neueste zuerst."""
+    zeilen = []
+    for e in sorted(eintraege, key=lambda e: (e["neu"]["seit"] or "", e["id"]), reverse=True):
+        name = e.get("kunde_name") or e.get("bestellnummer") or f"Auftrag {e['id']}"
+        ziel = esc(_detail_ziel(e, filter_))
+        tage = abholtage(e, e.get("posten") or [])
+        wann = _tag_text(_als_tag(e.get("abholdatum")))
+        wann = "ohne Abholdatum" if not e.get("abholdatum") else f"Abholung {wann[:1].lower() + wann[1:] if wann.startswith(('Heute', 'Morgen')) else wann}"
+        wann += ", mehrere Abholtage" if len(tage) > 1 else f", {zeit_anzeige(e)}" if zeit_anzeige(e) and e.get("abholdatum") else ""
+        seit = e["neu"]["seit_text"]
+        zeilen.append(
+            f'<article class="kb-neu-zeile" data-auftrag-id="{int(e["id"])}"><div><a class="kb-neu-name" href="{ziel}">{esc(name)}</a>{neu_schild(e["neu"])}{" " + stand_marke(e) if stand(e) != "offen" else ""}'
+            f'<p>{_posten_kurz(e.get("posten", []))}</p><p class="kb-neu-wann">{esc(wann)}{" · eingegangen " + esc(seit) if seit else ""}</p></div>'
+            f'<div class="kb-neu-knoepfe">{knoepfe(int(e["id"])) if e["neu"]["angesehen"] else f"""<a class="button primary" href="{ziel}">Ansehen</a>"""}</div></article>')
+    return (f'<section class="kb-neu" aria-label="Neu eingegangene Aufträge"><h3>Neu eingegangen ({len(zeilen)})</h3>'
+            f'<p class="kb-neu-text">Bleibt hier oben, bis der Auftrag angesehen und gedruckt oder abgelegt ist.</p>{"".join(zeilen)}</section>{skript}')
+
+
+def _neu_merken(eintraege, neu):
+    for e in eintraege:
+        e["neu"] = (neu or {}).get(e["id"])
+    return eintraege
+
+
 def _auftragszeile(e, filter_, **zusatz):
     ziel = esc(_detail_ziel(e, filter_, **zusatz))
     name = e.get("kunde_name") or e.get("bestellnummer") or f"Auftrag {e['id']}"
@@ -979,7 +1012,7 @@ def _auftragszeile(e, filter_, **zusatz):
     # Telefonnummern bleiben in der Einzelansicht verfügbar.
     return (
         f'<a class="kb-auftrag" data-auftrag-id="{int(e["id"])}"{sb.zeile("auftraege", int(e["id"]))} href="{ziel}">'
-        f'<div class="kb-auftrag-info"><strong class="kb-auftrag-name">{esc(name)}</strong>'
+        f'<div class="kb-auftrag-info"><strong class="kb-auftrag-name">{esc(name)}{neu_schild(e.get("neu"))}</strong>'
         f'<span class="kb-auftrag-posten">{_posten_kurz(e.get("posten", []))}</span>'
         f'<div class="kb-auftrag-meta">{zeit}{_quelle_marke(e.get("quelle"))}{ort}</div></div>'
         f'<div class="kb-auftrag-rechts"><strong class="kb-auftrag-summe">{_geld(e["summe"], e["waehrung"])}</strong>'
@@ -1036,20 +1069,28 @@ def _terminwarnungen(werte):
     return "".join(warnungen)
 
 
-def seite_liste(query_text, hinweise="", werkzeuge="", aktionen=""):
-    """Standard: kompakte Übersicht, nach Abholtag gruppiert."""
+def seite_liste(query_text, hinweise="", werkzeuge="", aktionen="", neu=None, neu_knoepfe=None, neu_skript=""):
+    """Standard: kompakte Übersicht, nach Abholtag gruppiert. Neue Aufträge (neu) stehen gesammelt darüber und erst danach an ihrem Tag."""
     filter_ = _filter(query_text)
     werte = kennzahlen()
-    eintraege = _gefilterte_auftraege(filter_)
-    gruppen = _gruppieren(eintraege, filter_["sicht"] == "erledigt", *_zeitraum(filter_["sicht"]))
+    eintraege = _neu_merken(_gefilterte_auftraege(filter_), neu)
+    bereich, uebrig = "", eintraege
+    # Wer sucht oder nach Quelle filtert, findet den neuen Auftrag an seinem Tag (mit Schild) – sonst stünde er nicht bei den Treffern.
+    if neu and not filter_["suche"] and filter_["quelle"] == "alle":
+        frisch = [e for e in (eintraege if filter_["sicht"] in ("offen", "alle") else _neu_merken(liste(status="offen", grenze=-1), neu)) if e["neu"]]
+        if frisch:
+            bereich = _neu_bereich(frisch, filter_, neu_knoepfe, neu_skript)
+            uebrig = [e for e in eintraege if not e["neu"]]
+    gruppen = _gruppieren(uebrig, filter_["sicht"] == "erledigt", *_zeitraum(filter_["sicht"]))
     inhalt = "".join(_tagesgruppe(tag, es, filter_) for tag, es in gruppen)
     if not inhalt:
-        inhalt = '<p class="vw-leer kb-keine-auftraege">Keine Aufträge für diese Auswahl.</p>'
+        inhalt = ('<p class="vw-leer kb-keine-auftraege">' + ("Keine weiteren Aufträge für diese Auswahl. Neue Aufträge stehen oben." if len(uebrig) < len(eintraege)
+                                                              else "Keine Aufträge für diese Auswahl.") + "</p>")
     kopf = _kopf("Aufträge", _anzahl_text(len(eintraege)),
                   "", _ansicht_reiter(filter_), "liste")
     return (
         f'{_meldungen(query_text("msg"), query_text("error"))}{kopf}'
-        f'{_terminwarnungen(werte)}{hinweise}'
+        f'{_terminwarnungen(werte)}{hinweise}{bereich}'
         f'{_filterbereich(filter_, werte, LISTENPFAD)}'
         f'<div class="kb-tagesliste">{inhalt}</div>'
         f'{werkzeuge}{aktionen}'
@@ -1227,7 +1268,7 @@ def _zahltext(wert):
     return f"{int(wert)}" if float(wert).is_integer() else f"{wert:g}".replace(".", ",")
 
 
-def seite_kalender(query_text, hinweise="", werkzeuge=""):
+def seite_kalender(query_text, hinweise="", werkzeuge="", neu=None):
     """Monatsraster mit echten Auftragszahlen; ausgewählter Tag darunter."""
     heute = date.today()
     filter_ = _filter(query_text)
@@ -1236,7 +1277,7 @@ def seite_kalender(query_text, hinweise="", werkzeuge=""):
     vor_monat = erster - timedelta(days=1)
     nach_monat = letzter + timedelta(days=1)
     werte = kennzahlen()
-    auftraege = _gefilterte_auftraege(filter_, erster.isoformat(), letzter.isoformat())
+    auftraege = _neu_merken(_gefilterte_auftraege(filter_, erster.isoformat(), letzter.isoformat()), neu)
     tage = {t: es for t, es in _gruppieren(auftraege) if t is not None and erster <= t <= letzter}
     if tag is None:
         tag = heute if erster <= heute <= letzter else erster
@@ -1418,6 +1459,25 @@ a.kb-kachel:hover{border-color:var(--st-best-fg)}
 .kb-tag-ueberfaellig .kb-tageskopf,.kb-tag-ohne .kb-tageskopf{background:var(--st-fehler-bg);color:var(--st-fehler-fg);border-bottom:1px solid var(--st-fehler-rand)}
 .kb-tag-heute .kb-tageskopf{background:var(--op-primary)}
 .kb-tagesauftraege{min-width:0}
+.kb-neu,.kb-neu-hinweis{background:var(--op-rose);border:2px solid var(--op-pfirsich);border-radius:var(--radius-xl,12px);padding:18px;margin:0 0 20px}
+.kb-neu h3{margin:0;font-size:26px}
+.kb-neu .kb-neu-text{margin:2px 0 12px;font-size:14px;color:var(--op-muted)}
+.kb-neu-zeile{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px 16px;align-items:center;background:var(--op-surface);border-radius:var(--radius-lg,12px);padding:14px 16px;margin-top:8px;overflow-wrap:anywhere}
+.kb-neu-zeile p{margin:4px 0 0;font-size:14px;color:var(--op-text)}
+.kb-neu-zeile p.kb-neu-wann{font-size:13px;color:var(--op-muted)}
+.kb-neu-name{font-size:16px;font-weight:700;color:var(--op-brand);text-decoration:none;margin-right:6px}
+.kb-neu-name:hover{text-decoration:underline}
+.kb-neu-schild{display:inline-block;padding:2px 9px;border-radius:4px;background:var(--op-text);color:var(--op-surface);border:2px solid var(--op-text);font-size:11px;font-weight:700;letter-spacing:.6px;vertical-align:1px}
+.kb-neu-schild.kb-neu-halb{background:var(--op-surface);color:var(--op-text);letter-spacing:0}
+.kb-neu-knoepfe{display:flex;gap:8px}
+.kb-neu-hinweis{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px 16px;align-items:center}
+.kb-neu-hinweis p{margin:0;font-weight:600}
+@media(max-width:700px){
+  .kb-neu,.kb-neu-hinweis{padding:14px}
+  .kb-neu-zeile,.kb-neu-hinweis{grid-template-columns:minmax(0,1fr)}
+  .kb-neu-knoepfe>*{flex:1 1 0;min-width:0}
+  .kb-neu-knoepfe .button{width:100%}
+}
 a.kb-auftrag{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,max-content) 18px;gap:12px;align-items:center;padding:13px 16px;min-width:0;min-height:60px;color:var(--op-text);text-decoration:none;border-bottom:1px solid var(--op-border)}
 a.kb-auftrag:last-child{border-bottom:0;border-radius:0 0 var(--radius-xl,12px) var(--radius-xl,12px)}
 a.kb-auftrag:hover{background:var(--op-background)}

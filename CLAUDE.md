@@ -143,6 +143,7 @@ iPad und Standort-Tablets.
 | `erinnerungen.py` | Abholerinnerung per Mail (ab Werk aus) |
 | `bestellstand.py` | Bestellstand für die Webseite |
 | `auftraege.py` | AP07: Auftragsübersicht, Abholung/Zahlung/Rechnung mit PIN, Änderungswünsche, Aufgaben |
+| *(Regel)* Neue Aufträge | neu, bis gedruckt oder abgelegt: `auftraege.neue_auftraege()`, Anzeige `kundenbestellungen._neu_bereich()` – keine zweite Kennzeichnung bauen |
 | `mailbasis.py` | AP07: gemeinsame Mailgrundlage (auch AP09/AP10) |
 | `verwaltung_auftraege.py` | AP07: Seiten `/admin/auftraege*`, `/standort/auftraege`; die Auftragsakte (Bearbeiten, Mailverlauf, Druck) unter `/admin/kundenbestellung` |
 | `produktion.py` | AP08: Produktionsaufgaben (automatisch aus Aufträgen und manuell), Abgleich, Übernahme der Aufträge und des alten Plans, Rückgaben, Kalenderereignisse, Kennzahlen |
@@ -221,6 +222,7 @@ prüft `update.sh pruefen` (Sicherung, Wiederherstellungsprobe, Migrationsprobe 
 | `werkzeuge/sammelbearbeitung_web.py` | Sammelbearbeitung: alle Listen und Aktionen, Rechte, Unternehmen, Standorte, Löschregeln, Bedienung (`--fotos <Ordner>`) |
 | `werkzeuge/rezepte_lieferanten_test.py` | Rezepte mit Kosten, Preisfragen, vorgegebene Lieferanten, neuer Händler und Artikel, Umstellung (`--fotos <Ordner>`) |
 | `werkzeuge/standortgeraet_web.py` | Standortgerät: Kundenauftrag suchen (Name, Teil des Namens, Datum), Nachrichten mit PIN, Kundenbestellungen heute mit Vermerk, Tagesaufgaben mit PIN (`--fotos <Ordner>`) |
+| `werkzeuge/neue_auftraege_web.py` | Bereich „Neu eingegangen“: Ansehen, Drucken, Ablegen, Umstellung, Rechte (`--fotos <Ordner>`) |
 | `werkzeuge/auftragsstand_web.py` | Stand am Auftrag aus Produktion, Abholung und Rechnung (`--fotos <Ordner>`) |
 | `werkzeuge/uxtest_web.py` | UX: sieben Bereiche, Rollen, Übersicht, Standort-Abläufe, Leisten, Formularschutz (`<Fotoordner>`) |
 | `werkzeuge/oberflaechentest.py` | Browsertest der Oberfläche mit Bildschirmfotos (`--fotos <Ordner>`) |

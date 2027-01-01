@@ -73,7 +73,7 @@ def main():
         alt = (datetime.now() - timedelta(days=8)).strftime("%Y-%m-%d %H:%M:%S")
         sql("INSERT INTO auf_aufgaben(unternehmen_id,art,bezug_id,titel,erstellt_am) VALUES(1,'neue_bestellung',10,'NEU',?),(1,'neue_bestellung',11,'ALT',?),(1,'rechnung',10,'RECHNUNG',?)", (now,alt,now))
         tasks = au.aufgaben_offen()
-        ok("Keine Mail-Aufgabe; alte Neu-Hinweise verfallen, Rechnung bleibt", {e["titel"] for e in tasks} == {"NEU", "RECHNUNG"})
+        ok("Keine Mail-Aufgabe; neue Aufträge bleiben ohne Zeitgrenze, Rechnung bleibt", {e["titel"] for e in tasks} == {"NEU", "ALT", "RECHNUNG"})
         ok("Historische Kundennachricht unverändert gespeichert", sql("SELECT betreff FROM mail_nachrichten WHERE message_id='alt'") == [("TEST ALT",)])
         ok("Alte E-Mail-Benachrichtigungsarten nicht sichtbar", not {"mail_bestellung","mail_unzugeordnet","mailversand"} & set(bn.sichtbare_arten({"kundenauftraege.verwalten"})))
         ok("E-Mail-Verzeichnis aus globaler Suche entfernt", "mails" not in sg.BEREICH)

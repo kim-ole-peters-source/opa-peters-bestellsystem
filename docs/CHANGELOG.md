@@ -1,6 +1,6 @@
 # Änderungsverzeichnis
 
-**Letzte Aktualisierung:** 29. Dezember 2026
+**Letzte Aktualisierung:** 1. Januar 2027
 
 Alle Änderungen am System, neueste zuerst. Ab dem 8. Dezember 2026 wird jede
 Änderung beim Entstehen eingetragen; der Teil davor ist aus dem
@@ -13,6 +13,17 @@ Versionsverlauf des Repositorys zusammengestellt.
 ---
 
 ## Unveröffentlicht
+
+### 01.01.2027 – Bereich „Neu eingegangen“ bei Aufträge (Zweig `dev/neue-auftraege-oben-2026-12-30`, enthält `dev/auftragsstatus-aus-produktion-2026-12-30`)
+
+**Datenbank:** additive Änderung beim Programmstart, mehrfach ausführbar: zwei neue Spalten in `auf_aufgaben` (`angesehen_von`, `angesehen_am`). Dabei werden einmalig Neu-Hinweise geschlossen, die älter als 7 Tage sind und nach der alten Regel schon nicht mehr angezeigt wurden (Vermerk „Umstellung“). Aufträge selbst werden nicht verändert. **Rückrollen:** nur Programm (`opa-update zurueck`); die alten Stände beachten die Spalten nicht. **Kosten:** keine. **Nicht eingespielt.** Auswahl des Betreibers vom 30.12.2026 („Eigener Bereich ganz oben“).
+
+- **Neu:** Neue Aufträge stehen in der Auftragsliste oben im Bereich „Neu eingegangen“, der neueste zuerst, und nicht zusätzlich beim Abholtag. Sie bleiben dort, bis sie angesehen und danach gedruckt oder abgelegt sind. Ansehen allein genügt nicht (Auslegung, auf der Karte gezeigt).
+- **Neu:** Knöpfe „Drucken“ und „Ablegen“ im Bereich und im Auftrag. Als gedruckt gilt ein Auftrag, sobald sich das Druckfenster öffnet; ob danach wirklich Papier herauskommt, kann das Programm nicht wissen. Beides steht mit Name und Zeit im Verlauf.
+- **Neu:** Schild „Neu“ auch im Kalender und in Suchergebnissen.
+- **Geändert:** Der Hinweis auf neue Aufträge bei „Heute“ und in der Glocke endet nicht mehr nach 7 Tagen von selbst, sondern mit Drucken oder Ablegen. Erledigte, stornierte und abgeholte Aufträge gelten nicht mehr als neu.
+- **Folge:** Aufträge im Bereich „Neu eingegangen“ sind in der Sammelbearbeitung erst wählbar, wenn sie gedruckt oder abgelegt sind. Auch selbst erfasste Aufträge erscheinen zuerst als neu.
+- **Ort im Programm:** `auftraege.neue_auftraege()`, `neu_angesehen()`, `neue_bestellung_erledigen()`; Anzeige in `kundenbestellungen._neu_bereich()`. Keine neue Tabelle.
 
 ### 30.12.2026 – Stand am Auftrag aus Produktion und Abholung (Zweig `dev/auftragsstatus-aus-produktion-2026-12-30`, enthält `dev/abholung-ab-12-uhr-2026-12-30`)
 

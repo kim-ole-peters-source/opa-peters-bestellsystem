@@ -503,3 +503,6 @@ AP12-1 bis AP12-12 umgesetzt und mit künstlichen Daten getestet (`werkzeuge/ap1
 - **Ändert AP09-9** (Widerspruch zum Wortlaut des Masterauftrags, der unverändert bleibt): Aus den Mailkonten werden nur noch Rechnungen vorgegebener Lieferanten gelesen, nicht mehr von jedem Händler. Ein neuer Händler kommt erst durch eine von Hand hochgeladene Rechnung dazu.
 - **Vereinfacht AP09-12:** Bei einem neuen Preis fragt das System nur, ob er übernommen werden soll. Alter und neuer Preis, Veränderung und betroffene Rezepte stehen dabei. AP09-7 und AP09-13 gelten weiter.
 - Lieferantenrechnungen dienen nur noch Rezepten, neuen Artikeln und Inventur, nicht der Buchhaltung.
+
+### Neue Aufträge – Entscheidung des Betreibers (30.12.2026)
+- Zu AP07: Neu eingegangene Aufträge stehen bei Aufträge ganz oben in einem eigenen Bereich, bis sie angesehen und gedruckt oder abgelegt sind. Keine zeitliche Grenze.
